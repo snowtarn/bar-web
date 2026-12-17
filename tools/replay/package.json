@@ -1,0 +1,28 @@
+{
+  "name": "bar-web-replay",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "The replay command-line tool: fetch a replay, record it with the native engine, encode the stream, its statistics, assets and phone textures, assemble the published folder, and index it.",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "replay": "src/cli.ts"
+  },
+  "scripts": {
+    "lint": "biome check src package.json tsconfig.json && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "opentype.js": "2.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "@webgpu/types": "0.1.74",
+    "typescript": "7.0.2"
+  }
+}

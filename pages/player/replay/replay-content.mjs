@@ -1,0 +1,230 @@
+// Everything one replay needs from a content source (sources.mjs): the replay
+// file, its game version's rapid package and pool files, and its map. Returns
+// the files for the engine's /content mount and what the run must reproduce.
+
+import { bundleListPath, bundlePath, parseBundleList } from "../data/bundles.mjs";
+import { expectedFromDemo } from "../data/demo.mjs";
+import { gunzip } from "../data/gzip.mjs";
+import {
+  packageOf,
+  packagePath,
+  parseSdp,
+  poolFiles,
+  poolPath,
+  VERSIONS_PATH,
+} from "../data/rapid.mjs";
+import { mapArchive } from "../data/replay-info.mjs";
+import { packageCache } from "./archive-cache.mjs";
+import { expectedBytes } from "./opfs-cache.mjs";
+import { fetchPlan, MODINFO } from "./prefetch.mjs";
+
+export const CONTENT_MOUNT = "/content";
+
+export function demoPath(info) {
+  return `demos/${info.fileName}`;
+}
+
+// BAR maps are kept by the launcher's name (supreme_isthmus_v2.1.sd7).
+export function mapEntry(info) {
+  return {
+    path: `maps/${mapArchive(info.map.fileName)}`,
+    stamp: `name:${info.map.fileName}`,
+    query: `?springname=${encodeURIComponent(info.map.name)}`,
+    askSize: true,
+  };
+}
+
+// Packed size is about this share of the unpacked size the package lists (measured on BAR's
+// package: 0.24 for scripts and definitions, 0.43 for models).
+const PACKED_RATIO = 0.3;
+
+// The hash is the stamp, and what a stored file is checked against.
+export function poolEntries(sdpFiles) {
+  return poolFiles(sdpFiles).map(({ path, name, md5, crc32, unpackedSize }) => ({
+    path,
+    name,
+    stamp: md5,
+    md5,
+    crc32,
+    unpackedSize,
+    estimate: Math.round(unpackedSize * PACKED_RATIO),
+  }));
+}
+
+export function loadPlan({ lazy, files, poolFiles, backgroundBytes = 0 }) {
+  return lazy ? { lazy, files, poolFiles, backgroundBytes } : { lazy, files: poolFiles, poolFiles };
+}
+
+export function demoProblems(expected, info) {
+  const problems = [];
+  if (expected.map !== info.map.name)
+    problems.push(`the replay file's map is "${expected.map}", the API says "${info.map.name}"`);
+  if (expected.engineVersion !== info.engineVersion)
+    problems.push(
+      `the replay file says engine ${expected.engineVersion}, the API says ${info.engineVersion}`,
+    );
+  return problems;
+}
+
+async function one(source, entry) {
+  const [file] = await source.files([entry]);
+  return file;
+}
+
+async function readExpected(source, info) {
+  const entry = { path: demoPath(info), stamp: info.fileName };
+  const file = await one(source, entry);
+  const expected = expectedFromDemo(await gunzip(file), info.fileName);
+  const problems = demoProblems(expected, info);
+  if (problems.length > 0) throw new Error(problems.join("; "));
+  return { entry, file, expected };
+}
+
+async function readPackage(source, gameVersion) {
+  const versionsEntry = { path: VERSIONS_PATH };
+  const versions = await one(source, versionsEntry);
+  const md5 = packageOf(new TextDecoder().decode(await gunzip(versions)), gameVersion);
+  const sdpEntry = { path: packagePath(md5), stamp: md5 };
+  const sdp = await one(source, sdpEntry);
+  return {
+    md5,
+    sdpFiles: parseSdp(await gunzip(sdp)),
+    read: [
+      [versionsEntry, versions],
+      [sdpEntry, sdp],
+    ],
+  };
+}
+
+// WORKERFS names are relative to the mount point (a leading "/" adds an empty directory).
+const blob = ([entry, data]) => ({ name: entry.path, data });
+
+function entriesOf(packageEntries, files) {
+  const byMd5 = new Map(packageEntries.map((e) => [e.md5, e]));
+  return [...new Set(files.map((f) => f.md5))].map((md5) => byMd5.get(md5));
+}
+
+// A lazy start's pool entries (prefetch.mjs): `ahead` loads before the engine starts,
+// `background` while it runs.
+async function lazyEntries(source, sdpFiles, packageEntries) {
+  const plan = fetchPlan(sdpFiles);
+  const stored = (await source.stored?.()) ?? new Set();
+  const planned = entriesOf(packageEntries, plan.ahead);
+  const known = new Set(planned.map((e) => e.md5));
+  const ahead = [
+    ...planned,
+    ...packageEntries.filter((e) => !known.has(e.md5) && stored.has(e.path)),
+  ];
+  const loaded = new Set(ahead.map((e) => e.md5));
+  const background = entriesOf(packageEntries, plan.background).filter((e) => !loaded.has(e.md5));
+  return { ahead, background };
+}
+
+async function readBundles(source, md5) {
+  if (source.kind !== "http") return null;
+  try {
+    const file = await one(source, { path: bundleListPath(md5), stamp: md5 });
+    return parseBundleList(await file.text());
+  } catch {
+    return null; // a data host without bundles
+  }
+}
+
+function bundlesFor(bundles, entries, stored) {
+  const wanted = new Set(entries.filter((e) => !stored.has(e.path)).map((e) => e.md5));
+  return bundles
+    .filter((b) => b.members.some(([md5]) => wanted.has(md5)))
+    .map((b) => ({
+      path: bundlePath(b.sha256),
+      stamp: b.sha256,
+      size: b.size,
+      bundle: { sha256: b.sha256, members: b.members },
+    }));
+}
+
+// The game's plan with bundles where the source has them (data/bundles.mjs).
+async function withBundles(source, md5, plan) {
+  const list = await readBundles(source, md5);
+  if (!list) return { ...plan, bundles: [] };
+  const stored = (await source.stored?.()) ?? new Set();
+  return {
+    ...plan,
+    bundles: bundlesFor(list.ahead, plan.ahead, stored),
+    background: bundlesFor(list.background, plan.background, stored),
+  };
+}
+
+// The engine's archive cache for the game package (archive-cache.mjs packageCache).
+export async function gameCache(md5, sdpFiles, fileAt) {
+  const modinfo = sdpFiles.find((f) => f.name.toLowerCase() === MODINFO);
+  const file = modinfo && fileAt(poolPath(modinfo.md5));
+  if (!file) throw new Error(`the game's ${MODINFO} is not loaded`);
+  const text = new TextDecoder().decode(await gunzip(file));
+  return packageCache({ sdpName: `${md5}.sdp`, modinfo: text });
+}
+
+async function gamePlan(source, gameVersion, lazy) {
+  const game = await readPackage(source, gameVersion);
+  const packageEntries = poolEntries(game.sdpFiles);
+  const fetched = lazy
+    ? await lazyEntries(source, game.sdpFiles, packageEntries)
+    : { ahead: packageEntries, background: [] };
+  return { game, packageEntries, ...(await withBundles(source, game.md5, fetched)) };
+}
+
+// What a lazy start would download on this device, before anything is.
+export async function contentToDownload(source, { game, map }) {
+  const plan = await gamePlan(source, game, true);
+  return source.missing([...plan.ahead, mapEntry({ map })]);
+}
+
+// What a game and map need from the source without a replay. `options.lazy` loads only the
+// files the rule and the source's cache give (the engine opens the others through the
+// fallback); `options.onPlan(plan)` hears the plan first (loadPlan).
+export async function gameContent(
+  source,
+  { game: gameVersion, map },
+  { lazy = false, onPlan } = {},
+) {
+  const {
+    game,
+    packageEntries,
+    ahead: wanted,
+    bundles,
+    background,
+  } = await gamePlan(source, gameVersion, lazy);
+  const backgroundBytes = background.reduce((sum, e) => sum + expectedBytes(e), 0);
+  onPlan?.(
+    loadPlan({ lazy, files: wanted.length, poolFiles: packageEntries.length, backgroundBytes }),
+  );
+  const rest = [...wanted, mapEntry({ map })];
+  if (bundles.length > 0) await source.files([...bundles, mapEntry({ map })]);
+  const files = await source.files(rest);
+  const read = [...game.read, ...rest.map((e, i) => [e, files[i]])];
+  const byPath = new Map(read.map(([entry, file]) => [entry.path, file]));
+  return {
+    blobs: read.map(blob),
+    game: {
+      package: game.md5,
+      files: game.sdpFiles.length,
+      poolFiles: wanted.length,
+      packagePoolFiles: packageEntries.length,
+    },
+    sdpFiles: game.sdpFiles,
+    packageEntries,
+    mapFile: mapArchive(map.fileName),
+    cache: await gameCache(game.md5, game.sdpFiles, (path) => byPath.get(path)),
+    background,
+  };
+}
+
+export async function replayContent(source, info, options = {}) {
+  const demo = await readExpected(source, info);
+  const content = await gameContent(source, { game: info.gameVersion, map: info.map }, options);
+  return {
+    ...content,
+    blobs: [blob([demo.entry, demo.file]), ...content.blobs],
+    demoFile: `${CONTENT_MOUNT}/${demoPath(info)}`,
+    expected: demo.expected,
+  };
+}

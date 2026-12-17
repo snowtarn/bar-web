@@ -1,0 +1,537 @@
+// A skirmish in the page: the worker runs the game, the renderer draws it with BAR's admitted
+// panels, the features take input, and the end screen closes it. Also runs network games.
+
+import {
+  AnswerChannel,
+  CommandChannel,
+  DEFAULT_PRESET,
+  preset,
+  UiChannelReader,
+} from "../../../renderer/ts/scene/dist/index.js";
+import { clock } from "../../ui/clock.mjs";
+import { sampling, track } from "../../usage/track.mjs";
+import { startOfBarConfig, watchBarConfig } from "../barui/bar-config.mjs";
+import { detectLayout } from "../barui/keyboard-layout.mjs";
+import { ADMITTED_PANELS } from "../barui/luaui-barui.mjs";
+import { resetPageSettings } from "../barui/reset-settings.mjs";
+import { mirrorToWindow } from "../barui/window-mirror.mjs";
+import { createDataSource } from "../features/data-source.mjs";
+import { inputSettings } from "../features/input-settings.mjs";
+import { createMapMetal } from "../features/map-metal.mjs";
+import { minimapSettings as minimapSettingsOf } from "../features/minimap-size-model.mjs";
+import { sharedRangeSettings } from "../features/range-settings.mjs";
+import { installCensus } from "../memory/census.mjs";
+import { watchMemory } from "../memory/memory-watch.mjs";
+import { mountSound } from "../sound/mount-sound.mjs";
+import { framedLobby, reportConnect } from "../spectate/handover.mjs";
+import { nameOfGame, playerNameOf, watchSync } from "../spectate/sync-warning.mjs";
+import { spectatorNames } from "../ui/engine-chat.mjs";
+import { mountLoadRoom, reportingLoad } from "../ui/load-room.mjs";
+import { mountLoadScreen } from "../ui/load-screen.mjs";
+import { MENU_BUTTONS, phoneBarSettings, phonePanels, startPreset } from "../ui/phone-defaults.mjs";
+import { createViewer } from "../viewer/create-viewer.mjs";
+import { deadline } from "../viewer/deadline.mjs";
+import { markFirstPicture } from "../viewer/first-picture.mjs";
+import { mountHud } from "../viewer/hud.mjs";
+import { endLoadScreen } from "../viewer/load-end.mjs";
+import { showMapBackdrop } from "../viewer/map-backdrop.mjs";
+import { loadMapTexture } from "../viewer/map-texture.mjs";
+import { craterAssets, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
+import { viewerSettings } from "../viewer/options.mjs";
+import { checkOrder } from "../viewer/skirmish-check.mjs";
+import { sleepSwitch } from "../viewer/sleep-switch.mjs";
+import { openInterface, pageReads, watchWorker } from "../viewer/viewer.mjs";
+import { until } from "../viewer/waits.mjs";
+import { profileAndScale } from "../watch/device.mjs";
+import { watchCatchUp } from "./catch-up.mjs";
+import { showEndScreen, standingLines } from "./end-screen.mjs";
+import { mountFrameInfo } from "./frame-info.mjs";
+import { outcome, standings } from "./game-result.mjs";
+import { headingOfRoom, headingOfSetup } from "./load-heading.mjs";
+import { loadingPicture } from "./maps.mjs";
+import { backToRoom, leaveNetGame, netHeading, sideOfPlayer } from "./net-game.mjs";
+import { runsCheck } from "./options.mjs";
+import { startPlay } from "./play.mjs";
+import { hostEnded } from "./room-end.mjs";
+import { battleOutlines, PLAYER_ALLY_TEAM, PLAYER_TEAM, startOutlines } from "./setup.mjs";
+import { bottomOfLabels, mountSpeedControl } from "./speed-control.mjs";
+import { isDuel, teamNames } from "./team-names.mjs";
+import { trackEnd, trackLoaded, trackProgress, trackStart } from "./usage-events.mjs";
+
+const STATUS_MS = 250;
+const OUTCOME_MS = 500;
+const COMMANDER_VIEW = 450; // elmos the camera spans over the commander at the start
+const LUA_UI = "barui";
+
+function workerRequest(
+  manifestUrl,
+  options,
+  { setup, net, source, origins, arch, hostRoom },
+  start,
+) {
+  const settings = { ...start.config, ...viewerSettings({ luaUI: LUA_UI }) };
+  return {
+    manifest: manifestUrl,
+    arch,
+    source: net?.source ?? source,
+    origins,
+    ...(net ? net.request : { setup }),
+    ...(hostRoom ? { hostRoom } : {}),
+    defaultSettings: settings,
+    luaUI: LUA_UI,
+    uiOptions: {
+      profile: options.uiProfile,
+      panels:
+        options.uiPanels ??
+        phonePanels(
+          screenNow().coarse,
+          ADMITTED_PANELS.map((p) => p.file),
+        ),
+      settingFiles: start.files,
+      probes: false, // order probes would move the player's units
+    },
+    placeStart: !options.autoReady,
+    workers: options.workers,
+    background: options.background,
+    memoryCensus: options.memory,
+  };
+}
+
+function showLoading(status, run) {
+  return setInterval(() => {
+    if (!run.viewer) return;
+    endLoadScreen(run);
+    status.textContent = "";
+  }, STATUS_MS);
+}
+
+async function drawGame(page, reader, engine, options, allyTeam) {
+  const { viewer, gpu } = await createViewer(page.canvas, reader, {
+    samples: preset(presetNow()).samples,
+    renderer: options.renderer,
+  });
+  viewer.setQuality(preset(presetNow()));
+  // the quality preset stays BAR's graphics setting's, see barConfig
+  const device = profileAndScale(viewer, gpu, new URLSearchParams(location.search));
+  viewer.requestView(allyTeam); // the team tables are not read yet
+  const reads = pageReads(viewer, engine.gameFiles);
+  viewer.enableModels(modelAssets(reads.read, { bc: viewer.supportsBc }), { normals: true });
+  viewer.enableIcons(iconAssets(reads.read));
+  viewer.enableCraters(craterAssets(reads.read, { bc: viewer.supportsBc }));
+  const metal = createMapMetal();
+  loadMapTexture(viewer, { bc: true, metal }).catch((e) =>
+    console.warn(`[skirmish] map texture: ${e}`),
+  );
+  return { viewer, read: reads.read, mapMetal: metal.promise, device };
+}
+
+async function lookAtCommander(viewer, team) {
+  const own = () => viewer.units.ids().find((id) => viewer.units.team(id) === team);
+  await until(() => own() !== undefined);
+  const [x, y, z] = viewer.units.position(own());
+  viewer.focus(x, y, z, COMMANDER_VIEW);
+}
+
+function gameOutcome(viewer, team) {
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const result = outcome(viewer.teams, viewer.teamStates(), team);
+      if (!result) return;
+      clearInterval(timer);
+      resolve(result);
+    }, OUTCOME_MS);
+  });
+}
+
+function standingsOf({ viewer, setup }) {
+  if (!viewer || !setup?.ais || isDuel(setup)) return [];
+  return standingLines(standings(viewer.teams, viewer.teamStates()), teamNames(setup));
+}
+
+// A network game goes back to its room, which keeps us after the game.
+function endChoices(run) {
+  if (roomBack(run)) return { playAgain: () => quitToRoom(run), againLabel: "Back to the room" };
+  return {
+    playAgain: () => location.assign(run.record?.again ?? location.href),
+    newGame: run.record && (() => location.assign(run.record.fresh)),
+  };
+}
+
+// A room's game offers no way back to Play, its page shows the room again.
+function failedWays(game) {
+  const again = { label: "Try again", run: () => location.reload() };
+  if (game.net || game.backToRoom) return [again];
+  return [again, { label: "Back to Play", run: () => location.assign(location.pathname) }];
+}
+
+function ended(run, result) {
+  const frame = run.viewer?.units.frame ?? 0;
+  run.finished = true;
+  trackEnd(result, frame);
+  run.record?.end(result, frame);
+  showEndScreen(document.body, {
+    result,
+    lines: standingsOf(run),
+    time: clock(frame),
+    ...endChoices(run),
+    replaysHref: run.home,
+  });
+  return { outcome: result, frame };
+}
+
+function noteLeaving(run) {
+  if (!run.record) return;
+  addEventListener("pagehide", () => run.record.end(null, run.viewer?.units.frame ?? 0));
+}
+
+function roomBack(run) {
+  return run.backToRoom ?? (run.net ? () => run.net.online.back() : null);
+}
+
+function quitToRoom(run) {
+  return backToRoom(roomBack(run), { channel: run.channel, engineDone: run.engineDone });
+}
+
+// A game on BAR's server runs on without us.
+function quitGame(run) {
+  if (run.net && !run.net.byLink && !run.backToRoom) return leaveGame(run);
+  if (roomBack(run)) return quitToRoom(run);
+  return location.assign(run.home ?? location.pathname);
+}
+
+function leaveGame(run) {
+  return leaveNetGame(run.net, { channel: run.channel, engineDone: run.engineDone });
+}
+
+// Loaded only when the address asks for a check.
+const pageChecks = () => import("../../../tests/browser/pages/skirmish-checks/page-checks.mjs");
+
+function askSpeed(run, reader, speed) {
+  if (!(speed > 0)) return;
+  if (run.net) console.warn("[skirmish] speed= is not applied to a game on another server");
+  else reader.writePlayback({ speed, paused: false });
+}
+
+async function play(run, page, worker, options) {
+  const engine = await worker.engineReady;
+  const { reader, commands, answers, ui } = await openInterface(
+    engine.memory,
+    engine.renderInterface,
+  );
+  askSpeed(run, reader, options.speed);
+  run.memory = engine.memory;
+  if (run.net)
+    run.catchUp = watchCatchUp(
+      sleepSwitch(engine.memory, engine.sleepControl),
+      page.status,
+      () => run.viewer?.units.frame ?? 0,
+      1000,
+      { onCaughtUp: (seconds) => track("catch_up", { seconds }) },
+    );
+  const channel = new CommandChannel(engine.memory.buffer, commands);
+  const answerChannel = new AnswerChannel(engine.memory.buffer, answers);
+  const source = createDataSource({ channel, answers: answerChannel });
+  run.channel = channel;
+  const side = run.net
+    ? await sideOfPlayer(source)
+    : { team: PLAYER_TEAM, allyTeam: PLAYER_ALLY_TEAM };
+  run.team = side.team;
+  const { viewer, read, mapMetal, device } = await drawGame(
+    page,
+    reader,
+    engine,
+    options,
+    side.allyTeam,
+  );
+  run.viewer = viewer;
+  run.device = device;
+  markFirstPicture(run.phases, viewer, { onPicture: trackLoaded });
+  // the minimap alone, BAR's info panel shows the selection
+  run.hud = mountHud(document.body, viewer, {
+    read,
+    canvas: page.canvas,
+    select: false,
+    unitView: false,
+  });
+  run.sound = mountSound(viewer, {
+    read,
+    phone: false,
+    sendMusic: (line) => channel.uiInput([line]),
+  });
+  run.frameInfo = mountFrameInfo({
+    root: document.body,
+    viewer,
+    // our ping, shown in the frame rate window
+    self: () => (run.net ? playerNameOf(run.net.request.handover?.script ?? "") : null),
+  });
+  const ranges = sharedRangeSettings();
+  const minimapSettings = minimapSettingsOf();
+  run.barConfig = watchBarConfig({
+    target: {
+      sound: run.sound,
+      ranges,
+      frameInfo: run.frameInfo,
+      minimap: minimapSettings,
+      minimapPanel: run.hud.minimap,
+      input: inputSettings,
+      viewer,
+      quality: (name) => viewer.setQuality(preset(name)),
+      reset: () => resetPageSettings({ ranges, sound: run.sound }),
+    },
+    start: run.barStart,
+  });
+  mirrorToWindow({
+    ranges,
+    sound: run.sound,
+    frameInfo: run.frameInfo,
+    send: (line) => channel.uiInput([line]),
+  });
+  run.uiReader = new UiChannelReader(engine.memory.buffer, ui);
+  run.play = startPlay({
+    viewer,
+    channel,
+    answers: answerChannel,
+    source,
+    playerTeam: run.team,
+    canvas: page.canvas,
+    read,
+    mapMetal,
+    ui: run.uiReader,
+    showUiStats: options.uiStats,
+    minimap: run.hud.minimap,
+    minimapSettings,
+    frameInfo: run.frameInfo,
+    onMusic: (stream) => run.sound.music.set(stream),
+    onQuit: () => quitGame(run),
+    startOutlines: run.setup
+      ? startOutlines(run.setup)
+      : battleOutlines(run.net?.online?.game?.battle),
+    chat: chatOf(run),
+  });
+  globalThis.skirmish = run.play.skirmish;
+  run.speed = speedControlOf(run, viewer);
+  // for scripts
+  globalThis.ui = {
+    viewer,
+    hud: run.hud,
+    sound: run.sound,
+    phases: run.phases,
+    log: run.log,
+    team: run.team,
+    leave: run.net ? () => leaveGame(run) : null,
+    quit: () => quitGame(run),
+    checkOrder: run.net
+      ? () => checkOrder({ viewer, hud: run.hud, skirmish: run.play.skirmish, team: run.team })
+      : null,
+    checkPlace: async () =>
+      (await pageChecks()).checkPlace({
+        viewer,
+        host: run.play.host,
+        canvas: page.canvas,
+        team: run.team,
+      }),
+  };
+  if (options.playFrames > 0 && !runsCheck(options)) {
+    lookAtCommander(viewer, run.team); // not awaited, a game that never starts has no commander
+    return (await pageChecks()).framesPlayed(() => viewer.units.frame, options.playFrames);
+  }
+  if (options.placeCheck) run.place = await globalThis.ui.checkPlace();
+  if (run.place && !run.place.ok && options.stopWhenChecked)
+    return { checked: true, played: viewer.units.frame }; // no commander of ours to look at
+  await lookAtCommander(viewer, run.team);
+  if (runsCheck(options))
+    await (await pageChecks()).runChecks(run, {
+      viewer,
+      channel,
+      options,
+      canvas: page.canvas,
+      chat: chatOf(run),
+    });
+  if (options.stopWhenChecked && runsCheck(options))
+    return { checked: true, played: viewer.units.frame };
+  return ended(run, await gameOutcome(viewer, run.team));
+}
+
+// Only for a local game on a computer. A phone's menu pauses, a server sets a network game's speed.
+function speedControlOf(run, viewer) {
+  if (run.net || screenNow().coarse) return null;
+  const barui = () => run.play.host.part("barui");
+  return mountSpeedControl({
+    root: document.body,
+    viewer,
+    below: () => bottomOfLabels(barui()?.labels() ?? [], MENU_BUTTONS),
+    frameInfo: run.frameInfo,
+  });
+}
+
+function unitsByTeam(viewer) {
+  const counts = {};
+  for (const id of viewer?.units.ids() ?? []) {
+    const team = viewer.units.team(id);
+    counts[team] = (counts[team] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function resultOf(run, end) {
+  return {
+    ...end,
+    phases: run.phases,
+    firstPictureMs: run.phases.find((p) => p.phase === "first-picture")?.atMs ?? null,
+    order: run.order ?? null,
+    actions: run.actions ?? null,
+    data: run.data ?? null,
+    chat: run.chatCheck ?? null,
+    place: run.place ?? null,
+    coverage: run.coverage ?? null,
+    ui: run.ui ?? null,
+    keys: run.keys ?? null,
+    features: run.play?.host.report() ?? null,
+    scenario: run.scenario?.id ?? null,
+    net: run.net
+      ? { ai: run.net.ai, team: run.team ?? null, desync: run.sync?.error() ?? null }
+      : null,
+    frame: run.viewer?.units.frame ?? null,
+    unitsByTeam: unitsByTeam(run.viewer),
+    arch: run.arch,
+    maxUnits: run.setup?.maxUnits ?? null,
+    linearMemoryBytes: run.memory?.buffer.byteLength ?? null,
+    memory: run.memoryWatch?.report() ?? null,
+    log: run.log.slice(-200),
+  };
+}
+
+// Spectators come from the engine's player table, as our client start script names only us.
+function chatOf(run) {
+  run.logListeners ??= [];
+  return {
+    listen(listener) {
+      run.logListeners.push(listener);
+      return () => run.logListeners.splice(run.logListeners.indexOf(listener), 1);
+    },
+    get spectators() {
+      return spectatorNames(run.net?.request.handover?.script, run.viewer?.players?.());
+    },
+  };
+}
+
+function watchNetSync(run) {
+  run.sync = watchSync(document.body, {
+    name: nameOfGame(run.net.request.handover),
+    leave: () => leaveGame(run),
+  });
+  run.onLog = reportConnect(run.net.online, run.sync.lines);
+}
+
+const screenNow = () => ({
+  coarse: globalThis.matchMedia?.("(pointer: coarse)").matches === true,
+  width: innerWidth,
+  height: innerHeight,
+});
+const presetNow = () => startPreset(screenNow().coarse, DEFAULT_PRESET);
+
+// What BAR's settings start from where nothing is kept.
+async function barDefaults() {
+  const layout = await detectLayout();
+  return {
+    graphicsPreset: presetNow(),
+    ...(layout && { KeyboardLayout: layout }),
+    ...phoneBarSettings(screenNow()),
+  };
+}
+
+// For a game on BAR's server, the engine stopping is a disconnect.
+function engineStopped(run, done) {
+  if (run.net) track("disconnect", { kind: "game" });
+  return done?.error ? { error: done.error } : ended(run, "ended");
+}
+
+function hostGone(run) {
+  if (run.finished) return new Promise(() => {}); // the race is settled
+  return ended(run, "host-ended");
+}
+
+// A friend's page has no setup of its own, so the heading comes from the room.
+function roomHeading(screen, room) {
+  if (room?.members) screen.heading(headingOfRoom(room));
+}
+
+function watchRunMemory(run) {
+  return watchMemory({
+    memory: () => run.memory,
+    viewer: () => run.viewer,
+    census: installCensus(globalThis),
+    workerCensus: () => run.workerCensus ?? null,
+    jsHeap: () => globalThis.performance?.memory?.usedJSHeapSize,
+  });
+}
+
+// The reporter's heartbeat, once a minute.
+function sampleProgress(run) {
+  return sampling(() => {
+    const frame = run.viewer?.units.frame ?? 0;
+    if (frame > 0 && !run.finished)
+      trackProgress(frame, run.sync?.error() != null, run.memory?.buffer.byteLength);
+  });
+}
+
+export async function startSkirmish(manifestUrl, page, options, game) {
+  const worker = new Worker(new URL("../replay/sim-worker.mjs", import.meta.url), {
+    type: "module",
+    name: "sim",
+  });
+  const run = {
+    barStart: startOfBarConfig(undefined, undefined, await barDefaults()),
+    log: [],
+    phases: [],
+    status: "starting",
+    viewer: null,
+    home: game.home,
+    scenario: game.setup?.scenario ?? null,
+    setup: game.setup,
+    net: game.net ?? null,
+    backToRoom: game.backToRoom ?? null,
+    arch: game.arch ?? null,
+    record: game.record ?? null,
+    loadScreen: mountLoadScreen(
+      document.body,
+      game.net ? netHeading(game.net) : headingOfSetup(game.setup),
+      { ways: failedWays(game) },
+    ),
+  };
+  // a room's game shows its people and chat while loading, and reports load progress to the room
+  const lobby = run.net || run.backToRoom ? framedLobby() : null;
+  if (lobby) mountLoadRoom(run.loadScreen.slot, lobby);
+  if (lobby && run.net?.byLink) {
+    roomHeading(run.loadScreen, lobby.room());
+    run.friendRoom = () => lobby.room();
+  }
+  if (lobby?.setLoading) run.loadScreen = reportingLoad(run.loadScreen, lobby.setLoading);
+  const picture = loadingPicture(game.thumbs, game);
+  if (picture) run.removeBackdrop = showMapBackdrop(page.canvas, picture);
+  if (run.net) watchNetSync(run);
+  if (options.memory) {
+    run.memoryWatch = watchRunMemory(run);
+    // for tests/browser/src/memory-run.ts
+    globalThis.pageMemory = (from) => run.memoryWatch.report(from);
+  }
+  trackStart(game, manifestUrl);
+  noteLeaving(run);
+  const stopSamples = sampleProgress(run);
+  const watched = watchWorker(worker, run);
+  run.engineDone = watched.done;
+  const loading = showLoading(page.status, run);
+  worker.postMessage(workerRequest(manifestUrl, options, game, run.barStart));
+  const stopped = watched.done.then((done) => engineStopped(run, done));
+  const end = await Promise.race([
+    play(run, page, watched, options).catch((e) => ({ error: `skirmish: ${e?.stack ?? e}` })),
+    stopped,
+    deadline(options.deadlineSeconds, run),
+    ...(run.friendRoom ? [hostEnded(run.friendRoom).then(() => hostGone(run))] : []),
+  ]);
+  clearInterval(loading);
+  clearInterval(run.catchUp);
+  stopSamples();
+  run.memoryWatch?.stop();
+  return resultOf(run, end);
+}

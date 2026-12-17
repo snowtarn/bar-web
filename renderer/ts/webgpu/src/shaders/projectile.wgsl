@@ -1,0 +1,87 @@
+// Projectiles: one instance per slot of the projectile table (decoded on the
+// CPU into shot-instances.ts's layout), drawn as a streak from where the
+// keyframe says the projectile was a moment ago to where it is now.
+#include "include/shot-common.wgsl"
+
+// shot-instances.ts PROJECTILE_FLOATS; kindWeapon: kind (0: not drawn) | weapon << 16
+struct Projectile {
+  position: vec3f,
+  frame: f32,
+  velocity: vec3f,
+  born: f32,
+  acceleration: vec3f,
+  kindWeapon: u32,
+}
+@group(0) @binding(2) var<storage, read> slots: array<Projectile>;
+@group(0) @binding(3) var<storage, read> viewGrid: array<u32>;
+#include "include/view-grid.wgsl"
+
+// The interface's motion rule: position + k velocity + acceleration k (k + 1) / 2.
+fn predicted(p: Projectile, k: f32) -> vec3f {
+  return p.position + k * p.velocity + (k * (k + 1.0) * 0.5) * p.acceleration;
+}
+
+// How long a streak is, in frames of its flight, by kind (rockets: flame()).
+fn trail(kind: u32) -> f32 {
+  switch kind {
+    case 3u, 4u: { return 2.5; }    // laser bolts, EMG
+    case 7u: { return 8.0; }        // torpedoes (BAR's torpedo trail)
+    case 12u: { return 0.5; }       // debris
+    default: { return 1.5; }
+  }
+}
+
+// Missiles and starburst rockets: BAR draws their exhaust as a flame of a
+// fixed size behind the nozzle, whatever the speed, not a streak along the
+// path (which at a nuke's speed outshone the missile): its length and width
+// are the weapon's look (weapon-looks.ts), with a dim glow around it.
+fn isRocket(kind: u32) -> bool {
+  return kind == 5u || kind == 6u;
+}
+
+const TORPEDO = 7u;
+const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
+
+// Six vertices per slot draw its streak or flame, six more a rocket's glow.
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
+  let p = slots[slot];
+  let kind = p.kindWeapon & 0xffffu;
+  let weapon = p.kindWeapon >> 16u;
+  let now = frame.shots.x;
+  let k = now - p.frame;
+  var out: Out;
+  out.pixelClass = CLASS_SHOT;
+  out.round = 0u;
+  out.position = HIDDEN;
+  if (kind == 0u || now < p.born) { return out; }
+  let head = predicted(p, k);
+  if (!inSight(head)) { return out; }
+  let corner = index % 6u;
+  if (isRocket(kind)) {
+    let flame = weaponFlame(weapon);
+    let motion = p.velocity + (k + 0.5) * p.acceleration;
+    let along = select(vec3f(0.0, 1.0, 0.0), normalize(motion), dot(motion, motion) > 1e-8);
+    if (index >= 6u) {
+      if (flame.z <= 0.0) { return out; }
+      discCorner(head - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
+      out.round = GLOW;
+      return out;
+    }
+    let width = visibleWidth(flame.y * 2.0, head, 2.0);
+    segmentCorner(head - along * flame.x, head, width, corner, &out);
+    out.round = FLAME;
+    out.colour = vec4f(1.0);
+    return out;
+  }
+  if (index >= 6u) { return out; }
+  let size = weaponSize(weapon);
+  var width = clamp(size.x, 1.5, 6.0) * 1.5;
+  var colour = weaponColour(weapon, kind);
+  if (kind == TORPEDO) { // BAR's torpedo trail: a thin pale blue wake behind it
+    width = 1.5;
+    colour = TORPEDO_WAKE;
+  }
+  segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
+  out.colour = vec4f(colour, 1.0);
+  return out;
+}

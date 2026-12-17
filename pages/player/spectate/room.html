@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-site-nav="skirmish">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play with friends | Beyond All Reason in the browser</title>
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="spectate.css">
+<link rel="stylesheet" href="room.css">
+<script type="module" src="../../ui/site-nav-early.mjs" blocking="render"></script>
+<script type="module" src="room-page.mjs" blocking="render"></script>
+<main>
+  <h1 class="sr">Play with friends</h1>
+  <div id="room-card" hidden></div>
+  <section id="room-ended" hidden>
+    <p id="problem" role="alert" hidden></p>
+    <p class="ways">
+      <a class="play-link" href="../skirmish/index.html">Back to Play</a>
+      <a class="play-link quiet" href="games.html">Open games</a>
+    </p>
+  </section>
+</main>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+</html>

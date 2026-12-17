@@ -1,0 +1,7 @@
+# Caddy: TLS from Let's Encrypt for the name (its DNS record points at this server, not proxied);
+# WebSockets pass through reverse_proxy as they are; X-Forwarded-For carries the client.
+bar-relay.snowtarn.dev {
+	reverse_proxy 127.0.0.1:8095
+	# On the relay's Unix socket (unix_socket in bar-relay.toml):
+	# reverse_proxy unix//run/bar-relay/bar-relay.sock
+}

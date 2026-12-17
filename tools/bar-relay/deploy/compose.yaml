@@ -1,0 +1,23 @@
+# bar-relay with Docker Compose: host networking, so that it listens on 127.0.0.1:8095 for the
+# reverse proxy and sees the proxy's address as 127.0.0.1 (trusted_proxies).
+# On a Unix socket instead (unix_socket = "/run/bar-relay/bar-relay.sock"): the host's
+# /run/bar-relay owned by root:bar-relay-proxy, mode 770 (a static group with the proxy's user in
+# it), the volume and user lines below with that group's id; the socket is mode 660.
+services:
+  bar-relay:
+    image: ghcr.io/snowtarn/bar-relay:0.1.0
+    network_mode: host
+    restart: unless-stopped
+    env_file: /etc/bar-relay/env
+    volumes:
+      - /etc/bar-relay/bar-relay.toml:/etc/bar-relay/bar-relay.toml:ro
+      # - /run/bar-relay:/run/bar-relay
+    # user: "65534:<gid of bar-relay-proxy>"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1536m
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }

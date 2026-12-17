@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Replay in the browser</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px/1.4 ui-monospace, monospace; margin: 16px; }
+  #status { white-space: pre; }
+  form { margin: 8px 0; }
+  input[name=replay] { width: min(60ch, 100%); }
+</style>
+<p>Plays a replay with the wasm engine in a worker (nothing is drawn: wasm64, or wasm32 where the
+browser has no 64-bit memory or with <code>?wasm=32</code>) and checks its
+sync checksums. Built and served by <code>scripts/browser-replay.sh</code>, which writes
+the manifest this page reads (<code>?manifest=manifest.json</code>). With
+<code>?replay=&lt;BAR replay link or id&gt;</code> it plays that replay, its content
+from <code>source=dev</code> (default), <code>folder</code> or <code>opfs:&lt;path&gt;</code>.
+While it loads, the status shows the step, its time, files, bytes and speed, and the console gets the same
+lines with their time; <code>&amp;log=1</code> also sends every engine log line to the console.</p>
+<form id="open" hidden>
+  <input name="replay" placeholder="https://bar-rts.com/replays/&lt;id&gt;">
+  <button type="submit">Open</button>
+</form>
+<button type="button" id="pick" hidden>Choose your BAR data folder</button> <input type="file" id="pick-files" webkitdirectory hidden>
+<small>(or drop the folder onto this page)</small>
+<div id="status">starting</div>
+<script type="module" src="../../../../pages/ui/old-browser.mjs"></script>
+<script type="module">
+  import { replayRequest } from "../../../../pages/player/replay/entry.mjs";
+  import { archParam, engineArch, hasMemory64 } from "../../../../pages/ui/engine-support.mjs";
+  import { startReplay } from "./page.mjs";
+
+  const params = new URLSearchParams(location.search);
+  const manifest = new URL(params.get("manifest") ?? "manifest.json", location.href).href;
+  const status = document.getElementById("status");
+  const elements = { form: document.getElementById("open"), pick: document.getElementById("pick"),
+    pickFiles: document.getElementById("pick-files"), status };
+
+  try {
+    const request = await replayRequest(params, elements);
+    // wasm=32|64, else the browser's build (wasm32 without 64-bit memory: Playwright's WebKit)
+    const arch = engineArch(archParam(params), hasMemory64(), true);
+    const result = request && (await startReplay(manifest, status, { ...request, arch }));
+    if (result) window.result = result;
+  } catch (error) {
+    status.textContent = `error: ${error.message}`;
+    window.result = { error: error.message };
+  }
+</script>

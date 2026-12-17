@@ -1,0 +1,19 @@
+{
+  "note": "armbanth_banthfootstep: its weapon definition record as the exporter writes it (1v1 cbb8 capture; weapon definitions are the game's, the same in every replay of it) and one of its Explosion events as a walking Titan raised it in the 8v8 (034e, frame 100001 capture). Engine data; BAR's content, not stored beyond these numbers.",
+  "weaponId": 31,
+  "record": "1f0000000300000001000000ff8000ff6f12833a00000040000080420000000061726d62616e74685f62616e7468666f6f747374657000000000000000000000",
+  "event": [
+    99570,
+    2031873,
+    1155858572,
+    1114106265,
+    1173517425,
+    0,
+    0,
+    0,
+    1115684864,
+    21752,
+    9,
+    0
+  ]
+}

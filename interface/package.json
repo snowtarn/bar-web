@@ -1,0 +1,22 @@
+{
+  "name": "bar-web-render-interface",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "The render interface's single definition, and the generator of the C++ header, the TypeScript offsets and the tables in docs/snapshot.md.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "generate": "node src/generate.ts",
+    "check-generated": "node src/generate.ts --check",
+    "lint": "biome check src package.json tsconfig.json && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

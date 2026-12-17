@@ -1,0 +1,25 @@
+{
+  "name": "bar-web-renderer-webgl2",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "The WebGL2 backend: the passes, their GLSL and the context, over the scene package; for devices without WebGPU.",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "node ../shader-gen/src/generate.ts && tsc -b tsconfig.build.json",
+    "lint": "biome check . && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "@webgpu/types": "0.1.74",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,741 @@
+{
+  "MAPS": [
+    {
+      "key": "hooked",
+      "label": "Hooked",
+      "mb": 20,
+      "name": "Hooked 1.1.1",
+      "fileName": "hooked_1.1.1"
+    },
+    {
+      "key": "faster-than-light",
+      "label": "Faster Than Light",
+      "mb": 22,
+      "name": "Faster Than Light 1.1",
+      "fileName": "faster_than_light_1.1"
+    },
+    {
+      "key": "altair-crossing",
+      "label": "Altair Crossing",
+      "mb": 23,
+      "name": "Altair_Crossing_V4.1",
+      "fileName": "altair_crossing_v4.1"
+    },
+    {
+      "key": "sertaleina",
+      "label": "Sertaleina",
+      "mb": 24,
+      "name": "Sertaleina_v9.2",
+      "fileName": "sertaleina_v9.2"
+    },
+    {
+      "key": "pinewood",
+      "label": "Pinewood Derby",
+      "mb": 25,
+      "name": "Pinewood_Derby_V1",
+      "fileName": "pinewood_derby_v1"
+    },
+    {
+      "key": "speedmetal",
+      "label": "SpeedMetal",
+      "mb": 25,
+      "name": "SpeedMetal BAR V2",
+      "fileName": "speedmetal_bar_v2"
+    },
+    {
+      "key": "coast-to-coast",
+      "label": "Coast To Coast",
+      "mb": 30,
+      "name": "Coast To Coast BAR v1.0",
+      "fileName": "coast_to_coast_bar_v1.0"
+    },
+    {
+      "key": "great-divide",
+      "label": "Great Divide",
+      "mb": 32,
+      "name": "Great Divide V1",
+      "fileName": "great_divide_v1"
+    },
+    {
+      "key": "avalanche",
+      "label": "Avalanche",
+      "mb": 36,
+      "name": "Avalanche 3.4",
+      "fileName": "avalanche_3.4"
+    },
+    {
+      "key": "lavender-bender",
+      "label": "Lavender Bender",
+      "mb": 36,
+      "name": "Lavender Bender v2",
+      "fileName": "lavender_bender_v2"
+    },
+    {
+      "key": "ravaged-remake",
+      "label": "Ravaged Remake",
+      "mb": 36,
+      "name": "Ravaged Remake v1.2",
+      "fileName": "ravaged_remake_v1.2"
+    },
+    {
+      "key": "red-comet-remake",
+      "label": "Red Comet Remake",
+      "mb": 37,
+      "name": "Red Comet Remake 1.8",
+      "fileName": "red_comet_remake_1.8"
+    },
+    {
+      "key": "sertagatta",
+      "label": "Sertagatta",
+      "mb": 38,
+      "name": "Sertagatta v6.0.1",
+      "fileName": "sertagatta_v6.0.1"
+    },
+    {
+      "key": "wanderlust",
+      "label": "Wanderlust",
+      "mb": 38,
+      "name": "Wanderlust 2.1",
+      "fileName": "wanderlust_2.1"
+    },
+    {
+      "key": "comet-catcher",
+      "label": "Comet Catcher Remake",
+      "mb": 42,
+      "name": "Comet Catcher Remake 1.8",
+      "fileName": "comet_catcher_remake_1.8"
+    },
+    {
+      "key": "fallendell",
+      "label": "Fallendell",
+      "mb": 46,
+      "name": "Fallendell_V4",
+      "fileName": "fallendell_v4"
+    },
+    {
+      "key": "ditched",
+      "label": "Ditched (8v8)",
+      "mb": 50,
+      "name": "Ditched_V1",
+      "fileName": "ditched_v1"
+    },
+    {
+      "key": "tma20x",
+      "label": "TMA20X",
+      "mb": 51,
+      "name": "TMA20X 1.8",
+      "fileName": "tma20x_1.8"
+    },
+    {
+      "key": "center-command",
+      "label": "Center Command",
+      "mb": 52,
+      "name": "Center Command BAR v1.0",
+      "fileName": "center_command_bar_v1.0"
+    },
+    {
+      "key": "quicksilver-remake",
+      "label": "Quicksilver Remake",
+      "mb": 53,
+      "name": "Quicksilver Remake 1.24",
+      "fileName": "quicksilver_remake_1.24"
+    },
+    {
+      "key": "isidis-crack",
+      "label": "Isidis Crack",
+      "mb": 54,
+      "name": "Isidis crack 1.1",
+      "fileName": "isidis_crack_1.1"
+    },
+    {
+      "key": "eye-of-horus",
+      "label": "Eye Of Horus",
+      "mb": 54,
+      "name": "Eye Of Horus 1.7.1",
+      "fileName": "eye_of_horus_1.7.1"
+    },
+    {
+      "key": "silent-sea",
+      "label": "Silent Sea",
+      "mb": 59,
+      "name": "Silent Sea v1.0.1",
+      "fileName": "silent_sea_v1.0.1"
+    },
+    {
+      "key": "tundra",
+      "label": "Tundra",
+      "mb": 59,
+      "name": "Tundra_V2",
+      "fileName": "tundra_v2"
+    },
+    {
+      "key": "crystallized-plains",
+      "label": "Crystallized Plains",
+      "mb": 59,
+      "name": "Crystallized Plains 1.1",
+      "fileName": "crystallized_plains_1.1"
+    },
+    {
+      "key": "argent-strata",
+      "label": "Argent Strata",
+      "mb": 59,
+      "name": "Argent Strata 1.1",
+      "fileName": "argent_strata_1.1"
+    },
+    {
+      "key": "aurelia",
+      "label": "Aurelia",
+      "mb": 60,
+      "name": "Aurelia v4.1",
+      "fileName": "aurelia_v4.1"
+    },
+    {
+      "key": "canis-river",
+      "label": "Canis River",
+      "mb": 60,
+      "name": "Canis River v1.4",
+      "fileName": "canis_river_v1.4"
+    },
+    {
+      "key": "shore-to-shore",
+      "label": "Shore to Shore",
+      "mb": 61,
+      "name": "Shore_to_Shore_V3",
+      "fileName": "shore_to_shore_v3"
+    },
+    {
+      "key": "ice-scream",
+      "label": "Ice Scream (8v8)",
+      "mb": 62,
+      "name": "Ice Scream v2.5.2",
+      "fileName": "ice_scream_v2.5.2"
+    },
+    {
+      "key": "shallow-straits",
+      "label": "Shallow Straits",
+      "mb": 67,
+      "name": "Shallow Straits v1.0.1",
+      "fileName": "shallow_straits_v1.0.1"
+    },
+    {
+      "key": "full-metal-plate",
+      "label": "Full Metal Plate (8v8)",
+      "mb": 67,
+      "name": "Full Metal Plate 1.7",
+      "fileName": "full_metal_plate_1.7"
+    },
+    {
+      "key": "barr",
+      "label": "BarR",
+      "mb": 68,
+      "name": "BarR 1.1",
+      "fileName": "barr_1.1"
+    },
+    {
+      "key": "gecko-isle-remake",
+      "label": "Gecko Isle Remake",
+      "mb": 71,
+      "name": "Gecko Isle Remake v1.2.1",
+      "fileName": "gecko_isle_remake_v1.2.1"
+    },
+    {
+      "key": "all-that-glitters",
+      "label": "All That Glitters (8v8)",
+      "mb": 73,
+      "name": "All That Glitters v2.2.3",
+      "fileName": "all_that_glitters_v2.2.3"
+    },
+    {
+      "key": "starwatcher",
+      "label": "Starwatcher (8v8)",
+      "mb": 73,
+      "name": "Starwatcher 1.0",
+      "fileName": "starwatcher_1.0"
+    },
+    {
+      "key": "hades-ponds",
+      "label": "Hades Ponds (8v8)",
+      "mb": 75,
+      "name": "Hades Ponds 1.1",
+      "fileName": "hades_ponds_1.1"
+    },
+    {
+      "key": "glacier-pass",
+      "label": "Glacier Pass",
+      "mb": 75,
+      "name": "Glacier Pass 1.2",
+      "fileName": "glacier_pass_1.2"
+    },
+    {
+      "key": "glacial-gap",
+      "label": "Glacial Gap (8v8)",
+      "mb": 77,
+      "name": "Glacial Gap v1.1",
+      "fileName": "glacial_gap_v1.1"
+    },
+    {
+      "key": "archsimkats-valley",
+      "label": "Archsimkats Valley",
+      "mb": 80,
+      "name": "Archsimkats_Valley_V1",
+      "fileName": "archsimkats_valley_v1"
+    },
+    {
+      "key": "feast-of-hades",
+      "label": "Feast of Hades",
+      "mb": 82,
+      "name": "Feast of Hades 1.0.1",
+      "fileName": "feast_of_hades_1.0.1"
+    },
+    {
+      "key": "angel-crossing",
+      "label": "Angel Crossing",
+      "mb": 83,
+      "name": "Angel Crossing 1.5.1",
+      "fileName": "angel_crossing_1.5.1"
+    },
+    {
+      "key": "koom-valley",
+      "label": "Koom Valley 3 (8v8)",
+      "mb": 92,
+      "name": "Koom Valley 3 3.1",
+      "fileName": "koom_valley_3_3.1"
+    },
+    {
+      "key": "into-battle-redux",
+      "label": "Into Battle Redux",
+      "mb": 93,
+      "name": "Into Battle Redux v3.0.1",
+      "fileName": "into_battle_redux_v3.0.1"
+    },
+    {
+      "key": "devils-postpiles",
+      "label": "Devil's Postpiles",
+      "mb": 99,
+      "name": "Devil's Postpiles 1.1.1",
+      "fileName": "devil_s_postpiles_1.1.1"
+    },
+    {
+      "key": "plains-and-passes",
+      "label": "Plains and Passes (8v8)",
+      "mb": 100,
+      "name": "Plains and Passes v1.0",
+      "fileName": "plains_and_passes_v1.0"
+    },
+    {
+      "key": "mare-oblivionis",
+      "label": "Mare Oblivionis (8v8)",
+      "mb": 119,
+      "name": "Mare Oblivionis 1.0.0",
+      "fileName": "mare_oblivionis_1.0.0"
+    },
+    {
+      "key": "death-valley",
+      "label": "Death Valley",
+      "mb": 120,
+      "name": "Death Valley v1.0.1",
+      "fileName": "death_valley_v1.0.1"
+    },
+    {
+      "key": "taldarim",
+      "label": "Taldarim",
+      "mb": 131,
+      "name": "Taldarim_V3",
+      "fileName": "taldarim_v3"
+    },
+    {
+      "key": "supreme-isthmus",
+      "label": "Supreme Isthmus (8v8)",
+      "mb": 138,
+      "name": "Supreme Isthmus v2.1",
+      "fileName": "supreme_isthmus_v2.1"
+    }
+  ],
+  "MAP_BOXES": {
+    "Pinewood_Derby_V1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Great Divide V1": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Avalanche 3.4": {
+      "2": {
+        "boxes": [[0, 0, 50, 50], [150, 150, 200, 200]],
+        "perBox": 1
+      }
+    },
+    "Faster Than Light 1.1": {
+      "2": {
+        "boxes": [[13, 23, 73, 73], [125, 129, 175, 189]],
+        "perBox": 2
+      }
+    },
+    "Lavender Bender v2": {
+      "2": {
+        "boxes": [[0, 180, 140, 200], [180, 0, 200, 140]],
+        "perBox": 4
+      }
+    },
+    "Sertaleina_v9.2": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 3
+      }
+    },
+    "Red Comet Remake 1.8": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Hooked 1.1.1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 1
+      }
+    },
+    "Coast To Coast BAR v1.0": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Sertagatta v6.0.1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 4
+      }
+    },
+    "Wanderlust 2.1": {
+      "2": {
+        "boxes": [[0, 0, 30, 200], [170, 0, 200, 200]],
+        "perBox": 3
+      }
+    },
+    "Fallendell_V4": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Isidis crack 1.1": {
+      "2": {
+        "boxes": [[0, 133, 66, 200], [133, 0, 200, 66]],
+        "perBox": 4
+      }
+    },
+    "Silent Sea v1.0.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 50], [0, 150, 200, 200]],
+        "perBox": 3
+      }
+    },
+    "Tundra_V2": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 4
+      }
+    },
+    "Crystallized Plains 1.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 2
+      },
+      "4": {
+        "boxes": [[165, 167, 200, 200], [0, 0, 38, 36], [31, 151, 72, 188], [132, 11, 172, 48]],
+        "perBox": 1
+      }
+    },
+    "Aurelia v4.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 52], [0, 148, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Shallow Straits v1.0.1": {
+      "2": {
+        "boxes": [[0, 110, 70, 200], [130, 0, 200, 90]],
+        "perBox": 3
+      }
+    },
+    "Gecko Isle Remake v1.2.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 6
+      }
+    },
+    "Quicksilver Remake 1.24": {
+      "2": {
+        "boxes": [[0, 0, 200, 63], [0, 150, 200, 200]],
+        "perBox": 1
+      }
+    },
+    "All That Glitters v2.2.3": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Hades Ponds 1.1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Ice Scream v2.5.2": {
+      "2": {
+        "boxes": [[0, 0, 60, 200], [140, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Koom Valley 3 3.1": {
+      "2": {
+        "boxes": [[0, 0, 60, 200], [140, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Starwatcher 1.0": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Comet Catcher Remake 1.8": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 4
+      },
+      "4": {
+        "boxes": [[150, 0, 200, 40], [0, 160, 50, 200], [0, 0, 50, 40], [150, 160, 200, 200]],
+        "perBox": 1
+      }
+    },
+    "Supreme Isthmus v2.1": {
+      "2": {
+        "boxes": [
+          {
+            "poly": [
+              [113, 200],
+              [112, 197, 0.5],
+              [105, 194, 0.5],
+              [96, 188, 0.5],
+              [91, 180, 0.5],
+              [89, 172, 0.5],
+              [91, 143, 1],
+              [78, 116, 1],
+              [62, 118, 0.5],
+              [51, 117, 0.5],
+              [40, 111, 0.5],
+              [36, 102, 0.5],
+              [37, 95, 0.5],
+              [34, 88, 0.5],
+              [19, 75, 0.5],
+              [10, 73, 0.5],
+              [5, 73, 0.225],
+              [0, 73],
+              [0, 134],
+              [0, 200],
+              [29, 200],
+              [59, 200]
+            ]
+          },
+          {
+            "poly": [
+              [87, 0],
+              [88, 3, 0.5],
+              [95, 6, 0.5],
+              [104, 12, 0.5],
+              [109, 20, 0.5],
+              [111, 28, 0.5],
+              [109, 57, 1],
+              [122, 84, 1],
+              [138, 82, 0.5],
+              [149, 83, 0.5],
+              [160, 89, 0.5],
+              [164, 98, 0.5],
+              [163, 105, 0.5],
+              [166, 112, 0.5],
+              [181, 125, 0.5],
+              [190, 127, 0.5],
+              [195, 127, 0.225],
+              [200, 127],
+              [200, 66],
+              [200, 0],
+              [171, 0],
+              [141, 0]
+            ]
+          }
+        ],
+        "perBox": 8
+      }
+    },
+    "Altair_Crossing_V4.1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 3
+      },
+      "4": {
+        "boxes": [[71, 0, 125, 29], [66, 171, 120, 200], [0, 74, 41, 117], [159, 77, 200, 120]],
+        "perBox": 1
+      }
+    },
+    "SpeedMetal BAR V2": {
+      "2": {
+        "boxes": [[0, 0, 34, 200], [166, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Ravaged Remake v1.2": {
+      "2": {
+        "boxes": [[20, 150, 45, 180], [150, 25, 180, 50]],
+        "perBox": 1
+      }
+    },
+    "Ditched_V1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "TMA20X 1.8": {
+      "2": {
+        "boxes": [[0, 0, 200, 70], [0, 130, 200, 200]],
+        "perBox": 3
+      }
+    },
+    "Center Command BAR v1.0": {
+      "2": {
+        "boxes": [[0, 0, 50, 200], [150, 0, 200, 200]],
+        "perBox": 4
+      }
+    },
+    "Eye Of Horus 1.7.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 3
+      }
+    },
+    "Argent Strata 1.1": {
+      "2": {
+        "boxes": [[24, 144, 52, 177], [148, 23, 176, 56]],
+        "perBox": 1
+      }
+    },
+    "Canis River v1.4": {
+      "2": {
+        "boxes": [[0, 140, 115, 200], [85, 0, 200, 60]],
+        "perBox": 4
+      }
+    },
+    "Shore_to_Shore_V3": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 4
+      }
+    },
+    "Full Metal Plate 1.7": {
+      "2": {
+        "boxes": [[0, 0, 50, 200], [150, 0, 200, 200]],
+        "perBox": 8
+      },
+      "4": {
+        "boxes": [[0, 0, 70, 70], [130, 130, 200, 200], [0, 130, 70, 200], [130, 0, 200, 70]],
+        "perBox": 4
+      }
+    },
+    "BarR 1.1": {
+      "2": {
+        "boxes": [[0, 0, 50, 200], [150, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Glacier Pass 1.2": {
+      "2": {
+        "boxes": [[0, 0, 60, 200], [140, 0, 200, 200]],
+        "perBox": 2
+      }
+    },
+    "Glacial Gap v1.1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Archsimkats_Valley_V1": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 6
+      }
+    },
+    "Feast of Hades 1.0.1": {
+      "2": {
+        "boxes": [[0, 0, 60, 80], [140, 120, 200, 200]],
+        "perBox": 6
+      }
+    },
+    "Angel Crossing 1.5.1": {
+      "2": {
+        "boxes": [[0, 0, 200, 40], [0, 160, 200, 200]],
+        "perBox": 5
+      }
+    },
+    "Into Battle Redux v3.0.1": {
+      "2": {
+        "boxes": [[0, 150, 50, 200], [150, 0, 200, 50]],
+        "perBox": 2
+      }
+    },
+    "Devil's Postpiles 1.1.1": {
+      "2": {
+        "boxes": [[0, 0, 32, 200], [168, 0, 200, 200]],
+        "perBox": 1
+      }
+    },
+    "Plains and Passes v1.0": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 8
+      }
+    },
+    "Mare Oblivionis 1.0.0": {
+      "2": {
+        "boxes": [
+          {
+            "poly": [[0, 0], [127, 0], [127, 14], [66, 14], [66, 43], [40, 43], [40, 95], [0, 95]]
+          },
+          {
+            "poly": [
+              [200, 200],
+              [83, 200],
+              [83, 173],
+              [157, 173],
+              [157, 122],
+              [160, 122],
+              [160, 76],
+              [200, 76]
+            ]
+          }
+        ],
+        "perBox": 8
+      }
+    },
+    "Death Valley v1.0.1": {
+      "2": {
+        "boxes": [[0, 135, 95, 200], [105, 0, 200, 65]],
+        "perBox": 3
+      }
+    },
+    "Taldarim_V3": {
+      "2": {
+        "boxes": [[0, 0, 40, 200], [160, 0, 200, 200]],
+        "perBox": 4
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "bar-web-usage",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "Analyses of the usage statistics' CSV exports (docs/telemetry.md): a session's story (src/timeline.ts) and the minutes watched by group (src/watched.ts).",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "lint": "biome check src package.json tsconfig.json && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

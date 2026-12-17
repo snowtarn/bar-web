@@ -1,0 +1,89 @@
+// The page's whole sound path (mount, the start by a gesture, the events of the
+// frames read, the bank, the engine) with a stand-in AudioContext: a Sound event
+// in view must start a source. A page can be silent while every count looks
+// fine; this is the test that fails then.
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import { mountSound } from "./mount-sound.mjs";
+import { eventCopy, fakeContext, item } from "./tests/testing.mjs";
+
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// What the page's globals are in a browser, as far as the mount uses them.
+beforeEach(() => {
+  globalThis.addEventListener = () => {};
+  globalThis.removeEventListener = () => {};
+  globalThis.requestAnimationFrame = () => 0;
+});
+afterEach(() => {
+  delete globalThis.addEventListener;
+  delete globalThis.removeEventListener;
+  delete globalThis.requestAnimationFrame;
+});
+
+function fakeViewer() {
+  return {
+    camera: { eye: [0, 300, 0], target: [0, 0, 0], distance: 300 },
+    viewProjection: IDENTITY,
+    playback: { paused: false, speedFactor: 1 },
+    soundItems: () => [null, item()],
+    onEvents: null,
+  };
+}
+
+// The sound mounted and started as a tap starts it; `context` records what is started.
+async function startedSound() {
+  const viewer = fakeViewer();
+  const context = fakeContext("suspended");
+  const sound = mountSound(viewer, {
+    read: async () => new Uint8Array(1),
+    preload: ["sounds/boom.wav"],
+    makeContext: () => context,
+  });
+  sound.setMuted(false);
+  await tick();
+  return { viewer, context, sound };
+}
+
+// A frame read with one Sound event at the camera's target, in epoch 1.
+const read = (viewer, frame) =>
+  viewer.onEvents(eventCopy([{ frame, epoch: 1, position: [0, 0, 0] }]), 1);
+
+test("a Sound event of a frame read starts a source once its sound is decoded", async () => {
+  const { viewer, context, sound } = await startedSound();
+  assert.equal(sound.silent, false);
+  read(viewer, 10); // the epoch's first read (a seek's state frame) is not heard
+  await tick();
+  read(viewer, 11);
+  assert.equal(context.started.length, 1, "no source started for a Sound event in view");
+  assert.equal(sound.problem, null);
+});
+
+test("while muted, a Sound event starts nothing and no audio is made", async () => {
+  const viewer = fakeViewer();
+  let made = 0;
+  const sound = mountSound(viewer, {
+    read: async () => new Uint8Array(1),
+    makeContext: () => {
+      made++;
+      return fakeContext("suspended");
+    },
+  });
+  sound.setMuted(true);
+  await tick();
+  read(viewer, 10);
+  read(viewer, 11);
+  assert.equal(made, 0);
+});
+
+test("with the sound effects switched off, no Sound event is played", async () => {
+  const { viewer, context, sound } = await startedSound();
+  sound.setOn("effectsOn", false);
+  await tick();
+  read(viewer, 10);
+  await tick();
+  read(viewer, 11);
+  assert.equal(context.started.length, 0);
+  assert.equal(sound.problem, null, "effects off is not a sound problem");
+});

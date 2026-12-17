@@ -1,0 +1,122 @@
+/* The connection mark (mark.mjs) and view (view.mjs). */
+
+/* what is buffered, on the bar's line, between the line and the played part */
+#bar .track .held span {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+/* the words at the top, in the middle (clear of the panels at the sides and the bar),
+   only when the connection is not healthy */
+#connection {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--safe-t) + 52px);
+  max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--gap));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  background: var(--ov-bg-strong);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+  z-index: 25;
+}
+#connection[hidden] {
+  display: none;
+}
+#connection .words {
+  min-height: 32px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+#connection .offer {
+  min-height: 28px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+#connection .offer[hidden],
+#connection .spinner[hidden] {
+  display: none;
+}
+#connection .spinner {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: connection-spin 0.9s linear infinite;
+}
+@keyframes connection-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (pointer: coarse) {
+  #connection .words,
+  #connection .offer {
+    min-height: var(--touch);
+  }
+}
+
+/* the connection view, under the words */
+#connection-view {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--safe-t) + 52px);
+  max-height: calc(100dvh - var(--bar-space) - var(--safe-t) - 52px - var(--gap));
+  overflow: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  width: min(380px, calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--gap)));
+  box-sizing: border-box;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  padding: 4px var(--gap) var(--gap);
+  z-index: 31;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#connection-view[hidden] {
+  display: none;
+}
+#connection-view .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#connection-view h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#connection-view .close {
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+}
+#connection-view dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 12px;
+  margin: 4px 0 0;
+}
+#connection-view dt {
+  color: var(--ui-dim);
+}
+#connection-view dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

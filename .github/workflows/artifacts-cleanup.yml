@@ -1,0 +1,36 @@
+# Deletes deploy logs (dev-deploy.yml's ship-logs) after three days. The artifact storage quota
+# is small and counted over the billing month; when it is hit every upload fails.
+name: artifacts cleanup
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: [main]
+    paths: [.github/workflows/artifacts-cleanup.yml]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Delete old artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # delete_older <name prefix> <age>
+          delete_older() {
+            local cutoff
+            cutoff=$(date -u -d "$2 ago" +%Y-%m-%dT%H:%M:%SZ)
+            gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
+              --jq ".artifacts[] | select(.name | startswith(\"$1\")) | select(.created_at < \"$cutoff\") | .id" |
+              while read -r id; do
+                gh api -X DELETE "repos/$REPO/actions/artifacts/$id"
+                echo "deleted $1 artifact $id"
+              done
+          }
+          delete_older ship-logs '3 days'

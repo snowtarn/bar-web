@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Viewer checks</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../../pages/player/viewer/hud.css">
+<link rel="stylesheet" href="../../../../pages/player/features/ranges.css">
+<link rel="stylesheet" href="../../../../pages/ui/ui.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/interface.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/load-screen.css">
+<link rel="stylesheet" href="../../../../pages/player/viewer/viewer.css">
+<!-- The engine page (pages/player/viewer/) with the checks and measurements of options.mjs;
+     served by scripts/browser-replay.sh --viewer. -->
+<canvas class="view"></canvas>
+<div id="status" class="panel">starting</div>
+<form id="open" class="panel" hidden>
+  <input name="replay" placeholder="https://bar-rts.com/replays/&lt;id&gt;">
+  <button type="submit">Watch</button>
+</form>
+<button type="button" id="pick" hidden>Choose your BAR data folder</button>
+<script type="module">
+  import { startViewerPage } from "../../../../pages/player/viewer/viewer-page.mjs";
+  import { viewerHarness } from "./harness.mjs";
+
+  startViewerPage(viewerHarness(new URLSearchParams(location.search)));
+</script>
+</html>

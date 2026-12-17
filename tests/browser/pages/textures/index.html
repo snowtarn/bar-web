@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Texture costs</title>
+<link rel="icon" href="data:,">
+<canvas width="16" height="16"></canvas>
+<script type="module">
+  // A recording's textures fetched, made ready and uploaded, kind by kind
+  // (textures.mjs); served by scripts/renderer-page.sh textures.
+  import { bench } from "./textures.mjs";
+
+  try {
+    window.result = await bench(document.querySelector("canvas"), new URLSearchParams(location.search));
+  } catch (error) {
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>
+</html>

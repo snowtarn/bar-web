@@ -1,0 +1,42 @@
+<!doctype html>
+<title>canvas</title>
+<style>
+  body { margin: 0; background: white; }
+  canvas { display: block; }
+</style>
+<canvas width="64" height="64"></canvas>
+<script type="module">
+  // Clears the canvas to red and waits for the frame to be presented.
+  async function drawRed() {
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    const context = document.querySelector("canvas").getContext("webgpu");
+    context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+    const encoder = device.createCommandEncoder();
+    encoder
+      .beginRenderPass({
+        colorAttachments: [
+          {
+            view: context.getCurrentTexture().createView(),
+            clearValue: { r: 1, g: 0, b: 0, a: 1 },
+            loadOp: "clear",
+            storeOp: "store",
+          },
+        ],
+      })
+      .end();
+    device.queue.submit([encoder.finish()]);
+    await device.queue.onSubmittedWorkDone();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return device;
+  }
+
+  const result = {};
+  try {
+    const device = await drawRed();
+    device.lost.then((info) => console.log(`device lost: ${info.message}`));
+  } catch (error) {
+    result.error = error.message;
+  }
+  window.result = result;
+</script>

@@ -1,0 +1,23 @@
+<!doctype html>
+<title>adapter smoke</title>
+<link rel="icon" href="data:,">
+<p>Reports the WebGPU adapter as window.result.</p>
+<script type="module">
+  async function report() {
+    if (!navigator.gpu) return { error: "navigator.gpu missing", secure: isSecureContext };
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return { error: "no adapter" };
+    const { vendor, architecture, device, description } = adapter.info;
+    return {
+      vendor,
+      architecture,
+      device,
+      description,
+      features: [...adapter.features].sort(),
+      maxBufferSize: adapter.limits.maxBufferSize,
+      maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+      sharedArrayBuffer: typeof SharedArrayBuffer === "function",
+    };
+  }
+  window.result = await report();
+</script>

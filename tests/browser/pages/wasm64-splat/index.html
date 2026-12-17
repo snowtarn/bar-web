@@ -1,0 +1,20 @@
+<!doctype html>
+<title>wasm64 splat check</title>
+<link rel="icon" href="data:,">
+<p>Runs engine/wasm/node/splat-check.mjs: v128.load32_splat on a 64-bit memory
+above 4 GiB. Reports window.result = { ok, value, userAgent }; ok is false on a browser
+with the V8 bug. Serve the repository root:
+<code>scripts/browser-test.sh --dir . --page tests/browser/pages/wasm64-splat/index.html</code></p>
+<script type="module">
+  import { checkSplat } from "../../../../engine/wasm/node/splat-check.mjs";
+
+  async function report() {
+    try {
+      const { ok, value } = await checkSplat();
+      return { ok, value, userAgent: navigator.userAgent };
+    } catch (e) {
+      return { error: `could not run the check: ${e}`, userAgent: navigator.userAgent };
+    }
+  }
+  window.result = await report();
+</script>

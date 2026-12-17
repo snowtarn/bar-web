@@ -1,0 +1,352 @@
+// The static site a host serves (docs/site.md): a build made once (site-build.ts), then
+// configured for each site without bundling again, so every environment serves the same build.
+// Usage: node site/build-site.ts [--build-only | --from-build DIR] --data URL... --out DIR [options in USAGE]
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, extname, join, relative, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import type { SiteConfig } from "../shared/site-config.mjs";
+import { ENGINE_SCRIPT, MANIFEST } from "./engine-package.ts";
+import { ENGINE_DIR, type SiteEngine, writeEngineManifest } from "./engine-site.ts";
+import { FILE_RULES, siteFileProblems } from "./file-rules.ts";
+import {
+  BUILD_MAPS,
+  BUILD_SITE,
+  type BuildEngine,
+  type BuildPage,
+  checkEngineBuilds,
+  type EngineBuilds,
+  makeBuild,
+  readBuild,
+  type SiteBuild,
+} from "./site-build.ts";
+import { isHashed } from "./site-hash.ts";
+import { matches } from "./site-headers.ts";
+import { configBlock, landingHints, staticImports, withHead } from "./site-hints.ts";
+import { checkedOrigin, NOINDEX, robotsTxt, sitemapXml, withCanonical } from "./site-indexing.ts";
+import { releaseOf, siteConfig, type UsageOptions } from "./site-json.ts";
+import { CODE, OPTIONAL_PAGES, type PageName, redirectsFile } from "./site-layout.ts";
+import {
+  basePolicy,
+  HARDENING,
+  PAGE_PATHS,
+  type PageKind,
+  pagePolicy,
+  policyText,
+} from "./site-policy.ts";
+
+const IMMUTABLE = "public, max-age=31536000, immutable";
+
+// Patterns kept for good, matching exactly the hashed files (keptLayoutProblems). A few patterns
+// stay under the host's limit of 100 rules. bar-main's releases find the hashed files by these.
+const KEPT_PATTERNS = [`/${CODE}/*`, `/${ENGINE_DIR}/*/${ENGINE_SCRIPT}`];
+
+const kept = (path: string) => KEPT_PATTERNS.some((pattern) => matches(pattern, `/${path}`));
+
+// Content types come from file-rules.ts so they do not depend on the host's guess.
+function keptRules(hashed: string[]): string[] {
+  return KEPT_PATTERNS.flatMap((pattern) => [
+    pattern,
+    "  ! Cache-Control",
+    `  Cache-Control: ${IMMUTABLE}`,
+    ...typeLine(extname(pattern)),
+    ...(pattern.endsWith("*") ? kindsUnder(pattern, hashed).flatMap(kindRule(pattern)) : []),
+  ]);
+}
+
+const kindsUnder = (pattern: string, hashed: string[]) => {
+  const under = hashed.filter((path) => matches(pattern, `/${path}`));
+  return [...new Set(under.map((path) => extname(path).toLowerCase()))].sort();
+};
+
+const typeLine = (kind: string): string[] => {
+  const type = FILE_RULES[kind]?.type;
+  return kind && type ? [`  Content-Type: ${type}`] : [];
+};
+
+const kindRule = (pattern: string) => (kind: string) => {
+  const line = typeLine(kind);
+  return line.length > 0 ? [`${pattern}${kind}`, ...line] : [];
+};
+
+// Exactly the hashed files must be kept for good: a kept file that is not hashed is never asked again.
+export function keptLayoutProblems(files: string[]): string[] {
+  return [
+    ...files.filter((p) => isHashed(p) && !kept(p)).map((p) => `hashed but not kept: ${p}`),
+    ...files.filter((p) => kept(p) && !isHashed(p)).map((p) => `kept but not hashed: ${p}`),
+  ];
+}
+
+// Cross-origin isolated, as the engine needs shared memory. The online page is too because it
+// frames the engine. Other pages are not, so they may embed what they like.
+export const ISOLATED = PAGE_PATHS.engine;
+
+const isolatedPaths = (site: SiteConfig) => [
+  ...ISOLATED,
+  ...(site.pages?.online === undefined ? [] : PAGE_PATHS.online),
+];
+
+function everyResponse(indexable: boolean): string[] {
+  const headers = {
+    ...HARDENING,
+    ...(indexable ? {} : { "X-Robots-Tag": NOINDEX }),
+    "Content-Security-Policy": policyText(basePolicy()),
+  };
+  return Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`);
+}
+
+function pageRules(site: SiteConfig): string[] {
+  return Object.entries(PAGE_PATHS).flatMap(([kind, paths]) => {
+    const policy = policyText(pagePolicy(kind as PageKind, site));
+    return paths.flatMap((path) => [
+      path,
+      "  ! Content-Security-Policy",
+      `  Content-Security-Policy: ${policy}`,
+    ]);
+  });
+}
+
+// The host's _headers file (docs/site.md, "Cache lifetimes").
+export function headersFile(hashed: string[], site: SiteConfig, indexable = false): string {
+  const isolated = isolatedPaths(site).flatMap((path) => [
+    path,
+    "  Cross-Origin-Opener-Policy: same-origin",
+    "  Cross-Origin-Embedder-Policy: require-corp",
+  ]);
+  return [
+    "/*",
+    "  Cache-Control: no-cache",
+    ...everyResponse(indexable),
+    ...keptRules(hashed),
+    ...pageRules(site),
+    ...isolated,
+    "",
+  ].join("\n");
+}
+
+export interface SiteOptions {
+  data: string[]; // data source folders, in the order they are asked
+  usage?: UsageOptions;
+  feedback?: string;
+  source?: string;
+  indexable?: string; // the site's public origin, when search engines may index it
+  online?: boolean;
+}
+
+// Package `id` is stored under the first data source that has its manifest.
+export async function storedAt(id: string, sources: string[], fetchFn = fetch): Promise<string> {
+  for (const source of sources) {
+    const build = new URL(`engine/${id}/`, source).href;
+    const answer = await fetchFn(new URL(MANIFEST, build)).catch(() => null);
+    await answer?.body?.cancel();
+    if (answer?.ok) return build;
+  }
+  throw new Error(`engine ${id} is under none of the data sources: ${sources.join(", ")}`);
+}
+
+async function configuredEngine(
+  out: string,
+  engine: BuildEngine,
+  sources: string[],
+  fetchFn = fetch,
+) {
+  const build = await storedAt(engine.stored.id, sources, fetchFn);
+  return writeEngineManifest(out, engine.manifest, engine.stored, build);
+}
+
+// site.json's engine field (versions newest first). Writes the engines' manifests into the site.
+async function siteEngines(
+  out: string,
+  build: SiteBuild,
+  sources: string[],
+  fetchFn = fetch,
+): Promise<SiteEngine | undefined> {
+  if (build.engines.length === 0) return undefined;
+  const configured = (engine: BuildEngine) => configuredEngine(out, engine, sources, fetchFn);
+  const versions = await Promise.all(
+    build.engines.map(async ({ version, build: engine, barb }) => ({
+      version,
+      ...(await configured(engine)),
+      ...(barb ? { barb: await configured(barb) } : {}),
+    })),
+  );
+  return { ...(build.defaultEngine ? { default: build.defaultEngine } : {}), versions };
+}
+
+export function siteFiles(root: string): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split("\\").join("/"));
+}
+
+const readTree = (root: string) =>
+  new Map(siteFiles(root).map((path) => [path, new Uint8Array(readFileSync(join(root, path)))]));
+
+// Each served page's html with `config` in its head. The landing page also gets load hints and,
+// on an indexable site, its canonical link.
+export function configuredPages(
+  files: Map<string, Uint8Array>,
+  pages: Record<PageName, BuildPage>,
+  config: string,
+  { online = false, origin }: { online?: boolean; origin?: string } = {},
+): Map<string, string> {
+  const names = (Object.keys(pages) as PageName[]).filter(
+    (name) => online || !OPTIONAL_PAGES.includes(name),
+  );
+  return new Map(
+    names.map((name) => {
+      const { path, code } = pages[name];
+      const html = new TextDecoder().decode(files.get(path));
+      const scripts = code.filter((p) => p.endsWith(".mjs"));
+      const hints =
+        name === "landing"
+          ? landingHints(
+              path,
+              scripts.flatMap((p) => staticImports(files, p)),
+              JSON.parse(config),
+            )
+          : [];
+      const configured = withHead(html, [...hints, configBlock(config)]);
+      const canonical = name === "landing" && origin !== undefined;
+      return [path, canonical ? withCanonical(configured, origin) : configured];
+    }),
+  );
+}
+
+// Configures the build in `dir` into the new folder `out`, without bundling again.
+export async function configureSite(
+  dir: string,
+  options: SiteOptions,
+  out: string,
+  fetchFn = fetch,
+): Promise<string[]> {
+  const build = readBuild(dir);
+  const [data, ...fallbackData] = options.data;
+  if (data === undefined) throw new Error("a site needs a data source");
+  const { usage, feedback, source, online = false } = options;
+  const origin = options.indexable === undefined ? undefined : checkedOrigin(options.indexable);
+  const fields = { data, fallbackData, usage, feedback, source, online, build: build.id };
+  siteConfig(fields); // refused before anything is written
+  if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
+  cpSync(join(dir, BUILD_SITE), out, { recursive: true });
+  if (!online) for (const name of OPTIONAL_PAGES) rmSync(join(out, build.pages[name].path));
+  const engine = await siteEngines(out, build, options.data, fetchFn);
+  const config = (release?: string) => siteConfig({ ...fields, engine, release });
+  const files = readTree(out);
+  const configured = config(releaseOf(files, config()));
+  for (const [path, html] of configuredPages(files, build.pages, configured, { online, origin }))
+    writeFileSync(join(out, path), html);
+  writeFileSync(join(out, "site.json"), configured);
+  mkdirSync(join(out, "debug"), { recursive: true });
+  writeFileSync(join(out, "debug/config.json"), '{"enabled":false}\n'); // asked on every load
+  const placed = keptLayoutProblems(siteFiles(out));
+  if (placed.length > 0) throw new Error(`kept for good wrongly: ${placed.join("; ")}`);
+  const hashed = siteFiles(out).filter(isHashed);
+  writeFileSync(join(out, "_headers"), headersFile(hashed, JSON.parse(configured), !!origin));
+  writeFileSync(join(out, "robots.txt"), robotsTxt(origin));
+  if (origin !== undefined) writeFileSync(join(out, "sitemap.xml"), sitemapXml(origin));
+  writeFileSync(join(out, "_redirects"), redirectsFile(online));
+  checkFileRules(out);
+  return siteFiles(out);
+}
+
+export interface BuildOptions extends SiteOptions {
+  builds?: EngineBuilds;
+  maps?: string;
+}
+
+export async function buildSite(
+  repo: string,
+  out: string,
+  options: BuildOptions,
+): Promise<string[]> {
+  const { builds = {}, maps = `${out}.maps`, ...site } = options;
+  const { usage, feedback, source, indexable } = site;
+  siteConfig({ data: site.data[0] ?? "", usage, feedback, source }); // refused before anything is written
+  if (indexable !== undefined) checkedOrigin(indexable);
+  checkEngineBuilds(builds);
+  if (existsSync(out) || existsSync(maps)) throw new Error("--out and --maps must be new folders");
+  const temporary = mkdtempSync(join(dirname(resolve(out)), ".site-build-"));
+  try {
+    const dir = join(temporary, "build");
+    await makeBuild(repo, dir, builds);
+    const written = await configureSite(dir, site, out);
+    renameSync(join(dir, BUILD_MAPS), maps);
+    return written;
+  } finally {
+    rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
+export function checkFileRules(root: string) {
+  const problems = siteFileProblems(siteFiles(root));
+  if (problems.length > 0)
+    throw new Error(`the site's files break their rules (file-rules.ts):\n${problems.join("\n")}`);
+}
+
+const USAGE =
+  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
+
+function parsed() {
+  return parseArgs({
+    options: {
+      "build-only": { type: "boolean" },
+      "from-build": { type: "string" },
+      data: { type: "string", multiple: true },
+      out: { type: "string" },
+      maps: { type: "string" },
+      engine: { type: "string", multiple: true },
+      "engine-barb": { type: "string", multiple: true },
+      feedback: { type: "string" },
+      source: { type: "string" },
+      events: { type: "string" },
+      views: { type: "string" },
+      "web-analytics": { type: "string" },
+      indexable: { type: "string" },
+      online: { type: "boolean" },
+    },
+  }).values;
+}
+
+async function main() {
+  const values = parsed();
+  if (!values.out) throw new Error(USAGE);
+  const repo = resolve(import.meta.dirname, "../..");
+  const out = resolve(values.out);
+  const builds = { builds: values.engine, barbs: values["engine-barb"] };
+  if (values["build-only"]) {
+    const build = await makeBuild(repo, out, builds);
+    console.log(build.id);
+    return;
+  }
+  const data = values.data ?? [];
+  if (data.length === 0) throw new Error(USAGE);
+  const usage = {
+    events: values.events,
+    views: values.views,
+    webAnalytics: values["web-analytics"],
+  };
+  const { feedback, source, indexable, online } = values;
+  const options = { data, usage, feedback, source, indexable, online };
+  if (values["from-build"]) {
+    const written = await configureSite(resolve(values["from-build"]), options, out);
+    console.log(`site in ${values.out}: ${written.length} files; data at ${data.join(", ")}`);
+    return;
+  }
+  const maps = resolve(values.maps ?? `${values.out}.maps`);
+  const written = await buildSite(repo, out, { ...options, builds, maps });
+  console.log(
+    `site in ${values.out}: ${written.length} files; source maps in ${maps}; data at ${data.join(", ")}`,
+  );
+}
+
+if (import.meta.main) await main();

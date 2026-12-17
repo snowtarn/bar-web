@@ -1,0 +1,14 @@
+{
+  "name": "BAR replay",
+  "short_name": "BAR replay",
+  "description": "Watch a recorded Beyond All Reason replay.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b0c0e",
+  "theme_color": "#0b0c0e",
+  "icons": [
+    { "src": "../../ui/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

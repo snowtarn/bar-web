@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Loading screen demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../../pages/ui/ui.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/interface.css">
+<link rel="stylesheet" href="../../../../pages/player/spectate/room.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/load-screen.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ui-ground); color: var(--ui-text); font: 13px/1.4 var(--ui-font); }
+</style>
+<script type="module">
+  // The loading screen (load-screen.mjs) on a scripted load; ?at=STEP&page=viewer|skirmish&error=1&room=1.
+  import { loadDemo } from "./load-demo.mjs";
+
+  window.result = loadDemo(document.body, new URLSearchParams(location.search));
+</script>
+</html>

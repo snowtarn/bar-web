@@ -1,0 +1,14 @@
+[package]
+name = "engine-surface"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+description = "The engine declarations bar-web's engine module uses, from libclang"
+license-file = "../../LICENSE"
+
+[dependencies]
+# libclang is loaded when the tool runs (LIBCLANG_PATH), so building needs none.
+clang = { version = "2.1.0", features = ["runtime", "clang_10_0"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+shlex = "2.0.1"

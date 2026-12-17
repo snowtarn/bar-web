@@ -1,0 +1,137 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+  overflow: hidden;
+}
+body {
+  font: 13px / 1.4 var(--ui-font);
+  overscroll-behavior: none;
+}
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+/* the renderer's canvas only: the map backdrop and the cursor layer place themselves */
+canvas.view {
+  position: relative;
+}
+.panel {
+  position: fixed;
+  padding: 6px 10px;
+  border-radius: var(--ui-radius);
+  background: #000b;
+}
+#status {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bar-space) + 8px);
+  max-width: calc(100vw - 32px);
+  font: 12px / 1.4 var(--ui-mono);
+  white-space: pre;
+  pointer-events: none;
+  z-index: 40;
+}
+#status:empty {
+  display: none;
+}
+/* on a phone with the chat view open (interface.css): just beside it sideways (clear of the players
+   overview on the right), above its sheet upright */
+:root[data-layout="phone"][data-chat-open] #status {
+  left: calc(var(--safe-l) + var(--gap) + min(360px, 46vw) + 8px);
+  transform: none;
+  max-width: calc(100vw - var(--safe-l) - var(--gap) - min(360px, 46vw) - 16px);
+}
+@media (orientation: portrait) {
+  :root[data-layout="phone"][data-chat-open] #status {
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 32px);
+    bottom: calc(var(--bar-space) + 2 * var(--gap) + min(45dvh, 360px) + 8px);
+  }
+}
+#leave-battle {
+  position: fixed;
+  z-index: 45;
+  right: calc(var(--safe-r) + 8px);
+  top: calc(var(--safe-t) + 8px);
+  font: inherit;
+  color: inherit;
+  min-height: 32px;
+  padding: 0 12px;
+  background: #000b;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#leave-battle:hover {
+  border-color: var(--ui-text);
+}
+/* where the interface's players overview shows (a phone watching live), it goes below Leave */
+:root:has(#leave-battle) #players {
+  top: calc(var(--safe-t) + 48px);
+  max-height: calc(100dvh - var(--bar-space) - 48px - var(--gap));
+}
+/* saves the engine's log when it has stopped (spectate/engine-watch.mjs), below the leave button */
+#engine-log {
+  position: fixed;
+  z-index: 45;
+  right: calc(var(--safe-r) + 8px);
+  top: calc(var(--safe-t) + 48px);
+  font: inherit;
+  color: inherit;
+  min-height: 32px;
+  padding: 0 12px;
+  background: #000b;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#engine-log:hover {
+  border-color: var(--ui-text);
+}
+#open {
+  top: 40%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#open input {
+  width: min(60ch, 80vw);
+}
+#pick {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#open input,
+#open button,
+#pick {
+  font: inherit;
+  color: inherit;
+  min-height: 32px;
+  padding: 0 10px;
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+#open button,
+#pick {
+  cursor: pointer;
+}
+#pick:hover {
+  border-color: var(--ui-text);
+}
+#open button {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+#open button:hover {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}

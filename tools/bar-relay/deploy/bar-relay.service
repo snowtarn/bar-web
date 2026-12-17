@@ -1,0 +1,52 @@
+# systemd unit for bar-relay: /usr/local/bin/bar-relay, settings in /etc/bar-relay/bar-relay.toml,
+# R2 settings and credentials in /etc/bar-relay/env (root only, mode 600).
+#
+# On a Unix socket (unix_socket = "/run/bar-relay/bar-relay.sock"): a static group for the socket
+# with the proxy's user in it (groupadd --system bar-relay-proxy; usermod -aG bar-relay-proxy
+# www-data, or caddy), and the three lines under [Service] below. The relay runs as a dynamic user
+# in that group; /run/bar-relay is its, mode 750, and the socket mode 660, so only the proxy's
+# user (and root) can open it.
+[Unit]
+Description=bar-relay (BAR's lobby, game servers and content for the pages)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/bar-relay --config /etc/bar-relay/bar-relay.toml
+EnvironmentFile=/etc/bar-relay/env
+DynamicUser=yes
+# Group=bar-relay-proxy
+# RuntimeDirectory=bar-relay
+# RuntimeDirectoryMode=0750
+Restart=always
+RestartSec=2
+LimitNOFILE=65536
+MemoryMax=1536M
+# Async workers, the blocking pool (DNS, md5s, minimaps) and headroom.
+TasksMax=1024
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

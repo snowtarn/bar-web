@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fakeDirectory } from "../../../tests/fixtures/player/fake-opfs.mjs";
+import {
+  createPackIndex,
+  createPackWriter,
+  membersOf,
+  packable,
+  packLayout,
+} from "./pack-store.mjs";
+
+const member = (md5, text) => ({
+  path: `pool/${md5.slice(0, 2)}/${md5.slice(2)}.gz`,
+  md5,
+  bytes: new TextEncoder().encode(text),
+});
+const packCount = (dir) =>
+  [...(dir.dirs.get("packs")?.files.keys() ?? [])].filter((n) => n.endsWith(".pack")).length;
+const textOf = async (file) => new TextDecoder().decode(await file.arrayBuffer());
+
+test("only pool files with a hash go into packs", () => {
+  assert.equal(packable({ path: "pool/ab/cd.gz", md5: "abcd" }), true);
+  assert.equal(packable({ path: "maps/x.sd7", md5: "abcd" }), false);
+  assert.equal(packable({ path: "pool/ab/cd.gz" }), false);
+});
+
+test("a pack lays its files end to end", () => {
+  const { index, size } = packLayout([member("aa11", "one"), member("bb22", "three")]);
+  assert.equal(size, 8);
+  assert.deepEqual(
+    index.members.map(([, md5, offset, length]) => [md5, offset, length]),
+    [
+      ["aa11", 0, 3],
+      ["bb22", 3, 5],
+    ],
+  );
+});
+
+test("an index's malformed rows are left out", () => {
+  const rows = [["pool/a", "aa", 0, 3], ["pool/b", "bb", "0", 3], "junk"];
+  assert.deepEqual(membersOf({ members: rows }), [
+    { path: "pool/a", md5: "aa", offset: 0, length: 3 },
+  ]);
+  assert.deepEqual(membersOf(null), []);
+});
+
+test("a written pack gives each file back as its own bytes", async () => {
+  const dir = fakeDirectory();
+  const index = createPackIndex(dir);
+  const writer = createPackWriter(dir, index);
+  writer.add(member("aa11", "one"), member("aa11", "one").bytes);
+  writer.add(member("bb22", "three"), member("bb22", "three").bytes);
+  await writer.flush();
+  assert.equal(await textOf(await index.file(index.find("bb22"), "b")), "three");
+  assert.equal(await textOf(await index.file(index.find("aa11"), "a")), "one");
+});
+
+test("a pack is written once the files collected reach the limit", async () => {
+  const dir = fakeDirectory();
+  const writer = createPackWriter(dir, createPackIndex(dir), { limit: 5 });
+  writer.add(member("aa11", "one"), member("aa11", "one").bytes);
+  assert.equal(packCount(dir), 0);
+  writer.add(member("bb22", "three"), member("bb22", "three").bytes);
+  await writer.flush();
+  assert.equal(packCount(dir), 1);
+});
+
+test("a file waiting for its pack is given from memory, and kept once", async () => {
+  const dir = fakeDirectory();
+  const index = createPackIndex(dir);
+  const writer = createPackWriter(dir, index);
+  const one = member("aa11", "one");
+  writer.add(one, one.bytes);
+  writer.add(one, one.bytes);
+  assert.equal(writer.pending("aa11"), one.bytes);
+  await writer.flush();
+  assert.equal(writer.pending("aa11"), null);
+  assert.equal(index.paths().size, 1);
+});
+
+test("a pack that cannot be written is noted and its files are dropped", async () => {
+  const dir = fakeDirectory();
+  dir.getDirectoryHandle = async () => {
+    throw new DOMException("full", "QuotaExceededError");
+  };
+  const notes = [];
+  const writer = createPackWriter(dir, createPackIndex(dir), { onNote: (n) => notes.push(n) });
+  writer.add(member("aa11", "one"), member("aa11", "one").bytes);
+  await writer.flush();
+  assert.deepEqual(notes, ["1 files not kept: full"]);
+  assert.equal(writer.pending("aa11"), null);
+});
+
+test("another context's index finds the packs on refresh", async () => {
+  const dir = fakeDirectory();
+  const writer = createPackWriter(dir, createPackIndex(dir));
+  writer.add(member("aa11", "one"), member("aa11", "one").bytes);
+  await writer.flush();
+  const other = createPackIndex(dir);
+  assert.equal(other.find("aa11"), null);
+  await other.refresh();
+  assert.equal(await textOf(await other.file(other.find("aa11"), "a")), "one");
+});

@@ -1,0 +1,1837 @@
+/* The player's interface (interface.mjs): the playback bar with graphs and markers, its gear
+   menu, the collapsible views, the unit view, chat captions and the chat view, the information
+   view and the short help, and where the HUD's panels (viewer/hud.css) sit in each layout.
+   Loaded right after ui.css, whose tokens it uses. */
+
+/* ---- the playback bar ---- */
+
+#bar {
+  left: var(--safe-l);
+  right: var(--safe-r);
+  bottom: 0;
+  padding-bottom: var(--safe-b);
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0.35) 70%, transparent);
+  transition:
+    transform 0.25s,
+    opacity 0.25s;
+  z-index: 20;
+}
+:root[data-bar="hidden"] #bar {
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
+#bar .graph {
+  position: relative;
+  height: var(--graph-h); /* its side margins follow the line (playback-bar.mjs) */
+}
+#bar .graph canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+:root[data-spoilers="off"] #bar .graph canvas {
+  opacity: 0.8;
+}
+/* markers: a shape per kind in its team's colour, each a button */
+#bar .marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#bar .marker {
+  position: absolute;
+  bottom: 0;
+  width: 20px;
+  height: 22px;
+  margin-left: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+#bar .marker::after,
+.marker-shape {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--marker, #fff);
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+}
+.marker-shape {
+  position: relative;
+  display: inline-block;
+  left: 0;
+  bottom: 0;
+  margin: 0 6px 0 0;
+  vertical-align: -1px;
+  --marker: #ddd;
+}
+#bar .marker:hover::after {
+  transform: scale(1.35);
+}
+#bar .marker[data-kind="commander-died"]::after,
+.marker-shape[data-kind="commander-died"] {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+#bar .marker[data-kind="tier2"]::after,
+.marker-shape[data-kind="tier2"] {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+#bar .marker[data-kind="tier3"]::after,
+.marker-shape[data-kind="tier3"] {
+  clip-path: polygon(
+    50% 0,
+    62% 35%,
+    100% 38%,
+    70% 60%,
+    80% 100%,
+    50% 77%,
+    20% 100%,
+    30% 60%,
+    0 38%,
+    38% 35%
+  );
+}
+#bar .marker[data-kind="nuke"]::after,
+.marker-shape[data-kind="nuke"] {
+  border-radius: 50%;
+  background: radial-gradient(circle, #111 0 25%, var(--marker, #fff) 28%);
+}
+#bar .marker[data-kind="team-died"]::after,
+.marker-shape[data-kind="team-died"] {
+  border-radius: var(--ui-radius);
+}
+#bar .marker[data-kind="ally-eliminated"]::after,
+.marker-shape[data-kind="ally-eliminated"] {
+  clip-path: polygon(
+    20% 0,
+    50% 30%,
+    80% 0,
+    100% 20%,
+    70% 50%,
+    100% 80%,
+    80% 100%,
+    50% 70%,
+    20% 100%,
+    0 80%,
+    30% 50%,
+    0 20%
+  );
+}
+#bar .marker:not([data-count=""])::before {
+  content: attr(data-count);
+  position: absolute;
+  left: 50%;
+  bottom: 13px;
+  transform: translateX(-50%);
+  font: 700 8px / 1 var(--ui-font);
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+}
+#bar .hover-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+}
+#bar .hover-line[hidden] {
+  display: none;
+}
+/* the graph's label at its left end: the metric (tap: another) and its value now */
+#bar .graph-label {
+  position: absolute;
+  left: calc(var(--gap) + var(--safe-l));
+  top: 0;
+  height: var(--graph-h);
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding-bottom: 2px;
+  box-sizing: border-box;
+}
+#bar .graph-label .metric {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 1px 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+  line-height: 1.15;
+}
+#bar .graph-label .metric:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#bar .graph-label .name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+#bar .graph-label .name::after {
+  content: " ▾";
+}
+#bar .graph-label .value {
+  display: flex;
+  gap: 6px;
+  font: 11px var(--ui-mono);
+  white-space: nowrap;
+}
+:root[data-layout="phone"] #bar .graph-label .value {
+  font-size: 10px;
+}
+#bar-legend {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 4 * var(--gap)));
+  padding: 4px 10px 8px;
+  z-index: 30;
+  font-size: 11px;
+}
+#bar-legend h3 {
+  margin: 6px 0 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#bar-legend p {
+  margin: 0;
+}
+#bar-legend .kinds {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  columns: 2;
+}
+/* the keyboard shortcuts: the keys, then what they do; none on a phone (no keyboard) */
+#bar-legend dl.keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0;
+}
+#bar-legend dl.keys dd {
+  margin: 0;
+}
+#bar-legend dl.keys .next {
+  margin-top: 6px;
+}
+#bar-legend kbd {
+  font: 10px var(--ui-mono);
+  padding: 0 4px;
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+}
+#bar-legend kbd + kbd {
+  margin-left: 2px;
+}
+:root[data-layout="phone"] #bar-legend .keys {
+  display: none;
+}
+#bar-legend .teams {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+#bar-legend .swatch-line::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+  background: var(--c);
+}
+#bar .marker-tip {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  max-width: 260px;
+  padding: 3px 8px;
+  border-radius: var(--ui-radius);
+  background: var(--ov-bg-strong);
+  border: var(--ui-rule) solid var(--ov-line);
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+/* the time under the pointer while hovering or dragging along the bar */
+#bar .scrub {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: var(--ui-radius);
+  background: var(--ov-bg-strong);
+  border: var(--ui-rule) solid var(--ov-line);
+  font: 600 12px / 1.2 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#bar .scrub[hidden],
+#bar .marker-tip[hidden],
+#bar .marker-list[hidden] {
+  display: none;
+}
+#bar .marker-list {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  max-height: 40vh;
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  z-index: 2;
+}
+#bar .marker-list button {
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 4px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+#bar .marker-list button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#bar .row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  height: var(--bar-h);
+  padding: 0 var(--gap);
+}
+#bar .row > button,
+#bar .sound-group > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch);
+  height: var(--touch);
+  font-size: 18px;
+  flex: none;
+}
+/* upright, the line spans the bar over the buttons; the time takes the room between play and
+   sound and the buttons at the right; speed and sharing are left to the gear menu; the graph's
+   label sits over the graph's left end */
+@media (orientation: portrait) {
+  :root[data-layout="phone"] #bar .row {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 4px;
+  }
+  :root[data-layout="phone"] #bar .track {
+    order: -1;
+    flex: 1 0 100%;
+  }
+  :root[data-layout="phone"] #bar .time {
+    flex: 1 0 auto;
+  }
+  :root[data-layout="phone"] #bar .row > button.speed,
+  :root[data-layout="phone"] #bar .row > button.share {
+    display: none;
+  }
+  :root[data-layout="phone"] #bar .graph-label {
+    width: auto !important;
+  }
+}
+/* the way back to the landing page: a link that looks like the bar's buttons, left of the gear */
+#bar .row > a.home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--touch);
+  height: var(--touch);
+  flex: none;
+  color: inherit;
+  background: var(--ov-field);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+  text-decoration: none;
+  touch-action: manipulation;
+}
+#bar .row > a.home:hover {
+  border-color: var(--ov-text);
+}
+/* the sound is on and cannot be heard: the button says why (its title) */
+#bar .sound-group > button.sound[data-problem] {
+  color: #f0a020;
+  outline: 2px solid #f0a020;
+  outline-offset: -2px;
+}
+#bar .row > button.speed {
+  font: 600 13px var(--ui-font);
+}
+/* a battle watched live: a read-only progress and live indicator (playback-bar.mjs live) */
+#bar.live .row > button.play,
+#bar.live .row > button.speed {
+  display: none;
+}
+#bar.live .track,
+#bar.live .graph {
+  cursor: default;
+}
+#bar.live .dot {
+  display: none;
+}
+#bar.live .time {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-layout="phone"] #bar.live .time {
+  flex: 1 1 auto;
+}
+#bar .time {
+  font: 12px var(--ui-mono);
+  min-width: 6ch;
+  white-space: nowrap;
+}
+#bar .track {
+  position: relative;
+  flex: 1;
+  height: var(--touch);
+  cursor: pointer;
+}
+#bar .track .line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.25);
+}
+/* chat said so far: small ticks above the line */
+#bar .track .chat-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#bar .track .chat-ticks i {
+  position: absolute;
+  top: calc(50% - 9px);
+  width: 2px;
+  height: 5px;
+  margin-left: -1px;
+  background: #9fd0ff;
+}
+#bar .track .chat-ticks i.many {
+  height: 7px;
+  top: calc(50% - 11px);
+  width: 3px;
+}
+#bar .track .fill {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: #e33;
+}
+#bar .track .dot {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: #e33;
+  box-shadow: 0 0 0 2px #0006;
+}
+#bar .track.dragging .dot {
+  transform: scale(1.3);
+}
+#bar-peek {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.2);
+  z-index: 19;
+  pointer-events: none;
+}
+#bar-peek .fill {
+  height: 100%;
+  background: #e33;
+}
+:root:not([data-bar="hidden"]) #bar-peek {
+  display: none;
+}
+#bar-edge {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(20px + var(--safe-b));
+  z-index: 18;
+  touch-action: none;
+}
+:root:not([data-bar="hidden"]) #bar-edge {
+  display: none;
+}
+
+/* the gear's menu */
+#bar-menu {
+  right: calc(var(--safe-r) + var(--gap));
+  bottom: calc(var(--bar-space) + var(--gap));
+  max-height: calc(100dvh - var(--bar-space) - 3 * var(--gap));
+  overflow: auto;
+  /* scrolls by finger in its own box (.ui stops touches for the camera); the page stays */
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  padding: var(--gap);
+  /* a column, not as wide as its widest row: the choices wrap inside it */
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--gap)));
+  z-index: 30;
+}
+#bar-menu h3 {
+  margin: 6px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#bar-menu .choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#bar-menu select {
+  font: inherit;
+  color: inherit;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  width: 100%;
+}
+#bar-menu button,
+#bar-menu select {
+  min-height: 36px;
+  min-width: 44px;
+  padding: 0 8px;
+  background: var(--ui-field);
+  border-color: var(--ui-line-strong);
+}
+#bar-menu button:hover:not(:disabled),
+#bar-menu select:hover {
+  background: var(--ui-hover);
+  border-color: var(--ui-text);
+}
+#bar-menu button.on,
+#bar-menu button.on:hover {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+@media (pointer: coarse) {
+  #bar-menu button,
+  #bar-menu select {
+    min-height: var(--touch);
+  }
+}
+
+/* ---- the HUD's panels in each layout (hud.css places them for the laptop; the
+   minimap is placed and shown by interface.mjs, since the renderer draws it) ---- */
+
+:root:not([data-unit-open]) #info {
+  display: none;
+}
+/* the unit view hangs from a fixed top (under the minimap, or under its
+   handle when the minimap is collapsed), so its handle over its top left corner
+   stays in one place whether the view is open, closed, short or tall */
+:root {
+  --info-top: max(var(--minimap-bottom, 0px), calc(var(--safe-t) + 2 * var(--gap) + 32px));
+}
+:root #info {
+  left: calc(var(--safe-l) + var(--gap));
+  top: var(--info-top);
+  width: 340px;
+  max-height: calc(100dvh - var(--info-top) - var(--bar-space) - var(--gap));
+  overflow: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  padding: 6px 8px 8px;
+  box-sizing: border-box;
+  z-index: 10;
+}
+
+:root[data-layout="phone"] #info {
+  width: min(300px, 42vw);
+  /* never over the minimap (interface.mjs sets where it ends); scrolls inside */
+  max-height: calc(100dvh - var(--info-top) - var(--bar-space) - var(--gap));
+}
+:root[data-layout="phone"] #info .picture {
+  width: 52px;
+  height: 52px;
+}
+:root[data-layout="phone"] #info .facts {
+  grid-template-columns: auto 1fr auto 1fr;
+}
+
+/* ---- the unit view: picture, name, owner, health, facts; a group by kind ---- */
+
+#info .title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  /* room for the view's handle over its top left corner */
+  margin-left: 26px;
+  min-height: 22px;
+  font: 600 14px / 1.3 var(--ui-font);
+}
+#info .owner {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--team) 70%, white);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the owner's team after their name, and a group's teams: quieter than the names */
+#info .owner .team,
+#info .title > .owner.team {
+  font-weight: 400;
+  color: var(--ui-dim);
+}
+#info .unit {
+  display: flex;
+  gap: 8px;
+}
+#info .unit .text {
+  flex: 1;
+  min-width: 0;
+}
+#info .title .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#info .picture {
+  width: 80px;
+  height: 80px;
+  flex: none;
+  border-radius: var(--ui-radius);
+  background: rgba(255, 255, 255, 0.05);
+}
+#info .description {
+  color: #b8c0cc;
+  font-size: 11px;
+}
+#info .health-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+  font: 11px var(--ui-num);
+}
+#info .health {
+  flex: 1;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}
+#info .health .fill {
+  height: 100%;
+}
+#info .line {
+  font-size: 11px;
+}
+#info .doing {
+  color: #9fd0ff;
+}
+#info .queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+#info .queue .item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: var(--ui-radius);
+  padding: 1px 4px 1px 1px;
+  font-size: 11px;
+}
+#info .queue .thumb {
+  width: 22px;
+  height: 22px;
+}
+#info .facts {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 1px 8px;
+  margin: 6px 0 0;
+  padding-top: 4px;
+  border-top: var(--ui-rule) solid var(--ov-line);
+  font-size: 11px;
+}
+#info .facts dt {
+  color: var(--ov-dim);
+}
+#info .facts dd {
+  margin: 0;
+  font-family: var(--ui-num);
+}
+#info .group {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+#info .team-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 2px 4px 1px;
+  border-bottom: var(--ui-rule) solid var(--ov-line);
+  color: var(--ov-dim);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#info .group-row {
+  display: grid;
+  grid-template-columns: 28px 3ch minmax(0, 1fr) 64px;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 1px 4px;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 11px;
+}
+#info .group-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+#info .group-row .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#info .thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ui-radius);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* ---- handles: each view's collapse control, in its own corner ---- */
+
+.handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: none;
+  color: var(--ov-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.handle:hover {
+  color: var(--ov-text);
+}
+/* the minimap's and the unit view's handles lie over their view's top left corner */
+#minimap-handle,
+#unit-handle {
+  position: fixed;
+  z-index: 16;
+  background: var(--ov-bg);
+  border: var(--ui-rule) solid var(--ov-line);
+}
+#minimap-handle {
+  left: calc(var(--safe-l) + var(--gap));
+  top: calc(var(--safe-t) + var(--gap));
+}
+#unit-handle {
+  left: calc(var(--safe-l) + var(--gap));
+  top: var(--info-top);
+}
+:root:not([data-has-selection]) #unit-handle {
+  display: none;
+}
+:root[data-layout="phone"][data-chat-open] #unit-handle,
+:root[data-chat-open] #minimap-handle {
+  display: none;
+}
+
+/* ---- the player overview: top right, flush; small enough to stay open ---- */
+
+#players {
+  top: calc(var(--safe-t) + var(--gap));
+  right: calc(var(--safe-r) + var(--gap));
+  /* open: the layout's width; collapsed: only the handle (below), in every layout */
+  --open-w: 300px;
+  width: var(--open-w);
+  max-height: calc(100dvh - var(--bar-space) - 2 * var(--gap));
+  display: flex;
+  flex-direction: column;
+  z-index: 10;
+  --row-h: 20px;
+  --cols: 18px minmax(0, 1fr) 44px 38px 42px;
+}
+#players .head {
+  padding-right: 0;
+}
+#players .head .fog {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  border-radius: var(--ui-radius);
+}
+#players .body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 0 4px 4px;
+}
+:root:not([data-players-open]) #players .body,
+:root:not([data-players-open]) #players .head > :not(.handle) {
+  display: none;
+}
+/* hidden where BAR's players list is shown (player-wiring.mjs leavePlayersToBar) */
+#players[hidden] {
+  display: none;
+}
+:root:not([data-players-open]) #players {
+  width: auto;
+}
+/* collapsed, the handle stays where it was (the open head's top and right padding) */
+:root:not([data-players-open]) #players .head {
+  padding: 2px 0;
+}
+/* collapsed, the handle is marked while a team's fog is on or a camera is followed */
+:root:not([data-players-open]) #players .handle.on {
+  color: var(--ui-accent-hi);
+}
+#players .ally-head,
+#players .player {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: var(--cols);
+  column-gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+#players .ally-head {
+  min-height: 18px;
+  margin-top: 3px;
+  color: var(--ov-dim);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-top: var(--ui-rule) solid var(--ov-line);
+}
+#players .ally-head .label {
+  grid-column: 1 / 3;
+}
+#players .ally-head.on {
+  color: var(--ui-accent-hi);
+  background: rgba(255, 90, 79, 0.14);
+}
+#players .player:hover,
+#players .ally-head:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+#players .player.expanded {
+  background: rgba(255, 255, 255, 0.1);
+}
+#players .player.dead .name {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+#players .num {
+  min-width: 18px;
+  border-radius: var(--ui-radius);
+  text-align: center;
+  font: 700 10px / 14px var(--ui-font);
+}
+#players .player.followed .num {
+  display: grid;
+  place-items: center;
+  height: 14px;
+}
+#players .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  /* the team's colour, lightened so that dark colours read on the dark panel */
+  color: color-mix(in srgb, var(--team) 70%, white);
+}
+/* BAR's player list: energy over metal, two thin bars */
+#players .bars {
+  display: grid;
+  gap: 2px;
+}
+#players .bars i {
+  display: block;
+  height: 3px;
+  border-radius: var(--ui-radius);
+  background: rgba(255, 255, 255, 0.13);
+  overflow: hidden;
+}
+#players .bars b {
+  display: block;
+  height: 100%;
+}
+#players .bars .energy b {
+  background: var(--energy);
+}
+#players .bars .metal b {
+  background: var(--metal);
+}
+#players .flow {
+  text-align: right;
+  font: 10px var(--ui-num);
+}
+#players .flow.metal {
+  color: var(--metal);
+}
+#players .flow.energy {
+  color: var(--energy);
+}
+#players .more {
+  margin: 0 0 4px 24px;
+  padding: 3px 6px 4px;
+  border-left: var(--ui-rule) solid var(--ov-line);
+  font: 11px / 1.45 var(--ui-num);
+}
+#players .more .line {
+  display: grid;
+  grid-template-columns: 1.5ch 1fr auto auto;
+  column-gap: 6px;
+}
+#players .more .metal .k {
+  color: var(--metal);
+}
+#players .more .energy .k {
+  color: var(--energy);
+}
+#players .more .in {
+  color: #7cff7c;
+}
+#players .more .out {
+  color: #ff8c8c;
+}
+#players .more .units {
+  display: block;
+  color: #b8c0cc;
+  font-family: var(--ui-font);
+}
+#players .more .actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  font-family: var(--ui-font);
+}
+#players .more .actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+#players .more .actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+#players .spectators {
+  margin-top: 4px;
+  padding: 2px 4px;
+  color: var(--ov-dim);
+  font-size: 10px;
+  line-height: 1.3;
+}
+/* a phone: narrower, bars without numbers, rows a finger can tap */
+:root[data-layout="phone"] #players {
+  --open-w: 196px;
+  --row-h: 26px;
+  --cols: 18px minmax(0, 1fr) 36px;
+}
+:root[data-layout="phone"] #players .flow,
+:root[data-layout="phone"] #players .spectators {
+  display: none;
+}
+:root[data-layout="phone"] #players .more {
+  margin-left: 4px;
+  font-size: 10px;
+}
+:root[data-layout="phone"] #players .more .actions button {
+  height: 32px;
+  padding: 0 6px;
+}
+:root[data-layout="large"] #players {
+  --open-w: 360px;
+  --row-h: 24px;
+}
+
+/* ---- chat captions ---- */
+
+/* top centre, between the minimap and the player view; a caption
+   can be tapped (it opens the chat view at its line) */
+#captions {
+  left: 50%;
+  top: calc(var(--safe-t) + 40px);
+  transform: translateX(-50%);
+  max-width: min(640px, 44vw);
+  text-align: center;
+  pointer-events: none;
+  z-index: 12;
+}
+#captions .line {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-radius: var(--ui-radius);
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+  text-shadow: 0 1px 1px #000;
+  pointer-events: auto;
+  cursor: pointer;
+}
+/* fades on wall time (captions.mjs): in, out over its last game second, then closes */
+#captions .caption {
+  max-height: 4em;
+  overflow: hidden;
+  transition:
+    opacity 300ms linear,
+    max-height 200ms ease-out;
+}
+#captions .caption.entering,
+#captions .caption.fading {
+  opacity: 0;
+}
+#captions .caption.fading {
+  transition-property: opacity;
+}
+#captions .caption.gone {
+  opacity: 0;
+  max-height: 0;
+  transition-duration: 200ms;
+}
+#captions .line:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+:root[data-layout="phone"] #captions {
+  top: calc(var(--safe-t) + var(--gap));
+}
+:root[data-layout="phone"] #captions .line {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+/* the open chat view lists them: no captions beside it */
+:root[data-chat-open] #captions {
+  display: none;
+}
+
+/* ---- views: the dark panels the interface draws itself ---- */
+
+.view {
+  color: var(--ov-text);
+  background: var(--ov-bg);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+}
+.view[hidden] {
+  display: none;
+}
+.view .head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 8px;
+  min-height: 24px;
+  color: var(--ov-dim);
+  font-size: 11px;
+}
+.view .head .title {
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: auto;
+}
+.view .handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ov-dim);
+}
+.view .handle:hover {
+  color: var(--ov-text);
+}
+.view select,
+.view input {
+  font: inherit;
+  color: inherit;
+  background: var(--ov-field);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+  height: 22px;
+  min-width: 0;
+}
+
+/* ---- the chat view: the left column, under the minimap and the unit view ---- */
+
+#chat {
+  left: calc(var(--safe-l) + var(--gap));
+  top: calc(var(--info-top) + var(--info-space, 0px));
+  bottom: calc(var(--bar-space) + var(--gap));
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  z-index: 14;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#chat[hidden] {
+  display: none;
+}
+#chat .head select {
+  max-width: 88px;
+}
+#chat .head input {
+  width: 84px;
+}
+#chat .lines {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 0 6px;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#chat .lines:focus-visible {
+  outline: 2px solid var(--ui-accent-hi);
+  outline-offset: -2px;
+}
+#chat li {
+  padding: 2px 8px 2px 6px;
+  border-left: 2px solid transparent;
+  cursor: pointer;
+  line-height: 1.35;
+}
+#chat li:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+#chat li time {
+  color: var(--ov-dim);
+  font: 10px var(--ui-num);
+  margin-right: 6px;
+}
+#chat li .who {
+  font-weight: 600;
+  margin-right: 4px;
+}
+#chat li .to {
+  color: var(--ui-dim);
+  font-size: 10px;
+  margin-right: 4px;
+}
+#chat li.now {
+  background: rgba(255, 255, 255, 0.1);
+  border-left-color: #e33;
+}
+#chat li.future {
+  opacity: 0.45;
+}
+#chat li.chosen {
+  border-left-color: var(--ui-accent-hi);
+  background: rgba(255, 90, 79, 0.12);
+}
+#chat li.flash {
+  background: rgba(255, 90, 79, 0.25);
+}
+#chat .empty {
+  padding: 8px;
+  color: var(--ui-dim);
+}
+#chat .empty[hidden] {
+  display: none;
+}
+#chat .jump-now {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  font-size: 11px;
+  background: var(--ui-surface);
+}
+#chat .jump-now[hidden] {
+  display: none;
+}
+/* a live battle's typing line, under the lines */
+#chat .say {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border-top: var(--ui-rule) solid var(--ov-line);
+}
+#chat .say input {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+}
+:root[data-layout="phone"] #chat .say input,
+:root[data-layout="phone"] #chat .say button {
+  height: var(--touch);
+  font-size: 16px; /* a phone's browser zooms into a smaller field */
+}
+#chat .say button {
+  padding: 0 12px;
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border: var(--ui-rule) solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#bar .row > button.chat {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* on a phone the chat view takes the left column, the unit view's place while it is open */
+:root[data-layout="phone"] #chat {
+  top: calc(var(--safe-t) + var(--gap));
+  bottom: calc(var(--bar-space) + var(--gap));
+  width: min(360px, 46vw);
+}
+:root[data-layout="phone"][data-chat-open] #info {
+  display: none;
+}
+/* upright, the unit view is wider and the chat view a sheet over the bar, below the panels */
+@media (orientation: portrait) {
+  :root[data-layout="phone"] #info {
+    width: min(300px, calc(100vw - 2 * var(--gap)));
+  }
+  :root[data-layout="phone"] #chat {
+    top: auto;
+    left: calc(var(--safe-l) + var(--gap));
+    right: calc(var(--safe-r) + var(--gap));
+    width: auto;
+    height: min(45dvh, 360px);
+  }
+}
+:root[data-layout="phone"] #chat .head input {
+  display: none;
+}
+@media (pointer: coarse) {
+  #chat li {
+    padding: 5px 8px;
+  }
+  #chat .head select {
+    height: 30px;
+  }
+}
+
+/* ---- the selection box drawn by a touch ---- */
+
+#touch-box {
+  position: fixed;
+  border: 1px solid #7cff7c;
+  background: rgba(124, 255, 124, 0.08);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* the HUD hides its info panel with the hidden attribute, which hud.css's display would win over */
+:root #info[hidden] {
+  display: none;
+}
+
+/* ---- the engine viewer's restart notice ---- */
+
+#restart {
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  width: min(420px, calc(100vw - 2 * var(--gap)));
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  padding: var(--gap) calc(2 * var(--gap));
+  font-size: 13px;
+  z-index: 60;
+}
+#restart[hidden] {
+  display: none;
+}
+#restart .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gap);
+}
+#restart button {
+  min-height: var(--touch);
+  padding: 0 12px;
+}
+#restart .restart,
+#restart .restart:hover {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+
+#shift-menu-hint {
+  left: 50%;
+  top: 30%;
+  transform: translateX(-50%);
+  width: min(460px, calc(100vw - 2 * var(--gap)));
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  padding: var(--gap) calc(2 * var(--gap));
+  font-size: 13px;
+  z-index: 60;
+}
+#shift-menu-hint[hidden] {
+  display: none;
+}
+#shift-menu-hint code {
+  user-select: all;
+  word-break: break-all;
+}
+.shift-hint-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.shift-hint-ok {
+  min-height: var(--touch);
+  padding: 0 12px;
+}
+
+/* on touch screens the dense views' controls are at least 26 px (phone/reach.ts COMPACT_TOUCH) (last in the file: it overrides the rules above) */
+@media (pointer: coarse) {
+  :root {
+    --handle: 32px;
+  }
+  .handle,
+  .view .handle {
+    width: 32px;
+    height: 32px;
+  }
+  #players {
+    --row-h: 26px;
+  }
+  #players .head .fog {
+    height: 28px;
+  }
+  #bar .marker {
+    width: 26px;
+    height: 28px;
+    margin-left: -13px;
+  }
+  #bar .graph-label .metric {
+    min-height: 28px;
+  }
+  #players .more .actions button {
+    height: 32px;
+  }
+  .view select,
+  .view input {
+    height: 30px;
+  }
+}
+/* the sound button beside play, and the menu's volume sliders */
+#bar .row > .sound-group {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+/* with a mouse: the volume as a vertical slider above the sound button while the pointer is over
+   either (the transparent foot bridges the gap) or the slider has the focus; YouTube's way. It
+   leaves a moment after the pointer does (the delay on visibility), so a slip off the edge does not
+   close it, and it sits above the graph strip over the bar, which would otherwise take the
+   pointer in the gap. A click on the button itself is what mutes; touch has no slider. */
+#bar .volume-pop {
+  position: absolute;
+  z-index: 3;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  visibility: hidden;
+  opacity: 0;
+  padding-bottom: 6px;
+  transition:
+    opacity 120ms,
+    visibility 0s linear 350ms;
+}
+@media (hover: none), (pointer: coarse) {
+  #bar .volume-pop {
+    display: none;
+  }
+}
+#bar .sound-group:hover > .volume-pop,
+#bar .sound-group:focus-within > .volume-pop {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+#bar .volume-pop .volume-level {
+  display: block;
+  box-sizing: content-box;
+  width: 20px;
+  height: 104px;
+  margin: 0;
+  padding: 10px 6px;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: none;
+  background: var(--ov-bg-strong);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#bar .volume-pop .volume-level::-webkit-slider-runnable-track {
+  width: 2px;
+  margin: 0 auto;
+  background: var(--ui-line-strong);
+}
+#bar .volume-pop .volume-level::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 12px;
+  margin-left: -6px;
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: 0;
+}
+#bar .volume-pop .volume-level::-moz-range-track {
+  width: 2px;
+  background: var(--ui-line-strong);
+}
+#bar .volume-pop .volume-level::-moz-range-progress {
+  width: 2px;
+  background: var(--ui-accent);
+}
+#bar .volume-pop .volume-level::-moz-range-thumb {
+  width: 14px;
+  height: 12px;
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: 0;
+}
+#bar-menu .sliders {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+}
+#bar-menu .slider {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  min-height: 36px;
+}
+#bar-menu .volume-name {
+  min-width: 4.5em;
+  font-size: 13px;
+}
+/* a slider of the menu (menu-level: the volumes, the icon size); one whose switch is off (the
+   effects' volume with the sound effects off) is dimmed */
+#bar-menu .slider:has(.volume-level:disabled) {
+  opacity: 0.4;
+}
+#bar-menu .menu-level {
+  flex: 1;
+  width: 0;
+  min-width: 120px;
+  height: 36px;
+  margin: 0;
+}
+#bar-menu .menu-level {
+  appearance: none;
+  background: transparent;
+}
+#bar-menu .menu-level::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--ui-line-strong);
+}
+#bar-menu .menu-level::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: 0;
+}
+#bar-menu .menu-level::-moz-range-track {
+  height: 2px;
+  background: var(--ui-line-strong);
+}
+#bar-menu .menu-level::-moz-range-progress {
+  height: 2px;
+  background: var(--ui-accent);
+}
+#bar-menu .menu-level::-moz-range-thumb {
+  width: 12px;
+  height: 14px;
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: 0;
+}
+#bar-menu .volume-value {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--ui-dim);
+  font: 12px var(--ui-num);
+}
+@media (pointer: coarse) {
+  #bar-menu .slider,
+  #bar-menu .menu-level {
+    min-height: var(--touch);
+    height: var(--touch);
+  }
+}
+
+/* ---- the unit view's pictures: the selected units' framed, the one
+   pointed at or focused highlighted ---- */
+
+#info .unit .picture {
+  outline: 2px solid var(--ui-accent-hi);
+}
+#info .group-row .thumb {
+  outline: var(--ui-rule) solid var(--ui-accent-hi);
+  transition: filter 0.12s;
+}
+#info .group-row:hover .thumb,
+#info .group-row:focus-visible .thumb {
+  outline-width: 2px;
+  filter: brightness(1.3);
+}
+#info .group-row:focus-visible {
+  outline: none;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+/* ---- the on-screen information: bottom right, above the bar, no taps ---- */
+
+#frame-overlay {
+  right: calc(var(--safe-r) + var(--gap));
+  bottom: calc(var(--bar-space) + var(--gap));
+  padding: 4px 6px;
+  border-radius: var(--ui-radius);
+  background: rgba(0, 0, 0, 0.62);
+  font: 10.5px / 1.35 var(--ui-mono);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 12;
+}
+#frame-overlay[hidden] {
+  display: none;
+}
+#frame-overlay canvas {
+  display: block;
+  margin: 2px 0;
+}
+#frame-overlay .renderer {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ui-dim);
+}
+
+/* ---- the device and replay information view ---- */
+
+#about {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--safe-t) + var(--gap));
+  width: min(560px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
+  max-height: calc(100dvh - var(--safe-t) - var(--bar-space) - 2 * var(--gap));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  z-index: 32;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: pan-y;
+}
+#about[hidden] {
+  display: none;
+}
+#about .head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-bottom: var(--ui-rule) solid var(--ui-line);
+}
+#about h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#about .copy {
+  min-height: 32px;
+  padding: 0 14px;
+}
+#about .close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+@media (pointer: coarse) {
+  #about .copy,
+  #about .close {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+}
+#about .body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 10px 10px;
+}
+#about h4 {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-accent-hi);
+}
+#about dl {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr); /* the same in every section */
+  gap: 2px 12px;
+  margin: 0;
+}
+#about dt {
+  color: var(--ui-dim);
+}
+#about dd {
+  margin: 0;
+  font-family: var(--ui-num);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the gear menu's advanced section, collapsed by default ---- */
+
+#bar-menu .disclosure {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 8px;
+  padding: 0 2px;
+  border: 0;
+  border-top: var(--ui-rule) solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: none;
+  color: var(--ui-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+#bar-menu .disclosure:hover {
+  color: var(--ui-text);
+  background: none;
+  border-color: var(--ui-line);
+}
+#bar-menu .disclosure::after {
+  content: "▸";
+}
+#bar-menu .disclosure[aria-expanded="true"]::after {
+  content: "▾";
+}
+#bar-menu .advanced {
+  padding-left: 8px;
+  border-left: var(--ui-rule) solid var(--ui-line);
+}
+#bar-menu .advanced[hidden] {
+  display: none;
+}
+#bar-menu .note {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--ui-dim);
+}
+#bar-menu .note a {
+  color: inherit;
+  text-decoration: underline;
+}
+#bar-menu button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* chosen but unavailable: still readable */
+#bar-menu button.on:disabled {
+  opacity: 0.65;
+}
+:root[data-layout="phone"] #about dl {
+  grid-template-columns: 124px minmax(0, 1fr);
+}
+
+/* The players' cursors (player/cursors/layer.mjs): right after the renderer's canvas
+   and without a z-index, so the panels after it in the page stay above. */
+canvas.cursor-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  pointer-events: none;
+}
+canvas.cursor-layer[hidden] {
+  display: none;
+}
+
+/* a phone held upright: the player overview starts collapsed to a handle of touch size; opened, it
+   takes the width right of the minimap (132 px, layout.mjs) and at most half the height, its list
+   scrolling */
+@media (orientation: portrait) {
+  :root[data-layout="phone"] #players .handle {
+    width: var(--touch);
+    height: var(--touch);
+  }
+  :root[data-layout="phone"][data-players-open] #players {
+    --open-w: calc(100vw - var(--safe-l) - var(--safe-r) - 132px - 3 * var(--gap));
+    max-height: 50dvh;
+  }
+}
+
+/* ---- the short help (help-view.mjs): a card in the middle, once on a first visit ---- */
+
+#help {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b, 0px) - 2 * var(--gap));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  z-index: 33;
+}
+#help[hidden] {
+  display: none;
+}
+#help h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+#help ul {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+#help li {
+  display: contents;
+}
+#help li b {
+  font-weight: 600;
+}
+#help li span {
+  color: var(--ui-dim);
+}
+#help .got-it {
+  display: block;
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0 16px;
+  font: inherit;
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+:root[data-layout="phone"] #help {
+  padding: 10px 12px;
+  font-size: 12px;
+}
+:root[data-layout="phone"] #help ul {
+  gap: 3px 10px;
+  margin-bottom: 8px;
+}
+:root[data-layout="phone"] #help .got-it {
+  min-height: var(--touch);
+}
+
+/* The end of a replay (player/watch/replay-end.mjs): no scrim, the last picture stays in view. */
+.replay-end h2 {
+  font-size: 20px;
+}

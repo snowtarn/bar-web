@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Renderer conformance</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #0d0f14; }
+  canvas { display: block; width: 640px; height: 360px; }
+</style>
+<canvas></canvas>
+<script type="module">
+  // Draws a dumped frame along a fixed camera path and compares it with golden
+  // images (conformance.mjs). Served by scripts/renderer-page.sh conformance (the repo's pages
+  // and the local game content).
+  import { runChurn } from "./churn.mjs";
+  import { runConformance } from "./conformance.mjs";
+
+  try {
+    const params = new URLSearchParams(location.search);
+    window.result = params.has("churn")
+      ? await runChurn(Number(params.get("churn")), params)
+      : await runConformance(document.querySelector("canvas"), params);
+  } catch (error) {
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>

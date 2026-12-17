@@ -1,0 +1,99 @@
+// Shots, effects and nano streams (webgpu's include/shot-common.wgsl): camera-facing
+// quads that glow (added to what is behind). Projectiles and effects are the frame
+// builder's decoded instances (shot-instances.ts) as vertex attributes; the weapons'
+// looks (tables.ts weaponData, four texels each) a data texture.
+uniform sampler2D weapons;
+uniform int weaponCount; // WGSL's arrayLength(&weapons) / 4
+out vec4 vColour;
+out vec2 vLocal; // across (-1..1) and along (0..1) the quad
+flat out uint vClass;
+flat out uint vRound;
+
+const uint ROUND = 1u;
+const uint SHAPED = 2u;
+const uint FLAME = 3u;
+const uint GLOW = 4u;
+const uint SMOKE = 5u;
+const uint BUBBLE = 6u;
+
+float visibleWidth(float width, vec3 p, float minPixels) {
+  return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
+}
+
+// Corner c (0..5) of a quad from a to b, width w, facing the camera.
+void segmentCorner(vec3 a, vec3 b, float w, int c) {
+  float along = c == 1 || c == 2 || c == 4 ? 1.0 : 0.0;
+  float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+  vec3 mid = (a + b) * 0.5;
+  vec3 dir = b - a;
+  if (dot(dir, dir) < 1e-6) dir = vec3(0.0, 1.0, 0.0);
+  vec3 toEye = frame.eye.xyz - mid;
+  vec3 across = cross(dir, toEye);
+  if (dot(across, across) < 1e-6) across = vec3(1.0, 0.0, 0.0);
+  vec3 ends = normalize(dir) * w * 0.5 * (along * 2.0 - 1.0);
+  vec3 world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
+  gl_Position = clipOf(world);
+  vLocal = vec2(side, along);
+}
+
+// Corner c (0..5) of a square of side size around p, facing the camera.
+void discCorner(vec3 p, float size, int c) {
+  float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+  float sy = c == 1 || c == 2 || c == 4 ? 1.0 : -1.0;
+  vec3 toEye = normalize(frame.eye.xyz - p);
+  vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
+  if (dot(right, right) < 1e-6) right = vec3(1.0, 0.0, 0.0);
+  right = normalize(right);
+  vec3 up = cross(toEye, right);
+  vec3 world = p + (right * sx + up * sy) * size * 0.5;
+  gl_Position = clipOf(world);
+  vLocal = vec2(sx, (sy + 1.0) * 0.5);
+}
+
+vec4 weaponTexel(uint weapon, int k) {
+  return tableTexel(weapons, int(weapon) * 4 + k);
+}
+
+// The weapon's flame (length, half width, glow size, trail) and smoke
+// (lifetime, growth, tone, opacity): weapon-looks.ts.
+vec4 weaponFlame(uint weapon) {
+  return int(weapon) < weaponCount ? weaponTexel(weapon, 2) : vec4(0.0);
+}
+
+vec4 weaponSmoke(uint weapon) {
+  return int(weapon) < weaponCount ? weaponTexel(weapon, 3) : vec4(0.0);
+}
+
+bool weaponHarmless(uint weapon) {
+  return int(weapon) < weaponCount && weaponTexel(weapon, 1).w > 0.5;
+}
+
+vec3 kindColour(uint kind) {
+  switch (kind) {
+    case 1u: case 2u: return vec3(1.0, 0.85, 0.5);
+    case 3u: case 4u: return vec3(1.0, 0.3, 0.2);
+    case 5u: case 6u: case 7u: return vec3(0.9, 0.9, 1.0);
+    case 8u: case 9u: return vec3(1.0, 0.55, 0.1);
+    case 10u: case 11u: return vec3(0.5, 0.8, 1.0);
+    default: return vec3(0.7, 0.6, 0.5);
+  }
+}
+
+vec3 weaponColour(uint weapon, uint kind) {
+  if (int(weapon) < weaponCount) {
+    vec3 c = weaponTexel(weapon, 0).rgb;
+    if (dot(c, c) > 0.01) return c;
+  }
+  return kindColour(kind);
+}
+
+vec4 weaponSize(uint weapon) {
+  if (int(weapon) < weaponCount) return vec4(weaponTexel(weapon, 0).w, weaponTexel(weapon, 1).xyz);
+  return vec4(2.0, 1.0, 8.0, 0.0);
+}
+
+void hide() {
+  gl_Position = HIDDEN;
+  vColour = vec4(0.0);
+  vLocal = vec2(0.0);
+}

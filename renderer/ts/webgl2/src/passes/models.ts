@@ -1,0 +1,209 @@
+// Unit and feature models for WebGL2 (webgpu's passes/models.ts's counterpart, the model
+// loader's sink): one vertex array per definition holding its mesh, textures
+// shared by name, a material per three textures (tex1, tex2, the normal map)
+// and a surface (feature-surface.ts, the uniform `surface`),
+// and the programs for units and for features (FEATURES). WebGL2 has no base
+// instance, so each instanced draw points the instance attributes at its first
+// instance instead.
+import {
+  INSTANCE_FLOATS,
+  MATTE_SURFACE,
+  MESH_VERTEX_FLOATS,
+  type ModelMesh,
+  type ModelSink,
+  type ModelStats,
+  meshBytes,
+  Surface,
+  solidTexture,
+  type TextureData,
+  textureBytes,
+} from "../../../scene/dist/index.js";
+import { pointAttributes, vec4Attributes } from "../backend/instances.ts";
+import { bindTexture, makeProgram, type Program } from "../backend/program.ts";
+import { applyState, STATES } from "../backend/state.ts";
+import { type GlCaps, uploadTexture } from "../backend/textures.ts";
+import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
+
+// The engine's stand-ins for a texture that cannot be loaded, and a flat normal map (webgpu's passes/models.ts).
+const MISSING = [
+  solidTexture([255, 0, 0, 255]),
+  solidTexture([0, 0, 0, 255]),
+  solidTexture([128, 128, 255, 255]),
+];
+// By Surface: emission, metalness, roughness, 1 if used in tex2's place.
+const SURFACES = [Float32Array.of(0, 0, 0, 0), Float32Array.of(...MATTE_SURFACE, 1)];
+
+const VERTEX_BYTES = MESH_VERTEX_FLOATS * 4;
+const INSTANCE_BYTES = INSTANCE_FLOATS * 4;
+/** place, turn, extra (shaders/model.vert, locations 4 to 6). */
+const MODEL_INSTANCE = vec4Attributes(4, 3);
+
+interface GlModel {
+  vao: WebGLVertexArrayObject;
+  indexType: number;
+  indexCount: number;
+  material: number;
+}
+
+interface GlMaterial {
+  textures: WebGLTexture[];
+  surface: Surface;
+}
+
+/** What a model draw reads besides the models: the tables and the instances. */
+export interface ModelInputs {
+  palette: WebGLTexture;
+  teams: WebGLTexture;
+  sampler: WebGLSampler;
+  instances: WebGLBuffer;
+}
+
+export class ModelsGl implements ModelSink {
+  readonly stats: ModelStats = {
+    models: 0,
+    textures: 0,
+    materials: 0,
+    textureBytes: 0,
+    modelBytes: 0,
+  };
+  private readonly gl: WebGL2RenderingContext;
+  private readonly caps: GlCaps;
+  private readonly programs: Record<ModelKind, Program>;
+  private readonly byDef: (GlModel | undefined)[] = [];
+  private readonly textures = new Map<string, WebGLTexture>();
+  private readonly materials: GlMaterial[] = [];
+  private readonly surfaceAt: Record<ModelKind, WebGLUniformLocation | null>;
+  private readonly materialIds = new Map<string, number>();
+  private readonly missing: WebGLTexture[];
+
+  constructor(gl: WebGL2RenderingContext, caps: GlCaps) {
+    this.gl = gl;
+    this.caps = caps;
+    const program = (kind: ModelKind) => makeProgram(gl, modelSources(kind), MODEL_SAMPLERS);
+    this.programs = {
+      units: program("units"),
+      features: program("features"),
+      ghosts: program("ghosts"),
+    };
+    this.missing = MISSING.map((t) => uploadTexture(gl, caps, t));
+    const surface = (kind: ModelKind) =>
+      gl.getUniformLocation(this.programs[kind].program, "surface");
+    this.surfaceAt = {
+      units: surface("units"),
+      features: surface("features"),
+      ghosts: surface("ghosts"),
+    };
+  }
+
+  hasTexture(key: string): boolean {
+    return this.textures.has(key);
+  }
+
+  addTexture(key: string, texture: TextureData): void {
+    if (this.textures.has(key)) return;
+    this.textures.set(key, uploadTexture(this.gl, this.caps, texture));
+    this.stats.textures++;
+    this.stats.textureBytes += textureBytes(texture);
+  }
+
+  // The material of three textures added before (by key; null or unknown: the
+  // stand-in) and a surface.
+  material(
+    tex1: string | null,
+    tex2: string | null,
+    normals: string | null = null,
+    surface: Surface = Surface.textured,
+  ): number {
+    const keys = [tex1, tex2, normals];
+    const key = `${keys.join("\n")}\n${surface}`;
+    const known = this.materialIds.get(key);
+    if (known !== undefined) return known;
+    const textures = keys.map(
+      (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
+    );
+    this.materials.push({ textures, surface });
+    this.materialIds.set(key, this.materials.length - 1);
+    this.stats.materials++;
+    return this.materials.length - 1;
+  }
+
+  setModel(def: number, mesh: ModelMesh, material: number): void {
+    if (this.byDef[def]) return;
+    const sixteen = mesh.indices instanceof Uint16Array;
+    this.byDef[def] = {
+      vao: this.vertexArray(mesh),
+      indexType: sixteen ? this.gl.UNSIGNED_SHORT : this.gl.UNSIGNED_INT,
+      indexCount: mesh.indices.length,
+      material,
+    };
+    this.stats.models++;
+    this.stats.modelBytes += meshBytes(mesh);
+  }
+
+  has(def: number): boolean {
+    return this.byDef[def] !== undefined;
+  }
+
+  /** Draws the instances by `ranges` ((definition, first, count) triples) as units, features or ghosts. */
+  draw(kind: ModelKind, inputs: ModelInputs, ranges: Uint32Array, rangeCount: number): void {
+    if (rangeCount === 0) return;
+    const { gl } = this;
+    const program = this.programs[kind];
+    applyState(gl, kind === "ghosts" ? STATES.ghosts : STATES.models);
+    gl.useProgram(program.program);
+    bindTexture(gl, program, "palette", inputs.palette);
+    bindTexture(gl, program, "teams", inputs.teams);
+    let material = -1;
+    for (let r = 0; r < rangeCount; r++) {
+      const model = this.byDef[ranges[r * 3] as number];
+      if (!model || model.indexCount === 0) continue;
+      if (model.material !== material) {
+        material = model.material;
+        this.bindMaterial(program, kind, material, inputs.sampler);
+      }
+      gl.bindVertexArray(model.vao);
+      pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, ranges[r * 3 + 1]);
+      const count = ranges[r * 3 + 2] as number;
+      gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  private bindMaterial(
+    program: Program,
+    kind: ModelKind,
+    material: number,
+    sampler: WebGLSampler,
+  ): void {
+    const { textures, surface } = this.materials[material] as GlMaterial;
+    const [tex1, tex2, normals] = textures;
+    this.gl.uniform4fv(this.surfaceAt[kind], SURFACES[surface] as Float32Array);
+    bindTexture(this.gl, program, "tex1", tex1 as WebGLTexture, sampler);
+    bindTexture(this.gl, program, "tex2", tex2 as WebGLTexture, sampler);
+    bindTexture(this.gl, program, "normalTex", normals as WebGLTexture, sampler);
+  }
+
+  private vertexArray(mesh: ModelMesh): WebGLVertexArrayObject {
+    const { gl } = this;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_BYTES, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_BYTES, 12);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_BYTES, 24);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, VERTEX_BYTES, 32); // the vertex's piece
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
+    for (const { location } of MODEL_INSTANCE) {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribDivisor(location, 1);
+    }
+    gl.bindVertexArray(null);
+    return vao;
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "bar-web-stream",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "Recorded render streams: the chunk format, and a player that fills a render interface block from a recording.",
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -b tsconfig.build.json",
+    "lint": "biome check src package.json tsconfig*.json && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

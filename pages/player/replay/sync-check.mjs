@@ -1,0 +1,140 @@
+// Checks a replay run against what it must reproduce (expected.json from
+// `replay expect`): the checksums the original players reported, and a
+// reference run's per-frame checksums up to the end of the recorded game.
+// The replay tool checks its recordings with the same functions (tools/replay record).
+
+// "<frame> <hex>" lines, as the logger widget (sync_logger.lua) writes them, to frame -> checksum.
+export function parseChecksums(text) {
+  const checksums = new Map();
+  for (const line of text.split("\n")) {
+    const [frame, hex] = line.trim().split(/\s+/);
+    if (frame && hex) checksums.set(Number(frame), Number.parseInt(hex, 16));
+  }
+  return checksums;
+}
+
+// demo: [frame, player, checksum] triples. Counts each player's report.
+export function compareWithDemo(ours, demo) {
+  const missing = [];
+  const mismatched = [];
+  for (const [frame, , checksum] of demo) {
+    if (!ours.has(frame)) missing.push(frame);
+    else if (ours.get(frame) !== checksum) mismatched.push(frame);
+  }
+  const matched = demo.length - missing.length - mismatched.length;
+  return { total: demo.length, matched, missing, mismatched };
+}
+
+// Follows our checksum log as the engine writes it against the players' reports in the demo
+// (`demo`: [frame, player, checksum] triples): feed(text) takes what was added to the log since
+// (a line may be cut, the rest comes next time) and returns the first frame whose checksum none
+// of the players reported, or null while there is none.
+export class LiveSync {
+  constructor(demo) {
+    this.reported = new Map();
+    for (const [frame, , checksum] of demo) {
+      if (!this.reported.has(frame)) this.reported.set(frame, new Set());
+      this.reported.get(frame).add(checksum);
+    }
+    this.partial = "";
+    this.first = null;
+  }
+
+  feed(text) {
+    if (this.first !== null) return this.first;
+    const lines = (this.partial + text).split("\n");
+    this.partial = lines.pop();
+    for (const [frame, checksum] of parseChecksums(lines.join("\n"))) {
+      const reported = this.reported.get(frame);
+      if (reported && !reported.has(checksum)) {
+        this.first = frame;
+        break;
+      }
+    }
+    return this.first;
+  }
+}
+
+// The lowest frame up to `until` whose checksum differs or exists in only one of the two.
+export function firstDifference(a, b, until) {
+  let first = null;
+  for (const frame of new Set([...a.keys(), ...b.keys()])) {
+    if (frame > until || a.get(frame) === b.get(frame)) continue;
+    if (first === null || frame < first) first = frame;
+  }
+  return first;
+}
+
+function compareWithReference(ours, frames, until) {
+  const reference = new Map(frames);
+  const compared = [...reference.keys()].filter((f) => f <= until).length;
+  return { compared, firstDifference: firstDifference(ours, reference, until) };
+}
+
+// Nearest-rank percentile, fraction in (0, 1].
+export function percentile(values, fraction) {
+  const ordered = [...values].sort((x, y) => x - y);
+  return ordered[Math.max(Math.ceil(fraction * ordered.length) - 1, 0)];
+}
+
+// Sim milliseconds of frames 1 to `until` from timing.csv ("frame,sim_ms" with a header).
+function simTimes(csv, until) {
+  return csv
+    .split("\n")
+    .slice(1)
+    .map((line) => line.split(","))
+    .filter(([frame, ms]) => ms !== undefined && Number(frame) > 0 && Number(frame) <= until)
+    .map(([, ms]) => Number(ms));
+}
+
+export function simSummary(csv, until) {
+  const times = simTimes(csv, until);
+  if (times.length === 0) return { frames: 0 };
+  const mean = times.reduce((sum, t) => sum + t, 0) / times.length;
+  return { frames: times.length, meanMs: round3(mean), p99Ms: round3(percentile(times, 0.99)) };
+}
+
+function round3(x) {
+  return Math.round(x * 1000) / 1000;
+}
+
+// What a run of the first `frames` frames must reproduce (frames=N): the checksums of the
+// frames before the one it ends at.
+export function expectedUntil(expected, frames) {
+  if (frames === undefined) return expected;
+  const before = ([frame]) => frame < frames;
+  const reference = expected.reference && {
+    ...expected.reference,
+    frames: expected.reference.frames.filter(before),
+  };
+  return {
+    ...expected,
+    demo: expected.demo.filter(before),
+    lastFrame: Math.min(expected.lastFrame, frames - 1),
+    ...(reference ? { reference } : {}),
+  };
+}
+
+// The verdict the page reports: everything the run must reproduce, and an error if it did not.
+export function verify(checksumText, expected) {
+  const ours = parseChecksums(checksumText);
+  const demo = compareWithDemo(ours, expected.demo);
+  const reference = expected.reference
+    ? compareWithReference(ours, expected.reference.frames, expected.lastFrame)
+    : null;
+  const problems = [];
+  if (demo.total === 0 || demo.matched !== demo.total) {
+    problems.push(`demo checksums matched ${demo.matched} of ${demo.total}`);
+  }
+  if (reference && reference.firstDifference !== null) {
+    problems.push(`differs from the reference run at frame ${reference.firstDifference}`);
+  }
+  return {
+    framesLogged: ours.size,
+    lastFrame: expected.lastFrame,
+    demo: { ...demo, missing: demo.missing.slice(0, 10), mismatched: demo.mismatched.slice(0, 10) },
+    reference,
+    ok: problems.length === 0,
+    problems,
+  };
+}

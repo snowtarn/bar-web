@@ -1,0 +1,378 @@
+// The usage events: the one definition of what pages may send (docs/telemetry.md is made from
+// it). No field holds text the viewer wrote. An error's details are the program's own text.
+//
+// Field types:
+//   "int", "number"   a number; a type with a "?" after it (such as "int?") may be left out (a numeric string from a control's attribute is read)
+//   "bool"            true or false ("1"/"0", "true"/"false" from an attribute)
+//   "word"            a short lower-case word (a name from the page's own code)
+//   "replay"          a replay's public id (32 hex digits)
+//   "class"           a class's or function's name (an error's: TypeError)
+//   "sig"             an error's signature (8 hex digits, or "other")
+//   "path"            a short path or address, one line (at most 120 characters)
+//   "text"            an error's message or causes (at most 1 kB, one line)
+//   "stack", "log"    an error's stack frames, an engine's last log lines (4 kB, 2 kB; lines)
+//   [a, b, ...]       one of the listed words
+
+import { isReplayId } from "../shared/replay-id.mjs";
+
+const PANELS = [
+  "menu",
+  "minimap",
+  "players",
+  "unit",
+  "chat",
+  "info",
+  "connection",
+  "advanced",
+  "feedback",
+  "filters",
+];
+const SETTINGS = [
+  "spoilers",
+  "rotate",
+  "orders",
+  "cursors",
+  "cursor_names",
+  "team_colours",
+  "frame_rate",
+  "overlay",
+  "renderer",
+  "quality",
+  "resolution",
+  "specular",
+  "voices",
+  "sound_rate",
+  "icon_size",
+];
+const FILTERS = ["tag", "size", "length", "since", "engine", "clear"];
+
+export const MEASURED = {
+  start: { when: "the page is ready and usage statistics are on", fields: {} },
+  entry: {
+    when: "the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word)",
+    fields: { nav: ["navigate", "reload", "back_forward", "prerender"], from: "word" },
+  },
+  page_kind: {
+    when: "the engine pages (one name in the statistics) say which they are: a local skirmish, a game in a room by link (room: the room's tag, the same for everyone in it), a game on BAR's server, an engine replay, a battle watched live, the BAR online page",
+    fields: {
+      kind: ["skirmish", "room_game", "online_game", "replay", "live", "online"],
+      room: "word?",
+    },
+  },
+  open: { when: "a replay's recording is opened", fields: { length: "int" } },
+  first_picture: {
+    when: "the first picture is drawn (milliseconds since the page opened; the link's measured speed then, left out before it was measured)",
+    fields: { ms: "int", mbit: "number?" },
+  },
+  watch: {
+    when: "every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the link's measured speed and the kilobytes downloaded since the last",
+    fields: {
+      seconds: "number",
+      video: "number?",
+      position: "int",
+      speed: "number",
+      seeks: "int",
+      sound: ["on", "off", "none"],
+      hidden: "bool",
+      mbit: "number?",
+      kb: "int?",
+    },
+  },
+  perf: {
+    when: "every minute something was drawn while visible: frames drawn, their median and 95th-percentile time (ms), the render scale and pixel ratio, the speed asked for and the speed played or simulated at",
+    fields: {
+      frames: "int",
+      frame_ms: "int",
+      frame_p95: "int",
+      scale: "number?",
+      dpr: "number?",
+      speed: "number?",
+      actual: "number?",
+    },
+  },
+  leave: {
+    when: "the page was hidden (another tab, the app left, the screen locked) or unloaded (closed, navigated away; bfcache: kept to come back to): seconds watched in all (wall-clock), video seconds played in all (missing in older events), the play head, seconds since the page opened",
+    fields: {
+      why: ["hidden", "unload", "bfcache"],
+      seconds: "number",
+      video: "number?",
+      position: "int?",
+      since: "int",
+    },
+  },
+  back: {
+    when: "the page was shown again after being hidden (seconds away)",
+    fields: { away: "int" },
+  },
+  view: { when: "the replay has played for ten seconds (once per page load)", fields: {} },
+  stall: {
+    when: "playback was held: waiting for data, retrying, offline, or a frame over a second",
+    fields: { kind: ["network", "retrying", "offline", "main-thread"], ms: "int", position: "int" },
+  },
+  slow_link: {
+    when: "the link is slower than the stream needs",
+    fields: { mbit: "number", need_mbit: "number", position: "int" },
+  },
+  error: {
+    when: "an error, a refused promise, a resource that failed, a lost graphics device, a worker's error, or a failed load (a skirmish's engine that stopped with an error is one): its class, whole message, stack frames, causes and signature; the engine's last log lines for a load or engine failure; the page's state (loading, shown), the play head and seconds since the page opened, the engine build. Only the first of a signature and at most 10 a page load (3 a minute) are sent so; the rest are counted (error_repeat)",
+    fields: {
+      kind: ["error", "rejection", "resource", "device-lost", "load", "worker", "engine"],
+      class: "class?",
+      message: "text",
+      stack: "stack?",
+      cause: "text?",
+      sig: "sig",
+      log: "log?",
+      state: ["loading", "shown"],
+      step: "word?",
+      position: "int?",
+      since: "int",
+      arch: "word?",
+      build: "word?",
+      tag: "word?",
+      path: "path?",
+      worker: "word?",
+    },
+  },
+  blocked: {
+    when: "a script of another site the page adds did not load, most likely refused by a blocker (Cloudflare Web Analytics' beacon: its visit counts leave this visitor out); once per page load",
+    fields: { what: ["web_analytics"] },
+  },
+  error_repeat: {
+    when: "errors not sent in full since the last batch (a repeat of a signature, or past the caps): how many, first and last seen (seconds since the page opened)",
+    fields: {
+      sig: "sig",
+      kind: ["error", "rejection", "resource", "device-lost", "load", "worker", "engine"],
+      count: "int",
+      first: "int",
+      last: "int",
+    },
+  },
+  zoom: {
+    when: "at the minute's end, if the camera's distance changed by a tenth since the last one",
+    fields: { distance: "int" },
+  },
+};
+
+export const ACTIONS = {
+  play: { when: "playback is resumed", fields: {} },
+  pause: { when: "playback is paused", fields: {} },
+  seek: {
+    when: "a jump in time ended: from and to (seconds), how long until it was shown (ms), how it was asked for (timeline, keys, another control, a link's start, the place left last time, the page itself)",
+    fields: {
+      from: "int",
+      to: "int",
+      ms: "int",
+      via: ["timeline", "keys", "control", "link", "resume", "auto"],
+    },
+  },
+  speed: { when: "the playback speed changed", fields: { speed: "number" } },
+  sound: { when: "the sound was turned on or off", fields: { state: ["on", "off"] } },
+  volume: {
+    when: "a volume slider was set",
+    fields: { channel: ["master", "effects"], level: "int" },
+  },
+  share: {
+    when: "a link to a replay or moment was shared or copied",
+    fields: { via: ["bar", "menu", "card"] },
+  },
+  fullscreen: { when: "fullscreen was entered or left", fields: { on: "bool" } },
+  panel: {
+    when: "a panel, menu or dialogue was opened or closed",
+    fields: { item: PANELS, open: "bool" },
+  },
+  follow: {
+    when: "a player's camera was followed, or the camera was freed (slot -1)",
+    fields: { slot: "int" },
+  },
+  fog: {
+    when: "the fog of war changed: -1 off, else the team seen (counted from 0)",
+    fields: { team: "int" },
+  },
+  player_row: { when: "a player's row in the overview was opened", fields: { slot: "int" } },
+  select: { when: "units were selected (how many; none: cleared)", fields: { count: "int" } },
+  graph: { when: "the graph's measure was changed", fields: { metric: "word" } },
+  setting: {
+    when: "a setting was changed (which, and to what)",
+    fields: { item: SETTINGS, value: "word" },
+  },
+  chat: {
+    when: "the chat view was used (a line chosen, a player's or an audience's lines, a search: its length, jump to now)",
+    fields: { action: ["line", "sender", "audience", "search", "now"], length: "int?" },
+  },
+  feedback: {
+    when: "the feedback form was opened, sent or closed",
+    fields: { step: ["open", "send", "close"], kind: ["bug", "request", "none"] },
+  },
+  link: { when: "a link of the page was followed", fields: { item: "word" } },
+  button: {
+    when: "a minor button was pressed (copy information, retry, dismiss, restart)",
+    fields: { item: "word" },
+  },
+};
+
+export const LANDING = {
+  search: {
+    when: "a search was entered (its length; the text is never sent)",
+    fields: { length: "int" },
+  },
+  order: { when: "the list's order was chosen", fields: { order: "word" } },
+  filter: {
+    when: "a filter was chosen (a tag's name is not sent; a switch says on or off; clear: all cleared)",
+    fields: { item: FILTERS, value: "word?", on: "bool?" },
+  },
+  replay_open: {
+    when: "a replay was opened from the list",
+    fields: { replay: "replay", via: ["card", "play", "link"] },
+  },
+  players_more: { when: "a card's hidden players were shown", fields: {} },
+};
+
+// The skirmish page: one game's start, loading, minute marks and end. A game on BAR's server (mode
+// online) has no setup here, so its map, side, shape and scenario are left out.
+export const SKIRMISH = {
+  skirmish_start: {
+    when: "a skirmish starts loading (the setup as chosen, the engine build; an online game has only the AI)",
+    fields: {
+      mode: ["local", "online"],
+      map: "word?",
+      side: "word?",
+      ai: "word",
+      shape: "word?",
+      scenario: "word?",
+      arch: ["wasm32", "wasm64"],
+      build: "word?",
+    },
+  },
+  skirmish_loaded: {
+    when: "the game's first picture is drawn (milliseconds since the page opened)",
+    fields: { ms: "int" },
+  },
+  skirmish_progress: {
+    when: "every minute while a game runs (its game time so far; whether this client is out of sync; the engine's memory in MiB, by 64, once it runs)",
+    fields: { seconds: "int", desync: "bool", memory_mb: "int?" },
+  },
+  skirmish_end: {
+    when: "the game ended: won, lost or stopped by the engine (its game time)",
+    fields: { result: ["won", "lost", "ended"], seconds: "int" },
+  },
+  desync: {
+    when: "an engine replay went out of sync with the recorded game: its checksum of a frame is none of the players' (the game time of that frame, seconds); once per page load",
+    fields: { position: "int" },
+  },
+  catch_up: {
+    when: "the engine, rejoined into a running online game, has caught up (seconds it took)",
+    fields: { seconds: "int" },
+  },
+};
+
+// BAR online: the lobby page. Names, passwords and battle titles have no field.
+export const ONLINE = {
+  login: {
+    when: "a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used)",
+    fields: { ok: "bool", kept: "bool" },
+  },
+  battle: {
+    when: "a battle was entered (watching, joining a room as a player or spectator, a game against an AI, a rejoin): how it ended and how long it took",
+    fields: {
+      action: ["watch", "join", "spectate", "play", "rejoin"],
+      result: ["ready", "failed", "left"],
+      seconds: "int",
+    },
+  },
+  disconnect: {
+    when: "the lobby's connection ended without a logout, or an online game's engine stopped",
+    fields: { kind: ["lobby", "game"] },
+  },
+  sync_error: {
+    when: "the game server said our engine went out of sync in an online game (the game time of that frame, seconds); once per page load",
+    fields: { position: "int" },
+  },
+};
+
+export const GROUPS = {
+  Measured: MEASURED,
+  "Interface actions": ACTIONS,
+  "Landing page": LANDING,
+  Skirmish: SKIRMISH,
+  "BAR online": ONLINE,
+};
+
+export const EVENTS = { ...MEASURED, ...ACTIONS, ...LANDING, ...SKIRMISH, ...ONLINE };
+
+const WORD = /^[a-z0-9][a-z0-9_.:-]{0,31}$/;
+const CLASS = /^[A-Za-z_$][\w$.]{0,39}$/;
+const SIG = /^([0-9a-f]{8}|other)$/;
+const TEXT_CAPS = { path: 120, text: 1024, stack: 4096, log: 2048 };
+const LINES = new Set(["stack", "log"]);
+const BOOLEANS = new Map([
+  [true, true],
+  [false, false],
+  ["1", true],
+  ["0", false],
+  ["true", true],
+  ["false", false],
+]);
+
+const isOptional = (type) => typeof type === "string" && type.endsWith("?");
+
+function numberOf(value) {
+  const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof number === "number" && Number.isFinite(number) ? number : undefined;
+}
+
+const baseType = (type) => (isOptional(type) ? type.slice(0, -1) : type);
+
+// Text capped to its kind's length, on one line unless the kind keeps lines; empty is none.
+function textValue(kind, value) {
+  if (typeof value !== "string" || value === "") return undefined;
+  const text = LINES.has(kind) ? value : value.replace(/[\r\n]+/g, " ");
+  return [...text]
+    .filter((c) => !isControl(c.codePointAt(0)))
+    .join("")
+    .slice(0, TEXT_CAPS[kind]);
+}
+
+// The Worker refuses control characters other than a tab or a line break.
+const isControl = (code) =>
+  (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f);
+
+export function fieldValue(type, value) {
+  if (Array.isArray(type)) return type.includes(value) ? value : undefined;
+  switch (baseType(type)) {
+    case "int":
+      return Number.isInteger(numberOf(value)) ? numberOf(value) : undefined;
+    case "number":
+      return numberOf(value);
+    case "bool":
+      return BOOLEANS.get(value);
+    case "word":
+      return typeof value === "string" && WORD.test(value) ? value : undefined;
+    case "replay":
+      return isReplayId(value) ? value : undefined;
+    case "class":
+      return typeof value === "string" && CLASS.test(value) ? value : undefined;
+    case "sig":
+      return typeof value === "string" && SIG.test(value) ? value : undefined;
+    case "path":
+    case "text":
+    case "stack":
+    case "log":
+      return textValue(baseType(type), value);
+    default:
+      return undefined;
+  }
+}
+
+// Null when the name is unknown or a required field is missing or does not fit.
+export function checkedEvent(name, fields = {}) {
+  const entry = Object.hasOwn(EVENTS, name) ? EVENTS[name] : null;
+  if (entry === null) return null;
+  const event = { name };
+  for (const [key, type] of Object.entries(entry.fields)) {
+    const value = fieldValue(type, fields[key]);
+    if (value !== undefined) event[key] = value;
+    else if (!isOptional(type)) return null;
+  }
+  return event;
+}

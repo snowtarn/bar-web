@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beyond All Reason replay, run live | BAR replays</title>
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="hud.css">
+<link rel="stylesheet" href="../features/ranges.css">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="../ui/load-screen.css">
+<link rel="stylesheet" href="viewer.css">
+<canvas class="view"></canvas>
+<div id="status" class="panel">starting</div>
+<form id="open" class="panel" hidden>
+  <input name="replay" placeholder="https://bar-rts.com/replays/&lt;id&gt;">
+  <button type="submit">Watch</button>
+</form>
+<button type="button" id="pick" hidden>Choose your BAR data folder</button>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+<script type="module">
+  import { startViewerPage } from "./viewer-page.mjs";
+
+  startViewerPage();
+</script>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en" data-site-nav="home">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>BAR replays: watch Beyond All Reason games in your browser</title>
+<meta name="description" content="Browse recorded Beyond All Reason games and watch any of them in your browser, on any device, with no install.">
+<link rel="icon" href="../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../ui/ui.css">
+<link rel="stylesheet" href="landing.css">
+<script type="module" src="../ui/site-nav-early.mjs" blocking="render"></script>
+<script type="module" src="intro-early.mjs" blocking="render"></script>
+<div class="page-column">
+<section id="intro" class="intro">
+  <h1>Watch Beyond All Reason games in your browser.</h1>
+  <p class="tagline">No install, any device. Or play one yourself against AI or friends on <span id="intro-play">Play</span>.</p>
+  <button id="intro-close" type="button" title="Close" data-event="button" data-event-item="intro-close"><span aria-hidden="true">✕</span><span class="sr">Close</span></button>
+</section>
+<header class="top">
+  <search class="find">
+    <input id="q" type="search" data-event="search" data-event-read="length" data-event-as="length" placeholder="Map, player or replay link  ( / )"
+           aria-label="Search map or player, or paste a BAR replay link" autocomplete="off" spellcheck="false">
+    <button id="sort-toggle" type="button" class="bar-icon" aria-controls="sort-menu" aria-haspopup="menu"
+            aria-expanded="false" title="Order: Newest"><span class="sr">Order: Newest</span></button>
+    <button id="filters-toggle" type="button" class="bar-icon" aria-controls="filters" aria-haspopup="dialog" aria-expanded="false"
+            title="Filters"><span class="sr">Filters</span><span id="filters-count" class="count" hidden></span></button>
+    <div id="sort-menu" class="menu" role="menu" aria-label="Order" hidden></div>
+  </search>
+</header>
+<dialog id="filters" aria-labelledby="filters-title">
+  <h2 id="filters-title" tabindex="-1" autofocus>Filters</h2>
+  <form class="controls">
+    <div id="tags" class="tag-combo">
+      <label for="tags-input">Tags (a replay needs all you pick)</label>
+      <div class="combo-box">
+        <span class="combo-chips"></span>
+        <input id="tags-input" type="text" role="combobox" aria-expanded="false" aria-controls="tags-list"
+               aria-autocomplete="list" placeholder="Type to find a tag" autocomplete="off" spellcheck="false">
+      </div>
+      <div id="tags-list" role="listbox" aria-label="Tags" hidden></div>
+    </div>
+    <label class="field">Team size <select id="size" data-event="filter" data-event-item="size" data-event-read="value" data-event-as="value"></select></label>
+    <label class="field">Length <select id="len" data-event="filter" data-event-item="length" data-event-read="value" data-event-as="value"></select></label>
+    <label class="field">Played <select id="since" data-event="filter" data-event-item="since" data-event-read="value" data-event-as="value"></select></label>
+    <label class="check"><input id="all" type="checkbox" data-event="filter" data-event-item="engine" data-event-read="checked" data-event-as="on"> <span id="all-label">engine replays</span></label>
+  </form>
+  <div class="actions">
+    <button id="filters-reset" type="button" class="link" data-event="filter" data-event-item="clear">Clear filters</button>
+    <button id="filters-done" type="button" class="button primary">Done</button>
+  </div>
+</dialog>
+<div id="link-answer" role="status" aria-live="polite"></div>
+<div id="problem"></div>
+<p id="status" role="status">Loading the replay list…</p>
+<div id="count-line" class="note">
+  <span id="count" role="status" aria-live="polite"></span>
+  <span id="tag-chips"></span>
+  <button id="filters-clear" type="button" class="link" data-event="filter" data-event-item="clear" hidden>Clear filters</button>
+</div>
+<p id="engine-note" class="note" hidden>Engine replays did not load. <button id="engine-retry" type="button" class="link" data-event="button" data-event-item="retry">Try again</button></p>
+<div id="skeleton" class="cards" aria-hidden="true">
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+  <div class="sk-card"><div class="pic"></div><div class="lines"><i class="title"></i><i class="names"></i><i class="chips"></i><i class="strip"></i></div></div>
+</div>
+<main id="list" class="cards" role="feed" aria-label="Replays" aria-busy="false"></main>
+<p id="empty" class="note" hidden>No replay matches. Clear a filter or the search.</p>
+<p id="looked" class="note" role="status" hidden></p>
+<p id="more-failed" class="note" hidden>More replays did not load. <button id="more-retry" type="button" class="link" data-event="button" data-event-item="retry">Try again</button></p>
+<button id="more" type="button" class="button" data-event="button" data-event-item="more" hidden>More</button>
+<section id="requests" class="panel" hidden>
+  <h2>Your recording requests</h2>
+  <p class="note">Kept in this browser only.</p>
+  <ul id="request-list"></ul>
+</section>
+<footer class="foot">
+  <a id="feedback-link" href="#feedback" data-event="feedback" data-event-step="open" data-event-kind="none">Send feedback</a>
+  <span aria-hidden="true">·</span>
+  <a href="mailto:hello@snowtarn.dev" data-event="link" data-event-item="contact">hello@snowtarn.dev</a>
+</footer>
+</div>
+<script type="module" src="../ui/old-browser.mjs"></script>
+<script type="module">
+  import { startReleaseNotice } from "../ui/release-notice.mjs";
+  import { startUsage } from "../usage/index.mjs";
+  import { landing } from "./landing.mjs";
+
+  startUsage("landing"); // a no-op unless the site has usage statistics
+  startReleaseNotice(); // a no-op outside a built site
+
+  try {
+    window.result = await landing(new URLSearchParams(location.search));
+  } catch (error) {
+    const status = document.getElementById("status");
+    status.hidden = false;
+    status.textContent = `The page failed: ${error?.message ?? error}. Reload it.`;
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>
+</html>

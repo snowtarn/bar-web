@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-site-nav="games">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Open games | Beyond All Reason in the browser</title>
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="spectate.css">
+<script type="module" src="../../ui/site-nav-early.mjs" blocking="render"></script>
+<main>
+  <header>
+    <h1>Open games</h1>
+  </header>
+  <p class="aside">Rooms people opened for anyone to join, nearest first.</p>
+  <section id="public-rooms" class="open-games" hidden>
+    <ul class="public-rooms"></ul>
+    <div class="none" hidden>
+      <p class="aside">No open games right now.</p>
+      <a id="start-room" class="play-link" href="room.html" data-event="link" data-event-item="games-start-room">Start a room</a>
+    </div>
+  </section>
+</main>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+<script type="module" src="games-page.mjs"></script>
+</html>

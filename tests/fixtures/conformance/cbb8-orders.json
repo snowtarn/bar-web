@@ -1,0 +1,110 @@
+{
+ "note": "The command queues of these units at frame 11652 of the cbb8 recording (its details track, as the stream player would answer), for the conformance suite's orders view: the dump holds no answers, so the conformance page answers orders requests from this file (orders-responder.mjs).",
+ "frame": 11652,
+ "units": {
+  "4872": {
+   "commandCount": 1,
+   "commands": [
+    {
+     "id": 10,
+     "options": 16,
+     "params": [
+      2161.16357421875,
+      254.9896240234375,
+      5372.734375
+     ],
+     "paramCount": 3
+    }
+   ]
+  },
+  "5530": {
+   "commandCount": 1,
+   "commands": [
+    {
+     "id": 10,
+     "options": 16,
+     "params": [
+      2161.16357421875,
+      254.9896240234375,
+      5372.734375
+     ],
+     "paramCount": 3
+    }
+   ]
+  },
+  "16345": {
+   "commandCount": 3,
+   "commands": [
+    {
+     "id": 40,
+     "options": 12,
+     "params": [
+      4286,
+      5944,
+      254.9896240234375,
+      2424,
+      400
+     ],
+     "paramCount": 5
+    },
+    {
+     "id": 16,
+     "options": 4,
+     "params": [
+      5944,
+      254.9896240234375,
+      2424,
+      5894,
+      254.9896240234375
+     ],
+     "paramCount": 6
+    },
+    {
+     "id": 16,
+     "options": 4,
+     "params": [
+      5894,
+      254.9896240234375,
+      2474
+     ],
+     "paramCount": 3
+    }
+   ]
+  },
+  "24192": {
+   "commandCount": 3,
+   "commands": [
+    {
+     "id": 10,
+     "options": 16,
+     "params": [
+      3031.449462890625,
+      254.9896240234375,
+      2440.405029296875
+     ],
+     "paramCount": 3
+    },
+    {
+     "id": 10,
+     "options": 48,
+     "params": [
+      1542.772216796875,
+      255.5782012939453,
+      3339.52978515625
+     ],
+     "paramCount": 3
+    },
+    {
+     "id": 10,
+     "options": 48,
+     "params": [
+      1755.141845703125,
+      254.9896240234375,
+      4049.3271484375
+     ],
+     "paramCount": 3
+    }
+   ]
+  }
+ }
+}

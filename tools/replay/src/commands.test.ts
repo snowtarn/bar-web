@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { COMMANDS } from "./commands.ts";
+import { ExitError } from "./common/exit-error.ts";
+
+async function usageError(name: string, args: string[]) {
+  const command = COMMANDS[name];
+  assert.ok(command, name);
+  await assert.rejects((await command.load()).run(args), (e) => e instanceof ExitError, name);
+}
+
+test("a command run without what it needs says its usage, as an expected failure", async () => {
+  await usageError("index", []);
+  await usageError("stats", []);
+  await usageError("stats", ["recording-dir"]);
+});

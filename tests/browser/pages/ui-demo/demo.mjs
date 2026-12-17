@@ -1,0 +1,55 @@
+// The demo page's stand-ins for the HUD (hud.mjs makes these from a running
+// game): a minimap and an info panel (the player overview is the
+// interface's own, from the made-up world), with the same
+// ids and classes, so the interface places them as it places the real ones.
+
+import { mountInterface } from "../../../../pages/player/ui/interface.mjs";
+import { element } from "../../../../pages/ui/dom.mjs";
+import { fakeConnection } from "./fake-connection.mjs";
+import { fakeCameras, fakeSound, fakeStats, fakeTransport, fakeWorld } from "./fake-data.mjs";
+
+function standInHud(root) {
+  const minimap = element("div", { id: "minimap", className: "hud" });
+  const info = element("div", {
+    id: "info",
+    className: "hud",
+    textContent: "Unit: Pawn · Health 80%",
+  });
+  root.append(minimap, info);
+  return { minimap: standInMinimap(minimap), select: () => {} };
+}
+
+// Places and shows the stand-in as minimap-panel.mjs does the real one.
+function standInMinimap(e) {
+  return {
+    element: e,
+    place({ x, y, size }) {
+      Object.assign(e.style, {
+        left: `${x}px`,
+        top: `${y}px`,
+        width: `${size}px`,
+        height: `${size}px`,
+      });
+    },
+    show(on) {
+      e.hidden = !on;
+    },
+  };
+}
+
+export async function demo(root, params) {
+  const stats = fakeStats(Number(params.get("minutes") ?? 20));
+  const world = fakeWorld(Number(params.get("players") ?? 2));
+  const hud = standInHud(root);
+  const transport = fakeTransport(stats);
+  const sound = fakeSound();
+  if (params.has("connection"))
+    transport.connection = fakeConnection(params.get("connection"), stats);
+  const ui = mountInterface(root, { transport, world: () => world, hud, stats, sound });
+  if (params.get("view") === "1") ui.ctx.connection?.view.show(true);
+  ui.setStats(stats);
+  ui.setCameras(fakeCameras(stats));
+  document.documentElement.setAttribute("data-has-selection", "");
+  await ui.ctx.ready;
+  return { ready: true, layout: ui.ctx.layout };
+}

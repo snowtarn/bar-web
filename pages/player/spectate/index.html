@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en" data-site-nav="online">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lobby | Beyond All Reason in the browser</title>
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="spectate.css">
+<link rel="stylesheet" href="room.css">
+<script type="module" src="../../ui/site-nav-early.mjs" blocking="render"></script>
+<main>
+  <header>
+    <h1>Lobby</h1>
+    <div id="account" hidden>
+      <span id="account-name" role="status"></span>
+      <button id="logout" type="button" class="quiet">Log out</button>
+    </div>
+    <form id="connection" autocomplete="off" hidden>
+      <span id="connection-state" role="status"></span>
+      <label class="connection-field" hidden>
+        <span class="aside">Relay</span>
+        <input id="connection-address" type="url" inputmode="url" spellcheck="false">
+      </label>
+      <button id="connection-save" type="submit" class="quiet" hidden>Connect</button>
+      <button id="connection-change" type="button" class="quiet">Change</button>
+    </form>
+  </header>
+  <p id="relogin" role="status" hidden></p>
+  <form id="login" hidden>
+    <h2>Log in</h2>
+    <p class="login-about">Play and watch on the Beyond All Reason servers, with the players of the game. Log in with the account you use in the game.</p>
+    <p class="login-about">No account yet? Make one in the game, from <a href="https://www.beyondallreason.info/" target="_blank" rel="noopener">beyondallreason.info</a>. Play and Open games need none.</p>
+    <div class="login-fields">
+      <label><span>Account name</span><input id="login-name" name="username" autocomplete="username" spellcheck="false" autocapitalize="off" required></label>
+      <label><span>Password</span><input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+    </div>
+    <label class="remember"><input id="login-remember" type="checkbox"> Remember me in this browser</label>
+    <button id="login-submit" type="submit">Log in</button>
+    <p id="login-problem" role="alert" hidden></p>
+  </form>
+  <section id="play" hidden>
+    <h2>Play <span>create a game</span></h2>
+    <div id="play-buttons">
+      <button id="create-room" type="button" title="Only the people you invite can join">Create private game</button>
+      <button id="create-public-room" type="button" title="An open game anyone can join">Create public game</button>
+    </div>
+  </section>
+  <section id="lists" hidden>
+    <!-- a form of its own, so a browser's saved login does not fill the search with the account name -->
+    <search><form id="list-tools" autocomplete="off">
+      <input id="search" name="lobby-search" type="search" autocomplete="off" placeholder="Search by title or map" aria-label="Search by title or map" spellcheck="false">
+      <select id="order" aria-label="Order"></select>
+    </form></search>
+    <h2 id="rooms-heading">Open rooms <span>join a game as a player</span></h2>
+    <ul id="rooms" class="battles" aria-live="polite"></ul>
+    <h2 id="list-heading">Running battles <span>spectate a game</span></h2>
+    <ul id="battles" class="battles" aria-live="polite"></ul>
+  </section>
+  <div id="stage">
+    <section id="joining" hidden></section>
+    <section id="room-chat" hidden></section>
+  </div>
+  <p id="problem" role="alert" hidden></p>
+  <dialog id="room-view"></dialog>
+</main>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+<script type="module" src="spectate-page.mjs"></script>
+</html>

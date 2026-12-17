@@ -1,0 +1,92 @@
+// The player overview's values: one group per ally team, a row per team with resources, units
+// and a followable camera, spectators at the end. Plain values; player-view.mjs draws them.
+
+import { cssColour } from "./colour.mjs";
+import { allyTeamName, unnamedTeamName } from "./team-name.mjs";
+
+export function resourceBar({ current, storage, income, expense }) {
+  const room = Math.max(0, storage);
+  return {
+    current,
+    storage: room,
+    fill: room > 0 ? Math.min(1, Math.max(0, current / room)) : 0,
+    income,
+    expense,
+  };
+}
+
+const NO_RESOURCE = { current: 0, storage: 0, income: 0, expense: 0 };
+
+export function sumBars(bars) {
+  const sum = (key) => bars.reduce((s, b) => s + b[key], 0);
+  return resourceBar({
+    current: sum("current"),
+    storage: sum("storage"),
+    income: sum("income"),
+    expense: sum("expense"),
+  });
+}
+
+// colour: [r, g, b], 0..1.
+export function inkOn([r, g, b]) {
+  return 0.299 * r + 0.587 * g + 0.114 * b > 0.55 ? "#000" : "#fff";
+}
+
+function cameraPlayerOf(team, cameras) {
+  const camera = cameras?.players.find((p) => p.team === team) ?? null;
+  return camera && (cameras.samples[camera.player]?.length ?? 0) > 0 ? camera.player : null;
+}
+
+function teamRow(team, players, state, statistic, cameras) {
+  const own = players.filter((p) => p.team === team.id);
+  return {
+    team: team.id,
+    allyTeam: team.allyTeam,
+    name:
+      own.length > 0 ? own.map((p) => p.name).join(", ") : team.name || unnamedTeamName(team.id),
+    ai: team.ai,
+    colour: cssColour(team.colour),
+    ink: inkOn(team.colour),
+    dead: state?.dead ?? false,
+    metal: resourceBar(state?.metal ?? NO_RESOURCE),
+    energy: resourceBar(state?.energy ?? NO_RESOURCE),
+    units: state ? state.unitCount : null,
+    killed: statistic ? statistic.unitsKilled : null,
+    lost: statistic ? statistic.unitsDied : null,
+    cameraPlayer: cameraPlayerOf(team.id, cameras),
+  };
+}
+
+// `viewAllyTeam`: the ally team whose view is shown (-1: all).
+export function playerOverview(world, viewAllyTeam = -1) {
+  const { teams, players, states, statistics, cameras } = world;
+  const playing = (players ?? []).filter((p) => p.present !== false && !p.spectator);
+  const groups = new Map();
+  for (const team of teams) {
+    if (!team.present || team.gaia) continue;
+    const row = teamRow(team, playing, states?.teams[team.id], statistics?.teams[team.id], cameras);
+    if (!groups.has(team.allyTeam)) groups.set(team.allyTeam, []);
+    groups.get(team.allyTeam).push(row);
+  }
+  let number = 0;
+  const allyTeams = [...groups.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([allyTeam, rows]) => ({
+      allyTeam,
+      label: allyTeamName(allyTeam),
+      viewing: allyTeam === viewAllyTeam,
+      dead: rows.every((r) => r.dead),
+      metal: sumBars(rows.map((r) => r.metal)),
+      energy: sumBars(rows.map((r) => r.energy)),
+      rows: rows.map((r) => ({ ...r, number: ++number })),
+    }));
+  const spectators = (players ?? [])
+    .filter((p) => p.present !== false && p.spectator)
+    .map((p) => p.name);
+  return { allyTeams, spectators, viewingAll: viewAllyTeam < 0 };
+}
+
+export function rowOf(overview, team) {
+  for (const g of overview.allyTeams) for (const r of g.rows) if (r.team === team) return r;
+  return null;
+}

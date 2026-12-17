@@ -1,0 +1,55 @@
+// The compressors a recording's files can be stored with: Node's own zstd and Brotli. They
+// compress on libuv's threads, not on the caller's, so no thread of ours is needed for it.
+import { promisify } from "node:util";
+import { brotliCompress, constants, zstdCompress } from "node:zlib";
+
+const brotliAsync = promisify(brotliCompress);
+const zstdAsync = promisify(zstdCompress);
+
+export interface Compressor {
+  name: string;
+  compress(bytes: Uint8Array): Promise<Uint8Array>;
+}
+
+const zstd = (level: number): Compressor => ({
+  name: `zstd-${level}`,
+  compress: (bytes) =>
+    zstdAsync(bytes, {
+      params: {
+        [constants.ZSTD_c_compressionLevel]: level,
+        [constants.ZSTD_c_checksumFlag]: 0,
+      },
+    }),
+});
+
+const brotli = (quality: number): Compressor => ({
+  name: `brotli-${quality}`,
+  compress: (bytes) =>
+    brotliAsync(bytes, {
+      params: {
+        [constants.BROTLI_PARAM_QUALITY]: quality,
+        [constants.BROTLI_PARAM_LGWIN]: 24,
+        [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+      },
+    }),
+});
+
+export const NONE: Compressor = { name: "none", compress: async (bytes) => bytes };
+
+export const COMPRESSORS: Compressor[] = [
+  NONE,
+  zstd(3),
+  zstd(9),
+  zstd(19),
+  brotli(5),
+  brotli(9),
+  brotli(10),
+  brotli(11),
+];
+
+export function compressorNamed(name: string): Compressor {
+  const found = COMPRESSORS.find((c) => c.name === name);
+  if (!found)
+    throw new Error(`no compressor ${name} (${COMPRESSORS.map((c) => c.name).join(", ")})`);
+  return found;
+}

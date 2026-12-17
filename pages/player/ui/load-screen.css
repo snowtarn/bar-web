@@ -1,0 +1,318 @@
+/* The loading screen of the engine pages (ui/load-screen.mjs): over the page, on the map's
+   picture where the page has one behind it, the heading in the middle, the stages and the log
+   at the bottom. */
+
+/* The map's picture (viewer/map-backdrop.mjs), dimmed, until the game's first picture. */
+.map-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  object-fit: contain;
+  filter: brightness(0.55);
+}
+
+.load-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 40%, #0000 0%, #000a 100%), #0006;
+  color: var(--ui-text);
+  text-align: center;
+}
+.load-heading {
+  margin: auto 0;
+  max-width: min(720px, 100%);
+  text-shadow: 0 1px 8px #000;
+}
+.load-kicker {
+  font-size: 12px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--ui-dim);
+}
+.load-title {
+  margin: 4px 0 6px;
+  font-size: clamp(22px, 5vw, 44px);
+  font-weight: 600;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.load-subtitle {
+  font-size: clamp(14px, 2vw, 18px);
+}
+.load-lines {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ui-dim);
+}
+
+.load-footer {
+  width: min(720px, 100%);
+  text-align: left;
+  background: #000b;
+  border: var(--ui-rule) solid var(--ui-line);
+  padding: 10px 12px;
+}
+.load-stages {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.load-stages li {
+  position: relative;
+  overflow: hidden;
+  padding-top: 8px;
+  font-size: 11px;
+  color: var(--ui-dim);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.load-stages li::before,
+.load-stages li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 4px;
+}
+.load-stages li::before {
+  width: 100%;
+  background: var(--ui-line);
+}
+.load-stages li::after {
+  width: var(--fill);
+  background: var(--ui-accent);
+}
+.load-stages li[data-state="done"] {
+  color: var(--ui-text);
+}
+.load-stages li[data-state="failed"]::after {
+  width: 100%;
+  background: var(--ui-accent);
+  opacity: 0.5;
+}
+.load-stages li[data-state="active"] {
+  color: var(--ui-text);
+}
+.load-stages li[data-state="active"]::before {
+  animation: load-pulse 1.6s ease-in-out infinite;
+}
+@keyframes load-pulse {
+  50% {
+    background: var(--ui-edge);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .load-stages li[data-state="active"]::before {
+    animation: none;
+  }
+}
+.load-step {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.load-detail,
+.load-error {
+  font: 12px / 1.4 var(--ui-mono);
+  color: var(--ui-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.load-detail:empty,
+.load-error:empty {
+  display: none;
+}
+.load-error {
+  margin-top: 6px;
+  color: var(--ui-text);
+  user-select: text;
+}
+
+.load-log {
+  position: relative;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.load-log summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--ui-dim);
+  padding: 4px 0;
+}
+.load-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-height: 28px;
+  padding: 0 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.load-copy:hover {
+  border-color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.load-log:not([open]) .load-copy {
+  display: none;
+}
+.load-log-text {
+  box-sizing: border-box;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 28vh;
+  overflow: auto;
+  background: #000a;
+  font: 11px / 1.4 var(--ui-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+@media (max-height: 480px) {
+  .load-screen {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .load-heading {
+    margin: 0;
+  }
+  .load-title {
+    font-size: 22px;
+  }
+  .load-kicker,
+  .load-lines {
+    display: none;
+  }
+  .load-footer {
+    padding: 6px 10px;
+  }
+  .load-log-text {
+    max-height: 18vh;
+  }
+  /* a phone across: the room's chat keeps its height, the load's lines scroll */
+  .load-detail {
+    max-height: calc(3 * 1.4em);
+    overflow-y: auto;
+  }
+}
+/* The ways on after a failure (Try again, Back to Play): the page's buttons. */
+.load-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.load-ways[hidden] {
+  display: none;
+}
+.load-way {
+  min-height: var(--touch);
+  padding: 0 14px;
+  font: 600 14px / 1 var(--ui-font);
+  color: var(--ui-text);
+  background: transparent;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.load-way.primary {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.load-way:hover,
+.load-way:focus-visible {
+  filter: brightness(1.15);
+}
+
+/* A room's game (load-room.mjs): the players and the room's chat, between the heading and the
+   stages, the chat to the right of the players where there is room. */
+.load-slot {
+  display: contents; /* its panel is laid out as the stages' box is */
+}
+/* With a room, the heading and the room stand at the top and the free space is above the
+   footer, so the chat keeps its place while the footer's lines come and go. */
+.load-screen:has(.load-room) .load-heading {
+  margin: 4dvh 0 2dvh;
+}
+.load-screen:has(.load-room) .load-footer {
+  margin-top: auto;
+}
+@media (max-height: 480px) {
+  .load-screen:has(.load-room) .load-heading {
+    margin: 0 0 4px;
+  }
+}
+.load-room {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 2fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  flex-shrink: 0;
+  width: min(720px, 100%); /* as .load-footer: the same box */
+  height: 32dvh; /* fixed: the chat keeps its place as lines come */
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  overflow: hidden;
+  text-align: left;
+  background: #000b;
+  border: var(--ui-rule) solid var(--ui-line);
+}
+.load-players {
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.load-players .me {
+  color: var(--ui-accent-hi);
+}
+.load-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  font-size: 13px;
+}
+/* the room card's chat (room.css .room-chat), shorter */
+.load-chat .lines {
+  height: auto;
+  min-height: 2.2em;
+  margin-bottom: 6px;
+}
+.load-chat .say input {
+  font-size: 16px; /* no zoom on a phone's focus */
+}
+@media (max-width: 560px), (max-height: 500px) {
+  .load-room {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+    height: 36dvh;
+  }
+  .load-players {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+}

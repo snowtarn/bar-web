@@ -1,0 +1,654 @@
+/* The skirmish page: the game fills the window, the HUD sits on it. */
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+  overflow: hidden;
+}
+body {
+  font: 13px / 1.4 var(--ui-font);
+  overscroll-behavior: none;
+}
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+
+#status {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 6px 10px;
+  border-radius: var(--ui-radius);
+  background: #000b;
+  font: 12px / 1.4 var(--ui-mono);
+  white-space: pre;
+  pointer-events: none;
+  z-index: 40;
+}
+#status:empty {
+  display: none;
+}
+
+/* The chosen command, where BAR shows its cursor's text. */
+.command-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: var(--ui-radius);
+  background: #000c;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  pointer-events: none;
+  z-index: 41;
+}
+.command-hint:empty {
+  display: none;
+}
+
+/* The end screen. */
+.end-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--ui-scrim);
+  z-index: 59;
+}
+.end-card h2 {
+  font-size: 22px;
+}
+.end-card .standings {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  color: var(--ui-dim);
+}
+.end-card.won {
+  border-left-color: #6fcf6f;
+}
+.end-card.lost {
+  border-left-color: #e05a4f;
+}
+/* Only a win keeps the red accent on its main button. */
+.end-card:not(.won) .button.primary {
+  color: var(--ui-ground);
+  background: var(--ui-text);
+  border-color: var(--ui-text);
+}
+.end-card:not(.won) .button.primary:hover {
+  background: var(--ui-dim);
+  border-color: var(--ui-dim);
+}
+.end-card:not(.won) .button:focus-visible {
+  outline-color: var(--ui-text);
+}
+
+.scenario-summary {
+  margin: 8px 0 0;
+  max-width: 620px;
+  color: var(--ui-dim);
+}
+
+/* Placing the start. */
+.start-panel {
+  position: fixed;
+  left: 50%;
+  top: 72px;
+  z-index: 45;
+  width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  transform: translateX(-50%);
+  border-left-width: 3px;
+}
+.start-panel[hidden] {
+  display: none;
+}
+.start-panel .start-hint {
+  min-height: 1.45em;
+  margin: 0 0 8px;
+  color: var(--ui-accent-hi);
+}
+.start-panel .button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* A phone held sideways: one slim line between BAR's side panels, so the start boxes stay in view. */
+@media (max-height: 500px) {
+  .start-panel:not([hidden]) {
+    top: auto;
+    bottom: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    width: max-content;
+    max-width: min(460px, calc(100vw - 32px));
+    padding: 6px 8px 6px 12px;
+  }
+  .start-panel h2 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .start-panel p:not(.start-hint) {
+    display: none;
+  }
+  .start-panel .start-hint {
+    order: 3;
+    flex-basis: 100%;
+    min-height: 0;
+    margin: 0;
+    font-size: 12px;
+  }
+  .start-panel .start-hint:empty {
+    display: none;
+  }
+  .start-panel .actions {
+    margin: 0;
+  }
+}
+
+/* A phone held upright: clear of the phone's bar. */
+@media (orientation: portrait) and (pointer: coarse) {
+  .start-panel {
+    top: 56px;
+    left: 8px;
+    right: calc(124px + env(safe-area-inset-right, 0px));
+    width: auto;
+    transform: none;
+  }
+}
+
+/* The phone's bar. */
+.phone-bar {
+  position: fixed;
+  right: calc(6px + env(safe-area-inset-right, 0px));
+  top: 6px;
+  bottom: 6px;
+  width: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  pointer-events: none;
+  z-index: 46;
+}
+.phone-bar > * {
+  pointer-events: auto;
+}
+.phone-top {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.phone-menu-button {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--ui-text);
+  background: #101216cc;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  touch-action: manipulation;
+}
+.phone-body {
+  min-height: 0;
+  flex: 1;
+  pointer-events: none;
+}
+
+/* The menu's sheet. */
+.phone-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: var(--ui-scrim);
+}
+.phone-sheet[hidden] {
+  display: none;
+}
+.phone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(300px, 70vw);
+  max-height: 92vh;
+  overflow-y: auto;
+}
+.phone-row {
+  min-height: 52px;
+  padding: 0 16px;
+  font: 600 16px / 1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  touch-action: manipulation;
+}
+.phone-row.danger {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.phone-row.quiet {
+  color: var(--ui-dim);
+}
+.phone-ask {
+  margin: 0 0 4px;
+  font: 600 16px / 1.3 var(--ui-font);
+  text-align: center;
+}
+/* The wind and the tides in the resource sheet. */
+.phone-res-weather {
+  margin: 0 0 8px;
+  color: var(--ui-dim);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The bar's body: a scrolling command grid with Queue and Deselect pinned below. */
+.phone-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+}
+.phone-grid {
+  min-height: 0;
+  flex: 1;
+  width: 112px;
+  display: grid;
+  grid-template-columns: repeat(2, 52px);
+  grid-auto-rows: 48px;
+  gap: 6px;
+  align-content: start;
+  overflow-y: auto;
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+.phone-foot {
+  width: 112px;
+  display: grid;
+  grid-template-columns: repeat(2, 52px);
+  gap: 6px;
+  pointer-events: auto;
+}
+.phone-cmd {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0 2px;
+  overflow: hidden;
+  font: 600 12px / 1.1 var(--ui-font);
+  color: var(--ui-text);
+  background: #101216cc;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  touch-action: manipulation;
+}
+.phone-cmd:disabled {
+  opacity: 0.4;
+}
+.phone-cmd.mode {
+  color: var(--ui-dim);
+}
+.phone-cmd.on {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.phone-groups {
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  gap: 6px;
+}
+
+/* The phone's resource bar. */
+.phone-res {
+  position: fixed;
+  top: 6px;
+  right: calc(176px + env(safe-area-inset-right, 0px)); /* clear of the bar's three buttons */
+  max-width: 460px;
+  height: 40px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 0;
+  background: none;
+  border: 0;
+  z-index: 46;
+  touch-action: manipulation;
+}
+.phone-res-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px;
+  overflow: hidden;
+  background: #101216f2;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  font: 700 16px / 1 var(--ui-num);
+  color: var(--ui-text);
+}
+.phone-res-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  opacity: 0.3;
+}
+.phone-res-cell.metal .phone-res-fill {
+  background: #c9ccd2;
+}
+.phone-res-cell.energy .phone-res-fill {
+  background: #f1c40f;
+}
+.phone-res-cell.low .phone-res-text {
+  color: var(--ui-accent-hi);
+}
+.phone-res-text,
+.phone-res-net {
+  position: relative;
+}
+/* the storage, as BAR's top bar shows it */
+.phone-res-max {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-dim);
+}
+.phone-res-net {
+  font-size: 14px;
+  color: #7bd88f;
+}
+.phone-res-net.losing {
+  color: var(--ui-accent-hi);
+}
+.phone-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 12px 2px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  font: 600 14px / 1.2 var(--ui-font);
+}
+.phone-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 40px;
+  accent-color: var(--ui-accent);
+}
+
+/* The players sheet. */
+.phone-players {
+  width: min(420px, 90vw);
+}
+.phone-heading {
+  margin: 4px 0 0;
+  font: 700 12px / 1 var(--ui-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ui-dim);
+}
+.phone-player {
+  padding: 8px 12px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  font: 600 16px / 1.2 var(--ui-font);
+}
+.phone-player.out {
+  opacity: 0.5;
+}
+.phone-player-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.phone-dot {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: var(--ui-rule) solid #fff8;
+}
+.phone-player-name {
+  flex: 1;
+}
+.phone-player-stock {
+  font: 14px / 1 var(--ui-num);
+  color: var(--ui-dim);
+}
+.phone-gifts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 6px;
+}
+.phone-gift {
+  min-height: 44px;
+  font: 600 14px / 1 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  touch-action: manipulation;
+}
+
+/* The phone's chat, at the top so the keyboard leaves the typing line in view. */
+.phone-chat-sheet {
+  place-items: start center;
+  padding-top: 8px;
+}
+.phone-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(560px, 80vw);
+}
+.phone-chat-lines {
+  max-height: 38vh;
+  margin: 0;
+  padding: 8px 12px;
+  overflow-y: auto;
+  list-style: none;
+  font: 15px / 1.35 var(--ui-font);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.phone-chat-lines:empty::before {
+  content: "No messages yet";
+  color: var(--ui-dim);
+}
+.phone-chat-to {
+  color: var(--ui-dim);
+}
+.phone-chat-form {
+  display: flex;
+  gap: 6px;
+}
+.phone-chat-audience,
+.phone-chat-input {
+  min-height: 48px;
+  padding: 0 10px;
+  font: 16px var(--ui-font); /* 16 px: a phone does not zoom into the field */
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.phone-chat-input {
+  flex: 1;
+  min-width: 0;
+}
+.phone-chat-captions {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  z-index: 40;
+  width: min(520px, 60vw);
+  margin: 0;
+  padding: 0;
+  transform: translateX(-50%);
+  list-style: none;
+  pointer-events: none;
+  font: 14px / 1.35 var(--ui-font);
+  color: var(--ui-text);
+  text-shadow: 0 1px 2px #000;
+}
+.phone-chat-captions .phone-chat-line {
+  margin-top: 2px;
+  padding: 2px 8px;
+  background: #101216b0;
+  border-radius: var(--ui-radius);
+}
+.phone-menu-button.unread {
+  position: relative;
+}
+.phone-menu-button.unread::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+}
+
+/* The phone menu's setting switches. */
+.phone-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+.phone-switch-state {
+  min-width: 3em;
+  padding: 4px 8px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--ui-dim);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.phone-switch[aria-pressed="true"] .phone-switch-state {
+  color: var(--ui-text);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+
+/* A newer release: below BAR's top bar, since BAR's panels fill the bottom. */
+#release-notice {
+  top: calc(env(safe-area-inset-top, 0px) + 52px);
+  bottom: auto;
+}
+
+/* Why some choices are disabled, since disabled buttons show no tooltip. */
+.choices-note {
+  margin: -4px 0 8px;
+  color: var(--ui-dim);
+  font-size: 12.5px;
+}
+
+/* Pause and speed, under BAR's Keys, Settings and Quit buttons. */
+.speed-control {
+  position: fixed;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  color: var(--ui-text);
+  background: #101216cc;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  font: 13px / 1 var(--ui-font);
+}
+.speed-control button {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  color: inherit;
+  background: transparent;
+  border: var(--ui-rule) solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  font: inherit;
+  cursor: pointer;
+}
+.speed-control button:hover:not(:disabled) {
+  background: #ffffff1a;
+}
+.speed-control-fps {
+  margin-left: 4px;
+}
+.speed-control-fps[aria-pressed="true"] {
+  border-color: var(--ui-line-strong);
+  background: #ffffff1a;
+}
+.speed-control button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.speed-control-speed {
+  min-width: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The icon size slider in the phone menu's settings. */
+.phone-list .sliders {
+  padding: 10px 16px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.phone-list .slider {
+  display: grid;
+  grid-template-columns: auto 1fr 3.5em;
+  align-items: center;
+  gap: 10px;
+  font: 600 16px / 1 var(--ui-font);
+  color: var(--ui-text);
+}
+.phone-list .slider input {
+  width: 100%;
+  min-height: 36px;
+  accent-color: var(--ui-accent);
+}
+.phone-list .volume-value {
+  text-align: right;
+  color: var(--ui-dim);
+}
+/* the site's header while the setup is asked */
+[data-nav] .site-nav {
+  position: fixed;
+  inset: 0 0 auto;
+}
+/* A phone held sideways: the card is the page and scrolls under the header. */
+@media (max-height: 500px) {
+  html[data-nav] {
+    height: auto;
+    overflow-y: auto;
+  }
+  [data-nav] body {
+    height: auto;
+    overflow: visible; /* the window scrolls, so the foot sticks to its bottom */
+  }
+  [data-nav] .site-nav {
+    position: static;
+  }
+  [data-nav] canvas {
+    display: none;
+  }
+}

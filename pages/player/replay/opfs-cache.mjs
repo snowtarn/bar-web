@@ -1,0 +1,558 @@
+// Keeps the files a run needs in the origin private file system (OPFS), safely for several tabs
+// (and their workers) at once. Each file is downloaded once and reused (docs/engine-port.md).
+// - A file is downloaded to tmp/<context>/, checked (download.mjs, verify-file.mjs), then moved
+//   to its final name, which is atomic. A file under its name is complete and never changed or
+//   removed: a File of it held by another tab (the engine reads lazily) stops being readable
+//   when its file is replaced. Pool, package, map and replay paths name their content; a
+//   manifest's files are stored under by-stamp/<stamp>/<path>; one without a stamp stays in
+//   tmp/<context>/files/<path>.
+// - One exclusive Web Lock per file (file-locks.mjs) while it is written. A killed tab frees its
+//   locks, and the next context removes its temporary files (sweepDeadContexts).
+// - Reading is getFile(), no lock. A synchronous access handle is opened only on a temporary
+//   file, in the context that made it.
+// - Pool files are kept many to a stored file (pack-store.mjs), written PACK_BYTES at a time.
+//   A bundle (data/bundles.mjs) is stored as the pack of its hash.
+// Runs in a worker: it writes through synchronous access handles.
+
+import { poolPath } from "../data/rapid.mjs";
+import { BY_STAMP, stampDir, USES, WRITERS_LOCK } from "./cache-layout.mjs";
+import { downloadFile } from "./download.mjs";
+import { BUSY, holdWhileAlive, withLock } from "./file-locks.mjs";
+import { createPackIndex, createPackWriter, PACKS, packable, storePack } from "./pack-store.mjs";
+import { noteStampsUsed, removeUnusedStamps } from "./stamp-cleanup.mjs";
+import { bundleProblem, problemWith } from "./verify-file.mjs";
+
+export const CACHE_NAME = "bar-web-content-v2";
+const LEGACY_CACHES = ["bar-web-content"];
+const TMP = "tmp";
+const MARK = ".ok"; // marks a file kept in place where there is no move()
+
+// File names contain spaces.
+export function encodePath(path) {
+  return path.split("/").map(encodeURIComponent).join("/");
+}
+
+// After a failure no new item starts; the calls in flight finish, then the first failure is thrown.
+export async function forEachLimited(items, limit, fn) {
+  let next = 0;
+  let failure;
+  const lane = async () => {
+    while (next < items.length && failure === undefined) {
+      try {
+        await fn(items[next++]);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  if (failure) throw failure.error;
+}
+
+export async function openCache(name) {
+  const root = await navigator.storage.getDirectory();
+  for (const old of LEGACY_CACHES) await root.removeEntry(old, { recursive: true }).catch(() => {});
+  return root.getDirectoryHandle(name, { create: true });
+}
+
+async function parentOf(base, path, create) {
+  const parts = path.split("/");
+  let current = base;
+  for (const part of parts.slice(0, -1)) {
+    current = await current.getDirectoryHandle(part, { create });
+  }
+  return { parent: current, name: parts[parts.length - 1] };
+}
+
+async function fileHandle(base, path, create) {
+  const { parent, name } = await parentOf(base, path, create);
+  return parent.getFileHandle(name, { create });
+}
+
+async function removeFile({ base, path }) {
+  const { parent, name } = await parentOf(base, path, false);
+  await parent.removeEntry(name);
+}
+
+const isAbsent = (error) => error?.name === "NotFoundError" || error?.name === "TypeMismatchError";
+
+// --- this context, and the files of contexts that ended ---
+
+let contextPromise;
+export const aliveLock = (id) => `bar-web-content:alive:${id}`;
+
+// Its temporary files are tmp/<id>. It holds a lock for as long as it lives.
+function contextId() {
+  contextPromise ??= (async () => {
+    const id = crypto.randomUUID();
+    await holdWhileAlive(aliveLock(id));
+    return id;
+  })();
+  return contextPromise;
+}
+
+async function contextDir(dir) {
+  const tmp = await dir.getDirectoryHandle(TMP, { create: true });
+  return tmp.getDirectoryHandle(await contextId(), { create: true });
+}
+
+// Those whose lock nobody holds. A starting context holds its lock before it makes its directory.
+export async function sweepDeadContexts(dir) {
+  const own = await contextId();
+  const tmp = await dir.getDirectoryHandle(TMP).catch(() => null);
+  if (!tmp) return;
+  const others = [];
+  for await (const name of tmp.keys()) if (name !== own) others.push(name);
+  for (const name of others)
+    await withLock(aliveLock(name), () => tmp.removeEntry(name, { recursive: true }), {
+      ifAvailable: true,
+    });
+}
+
+// --- the packs ---
+
+const packIndexes = new WeakMap(); // one index per context per cache directory
+
+async function packsOf(dir) {
+  if (!packIndexes.has(dir)) packIndexes.set(dir, createPackIndex(dir));
+  const index = packIndexes.get(dir);
+  await index.refresh();
+  return index;
+}
+
+function memoryStore({ full }) {
+  let chunks = [];
+  return {
+    async open() {
+      chunks = [];
+      let size = 0;
+      return {
+        write(chunk) {
+          chunks.push(chunk);
+          size += chunk.length;
+        },
+        finish: () => size,
+        close() {},
+      };
+    },
+    async verify(entry, written) {
+      const problem = await problemWith(new File(chunks, "download"), entry, written, { full });
+      return problem ?? (entry.bundle ? bundleProblem(joined(chunks), entry.bundle.sha256) : null);
+    },
+    bytes: () => joined(chunks),
+  };
+}
+
+function joined(chunks) {
+  if (chunks.length === 1) return chunks[0];
+  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
+}
+
+// --- where an entry is kept ---
+
+async function place(dir, entry) {
+  if (entry.stamp === undefined)
+    return { base: await contextDir(dir), path: `files/${entry.path}` };
+  if (entry.byStamp)
+    return { base: dir, path: `${BY_STAMP}/${stampDir(entry.stamp)}/${entry.path}` };
+  return { base: dir, path: entry.path };
+}
+
+const lockName = (dir, { path }) => `bar-web-content:file:${dir.name}/${path}`;
+
+// null when there is none (or none marked complete, where files are kept in place).
+async function storedSize({ base, path }) {
+  try {
+    const handle = await fileHandle(base, path, false);
+    if (typeof handle.move !== "function") await fileHandle(base, path + MARK, false);
+    return (await handle.getFile()).size;
+  } catch (error) {
+    if (isAbsent(error)) return null;
+    throw error;
+  }
+}
+
+// Files are only stored complete, so a size mismatch means damage since.
+const isComplete = (entry, size) =>
+  size !== null && size > 0 && (entry.size === undefined || entry.size === size);
+
+export async function sortEntries(dir, entries, concurrency = 64) {
+  const packs = await packsOf(dir);
+  const packed = (entry) => {
+    if (entry.bundle) return packs.has(entry.bundle.sha256) ? entry.size : null;
+    return packable(entry) ? (packs.find(entry.md5)?.length ?? null) : null;
+  };
+  const sizes = entries.map(packed);
+  await forEachLimited(
+    entries
+      .map((entry, i) => ({ entry, i }))
+      .filter(({ entry, i }) => sizes[i] === null && !entry.bundle),
+    concurrency,
+    async ({ entry, i }) => {
+      sizes[i] = await storedSize(await place(dir, entry));
+    },
+  );
+  const kept = [];
+  const missing = [];
+  entries.forEach((entry, i) => {
+    if (isComplete(entry, sizes[i])) kept.push({ entry, size: sizes[i] });
+    else missing.push(entry);
+  });
+  return { kept, missing };
+}
+
+// --- writing one file ---
+
+// Without move() the file is written in place (the lock keeps others off) and marked complete
+// by a file beside it, which readers need.
+async function opfsStore(dir, at, { full }) {
+  const temp = { base: await contextDir(dir), path: encodeURIComponent(at.path) };
+  const inPlace = typeof (await fileHandle(temp.base, temp.path, true)).move !== "function";
+  if (inPlace) await removeFile(temp);
+  const work = inPlace ? at : temp;
+  if (inPlace) await removeFile({ base: at.base, path: at.path + MARK }).catch(() => {});
+  return {
+    async open() {
+      const access = await (await fileHandle(work.base, work.path, true)).createSyncAccessHandle();
+      let end = 0;
+      let open = true;
+      access.truncate(0);
+      return {
+        write(chunk) {
+          end += access.write(chunk, { at: end });
+        },
+        finish() {
+          access.flush();
+          return end;
+        },
+        close() {
+          if (open) access.close();
+          open = false;
+        },
+      };
+    },
+    async verify(entry, written) {
+      const file = await (await fileHandle(work.base, work.path, false)).getFile();
+      return problemWith(file, entry, written, { full });
+    },
+    async publish() {
+      if (inPlace) return void (await fileHandle(at.base, at.path + MARK, true));
+      const file = await fileHandle(temp.base, temp.path, false);
+      const { parent, name } = await parentOf(at.base, at.path, true);
+      await file.move(parent, name);
+    },
+    discard: () => removeFile(work).catch(() => {}),
+  };
+}
+
+// Its size, else the estimate it carries (a pool file's packed size, a map's server answer).
+export const expectedBytes = (entry) => entry.size ?? entry.estimate ?? 0;
+
+let batches = 0; // numbers each run of syncFiles so that a page can add the runs up
+
+const emptyStats = (files) => ({
+  batch: ++batches,
+  files,
+  plannedFiles: 0, // what this run found missing
+  plannedBytes: 0, // some of them estimated, when plannedEstimated
+  plannedEstimated: false,
+  downloadedFiles: 0,
+  downloadedBytes: 0,
+  reusedFiles: 0,
+  reusedBytes: 0,
+  receivedBytes: 0,
+  retries: 0,
+  lastByteAt: 0,
+  finished: false,
+});
+
+// BUSY without waiting when another context holds the lock. Once held, a file the other made is reused.
+async function fetchOne(entry, run, { wait }) {
+  const { dir, stats } = run;
+  if (entry.bundle) return fetchBundle(entry, run);
+  if (run.writer && packable(entry)) return fetchPacked(entry, run);
+  const at = await place(dir, entry);
+  const reused = await withLock(
+    lockName(dir, at),
+    async () => {
+      const size = await storedSize(at);
+      if (isComplete(entry, size)) return size;
+      await withLock(WRITERS_LOCK, () => download(entry, at, run), { mode: "shared" });
+      return null;
+    },
+    { ifAvailable: !wait },
+  );
+  if (reused === BUSY) return BUSY;
+  if (reused !== null) {
+    stats.reusedFiles++;
+    stats.reusedBytes += reused;
+  }
+  run.onProgress(stats);
+  return null;
+}
+
+// Two tabs that start at once may both download it: a file is in a pack only once written.
+async function fetchPacked(entry, run) {
+  const store = memoryStore(run);
+  await fetchInto(entry, store, run);
+  run.writer.add(entry, store.bytes());
+  run.onProgress(run.stats);
+  return null;
+}
+
+async function fetchBundle(entry, run) {
+  const store = memoryStore(run);
+  await fetchInto(entry, store, run);
+  const { sha256, members } = entry.bundle;
+  const rows = members.map(([md5, offset, length]) => [poolPath(md5), md5, offset, length]);
+  await storePack(run.dir, await packsOf(run.dir), sha256, [store.bytes()], rows);
+  run.onProgress(run.stats);
+  return null;
+}
+
+async function fetchInto(entry, store, { stats, limits, onProgress, onNote, fetchFn }) {
+  const bytes = await downloadFile(entry, store, {
+    limits,
+    fetchFn,
+    onBytes: (n) => {
+      stats.receivedBytes += n; // also the bytes of attempts that failed
+      stats.lastByteAt = performance.now();
+      onProgress(stats);
+    },
+    onRetry: ({ entry: e, attempt, error }) => {
+      stats.retries++;
+      onNote(`retry ${attempt} of ${e.path}: ${error.message} (${error.step})`);
+    },
+  });
+  stats.downloadedBytes += bytes;
+  stats.downloadedFiles++;
+  return bytes;
+}
+
+async function download(entry, at, run) {
+  const store = await opfsStore(run.dir, at, run);
+  try {
+    await fetchInto(entry, store, run);
+    await store.publish();
+  } catch (error) {
+    await store.discard();
+    throw error;
+  }
+}
+
+async function askedSize(url, fetchFn) {
+  try {
+    const answer = await fetchFn(url, { method: "HEAD" });
+    return Number(answer.headers.get("content-length")) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function withAskedSizes(missing, fetchFn = fetch) {
+  return Promise.all(
+    missing.map(async (entry) =>
+      entry.askSize && expectedBytes(entry) === 0
+        ? { ...entry, estimate: await askedSize(entry.url, fetchFn) }
+        : entry,
+    ),
+  );
+}
+
+function plan(stats, kept, missing) {
+  stats.reusedFiles = kept.length;
+  stats.reusedBytes = kept.reduce((n, { size }) => n + size, 0);
+  stats.plannedFiles = missing.length;
+  stats.plannedBytes = missing.reduce((n, entry) => n + expectedBytes(entry), 0);
+  stats.plannedEstimated = missing.some((entry) => entry.size === undefined);
+}
+
+// Thousands of small files are bound by the round trip, not bandwidth.
+export const DEFAULT_CONCURRENCY = 48;
+
+// Entries: {path, url, size?, stamp?, md5?, byStamp?}. onPhase("verify-files" | "download").
+// A file that cannot be downloaded ends the call with a LoadError (download.mjs) once the files
+// in flight are done; the finished ones stay.
+export async function syncFiles(
+  dir,
+  entries,
+  {
+    concurrency = DEFAULT_CONCURRENCY,
+    onProgress = () => {},
+    onNote = () => {},
+    onPhase = () => {},
+    limits,
+    full = false,
+    fetchFn = fetch,
+  } = {},
+) {
+  const started = performance.now();
+  const stats = emptyStats(entries.length);
+  const writer = createPackWriter(dir, await packsOf(dir), { onNote });
+  const run = { dir, stats, limits, full, onProgress, onNote, fetchFn, writer };
+  await sweepDeadContexts(dir);
+  await keepStamps(dir, entries, onNote);
+  onPhase("verify-files");
+  const sorted = await sortEntries(dir, entries);
+  const missing = await withAskedSizes(sorted.missing, fetchFn);
+  plan(stats, sorted.kept, missing);
+  onNote(`${stats.reusedFiles} files already stored, ${missing.length} to download`);
+  onPhase("download");
+  onProgress(stats); // the plan, before the first byte
+  try {
+    await downloadAll(missing, run, concurrency);
+  } finally {
+    await writer.flush(); // also the files downloaded before a failure
+  }
+  stats.finished = true;
+  onProgress(stats);
+  return { ...stats, seconds: (performance.now() - started) / 1000 };
+}
+
+async function downloadAll(missing, run, concurrency) {
+  const taken = [];
+  await forEachLimited(missing, concurrency, async (entry) => {
+    if ((await fetchOne(entry, run, { wait: false })) === BUSY) taken.push(entry);
+  });
+  if (taken.length === 0) return;
+  run.onNote(`${taken.length} files are being downloaded by another tab; waiting for them`);
+  await forEachLimited(taken, concurrency, (entry) => fetchOne(entry, run, { wait: true }));
+}
+
+// (stamp-cleanup.mjs)
+async function keepStamps(dir, entries, onNote) {
+  const stamps = new Set(
+    entries.filter((e) => e.byStamp && e.stamp !== undefined).map((e) => stampDir(e.stamp)),
+  );
+  if (stamps.size === 0) return;
+  await noteStampsUsed(dir, stamps);
+  const removed = await removeUnusedStamps(dir);
+  if (removed > 0) onNote(`${removed} files of engine versions not used for a while removed`);
+}
+
+// get(entry) resolves with the File, downloaded once (waiting for another tab that has it); a
+// failed download is retried on the next ask. prefetch(entries, concurrency) goes in order and
+// calls onEach(entry) as each is stored or failed; what get() asks for meanwhile starts first.
+// How long the store waits after the last downloaded pool file before it writes a pack.
+const IDLE_FLUSH_MS = 2000;
+
+export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetch } = {}) {
+  await sweepDeadContexts(dir);
+  const stats = emptyStats(0);
+  const writer = idleFlushed(createPackWriter(dir, await packsOf(dir), { onNote }));
+  const run = { dir, stats, limits, full: false, onProgress: () => {}, onNote, fetchFn, writer };
+  const asked = new Map(); // path -> Promise<File>
+  const load = async (entry) => {
+    const [kept] = (await sortEntries(dir, [entry])).kept;
+    if (!kept) await fetchOne(entry, run, { wait: true });
+    const [file] = await openCached(dir, [entry], { writer });
+    return file;
+  };
+  const get = (entry) => {
+    if (!asked.has(entry.path)) {
+      const file = load(entry);
+      asked.set(entry.path, file);
+      file.catch(() => asked.delete(entry.path));
+    }
+    return asked.get(entry.path);
+  };
+  const quietly = (entry) => (asked.has(entry.path) ? null : get(entry).catch(() => {}));
+  return {
+    get,
+    asked: (entry) => asked.has(entry.path),
+    prefetch: async (entries, concurrency, onEach = () => {}) => {
+      await forEachLimited(entries, concurrency, async (entry) => {
+        await quietly(entry);
+        onEach(entry);
+      });
+      await writer.flush();
+    },
+    stats: () => ({
+      downloadedFiles: stats.downloadedFiles,
+      downloadedBytes: stats.downloadedBytes,
+    }),
+  };
+}
+
+function idleFlushed(writer) {
+  let timer;
+  return {
+    ...writer,
+    add(entry, bytes) {
+      writer.add(entry, bytes);
+      clearTimeout(timer);
+      timer = setTimeout(writer.flush, IDLE_FLUSH_MS);
+    },
+    flush() {
+      clearTimeout(timer);
+      return writer.flush();
+    },
+  };
+}
+
+// Found by listing; syncFiles checks them again when asked for.
+export async function storedPaths(dir) {
+  const found = new Set();
+  const walk = async (at, prefix) => {
+    for await (const [name, handle] of at.entries()) {
+      if (handle.kind === "directory") {
+        if (prefix !== "" || ![TMP, BY_STAMP, USES, PACKS].includes(name))
+          await walk(handle, `${prefix}${name}/`);
+      } else found.add(`${prefix}${name}`);
+    }
+  };
+  await walk(dir, "");
+  const marked = [...found].some((p) => p.endsWith(MARK));
+  const single = [...found].filter((p) => !p.endsWith(MARK) && (!marked || found.has(p + MARK)));
+  return new Set([...single, ...(await packsOf(dir)).paths()]);
+}
+
+export async function openFiles(dir, entries, concurrency = 64) {
+  return openAt(
+    entries.map((entry) => ({ base: dir, path: entry.path })),
+    concurrency,
+  );
+}
+
+// A pool file comes from its pack, or from `writer`'s memory before the pack is written.
+export async function openCached(dir, entries, { concurrency = 64, writer } = {}) {
+  const packs = await packsOf(dir);
+  const open = async (entry) => {
+    const name = entry.path.split("/").pop();
+    if (entry.bundle)
+      return packs.file({ id: entry.bundle.sha256, offset: 0, length: entry.size }, name);
+    const pending = packable(entry) && writer?.pending(entry.md5);
+    if (pending) return new File([pending], name);
+    const member = packable(entry) && packs.find(entry.md5);
+    if (member) return packs.file(member, name);
+    const at = await place(dir, entry);
+    return (await fileHandle(at.base, at.path, false)).getFile();
+  };
+  const files = new Array(entries.length);
+  await forEachLimited(
+    entries.map((entry, i) => ({ entry, i })),
+    concurrency,
+    async ({ entry, i }) => {
+      files[i] = await open(entry);
+    },
+  );
+  return files;
+}
+
+async function openAt(places, concurrency) {
+  const files = new Array(places.length);
+  await forEachLimited(
+    places.map((at, i) => ({ at, i })),
+    concurrency,
+    async ({ at, i }) => {
+      files[i] = await (await fileHandle(at.base, at.path, false)).getFile();
+    },
+  );
+  return files;
+}

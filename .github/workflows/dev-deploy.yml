@@ -1,0 +1,203 @@
+# The dev site follows main: every push to main is built and released (bar-main's `ship site
+# dev`: the build kept under its id in bar-builds, configured for dev; the expand, then the
+# switch, confirmed by its release marker). Production is that build configured for production
+# (`ship site prod`, by hand): nothing is built again. The gate is the
+# built-site check before the merge (scripts/check.sh); `ship site dev --preview-checks` would
+# run the hosted checks at the preview first (the pages drawn with WebGL2 here).
+# One deploy at a time, in push order (a newer push waits; none is cancelled midway).
+#
+# The dev engines are, for each supported engine version (scripts/engine-versions.sh), the
+# package recorded for main's engine key of that version (ENGINE_VERSION=<version>
+# scripts/engine-key.sh; bar-infra's engine-keys.sh), and the same for the package with BARb
+# linked where the version has a BARb series (engine-key.sh --barb). A key without one is built
+# on GitHub's arm64 runner (site-engine.yml) and published with its key before the deploy; any
+# other main deploys at once.
+#
+# The environment "dev" (bar-infra's roots/github/dev-deploy.tf) holds the secrets, for main
+# only: DEV_DEPLOY_OUTPUTS (the infrastructure outputs and the dev-only deploy tokens ship and
+# bar-infra's scripts read), and read-only deploy keys of bar-infra and bar-main.
+name: dev deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    environment: dev
+    outputs:
+      keys: ${{ steps.key.outputs.keys }} # {"<version>-<variant>": key}
+      missing: ${{ steps.key.outputs.missing }} # the builds without a package: [{version, variant, name}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bar-web
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: snowtarn/bar-infra
+          path: bar-infra
+          ssh-key: ${{ secrets.BAR_INFRA_READ_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - name: Engine keys
+        id: key
+        env:
+          INFRA_OUTPUTS: ${{ secrets.DEV_DEPLOY_OUTPUTS }}
+        run: |
+          keys='{}' missing='[]'
+          barbs=$(bar-web/scripts/engine-versions.sh --barb)
+          for version in $(bar-web/scripts/engine-versions.sh); do
+            for variant in default barb; do
+              args=()
+              if [[ $variant == barb ]]; then
+                grep -qxF "$version" <<<"$barbs" || continue
+                args=(--barb)
+              fi
+              name=$version-$variant
+              key=$(ENGINE_VERSION=$version bar-web/scripts/engine-key.sh "${args[@]}")
+              keys=$(jq -c --arg n "$name" --arg k "$key" '.[$n] = $k' <<<"$keys")
+              status=0
+              id=$(bar-infra/scripts/engine-keys.sh get "$key") || status=$?
+              case $status in
+                0) echo "engine \`$id\` (key \`$key\`)" >> "$GITHUB_STEP_SUMMARY" ;;
+                3)
+                  echo "engine key \`$key\` has no package: building it" >> "$GITHUB_STEP_SUMMARY"
+                  missing=$(jq -c --arg v "$version" --arg w "$variant" --arg n "$name" \
+                    '. + [{version: $v, variant: $w, name: $n}]' <<<"$missing")
+                  ;;
+                *) exit "$status" ;;
+              esac
+            done
+          done
+          echo "keys=$keys" >> "$GITHUB_OUTPUT"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+  build-engine:
+    needs: engine
+    if: needs.engine.outputs.missing != '[]'
+    strategy:
+      matrix:
+        build: ${{ fromJSON(needs.engine.outputs.missing) }}
+    uses: ./.github/workflows/site-engine.yml
+    with:
+      version: ${{ matrix.build.version }}
+      variant: ${{ matrix.build.variant }}
+
+  publish-engine:
+    needs: [engine, build-engine]
+    if: needs.engine.outputs.missing != '[]'
+    strategy:
+      matrix:
+        build: ${{ fromJSON(needs.engine.outputs.missing) }}
+    runs-on: ubuntu-24.04
+    environment: dev
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bar-web
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: snowtarn/bar-infra
+          path: bar-infra
+          ssh-key: ${{ secrets.BAR_INFRA_READ_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: snowtarn/bar-main
+          path: bar-main
+          ssh-key: ${{ secrets.BAR_MAIN_READ_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/package
+          key: site-engine-${{ matrix.build.name }}-${{ github.run_id }}
+          fail-on-cache-miss: true
+      - name: Publish
+        env:
+          INFRA_OUTPUTS: ${{ secrets.DEV_DEPLOY_OUTPUTS }}
+          KEY: ${{ fromJSON(needs.engine.outputs.keys)[matrix.build.name] }}
+        run: |
+          id=$(jq -r .id "$RUNNER_TEMP/package/manifest.json")
+          mkdir -p "$RUNNER_TEMP/packages" && mv "$RUNNER_TEMP/package" "$RUNNER_TEMP/packages/$id"
+          ln -s "$GITHUB_WORKSPACE/bar-web" bar-main/bar-web
+          npm ci --silent --omit=dev --prefix bar-main/ops
+          npm ci --silent --omit=dev --prefix bar-web/tools/replay
+          bar-infra/scripts/publish-engine.sh --key "$KEY" "$RUNNER_TEMP/packages/$id" bar-main
+          echo "engine \`$id\` published for key \`$KEY\`" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    needs: [engine, publish-engine]
+    if: >-
+      !cancelled() && needs.engine.result == 'success' &&
+      (needs.publish-engine.result == 'success' || needs.publish-engine.result == 'skipped')
+    # arm64, as the development VM the hosted checks are made on: on the x64 runner the watch
+    # page drew 2 frames in 60 s
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    environment:
+      name: dev
+      url: https://bar-dev.snowtarn.dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bar-web
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: snowtarn/bar-infra
+          path: bar-infra
+          fetch-depth: 0
+          ssh-key: ${{ secrets.BAR_INFRA_READ_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: snowtarn/bar-main
+          path: bar-main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.BAR_MAIN_READ_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Tools
+        run: |
+          npm ci --silent --prefix bar-infra/deploy
+          npm ci --silent --prefix bar-web/tests/browser
+          sudo bar-web/tests/browser/node_modules/.bin/playwright-core install-deps chromium-headless-shell
+      - name: Ship
+        env:
+          INFRA_OUTPUTS: ${{ secrets.DEV_DEPLOY_OUTPUTS }}
+        run: uv run --project bar-main/jobs ship site dev --ref "$GITHUB_SHA"
+      - name: Summary
+        if: always()
+        run: |
+          work=$RUNNER_TEMP/ship
+          if [[ -f $work/ledger.jsonl ]]; then
+            jq -r '"dev site \(.version) is live (bar-web \(.source[0:12]); was \(.previous))"' \
+              "$work/ledger.jsonl" | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "nothing deployed: see the step Ship and the artefact ship-logs" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        # The logs are a convenience: a full artifact storage quota must not fail the deploy.
+        continue-on-error: true
+        with:
+          name: ship-logs
+          # The step logs only: the folder also holds the built site's source maps and release
+          # lists, tens of MB a run and kept in the buckets anyway.
+          path: |
+            ${{ runner.temp }}/ship/logs/**/*.log
+            ${{ runner.temp }}/ship/logs/**/retained.json
+          retention-days: 7

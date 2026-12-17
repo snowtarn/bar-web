@@ -1,0 +1,34 @@
+# bar-relay on the relay server, behind the server's reverse proxy (TLS) on the same machine.
+# The R2 settings and credentials come from the environment file (BAR_RELAY_R2_ENDPOINT,
+# BAR_RELAY_R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY); without them content is off.
+listen = "127.0.0.1:8095"
+# Or a Unix socket only the reverse proxy may open (then trusted_proxies is not used: every
+# request on the socket is the proxy's, and its X-Forwarded-For names the client). Any process on
+# the host can reach 127.0.0.1:8095 and name its own client address; nothing but the proxy can
+# reach the socket. The unit, Compose file and proxy configs below show the matching lines.
+# unix_socket = "/run/bar-relay/bar-relay.sock"
+origins = ["https://bar-dev.snowtarn.dev", "https://bar.snowtarn.dev"]
+hosts = ["bar-relay.snowtarn.dev"]
+trusted_proxies = ["127.0.0.1", "::1"]
+
+[lobby]
+host = "server4.beyondallreason.info"
+port = 8200
+max_per_ip = 3
+max_total = 200
+
+[game]
+# Game servers BAR's lobby announced are allowed; ranges here are allowed besides.
+allow_cidrs = []
+# Never game servers: the relay host's own public addresses, filled in on the host.
+deny_cidrs = []
+max_per_ip = 2
+max_total = 100
+
+[content]
+games_per_day = 8
+maps_per_day = 40
+requests_per_ip_per_hour = 10
+keep_games = 4
+keep_maps = 300
+prefetch_minutes = 60

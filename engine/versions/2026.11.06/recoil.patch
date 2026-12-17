@@ -1,0 +1,1498 @@
+# recoil: 2026.11.06..web/2026.11.06
+# Written by scripts/engine-patches.sh export; applied by scripts/engine-patches.sh apply.
+
+diff --git a/AI/Wrappers/CUtils/SharedLibrary.c b/AI/Wrappers/CUtils/SharedLibrary.c
+index c9baf7a94c5055269175884e53483de222bdf0f5..e591df6a5b5b6f22e9ecd4d79709175685155a2b 100644
+--- a/AI/Wrappers/CUtils/SharedLibrary.c
++++ b/AI/Wrappers/CUtils/SharedLibrary.c
+@@ -17,6 +17,9 @@
+ 
+ #include "SharedLibrary.h"
+ #include "System/MainDefines.h"
++#ifdef __EMSCRIPTEN__ /* wasm: no dlopen; the AI libraries are linked into the engine */
++#include "System/Platform/Wasm/RecoilWasmStaticLibraries.h"
++#endif
+ 
+ #include <stdio.h>
+ 
+@@ -51,6 +54,10 @@ sharedLib_t sharedLib_load(const char* libFilePath) {
+ 	if ((lib = LoadLibraryA(libFilePath)) == NULL) {
+ 		fprintf(stderr, "[SharedLibrary.c::sharedLib_load(%s)] LoadLibrary() error %d\n", libFilePath, (int) GetLastError());
+ 	}
++#elif defined __EMSCRIPTEN__
++	if ((lib = (sharedLib_t) recoil_wasm_static_library(libFilePath)) == NULL) {
++		fprintf(stderr, "[SharedLibrary.c::sharedLib_load(%s)] not linked into this wasm build\n", libFilePath);
++	}
+ #else /* defined _WIN32 */
+ 	if ((lib = dlopen(libFilePath, RTLD_LAZY)) == NULL) {
+ 		fprintf(stderr, "[SharedLibrary.c::sharedLib_load(%s)] dlopen() error %s\n", libFilePath, dlerror());
+@@ -67,6 +74,7 @@ void sharedLib_unload(sharedLib_t sharedLib) {
+ 
+ #if defined _WIN32
+ 	FreeLibrary(sharedLib);
++#elif defined __EMSCRIPTEN__ /* linked in for the whole run */
+ #else /* defined _WIN32 */
+ 	dlclose(sharedLib);
+ #endif /* else defined _WIN32 */
+@@ -85,6 +93,8 @@ void* sharedLib_findAddress(sharedLib_t sharedLib, const char* symbol) {
+ 
+ #if defined _WIN32
+ 	return (void*) GetProcAddress(sharedLib, symbol);
++#elif defined __EMSCRIPTEN__
++	return recoil_wasm_static_symbol((const RecoilWasmStaticLibrary*) sharedLib, symbol);
+ #else /* defined _WIN32 */
+ 	return dlsym(sharedLib, symbol);
+ #endif /* else defined _WIN32 */
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index da60d1095f14870e04835c98f580b0fe940bb713..fdeb53207f0318e75d9aedc7eca4c8d859308a1a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -102,9 +102,9 @@ include(TestCXXFlags)
+ 
+ ## 64-bit architecture check
+ set(MARCH_FLAG ${MARCH} CACHE STRING "CPU optimization (use `generic` for generic optimization)")
+-if    (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
++if    (NOT CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT EMSCRIPTEN) # wasm32 has 4-byte pointers
+ 	message(FATAL_ERROR "RecoilEngine requires a 64-bit build environment.")
+-endif (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
++endif (NOT CMAKE_SIZEOF_VOID_P EQUAL 8 AND NOT EMSCRIPTEN)
+ set(MARCH_BITS 64 CACHE INTERNAL "" FORCE)
+ 
+ # Detect architecture
+@@ -114,6 +114,7 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|armv8|ARM64|AARCH64")
+ elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+ 	set(IS_ARM64_BUILD FALSE)
+ 	message(STATUS "Detected x86-64 architecture: ${CMAKE_SYSTEM_PROCESSOR}")
++elseif (EMSCRIPTEN) # wasm: the processor is wasm32 or wasm64, nothing to detect
+ else()
+ 	message(FATAL_ERROR "Unsupported architecture: ${CMAKE_SYSTEM_PROCESSOR}. Only ARM64 and x86-64 are supported.")
+ endif()
+@@ -506,7 +507,7 @@ elseif (MSVC)
+ 	add_definitions(-D_SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS)
+ elseif ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" OR "${CMAKE_CXX_COMPILER_ID}" STREQUAL "AppleClang")
+ 	# Clang on ARM64: no SSE flags needed, use armv8-a with NEON SIMD
+-	if (IS_ARM64_BUILD)
++	if (IS_ARM64_BUILD OR EMSCRIPTEN) # wasm: no -mfpmath; SIMD flags come from Wasm/RecoilWasm.cmake
+ 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${FP_CONTRACT_FLAG}")
+ 	else()
+ 		# Clang on x86_64: use SSE like GCC
+@@ -699,6 +700,7 @@ add_subdirectory(cont)
+ 
+ # As rts/builds/* depends on most other stuff, we add this one as last
+ add_subdirectory(rts)
++include(RecoilExtraModules) # code from outside the tree, named by RECOIL_EXTRA_MODULES; none by default
+ 
+ # Unit tests
+ # this has to be in root CMakeLists.txt
+diff --git a/doc/pr-changelogs/3818.md b/doc/pr-changelogs/3818.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6908ef1c01ddfe6a2f4492e42fe068b6897c9efa
+--- /dev/null
++++ b/doc/pr-changelogs/3818.md
+@@ -0,0 +1 @@
++ * COB `SHIELD_POWER` returns the same value on arm64 as on x86 when the shield charge is outside int range
+diff --git a/rts/CMakeLists.txt b/rts/CMakeLists.txt
+index 98f910d5c2e4a8e093a37b7630bc985ade809dc3..cb121165d414f92b81abaa100c8e3116012ccf23 100644
+--- a/rts/CMakeLists.txt
++++ b/rts/CMakeLists.txt
+@@ -106,7 +106,7 @@ if    (USE_MIMALLOC)
+ endif (USE_MIMALLOC)
+ 
+ 
+-if(UNIX AND NOT (CMAKE_SYSTEM_NAME MATCHES "OpenBSD"))
++if(UNIX AND NOT (CMAKE_SYSTEM_NAME MATCHES "OpenBSD") AND NOT EMSCRIPTEN) # wasm: no crash handler libraries
+ 	find_package_static(Libunwind 1.4.0 REQUIRED)
+ 	prefer_static_libs()
+ 	find_library(LZMA_LIBRARY lzma)
+diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
+index 8bdd46037e09a1c880b2ba17349f52861a60d261..6a831bb0dd96babda951b59100549322043b6b21 100644
+--- a/rts/Game/Game.cpp
++++ b/rts/Game/Game.cpp
+@@ -138,6 +138,7 @@
+ #include "System/Misc/TracyDefs.h"
+ 
+ #include "fmt/ranges.h"
++bool BarRenderInterfaceDrawsWorld() __attribute__((weak)); // render interface (bar-web), absent natively
+ 
+ 
+ #undef CreateDirectory
+@@ -941,6 +942,7 @@ void CGame::LoadFinalize()
+ 	lastSimFrameTime = lastReadNetTime;
+ 	lastDrawFrameTime = lastReadNetTime;
+ 	updateDeltaSeconds = 0.0f;
++	{ void BarRenderInterfaceStart() __attribute__((weak)); if (BarRenderInterfaceStart) BarRenderInterfaceStart(); } // render interface (bar-web), absent natively
+ }
+ 
+ 
+@@ -1547,6 +1549,7 @@ bool CGame::Draw() {
+ 
+ 	//FIXME move both to UpdateUnsynced?
+ 	CTeamHighlight::Enable(spring_tomsecs(currentTimePreDraw));
++	if (!BarRenderInterfaceDrawsWorld || BarRenderInterfaceDrawsWorld()) // render interface (bar-web): off, the page draws
+ 	{
+ 		minimap->Update();
+ 
+@@ -1570,6 +1573,7 @@ bool CGame::Draw() {
+ 	{
+ 		SCOPED_TIMER("Draw::Screen");
+ 		SCOPED_GL_DEBUGGROUP("Draw::Screen");
++		if (!BarRenderInterfaceDrawsWorld || BarRenderInterfaceDrawsWorld()) // render interface (bar-web): off, the page draws
+ 		if (CUnitDrawer::UseScreenIcons())
+ 			unitDrawer->DrawUnitIconsScreen();
+ 
+diff --git a/rts/Map/ReadMap.cpp b/rts/Map/ReadMap.cpp
+index e8391289d21abdec7022e911f0815ce325a3582a..53eab2e2982e290adf3293e8d97f0935862f64ac 100644
+--- a/rts/Map/ReadMap.cpp
++++ b/rts/Map/ReadMap.cpp
+@@ -519,6 +519,7 @@ void CReadMap::UpdateDraw(bool firstCall)
+ void CReadMap::UpdateHeightMapSynced(const SRectangle& hgtMapRect)
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
++	{ void BarRenderInterfaceHeightMapChanged(int, int, int, int) __attribute__((weak)); if (BarRenderInterfaceHeightMapChanged) BarRenderInterfaceHeightMapChanged(hgtMapRect.x1, hgtMapRect.z1, hgtMapRect.x2, hgtMapRect.z2); } // render interface (bar-web), absent natively
+ 	const bool initialize = (hgtMapRect == SRectangle{ 0, 0, mapDims.mapx, mapDims.mapy });
+ 
+ 	const int2 mins = {hgtMapRect.x1 - 1, hgtMapRect.z1 - 1};
+diff --git a/rts/Rendering/WorldDrawer.cpp b/rts/Rendering/WorldDrawer.cpp
+index 134f82be62ef076f14141406ae6d0bbf69843337..b0ce79b39be4c72b55cf93943f23254497cd4516 100644
+--- a/rts/Rendering/WorldDrawer.cpp
++++ b/rts/Rendering/WorldDrawer.cpp
+@@ -52,6 +52,7 @@
+ #include "System/Log/ILog.h"
+ #include "System/Config/ConfigHandler.h"
+ #include "System/LoadLock.h"
++bool BarRenderInterfaceDrawsWorld() __attribute__((weak)); // render interface (bar-web), absent natively
+ 
+ CONFIG(bool, PreloadModels).defaultValue(true).description("The engine will preload all models");
+ 
+@@ -222,9 +223,11 @@ void CWorldDrawer::Update(bool newSimFrame)
+ 	// (it updates unitdrawpos which is used for maximized minimap too)
+ 	// unitDrawer->Update();
+ 	// lineDrawer.UpdateLineStipple();
++	if (!BarRenderInterfaceDrawsWorld || BarRenderInterfaceDrawsWorld()) { // render interface (bar-web): off, the page draws
+ 	CUnitDrawer::UpdateStatic();
+ 	CFeatureDrawer::UpdateStatic();
+ 	projectileDrawer->UpdateDrawFlags();
++	}
+ 
+ 	if (newSimFrame) {
+ 		projectileDrawer->UpdateTextures();
+diff --git a/rts/Sim/Units/Scripts/AnimInfoHash.h b/rts/Sim/Units/Scripts/AnimInfoHash.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..98ab87b5d0e30700a3263f8e56fe183253e501e8
+--- /dev/null
++++ b/rts/Sim/Units/Scripts/AnimInfoHash.h
+@@ -0,0 +1,40 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#ifndef ANIM_INFO_HASH_H
++#define ANIM_INFO_HASH_H
++
++#include "System/SpringHash.h"
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++// Checksum of a CUnitScript::AnimInfo with its padding bytes as zero.
++//
++// AnimInfo has 26 bytes of members and 2 bytes of padding. Hashing the object
++// directly feeds those padding bytes into the sync checksum; their content is
++// unspecified and depends on how the standard library and compiler copy the
++// element (seen with libc++: the checksum changes from run to run).
++template <typename AnimInfo>
++uint32_t AnimInfoHash(const AnimInfo& ai, uint32_t cs)
++{
++	static_assert(sizeof(AnimInfo) == 28, "AnimInfo changed; update the member list below");
++
++	std::array<std::byte, sizeof(AnimInfo)> bytes{};
++	const auto copyMember = [&](const auto& member) {
++		const auto offset = reinterpret_cast<const std::byte*>(&member) - reinterpret_cast<const std::byte*>(&ai);
++		std::memcpy(bytes.data() + offset, &member, sizeof(member));
++	};
++	copyMember(ai.animType);
++	copyMember(ai.axis);
++	copyMember(ai.piece);
++	copyMember(ai.speed);
++	copyMember(ai.dest);
++	copyMember(ai.accel);
++	copyMember(ai.done);
++	copyMember(ai.hasWaiting);
++	return spring::LiteHash(bytes.data(), sizeof(bytes), cs);
++}
++
++#endif
+diff --git a/rts/Sim/Units/Scripts/UnitScript.cpp b/rts/Sim/Units/Scripts/UnitScript.cpp
+index 5e2748fc336d30f050faaab96bd9ff3c0c0916f1..0a9587a0db853bda664b81de46a3e4f02f33e071 100644
+--- a/rts/Sim/Units/Scripts/UnitScript.cpp
++++ b/rts/Sim/Units/Scripts/UnitScript.cpp
+@@ -2,6 +2,7 @@
+ 
+ /* heavily based on CobInstance.cpp */
+ #include "UnitScript.h"
++#include "AnimInfoHash.h"
+ 
+ #include "CobDefines.h"
+ #include "CobFile.h"
+@@ -51,6 +52,8 @@
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
++#include <limits>
++
+ #endif
+ 
+ CR_BIND_INTERFACE(CUnitScript)
+@@ -222,7 +225,7 @@ void CUnitScript::TickAllAnims(int deltaTime)
+ 		}
+ 
+ 		// checksum all anims (live + done)
+-		checksum = spring::LiteHash(ai, checksum);
++		checksum = AnimInfoHash(ai, checksum);
+ 	}
+ 
+ 	spring::VectorEraseIfAll(anims, [](const auto& ai) { return ai.done; });
+@@ -1229,7 +1232,16 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		if (shield == nullptr)
+ 			return -1;
+ 
+-		return int(static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE));
++		// shieldPower * COBSCALE leaves int range from a charge of 32768 up, and an
++		// out-of-range float->int conversion is undefined: x86 (cvttss2si) gives
++		// INT_MIN, ARM64 (fcvtzs) saturates to INT_MAX, so a COB script branching
++		// on it (the Cortex high-level commander does) desyncs across them. Give
++		// every platform the x86 result the fleet computes. Recoil issue #3421.
++		const float scaled = static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE);
++		if (scaled >= -2147483648.0f && scaled < 2147483648.0f)
++			return int(scaled);
++
++		return std::numeric_limits<int>::min();
+ 	} break;
+ 
+ 	case STEALTH: {
+diff --git a/rts/System/CMakeLists.txt b/rts/System/CMakeLists.txt
+index 00022fa567bc19a26e56e7d0376a4bcc5c963fd9..b39983694333cd0329a07c6b14f49eab96a25bd7 100644
+--- a/rts/System/CMakeLists.txt
++++ b/rts/System/CMakeLists.txt
+@@ -210,6 +210,9 @@ if     (APPLE)
+ 			${sources_engine_System_Platform_Mac}
+ 			${sources_engine_System_Threading}
+ 		)
++elseif (EMSCRIPTEN) # wasm: the two Wasm lists come from rts/build/cmake/Wasm/RecoilWasm.cmake
++	make_global_var(sources_engine_System_Threading ${sources_engine_System_Threading} ${sources_engine_System_Threading_Wasm})
++	make_global_var(sources_engine_System ${sources_engine_System} ${sources_engine_System_Platform_Wasm} ${sources_engine_System_Threading})
+ elseif (UNIX)
+ 	make_global_var(sources_engine_System_Threading ${sources_engine_System_Threading} ${sources_engine_System_Threading_Linux})
+ 	make_global_var(sources_engine_System
+diff --git a/rts/System/MainDefines.h b/rts/System/MainDefines.h
+index 97947371df086f1cdc3686d488b2332e7c1fdc73..ce3b06e9c01c2644e201a988fe580ae02d145e09 100644
+--- a/rts/System/MainDefines.h
++++ b/rts/System/MainDefines.h
+@@ -23,7 +23,7 @@
+ #endif
+ 
+ 
+-#if (defined(__alpha__) || defined(__arm__) || defined(__aarch64__) || defined(__mips__) || defined(__powerpc__) || defined(__sparc__) || defined(__m68k__) || defined(__ia64__))
++#if (defined(__alpha__) || defined(__arm__) || defined(__aarch64__) || defined(__mips__) || defined(__powerpc__) || defined(__sparc__) || defined(__m68k__) || defined(__ia64__) || defined(__wasm__))
+ #define __is_x86_arch__ 0
+ #elif (defined(__i386__) || defined(__x86_64__) || defined(__amd64__) || defined(_M_AMD64) || defined(_M_IX86) || defined(_M_X64))
+ #define __is_x86_arch__ 1
+diff --git a/rts/System/MemPoolTypes.h b/rts/System/MemPoolTypes.h
+index af15588dc2ec5cbc88a9b407403409cbe52e2338..3fd8b98d66eef8739d5e64dffd55c1a680ba1d52 100644
+--- a/rts/System/MemPoolTypes.h
++++ b/rts/System/MemPoolTypes.h
+@@ -21,6 +21,7 @@
+ #include "System/SafeUtil.h"
+ #include "System/Platform/Threading.h"
+ #include "System/Log/ILog.h"
++#undef PAGE_SIZE // musl's <limits.h> (wasm) defines it; here it is a member function
+ 
+ template<uint32_t NumBuckets, size_t BucketSize> struct PassThroughPool {
+ public:
+diff --git a/rts/System/Platform/Linux/Futex.cpp b/rts/System/Platform/Linux/Futex.cpp
+index 037edf10c352f494498ff853a5d99c0004bb2a3b..2c4d5755b97e6aea08abe4268ce840a95353a341 100644
+--- a/rts/System/Platform/Linux/Futex.cpp
++++ b/rts/System/Platform/Linux/Futex.cpp
+@@ -7,11 +7,15 @@
+ #include <climits>
+ #include <algorithm>
+ 
++#ifdef __EMSCRIPTEN__ // wasm: no futex system call; Emscripten's futex API instead
++#include "System/Platform/Wasm/RecoilWasmFutex.h"
++#else
+ #ifndef __OpenBSD__
+ #include <linux/futex.h>
+ #else
+ #include <sys/futex.h>
+ #endif
++#endif
+ 
+ spring_futex::spring_futex() noexcept
+ {
+@@ -26,11 +30,15 @@ spring_futex::~spring_futex()
+ 
+ static inline long do_futex (uint32_t *mtx, int op, uint32_t value, const struct timespec *timeout)
+ {
++#ifdef __EMSCRIPTEN__ // wasm: Atomics.wait and Atomics.notify on the shared memory
++	return RecoilWasmFutex(mtx, op, value, timeout);
++#else
+ #ifndef __OpenBSD__
+ 	return syscall(SYS_futex, mtx, op, value, timeout, NULL, 0);
+ #else
+ 	return futex(mtx, op, value, timeout, NULL);
+ #endif
++#endif
+ }
+ 
+ void spring_futex::lock()
+diff --git a/rts/System/Platform/Misc.cpp b/rts/System/Platform/Misc.cpp
+index fc88d49b0070223363833b3e78ca483814543376..226cb141471aadfc8b03a6695ab658f08b3aee47 100644
+--- a/rts/System/Platform/Misc.cpp
++++ b/rts/System/Platform/Misc.cpp
+@@ -179,7 +179,7 @@ namespace Platform
+ 		// error will only be used if procExeFilePath stays empty
+ 		const char* error = nullptr;
+ 
+-		#if defined(__linux__)
++		#if defined(__linux__) || defined(__EMSCRIPTEN__) // wasm: no /proc, so this fails and logs a warning
+ 		char file[512];
+ 		const int ret = readlink("/proc/self/exe", file, sizeof(file) - 1);
+ 
+@@ -423,6 +423,8 @@ namespace Platform
+ 		return "x86_64";
+ 		#elif defined(__aarch64__) || defined(_M_ARM64)
+ 		return "arm64";
++		#elif defined(__wasm__)
++		return (sizeof(void*) == 8)? "wasm64": "wasm32";
+ 		#else
+ 		#error "Unsupported architecture"
+ 		#endif
+@@ -763,7 +765,7 @@ namespace Platform
+ 		return (GetMacType(macAddr, 0), macAddr);
+ 	}
+ 
+-	#elif defined(__APPLE__)
++	#elif defined(__APPLE__) || defined(__EMSCRIPTEN__) // wasm: no network interfaces to read
+ 
+ 	std::array<uint8_t, 6> GetRawMacAddr() {
+ 		// TODO: http://lists.freebsd.org/pipermail/freebsd-hackers/2004-June/007415.html
+diff --git a/rts/System/Platform/SharedLib.cpp b/rts/System/Platform/SharedLib.cpp
+index 94583da0025815c694a1afa1d38c98a96e621491..0b032ae45d0a327606f8543226aef9d7a4f77b82 100644
+--- a/rts/System/Platform/SharedLib.cpp
++++ b/rts/System/Platform/SharedLib.cpp
+@@ -11,6 +11,10 @@
+ 	#include "Win/DllLib.h"
+ 	#define SL_IMPL_CLS DllLib
+ 	#define SL_IMPL_EXT "dll"
++#elif defined(__EMSCRIPTEN__) // wasm: no dlopen; the libraries linked into the engine
++	#include "Wasm/RecoilWasmSharedLib.h"
++	#define SL_IMPL_CLS RecoilWasmSharedLib
++	#define SL_IMPL_EXT "so"
+ #else // _WIN32
+ 	#include "Linux/SoLib.h"
+ 	#define SL_IMPL_CLS SoLib
+diff --git a/rts/System/Platform/ThreadAffinityGuard.cpp b/rts/System/Platform/ThreadAffinityGuard.cpp
+index 713b7b5a4014eeee8896b645079dec383be8928c..0494eb2bedad317982d02951c4cb5ada4152b890 100644
+--- a/rts/System/Platform/ThreadAffinityGuard.cpp
++++ b/rts/System/Platform/ThreadAffinityGuard.cpp
+@@ -18,6 +18,7 @@ ThreadAffinityGuard::ThreadAffinityGuard() : affinitySaved(false) {
+ 	if (!affinitySaved) {
+ 		LOG_L(L_WARNING, "GetThreadAffinityMask failed with error code: %lu", GetLastError());
+ 	}
++#elif defined(__EMSCRIPTEN__) // wasm: threads are web workers, with no affinity to save or restore
+ #else
+ 	tid = syscall(SYS_gettid);  // Get thread ID
+ 	CPU_ZERO(&savedAffinity);
+diff --git a/rts/System/Platform/Threading.cpp b/rts/System/Platform/Threading.cpp
+index 45e0d8d8a9317bf7fae098fc780cbabbd30dd768..25da86fd7bb6444d5f1331691f6a634ef1e2d2b1 100644
+--- a/rts/System/Platform/Threading.cpp
++++ b/rts/System/Platform/Threading.cpp
+@@ -228,7 +228,7 @@ namespace Threading {
+ 		// AMD Ryzen CCDs are grouped into either 6 or 8 cores - so we should try to avoid spreading the game
+ 		// across multiple CCDs, which is especially important for the X3D processors.
+ 		constexpr uint32_t threadCountThreshold = 6;
+-#elif defined(__aarch64__) || defined(__arm__) || defined(_M_ARM64)
++#elif defined(__aarch64__) || defined(__arm__) || defined(_M_ARM64) || defined(__wasm__)
+ 		// Apple Silicon CCDs are grouped into a minimum of 4 cores with atrocious cross-CCD latency, so avoid
+ 		// multiple CCDs there as well.
+ 		constexpr uint32_t threadCountThreshold = 4;
+@@ -514,6 +514,7 @@ namespace Threading {
+ 	#ifndef _WIN32
+ 	#ifdef __APPLE__
+ 		pthread_setname_np(newname.c_str());
++	#elif defined(__EMSCRIPTEN__) // no prctl in wasm; threads stay unnamed
+ 	#else
+ 		prctl(PR_SET_NAME, newname.c_str(), 0, 0, 0);
+ 	#endif
+diff --git a/rts/System/Platform/Wasm/CpuTopology.cpp b/rts/System/Platform/Wasm/CpuTopology.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..1aa248af39b149c825ae6b9b25e2cbc49916bf57
+--- /dev/null
++++ b/rts/System/Platform/Wasm/CpuTopology.cpp
+@@ -0,0 +1,43 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// Emscripten replacement for System/Platform/Linux/CpuTopology.cpp.
++// A wasm program sees only a count of logical cores
++// (navigator.hardwareConcurrency, or os.cpus() in node): no core types, no
++// SMT siblings, no cache sizes and no affinity. Report every core as one
++// performance core in a single cache group, and never pin threads.
++
++#include "System/Platform/CpuTopology.h"
++
++#include <emscripten/threading.h>
++
++#include <algorithm>
++
++namespace cpu_topology {
++
++static uint32_t AllCoresMask()
++{
++	const int cores = std::clamp(emscripten_num_logical_cores(), 1, 32);
++	return (cores == 32) ? ~0u : ((1u << cores) - 1u);
++}
++
++ThreadPinPolicy GetThreadPinPolicy()
++{
++	return THREAD_PIN_POLICY_NONE;
++}
++
++ProcessorMasks GetProcessorMasks()
++{
++	ProcessorMasks masks;
++	masks.performanceCoreMask = AllCoresMask();
++	masks.hyperThreadLowMask = masks.performanceCoreMask;
++	return masks;
++}
++
++ProcessorCaches GetProcessorCache()
++{
++	ProcessorCaches caches;
++	caches.groupCaches.push_back({AllCoresMask(), {0, 0, 0}});
++	return caches;
++}
++
++}
+diff --git a/rts/System/Platform/Wasm/CrashHandler.cpp b/rts/System/Platform/Wasm/CrashHandler.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1732bd1ed50747dbd9976df4da2c4ebab65adad
+--- /dev/null
++++ b/rts/System/Platform/Wasm/CrashHandler.cpp
+@@ -0,0 +1,55 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// Emscripten replacement for System/Platform/Linux/CrashHandler.cpp.
++// Wasm has no signals, no execinfo and no libunwind; a trap ends the program
++// in the JS host, which prints its own stack. Stack traces of the current
++// thread come from emscripten_get_callstack; other threads cannot be walked.
++
++#include "System/Platform/CrashHandler.h"
++
++#include <emscripten/emscripten.h>
++
++#include <string>
++#include <vector>
++
++#include "System/Log/ILog.h"
++
++namespace CrashHandler {
++
++static void LogCurrentStack(const int logLevel)
++{
++	constexpr int flags = EM_LOG_C_STACK | EM_LOG_NO_PATHS;
++	const int size = emscripten_get_callstack(flags, nullptr, 0);
++	if (size <= 0)
++		return;
++
++	std::vector<char> text(size);
++	emscripten_get_callstack(flags, text.data(), size);
++	LOG_I(logLevel, "%s", text.data());
++}
++
++void Install() {}
++void Remove() {}
++
++void Stacktrace(Threading::NativeThreadHandle thread, const std::string& threadName, const int logLevel)
++{
++	(void) thread;
++	LOG_I(logLevel, "Stacktrace (%s), current thread only:", threadName.c_str());
++	LogCurrentStack(logLevel);
++}
++
++void PrepareStacktrace(const int logLevel) { (void) logLevel; }
++void CleanupStacktrace(const int logLevel) { (void) logLevel; }
++
++void SuspendedStacktrace(Threading::ThreadControls* ctls, const char* threadName)
++{
++	(void) ctls;
++	LOG_L(L_WARNING, "Stacktrace (%s): other threads cannot be walked in wasm", threadName);
++}
++
++void OutputStacktrace()
++{
++	LogCurrentStack(LOG_LEVEL_ERROR);
++}
++
++}
+diff --git a/rts/System/Platform/Wasm/CurlStub.c b/rts/System/Platform/Wasm/CurlStub.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..c866c6dab8e5a216cc258d43336bb5354703a225
+--- /dev/null
++++ b/rts/System/Platform/Wasm/CurlStub.c
+@@ -0,0 +1,170 @@
++/* A libcurl that never connects, for the headless wasm engine.
++ *
++ * pr-downloader links libcurl, but the wasm engine gets its files from the
++ * page, not from the network. Every transfer fails with
++ * CURLE_UNSUPPORTED_PROTOCOL; everything else succeeds as a no-op so that
++ * initialisation and cleanup paths run unchanged. Only the functions
++ * pr-downloader calls are provided; a missing one is a link error.
++ */
++
++#define CURL_DISABLE_TYPECHECK
++#include <curl/curl.h>
++
++#include <stddef.h>
++
++/* Opaque handles only need distinct, non-null addresses. */
++static char easy_handle;
++static char multi_handle;
++
++static curl_version_info_data version_info = {
++	.age = CURLVERSION_NOW,
++	.version = "stub (" LIBCURL_VERSION " headers)",
++	.version_num = LIBCURL_VERSION_NUM,
++	.host = "wasm32-emscripten",
++	.ssl_version = "none",
++};
++
++CURLcode curl_global_init(long flags)
++{
++	(void)flags;
++	return CURLE_OK;
++}
++
++void curl_global_cleanup(void)
++{
++}
++
++curl_version_info_data* curl_version_info(CURLversion stamp)
++{
++	(void)stamp;
++	return &version_info;
++}
++
++CURL* curl_easy_init(void)
++{
++	return &easy_handle;
++}
++
++void curl_easy_cleanup(CURL* curl)
++{
++	(void)curl;
++}
++
++CURLcode curl_easy_setopt(CURL* curl, CURLoption option, ...)
++{
++	(void)curl;
++	(void)option;
++	return CURLE_OK;
++}
++
++CURLcode curl_easy_getinfo(CURL* curl, CURLINFO info, ...)
++{
++	(void)curl;
++	(void)info;
++	return CURLE_UNKNOWN_OPTION;
++}
++
++CURLcode curl_easy_perform(CURL* curl)
++{
++	(void)curl;
++	return CURLE_UNSUPPORTED_PROTOCOL;
++}
++
++const char* curl_easy_strerror(CURLcode code)
++{
++	return (code == CURLE_OK) ? "no error" : "network access is not available in the wasm build";
++}
++
++char* curl_easy_escape(CURL* curl, const char* string, int length)
++{
++	(void)curl;
++	(void)string;
++	(void)length;
++	return NULL;
++}
++
++CURLHcode curl_easy_header(CURL* easy, const char* name, size_t index, unsigned int origin, int request,
++	struct curl_header** hout)
++{
++	(void)easy;
++	(void)name;
++	(void)index;
++	(void)origin;
++	(void)request;
++	*hout = NULL;
++	return CURLHE_NOHEADERS;
++}
++
++void curl_free(void* p)
++{
++	(void)p;
++}
++
++struct curl_slist* curl_slist_append(struct curl_slist* list, const char* data)
++{
++	(void)data;
++	return list;
++}
++
++void curl_slist_free_all(struct curl_slist* list)
++{
++	(void)list;
++}
++
++CURLM* curl_multi_init(void)
++{
++	return &multi_handle;
++}
++
++CURLMcode curl_multi_cleanup(CURLM* multi)
++{
++	(void)multi;
++	return CURLM_OK;
++}
++
++CURLMcode curl_multi_setopt(CURLM* multi, CURLMoption option, ...)
++{
++	(void)multi;
++	(void)option;
++	return CURLM_OK;
++}
++
++CURLMcode curl_multi_add_handle(CURLM* multi, CURL* curl)
++{
++	(void)multi;
++	(void)curl;
++	return CURLM_INTERNAL_ERROR;
++}
++
++CURLMcode curl_multi_remove_handle(CURLM* multi, CURL* curl)
++{
++	(void)multi;
++	(void)curl;
++	return CURLM_OK;
++}
++
++CURLMcode curl_multi_perform(CURLM* multi, int* running_handles)
++{
++	(void)multi;
++	*running_handles = 0;
++	return CURLM_OK;
++}
++
++CURLMcode curl_multi_poll(CURLM* multi, struct curl_waitfd extra_fds[], unsigned int extra_nfds, int timeout_ms,
++	int* numfds)
++{
++	(void)multi;
++	(void)extra_fds;
++	(void)extra_nfds;
++	(void)timeout_ms;
++	if (numfds != NULL)
++		*numfds = 0;
++	return CURLM_OK;
++}
++
++CURLMsg* curl_multi_info_read(CURLM* multi, int* msgs_in_queue)
++{
++	(void)multi;
++	*msgs_in_queue = 0;
++	return NULL;
++}
+diff --git a/rts/System/Platform/Wasm/LibcStubs.cpp b/rts/System/Platform/Wasm/LibcStubs.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..36e4ee49e636b82f08ea02ee5053ad9aaee7d5a9
+--- /dev/null
++++ b/rts/System/Platform/Wasm/LibcStubs.cpp
+@@ -0,0 +1,35 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// libc functions that Emscripten declares in its headers but does not
++// implement. Each fails the way the engine already handles.
++
++#include <cerrno>
++#include <sched.h>
++#include <wordexp.h>
++
++extern "C" {
++
++// No CPU affinity in wasm: Threading.cpp logs the failure and carries on.
++int sched_getaffinity(pid_t, size_t, cpu_set_t*)
++{
++	errno = ENOSYS;
++	return -1;
++}
++
++int sched_setaffinity(pid_t, size_t, const cpu_set_t*)
++{
++	errno = ENOSYS;
++	return -1;
++}
++
++// No shell expansion: DataDirLocater then uses the path unexpanded.
++int wordexp(const char*, wordexp_t*, int)
++{
++	return WRDE_NOSPACE;
++}
++
++void wordfree(wordexp_t*)
++{
++}
++
++}
+diff --git a/rts/System/Platform/Wasm/NoStaticLibraries.c b/rts/System/Platform/Wasm/NoStaticLibraries.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a7613479cb8e850362e41e0dfe70492ac5045fa
+--- /dev/null
++++ b/rts/System/Platform/Wasm/NoStaticLibraries.c
+@@ -0,0 +1,19 @@
++/* StaticLibraries.c for a build without AIs (AI_TYPES=NONE): nothing is
++ * linked in, so every library "fails to load", as a missing file would. */
++
++#include "RecoilWasmStaticLibraries.h"
++
++#include <stddef.h>
++
++const RecoilWasmStaticLibrary* recoil_wasm_static_library(const char* libFilePath)
++{
++	(void) libFilePath;
++	return NULL;
++}
++
++void* recoil_wasm_static_symbol(const RecoilWasmStaticLibrary* library, const char* symbol)
++{
++	(void) library;
++	(void) symbol;
++	return NULL;
++}
+diff --git a/rts/System/Platform/Wasm/RecoilWasmFutex.h b/rts/System/Platform/Wasm/RecoilWasmFutex.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0067c2c8383539df393506ab05b565cc3b984a8
+--- /dev/null
++++ b/rts/System/Platform/Wasm/RecoilWasmFutex.h
+@@ -0,0 +1,28 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// The futex for rts/System/Platform/Linux/Futex.cpp in the wasm build: wasm has
++// no futex system call, so waits and wakes go to Emscripten's futex API
++// (Atomics.wait and Atomics.notify on the shared memory). The operations keep
++// their Linux names, so Futex.cpp is otherwise unchanged.
++
++#pragma once
++
++#include <emscripten/threading.h>
++
++#include <cmath>
++#include <cstdint>
++#include <ctime>
++
++constexpr int FUTEX_WAIT_PRIVATE = 128;
++constexpr int FUTEX_WAKE_PRIVATE = 129;
++
++// Waits while *addr equals value (for at most timeout, if given), or wakes up
++// to value waiters.
++inline long RecoilWasmFutex(uint32_t* addr, int op, uint32_t value, const struct timespec* timeout)
++{
++	if (op == FUTEX_WAKE_PRIVATE)
++		return emscripten_futex_wake(addr, static_cast<int>(value));
++
++	const double maxWaitMs = (timeout == nullptr) ? INFINITY : timeout->tv_sec * 1e3 + timeout->tv_nsec * 1e-6;
++	return emscripten_futex_wait(addr, value, maxWaitMs);
++}
+diff --git a/rts/System/Platform/Wasm/RecoilWasmSharedLib.h b/rts/System/Platform/Wasm/RecoilWasmSharedLib.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4254ccd562b86dd0f5eeb1a35c0185671cffcbbe
+--- /dev/null
++++ b/rts/System/Platform/Wasm/RecoilWasmSharedLib.h
+@@ -0,0 +1,35 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// SharedLib for the wasm build, chosen by rts/System/Platform/SharedLib.cpp:
++// there is no dlopen, so "loading" a library finds it among the libraries
++// linked into the engine (StaticLibraries.c).
++
++#pragma once
++
++#include "System/Platform/SharedLib.h"
++
++#include "RecoilWasmStaticLibraries.h"
++
++class RecoilWasmSharedLib : public SharedLib
++{
++public:
++	explicit RecoilWasmSharedLib(const char* fileName)
++		: library(recoil_wasm_static_library(fileName))
++	{
++		if (library == nullptr)
++			reportError("not linked into this wasm build", fileName, __LINE__, __func__);
++	}
++
++	~RecoilWasmSharedLib() override = default;
++
++	void Unload() override { library = nullptr; }
++	bool LoadFailed() override { return library == nullptr; }
++
++	void* FindAddress(const char* symbol) override
++	{
++		return library == nullptr ? nullptr : recoil_wasm_static_symbol(library, symbol);
++	}
++
++private:
++	const RecoilWasmStaticLibrary* library;
++};
+diff --git a/rts/System/Platform/Wasm/RecoilWasmStaticLibraries.h b/rts/System/Platform/Wasm/RecoilWasmStaticLibraries.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1e36c4e9dae90530e5e662a97ddf6768422ed6d
+--- /dev/null
++++ b/rts/System/Platform/Wasm/RecoilWasmStaticLibraries.h
+@@ -0,0 +1,26 @@
++/* Libraries linked into the wasm engine in place of shared libraries.
++ *
++ * Wasm has no dlopen, so the AI interface and the Skirmish AIs are linked in
++ * statically. The engine's SharedLib and the C interface's sharedLib_* find
++ * them here, by the file path they would have loaded natively. */
++
++#ifndef RECOIL_WASM_STATIC_LIBRARIES_H
++#define RECOIL_WASM_STATIC_LIBRARIES_H
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct RecoilWasmStaticLibrary RecoilWasmStaticLibrary;
++
++/* The linked-in library a native build would load from libFilePath, or NULL. */
++const RecoilWasmStaticLibrary* recoil_wasm_static_library(const char* libFilePath);
++
++/* The address of an exported function of the library, or NULL. */
++void* recoil_wasm_static_symbol(const RecoilWasmStaticLibrary* library, const char* symbol);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
+diff --git a/rts/System/Platform/Wasm/StaticLibraries.c b/rts/System/Platform/Wasm/StaticLibraries.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..5913fbd06b6ca8cc427218720caf626cb20005d7
+--- /dev/null
++++ b/rts/System/Platform/Wasm/StaticLibraries.c
+@@ -0,0 +1,113 @@
++#include "RecoilWasmStaticLibraries.h"
++
++#include <stddef.h>
++#include <string.h>
++
++/* The functions each library exports, declared with their real signatures
++ * (wasm-ld rejects a call through a mismatched one). Opaque struct pointers
++ * are enough here. */
++struct SAIInterfaceCallback;
++struct SSkirmishAILibrary;
++
++/* C AI interface: AI/Interfaces/C/src/InterfaceExport.h */
++int initStatic(int interfaceId, const struct SAIInterfaceCallback* callback);
++int releaseStatic(void);
++const struct SSkirmishAILibrary* loadSkirmishAILibrary(const char* shortName, const char* version);
++int unloadSkirmishAILibrary(const char* shortName, const char* version);
++int unloadAllSkirmishAILibraries(void);
++
++/* NullAI: AI/Skirmish/NullAI/src/AIExport.h */
++int handleEvent(int skirmishAIId, int topic, const void* data);
++
++#ifdef RECOIL_WASM_STATIC_BARB
++/* BARb: AI/Skirmish/BARb/src/AIExport.h, its handleEvent renamed at compile
++ * time (RecoilWasm.cmake) */
++struct SSkirmishAICallback;
++int init(int skirmishAIId, const struct SSkirmishAICallback* innerCallback);
++int release(int skirmishAIId);
++int recoil_wasm_barb_handleEvent(int skirmishAIId, int topic, const void* data);
++#endif
++
++typedef struct {
++	const char* name;
++	void* address;
++} RecoilWasmSymbol;
++
++struct RecoilWasmStaticLibrary {
++	/* Matches the end of the native library path's directory part, e.g.
++	 * ".../AI/Interfaces/C/0.1/libAIInterface.so" -> "/Interfaces/C/". */
++	const char* directory;
++	const char* fileName;
++	const RecoilWasmSymbol* symbols;
++};
++
++static const RecoilWasmSymbol cInterfaceSymbols[] = {
++	{"initStatic", (void*) initStatic},
++	{"releaseStatic", (void*) releaseStatic},
++	{"loadSkirmishAILibrary", (void*) loadSkirmishAILibrary},
++	{"unloadSkirmishAILibrary", (void*) unloadSkirmishAILibrary},
++	{"unloadAllSkirmishAILibraries", (void*) unloadAllSkirmishAILibraries},
++	{NULL, NULL},
++};
++
++static const RecoilWasmSymbol nullAISymbols[] = {
++	{"handleEvent", (void*) handleEvent},
++	{NULL, NULL},
++};
++
++#ifdef RECOIL_WASM_STATIC_BARB
++static const RecoilWasmSymbol barbSymbols[] = {
++	{"init", (void*) init},
++	{"release", (void*) release},
++	{"handleEvent", (void*) recoil_wasm_barb_handleEvent},
++	{NULL, NULL},
++};
++#endif
++
++static const RecoilWasmStaticLibrary libraries[] = {
++	{"/Interfaces/C/", "libAIInterface.so", cInterfaceSymbols},
++	{"/Skirmish/NullAI/", "libSkirmishAI.so", nullAISymbols},
++#ifdef RECOIL_WASM_STATIC_BARB
++	{"/Skirmish/BARb/", "libSkirmishAI.so", barbSymbols},
++#endif
++};
++
++static int endsWith(const char* text, size_t length, const char* suffix)
++{
++	const size_t suffixLength = strlen(suffix);
++	return length >= suffixLength && memcmp(text + length - suffixLength, suffix, suffixLength) == 0;
++}
++
++/* Path layout: <dir>/<versionDir>/<fileName>. */
++static int matches(const RecoilWasmStaticLibrary* library, const char* path)
++{
++	const char* fileName = strrchr(path, '/');
++	if (fileName == NULL || strcmp(fileName + 1, library->fileName) != 0)
++		return 0;
++
++	size_t length = (size_t) (fileName - path);
++	while (length > 0 && path[length - 1] == '/')
++		--length; /* separators before the file name */
++	while (length > 0 && path[length - 1] != '/')
++		--length; /* the version directory */
++
++	return endsWith(path, length, library->directory);
++}
++
++const RecoilWasmStaticLibrary* recoil_wasm_static_library(const char* libFilePath)
++{
++	for (size_t i = 0; i < sizeof(libraries) / sizeof(libraries[0]); ++i) {
++		if (matches(&libraries[i], libFilePath))
++			return &libraries[i];
++	}
++	return NULL;
++}
++
++void* recoil_wasm_static_symbol(const RecoilWasmStaticLibrary* library, const char* symbol)
++{
++	for (const RecoilWasmSymbol* s = library->symbols; s->name != NULL; ++s) {
++		if (strcmp(s->name, symbol) == 0)
++			return s->address;
++	}
++	return NULL;
++}
+diff --git a/rts/System/Platform/Wasm/ThreadSupport.cpp b/rts/System/Platform/Wasm/ThreadSupport.cpp
+new file mode 100644
+index 0000000000000000000000000000000000000000..c834cbbb6484d27b7b7186289fd99dffc564642e
+--- /dev/null
++++ b/rts/System/Platform/Wasm/ThreadSupport.cpp
+@@ -0,0 +1,66 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++// Emscripten replacement for System/Platform/Linux/ThreadSupport.cpp.
++// The Linux version suspends threads with SIGUSR1 for the watchdog's stack
++// traces; wasm threads (web workers) cannot be signalled, so suspension is
++// reported as unsupported and everything else matches Linux.
++
++#include <cassert>
++#include <functional>
++#include <memory>
++#include <pthread.h>
++
++#include "System/Log/ILog.h"
++#include "System/Platform/Threading.h"
++
++namespace Threading {
++
++void SetupCurrentThreadControls(std::shared_ptr<ThreadControls>& threadCtls)
++{
++	assert(!Threading::IsWatchDogThread());
++
++	if (threadCtls.get() != nullptr)
++		LOG_L(L_WARNING, "[%s] thread already has ThreadControls installed", __func__);
++
++	threadCtls.reset(new Threading::ThreadControls());
++	threadCtls->handle = GetCurrentThread();
++	threadCtls->thread_id = 0;
++	threadCtls->running.store(true);
++}
++
++void ThreadStart(
++	std::function<void()> taskFunc,
++	std::shared_ptr<ThreadControls>* threadCtls,
++	ThreadControls* tempCtls
++) {
++	SetupCurrentThreadControls(localThreadControls);
++
++	if (threadCtls != nullptr)
++		*threadCtls = localThreadControls;
++
++	{
++		// Same handshake as Linux: tell the parent we are initialised.
++		tempCtls->mutSuspend.lock();
++		tempCtls->condInitialized.notify_all();
++		tempCtls->mutSuspend.unlock();
++	}
++
++	taskFunc();
++
++	localThreadControls->mutSuspend.lock();
++	localThreadControls->running = false;
++	localThreadControls->mutSuspend.unlock();
++}
++
++SuspendResult ThreadControls::Suspend()
++{
++	LOG_L(L_WARNING, "[ThreadControls::%s] threads cannot be suspended in wasm", __func__);
++	return Threading::THREADERR_MISC;
++}
++
++SuspendResult ThreadControls::Resume()
++{
++	return Threading::THREADERR_NONE;
++}
++
++}
+diff --git a/rts/System/Sync/FPUCheck.cpp b/rts/System/Sync/FPUCheck.cpp
+index a9714898d1d4b0ca755aea8936fd801a3cb2a72d..670bebb322714409faf5982bb01b7a80e305e1e2 100644
+--- a/rts/System/Sync/FPUCheck.cpp
++++ b/rts/System/Sync/FPUCheck.cpp
+@@ -27,7 +27,7 @@ void good_fpu_init() {
+ 
+ #else
+ 
+-#if !defined(STREFLOP_SSE) && !defined(STREFLOP_NEON) && !defined(STREFLOP_X87)
++#if !defined(STREFLOP_SSE) && !defined(STREFLOP_NEON) && !defined(STREFLOP_X87) && !defined(STREFLOP_WASM)
+ 	#error "streflop FP-math mode must be either SSE or NEON or X87"
+ #endif
+ 
+@@ -151,6 +151,7 @@ void good_fpu_init()
+ 	LOG("[%s][STREFLOP_NEON]", __func__);
+ 	#elif (defined(STREFLOP_X87))
+ 	LOG("[%s][STREFLOP_X87]", __func__);
++	#elif defined(STREFLOP_WASM) // wasm: fixed FP environment, nothing to report
+ 	#else
+ 	#error
+ 	#endif
+@@ -180,6 +181,7 @@ void good_fpu_init()
+ 	LOG_L(L_WARNING, "\tStreflop floating-point math is set to X87 mode");
+ 	LOG_L(L_WARNING, "\tThis may cause desyncs during multi-player games");
+ 	LOG_L(L_WARNING, "\tYour CPU is %s SSE-capable; consider %s", (sseFlag == 0)? "not": "", (sseFlag == 1)? "recompiling": "upgrading");
++	#elif defined(STREFLOP_WASM) // wasm: fixed FP environment, nothing to check
+ 	#else
+ 	#error
+ 	#endif
+diff --git a/rts/System/simd_compat.h b/rts/System/simd_compat.h
+index c68b59e34845a941c2fd2b0272ba1eea8d04373a..d380ce1cbba0c20be07f20939897b911381debe4 100644
+--- a/rts/System/simd_compat.h
++++ b/rts/System/simd_compat.h
+@@ -19,6 +19,7 @@
+ #else
+     #ifdef _MSC_VER
+         #include <intrin.h>   // MSVC umbrella
++    #elif defined(__EMSCRIPTEN__) // Emscripten: only the SSE emulation headers below
+     #else
+         #include <x86intrin.h> // GCC / Clang umbrella
+     #endif
+diff --git a/rts/build/cmake/RecoilExtraModules.cmake b/rts/build/cmake/RecoilExtraModules.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..59edd2c9072a00a45de30df56a24d03dd0ccac8c
+--- /dev/null
++++ b/rts/build/cmake/RecoilExtraModules.cmake
+@@ -0,0 +1,21 @@
++# Extra modules: code from outside the engine tree compiled into the engine,
++# on any platform. Included by the top-level CMakeLists.txt once every engine
++# target is defined (the engines in rts/builds/, the AI targets).
++#
++#   -DRECOIL_EXTRA_MODULES=<dir>[;<dir>...]
++#
++# The contract: each directory holds a RecoilModule.cmake, included here in the
++# top-level directory's scope, in the order given. It adds its sources,
++# include directories and libraries to the engine targets it wants (for
++# example target_sources(engine-headless PRIVATE ...)); the engine calls into
++# it only through its own seams (weak calls). Without the option nothing is
++# included and the engine is upstream's.
++set(RECOIL_EXTRA_MODULES "" CACHE STRING "Directories with a RecoilModule.cmake to compile into the engine")
++
++foreach(module_dir IN LISTS RECOIL_EXTRA_MODULES)
++	if(NOT EXISTS "${module_dir}/RecoilModule.cmake")
++		message(FATAL_ERROR "RECOIL_EXTRA_MODULES: no RecoilModule.cmake in '${module_dir}'")
++	endif()
++	message(STATUS "Extra module: ${module_dir}")
++	include("${module_dir}/RecoilModule.cmake")
++endforeach()
+diff --git a/rts/build/cmake/Wasm/RecoilWasm.cmake b/rts/build/cmake/Wasm/RecoilWasm.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..5112005ee0dbaa912b6b800f7e4c717fb96e50c0
+--- /dev/null
++++ b/rts/build/cmake/Wasm/RecoilWasm.cmake
+@@ -0,0 +1,208 @@
++# The WebAssembly build: included by CMake right after the engine's
++# project(Spring) through the toolchain file (Toolchain.cmake beside this one),
++# so no engine CMakeLists.txt carries a wasm compile flag or source list.
++
++# What a wasm build cannot use, as defaults (each stays overridable): the
++# bundled mimalloc (Emscripten has its own allocator, RECOIL_WASM_MALLOC
++# below), sound (no OpenAL), the dedicated server and the engine tests.
++set(USE_MIMALLOC OFF CACHE BOOL "Use mimalloc memory allocator")
++set(NO_SOUND ON CACHE BOOL "No sound output support")
++set(BUILD_spring-dedicated OFF CACHE BOOL "Build the dedicated server")
++set(BUILD_TESTING OFF CACHE BOOL "Build engine tests")
++
++# Threads, wasm exception handling and wasm setjmp/longjmp must be enabled on
++# every object, C and C++ alike, or wasm-ld rejects the mix.
++set(RECOIL_WASM_COMMON_FLAGS
++	-pthread
++	-fwasm-exceptions
++	-sSUPPORT_LONGJMP=wasm
++	-ffp-contract=off
++)
++# Memory64: -m64 on every object and the link (Emscripten 7 deprecates
++# -sMEMORY64 in its favour). The memory ceiling: 4 GB is all wasm32 can
++# address; 16 GB is the browsers' Memory64 limit.
++if(RECOIL_WASM_ARCH STREQUAL "wasm64")
++	list(APPEND RECOIL_WASM_COMMON_FLAGS -m64)
++	set(RECOIL_WASM_MAXIMUM_MEMORY 16GB)
++else()
++	set(RECOIL_WASM_MAXIMUM_MEMORY 4GB)
++endif()
++# Emscripten's SSE headers (xmmintrin.h, emmintrin.h) need wasm SIMD128.
++# Never -mrelaxed-simd: its results are allowed to differ between machines.
++set(RECOIL_WASM_SIMD_FLAGS -msimd128 -msse -msse2)
++
++add_compile_options(${RECOIL_WASM_COMMON_FLAGS} ${RECOIL_WASM_SIMD_FLAGS})
++add_link_options(${RECOIL_WASM_COMMON_FLAGS})
++
++# Link-time optimization (-flto), off by default: about 12 % faster simulation, for about three
++# more minutes of linking. The headless GL and SDL stubs (target headlessStubs) stay out of it:
++# the engine reads GL state back (glGetIntegerv) and branches on it, and the stubs write
++# nothing, so with their bodies visible the optimizer may treat those paths as undefined and
++# delete them (it removed the texture atlas's upload). Outside LTO the stubs stay opaque, as in
++# every other build.
++option(RECOIL_WASM_LTO "Link-time optimization, the GL and SDL stubs left out" OFF)
++if(RECOIL_WASM_LTO)
++	add_compile_options("$<$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,headlessStubs>>:-flto>")
++	add_link_options(-flto)
++endif()
++
++# pr-downloader needs libcurl; the wasm engine never downloads, so it gets a
++# stub that fails every transfer. pr-downloader skips its own lookup when
++# prd::libcurl already exists. The real curl headers come from the deps prefix.
++set(RECOIL_WASM_PLATFORM_DIR "${CMAKE_SOURCE_DIR}/rts/System/Platform/Wasm")
++add_library(recoil_wasm_curl_stub STATIC "${RECOIL_WASM_PLATFORM_DIR}/CurlStub.c")
++target_include_directories(recoil_wasm_curl_stub PUBLIC "${RECOIL_WASM_DEPS}/include")
++target_compile_definitions(recoil_wasm_curl_stub PUBLIC CURL_STATICLIB)
++add_library(prd::libcurl ALIAS recoil_wasm_curl_stub)
++
++# The wasm platform: the two lists the engine's platform branch in
++# rts/System/CMakeLists.txt takes under Emscripten, beside the generic
++# threading sources (CpuID, Threading, ThreadAffinityGuard, SharedLib). Linux
++# files that build for wasm are reused; Platform/Wasm/ holds the rest.
++set(RECOIL_WASM_LINUX_DIR "${CMAKE_SOURCE_DIR}/rts/System/Platform/Linux")
++set(sources_engine_System_Platform_Wasm
++	"${RECOIL_WASM_PLATFORM_DIR}/CrashHandler.cpp"
++	"${RECOIL_WASM_PLATFORM_DIR}/LibcStubs.cpp"
++	"${RECOIL_WASM_LINUX_DIR}/Hardware.cpp"
++	"${RECOIL_WASM_LINUX_DIR}/MessageBox.cpp"
++	"${RECOIL_WASM_LINUX_DIR}/WindowManagerHelper.cpp"
++)
++set(sources_engine_System_Threading_Wasm
++	"${RECOIL_WASM_PLATFORM_DIR}/CpuTopology.cpp"
++	"${RECOIL_WASM_PLATFORM_DIR}/ThreadSupport.cpp"
++	"${RECOIL_WASM_LINUX_DIR}/Futex.cpp"
++)
++
++# Link settings for the engine executables (wasm + JS loader).
++# - main() runs on a pthread, so the browser main thread (or node's) stays free.
++# - 128 MB at start (static data alone is ~40 MB), growable up to
++#   RECOIL_WASM_MAXIMUM_MEMORY.
++# - malloc aborts when memory runs out instead of returning NULL: a write
++#   through NULL does not trap in wasm, it overwrites static data.
++# - Emscripten's allocator, RECOIL_WASM_MALLOC. mimalloc is the default;
++#   dlmalloc packs the heap memory tighter in wasm.
++# - The ports, so Emscripten links the variants that match the flags above
++#   (pthreads, wasm setjmp/longjmp).
++set(RECOIL_WASM_MALLOC mimalloc CACHE STRING "Emscripten's malloc: mimalloc or dlmalloc")
++set_property(CACHE RECOIL_WASM_MALLOC PROPERTY STRINGS mimalloc dlmalloc)
++if(NOT RECOIL_WASM_MALLOC MATCHES "^(mimalloc|dlmalloc)$")
++	message(FATAL_ERROR "RECOIL_WASM_MALLOC must be mimalloc or dlmalloc, not '${RECOIL_WASM_MALLOC}'")
++endif()
++set(RECOIL_WASM_LINK_FLAGS
++	-sPROXY_TO_PTHREAD
++	-sALLOW_MEMORY_GROWTH=1
++	-sINITIAL_MEMORY=128MB
++	-sMAXIMUM_MEMORY=${RECOIL_WASM_MAXIMUM_MEMORY}
++	-sSTACK_SIZE=8MB
++	-sDEFAULT_PTHREAD_STACK_SIZE=2MB
++	-sABORTING_MALLOC=1
++	-sMALLOC=${RECOIL_WASM_MALLOC}
++	-sEXIT_RUNTIME=1
++	-sUSE_ZLIB=1 -sUSE_LIBPNG=1 -sUSE_LIBJPEG=1 -sUSE_FREETYPE=1
++)
++# node: the engine sees the real file system (NODERAWFS).
++set(RECOIL_WASM_NODE_LINK_FLAGS -sNODERAWFS=1)
++# web: an ES module factory, createSpringHeadless(), imported by a
++# worker; its pthreads are workers loading the same file. The worker builds
++# the file system before main() through the exported FS: game files on a
++# read-only WORKERFS mount (read on demand from File objects, never copied into
++# wasm memory), the write directory in memory. wasmMemory is exported for the
++# page's memory figure.
++set(RECOIL_WASM_WEB_LINK_FLAGS
++	-sENVIRONMENT=web,worker
++	-sMODULARIZE=1
++	-sEXPORT_ES6=1
++	-sEXPORT_NAME=createSpringHeadless
++	-lworkerfs.js
++	-sEXPORTED_RUNTIME_METHODS=FS,WORKERFS,wasmMemory
++)
++if(RECOIL_WASM_ENV STREQUAL "web")
++	list(APPEND RECOIL_WASM_LINK_FLAGS ${RECOIL_WASM_WEB_LINK_FLAGS})
++else()
++	list(APPEND RECOIL_WASM_LINK_FLAGS ${RECOIL_WASM_NODE_LINK_FLAGS})
++endif()
++add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${RECOIL_WASM_LINK_FLAGS}>" -Wl,--error-limit=0)
++
++# AIs without dlopen. The objects of the MODULE libraries C-AIInterface and
++# NullAI (a MODULE cannot be linked) are linked into the engine, with a
++# table (Platform/Wasm/StaticLibraries.c) in which the engine's SharedLib and
++# the C interface's sharedLib_* (CUtils) find them through their wasm seams.
++# Their info files go into the build directory, the data directory the engine
++# runs from, as an install would put them. Runs once the whole engine tree is
++# configured.
++function(recoil_wasm_copy_ai_data kind name)
++	set(dir "${CMAKE_SOURCE_DIR}/AI/${kind}/${name}")
++	file(STRINGS "${dir}/VERSION" version LIMIT_COUNT 1)
++	file(GLOB info "${dir}/data/*Info.lua" "${dir}/data/*Options.lua")
++	file(COPY ${info} DESTINATION "${CMAKE_BINARY_DIR}/AI/${kind}/${name}/${version}")
++endfunction()
++
++# BARb, when the build has it (AI_TYPES=NATIVE without it in AI_EXCLUDE_REGEX):
++# its objects without the three engine sources it compiles in for a shared
++# library (the engine has them) and without the main() of AngelScript's
++# wrapper generator (its source glob takes it in), its libraries (the C++ AI wrapper), its
++# handleEvent renamed so it does not clash with NullAI's, its bundled jsoncpp
++# (1.9.7) renamed so it does not clash with pr-downloader's (1.9.5), and the
++# table entry.
++# Its AngelScript runs with the generic calling convention (BARb's
++# ScriptGeneric.h), which Emscripten forces.
++set(RECOIL_WASM_BARB_EXCLUDED_OBJECTS
++	"/(rts/System/(StringUtil|Misc/SpringTime|Platform/Linux/Futex)|autowrapper/generator/generateheader)\\.cpp\\.o$")
++
++# The MODULE libraries are still linked as shared libraries (their objects are built for them).
++# A wasm32 shared link refuses static libraries that are not position independent (wasm64's
++# accepts them), so under wasm32 every static library a MODULE library links, and theirs in
++# turn, is built position independent.
++function(recoil_wasm32_pic_libraries target)
++	if(NOT RECOIL_WASM_ARCH STREQUAL "wasm32")
++		return()
++	endif()
++	get_target_property(libraries ${target} LINK_LIBRARIES)
++	foreach(library IN LISTS libraries)
++		if(NOT TARGET ${library})
++			continue()
++		endif()
++		get_target_property(aliased ${library} ALIASED_TARGET)
++		if(aliased)
++			set(library ${aliased})
++		endif()
++		get_target_property(type ${library} TYPE)
++		get_target_property(pic ${library} POSITION_INDEPENDENT_CODE)
++		if(type STREQUAL "STATIC_LIBRARY" AND NOT pic)
++			set_property(TARGET ${library} PROPERTY POSITION_INDEPENDENT_CODE ON)
++			recoil_wasm32_pic_libraries(${library})
++		endif()
++	endforeach()
++endfunction()
++
++function(recoil_wasm_add_barb library)
++	set_source_files_properties("${CMAKE_SOURCE_DIR}/AI/Skirmish/BARb/src/AIExport.cpp" TARGET_DIRECTORY BARb
++		PROPERTIES COMPILE_DEFINITIONS "handleEvent=recoil_wasm_barb_handleEvent")
++	target_compile_definitions(BARb PRIVATE Json=recoil_wasm_barb_Json)
++	target_sources(${library} PRIVATE
++		"$<FILTER:$<TARGET_OBJECTS:BARb>,EXCLUDE,${RECOIL_WASM_BARB_EXCLUDED_OBJECTS}>")
++	get_target_property(barbLibraries BARb LINK_LIBRARIES)
++	target_link_libraries(${library} ${barbLibraries})
++	target_compile_definitions(${library} PRIVATE RECOIL_WASM_STATIC_BARB)
++	recoil_wasm32_pic_libraries(BARb)
++	recoil_wasm_copy_ai_data(Skirmish BARb)
++endfunction()
++
++function(recoil_wasm_link_static_ai)
++	if(TARGET C-AIInterface AND TARGET NullAI)
++		add_library(recoil_wasm_static_ai STATIC "${RECOIL_WASM_PLATFORM_DIR}/StaticLibraries.c"
++			$<TARGET_OBJECTS:C-AIInterface> $<TARGET_OBJECTS:NullAI>)
++		target_link_libraries(recoil_wasm_static_ai CUtils)
++		recoil_wasm32_pic_libraries(C-AIInterface)
++		recoil_wasm32_pic_libraries(NullAI)
++		recoil_wasm_copy_ai_data(Interfaces C)
++		recoil_wasm_copy_ai_data(Skirmish NullAI)
++		if(TARGET BARb)
++			recoil_wasm_add_barb(recoil_wasm_static_ai)
++		endif()
++	else()
++		add_library(recoil_wasm_static_ai STATIC "${RECOIL_WASM_PLATFORM_DIR}/NoStaticLibraries.c")
++	endif()
++	target_link_libraries(engine-headless recoil_wasm_static_ai)
++endfunction()
++cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL recoil_wasm_link_static_ai)
+diff --git a/rts/build/cmake/Wasm/Toolchain.cmake b/rts/build/cmake/Wasm/Toolchain.cmake
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2632a8c58e4d4e07aed2ba92a806de3748b587e
+--- /dev/null
++++ b/rts/build/cmake/Wasm/Toolchain.cmake
+@@ -0,0 +1,69 @@
++# CMake toolchain for building Recoil's headless engine with Emscripten.
++#
++# Wraps Emscripten's own toolchain file and injects RecoilWasm.cmake right
++# after the engine's project() call, so compile and link options live there
++# rather than in the engine's CMakeLists.txt files. Configure without emcmake:
++#   cmake -S <engine> -B <build> -G Ninja \
++#         -DCMAKE_TOOLCHAIN_FILE=<engine>/rts/build/cmake/Wasm/Toolchain.cmake \
++#         -DRECOIL_WASM_ARCH=wasm32|wasm64 -DRECOIL_WASM_DEPS=<prefix> -DAI_TYPES=NONE
++#   cmake --build <build> --target engine-headless
++# EMSDK must point at an activated emsdk (source emsdk_env.sh).
++
++if(NOT DEFINED ENV{EMSDK})
++	message(FATAL_ERROR "EMSDK is not set; source emsdk_env.sh first")
++endif()
++
++# wasm32 (4 GB address space) or wasm64 (Memory64, compiled with -m64).
++set(RECOIL_WASM_ARCH wasm32 CACHE STRING "WebAssembly architecture: wasm32 or wasm64")
++set_property(CACHE RECOIL_WASM_ARCH PROPERTY STRINGS wasm32 wasm64)
++if(NOT RECOIL_WASM_ARCH MATCHES "^wasm(32|64)$")
++	message(FATAL_ERROR "RECOIL_WASM_ARCH must be wasm32 or wasm64, not '${RECOIL_WASM_ARCH}'")
++endif()
++
++# Where the engine runs: node (the host file system through NODERAWFS) or
++# web (a module loaded by a worker of a page, file system set up by the page).
++set(RECOIL_WASM_ENV node CACHE STRING "JavaScript environment: node or web")
++set_property(CACHE RECOIL_WASM_ENV PROPERTY STRINGS node web)
++if(NOT RECOIL_WASM_ENV MATCHES "^(node|web)$")
++	message(FATAL_ERROR "RECOIL_WASM_ENV must be node or web, not '${RECOIL_WASM_ENV}'")
++endif()
++
++# A processor name that matches neither the engine's x86 nor its ARM64 checks.
++set(EMSCRIPTEN_SYSTEM_PROCESSOR ${RECOIL_WASM_ARCH})
++
++# Emscripten's Platform/Emscripten.cmake picks the pointer size and the sysroot
++# library directory (wasm32-emscripten or wasm64-emscripten) from -m64 in
++# CMAKE_C_FLAGS. CMake includes that file again as the platform file of every
++# project(), so the flag has to stay in the cache, not just be set around the
++# include below. That makes the engine warn about custom C flags (harmless:
++# the engine has no C code in the simulation). The flag reaches the targets
++# through RecoilWasm.cmake's add_compile_options, because tools/ clears
++# CMAKE_C_FLAGS.
++if(RECOIL_WASM_ARCH STREQUAL "wasm64")
++	set(CMAKE_C_FLAGS "-m64" CACHE STRING "Flags used by the C compiler; -m64 selects wasm64")
++endif()
++include("$ENV{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake")
++
++# The dependencies Emscripten has no port for live in one prefix, built for
++# the architecture: DevIL's libIL (lib/libIL.a, include/IL) and libcurl's
++# headers (include/curl, for the curl stub). Emscripten confines find_* to its
++# sysroot, so add the prefix as a root. FindDevIL insists on ILU, which the
++# engine never links: point it at IL.
++set(RECOIL_WASM_DEPS "" CACHE PATH "Prefix with the engine dependencies built for wasm")
++if(RECOIL_WASM_DEPS)
++	list(APPEND CMAKE_FIND_ROOT_PATH "${RECOIL_WASM_DEPS}")
++	set(ILU_LIBRARIES "${RECOIL_WASM_DEPS}/lib/libIL.a" CACHE FILEPATH "DevIL's ILU; the engine needs only IL")
++endif()
++
++# FindFreetype would pick the port's default build, which uses JavaScript
++# setjmp/longjmp; we link with wasm setjmp/longjmp and legacy wasm exceptions.
++set(FREETYPE_LIBRARY_RELEASE "${EMSCRIPTEN_SYSROOT}/lib/${CMAKE_LIBRARY_ARCHITECTURE}/libfreetype-legacysjlj.a"
++	CACHE FILEPATH "Freetype port built for wasm setjmp/longjmp")
++
++# The engine only applies -ffp-contract=off on ARM64; predefine it here.
++set(FP_CONTRACT_FLAG "-ffp-contract=off" CACHE STRING "Disable FP contraction (no FMA fusion)")
++
++# try_run() and tests run under node.
++set(CMAKE_CROSSCOMPILING_EMULATOR "$ENV{EMSDK_NODE}" CACHE FILEPATH "Runs wasm test programs")
++
++set(CMAKE_PROJECT_Spring_INCLUDE "${CMAKE_CURRENT_LIST_DIR}/RecoilWasm.cmake")
+diff --git a/rts/builds/legacy/CMakeLists.txt b/rts/builds/legacy/CMakeLists.txt
+index 9ae40cb6d0d9ddd575df8782e5c02cf750703cff..3abd8845a6c2217f6bf6e3d4022cde3ee03a2d38 100644
+--- a/rts/builds/legacy/CMakeLists.txt
++++ b/rts/builds/legacy/CMakeLists.txt
+@@ -12,6 +12,9 @@ target_link_libraries(Game PRIVATE
+ 	 SDL2::SDL2
+ 	 ${sound-impl}
+ )
++if (EMSCRIPTEN) # wasm: headless needs only the Game library above
++	return()
++endif ()
+ 
+ ### Assemble libraries
+ find_package(SDL2 MODULE REQUIRED)
+diff --git a/rts/lib/headlessStubs/sdlstub.c b/rts/lib/headlessStubs/sdlstub.c
+index b231e2abd1a5ececa574ee6ecd14278556856785..90d85bc9148bd207f4e16e809e858c7a074c4122 100644
+--- a/rts/lib/headlessStubs/sdlstub.c
++++ b/rts/lib/headlessStubs/sdlstub.c
+@@ -101,6 +101,10 @@ extern DECLSPEC void SDLCALL SDL_GL_SwapWindow(SDL_Window* window) {
+ extern DECLSPEC int SDLCALL SDL_SetRelativeMouseMode(SDL_bool enabled) { return SDL_FALSE; }
+ extern DECLSPEC void SDLCALL SDL_WarpMouseInWindow(SDL_Window* window, int x, int y) {
+ }
++// bar-web: 2026.11.06's background window (WarpMouse asks for the window under the pointer, the
++// window is shown once made); headless has none.
++extern DECLSPEC SDL_Window* SDLCALL SDL_GetMouseFocus(void) { return NULL; }
++extern DECLSPEC void SDLCALL SDL_ShowWindow(SDL_Window* window) {}
+ 
+ extern DECLSPEC int SDLCALL SDL_WM_IconifyWindow() {
+ 	return 0;
+diff --git a/rts/lib/luasocket/src/restrictions.h b/rts/lib/luasocket/src/restrictions.h
+index a6bb1ba97f555a349e181412d0ab343b2cfb7f1e..4f46704028572787ac4fd4ff5c8cd76c80ed42d1 100644
+--- a/rts/lib/luasocket/src/restrictions.h
++++ b/rts/lib/luasocket/src/restrictions.h
+@@ -3,6 +3,7 @@
+ #include <list>
+ #include <string>
+ #include <utility>
++#undef TCP_LISTEN // musl's <netinet/tcp.h> (wasm) defines it; here it is an enum value
+ 
+ class TSocketRule {
+ public:
+diff --git a/rts/lib/smmalloc/smmalloc.h b/rts/lib/smmalloc/smmalloc.h
+index 4bc0786b3a3af1288182113edc446c0acead1545..8f0dc0f53fb1f93cfb39459900d7cb987f139466 100644
+--- a/rts/lib/smmalloc/smmalloc.h
++++ b/rts/lib/smmalloc/smmalloc.h
+@@ -28,6 +28,7 @@
+ #include <initializer_list>
+ #include <memory>
+ #include <stdint.h>
++#include <type_traits>
+ 
+ //#define SMMALLOC_STATS_SUPPORT
+ 
+diff --git a/rts/lib/smmalloc/smmalloc_generic.cpp b/rts/lib/smmalloc/smmalloc_generic.cpp
+index 6b3be01835d17705a8552093672b011107c8b018..818131fe9c447d3331ba580c35b6bc2d194a37eb 100644
+--- a/rts/lib/smmalloc/smmalloc_generic.cpp
++++ b/rts/lib/smmalloc/smmalloc_generic.cpp
+@@ -21,6 +21,7 @@
+ // 	THE SOFTWARE.
+ #include "smmalloc.h"
+ #include <stdlib.h>
++#include <cstdlib>
+ 
+ struct Header
+ {

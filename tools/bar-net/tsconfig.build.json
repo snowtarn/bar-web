@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "lib": ["esnext", "dom"],
+    "types": [],
+    "declaration": true,
+    "sourceMap": true
+  },
+  "include": [],
+  "files": ["src/web/index.ts"]
+}

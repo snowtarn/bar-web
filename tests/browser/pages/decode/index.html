@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Decode rate</title>
+<pre id="status">starting</pre>
+<script type="module">
+  // The decoder's frames per second on this device (decode.mjs);
+  // served by scripts/renderer-page.sh decode [--cpu-throttle N].
+  import { decodePage } from "./decode.mjs";
+
+  const status = document.getElementById("status");
+  try {
+    window.result = await decodePage(new URLSearchParams(location.search), status);
+    status.textContent = JSON.stringify(window.result, null, 2);
+  } catch (error) {
+    status.textContent = `error: ${error?.message ?? error}`;
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>
+</html>

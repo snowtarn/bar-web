@@ -1,0 +1,162 @@
+// What the renderer draws beyond the plain picture (the quality ladder):
+// each item a switch, measured for its gain against its cost, and three
+// presets of them. Items that only change a shader's arithmetic are bits of
+// one uniform (Effect); the others change resources (samplers, passes).
+
+import { TERRAIN_CELLS } from "../terrain/terrain-lod.ts";
+
+/** Shader effects, as bits of the frame uniforms' quality.x. */
+export const Effect = {
+  skyLight: 2, // ambient light from the sky above and the ground below (models; the engine lights the ground with a flat ambient)
+  haze: 4, // distant ground, units and features fade towards the haze colour
+  waterSky: 8, // water reflects the sky at grazing angles (Fresnel)
+  explosionShapes: 16, // explosions as a hot core in a cooler ring, not a flat disc
+  groundSpecular: 32, // the sun's highlight on the ground
+  normalMaps: 64, // the models' normal maps (loaded when ModelLoader.normals is on)
+  groundNormals: 128, // the ground lit by the full heightmap's normals (else its grid's vertex normals)
+  waterWaves: 256, // the water's surface rippled by moving waves (the engine's bump-mapped water)
+  waterRefraction: 512, // what is under water seen through the waves, displaced (WebGPU: a copy of the picture before the water)
+} as const;
+
+export type EffectName = keyof typeof Effect;
+
+export interface Quality {
+  effects: Record<EffectName, boolean>;
+  /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
+  tileAnisotropy: number;
+  /** Of the models' textures. */
+  modelAnisotropy: number;
+  /** A dark soft disc on the ground under each unit drawn as its model. */
+  blobShadows: boolean;
+  /** Scorch marks where explosions hit the ground (craters.ts), as BAR's decal widget leaves them. */
+  craters: boolean;
+  /** Missiles' smoke trails and torpedoes' bubbles (smoke-trails.ts): CPU work and a pass. */
+  smokeTrails: boolean;
+  /**
+   * The smoke and dust of large explosions and the clouds and puffs of
+   * nuclear launches (clouds.ts); off, a blast draws its flashes and fire only.
+   */
+  smokeClouds: boolean;
+  /**
+   * A projectile whose weapon names a model is drawn as it from this many
+   * pixels across (projectile-models.ts); smaller, its streak alone shows it.
+   */
+  projectileModelPixels: number;
+  /** Samples per pixel (4: multisampled edges); fixed when the viewer is made (ViewerOptions). */
+  samples: number;
+  /** The terrain's budget of cells drawn, two triangles each (terrain-lod.ts). */
+  terrainCells: number;
+}
+
+export type PresetName = "low" | "medium" | "high";
+
+/**
+ * From how many pixels across a projectile is drawn as its weapon's model:
+ * 2 normally; 6 in the low preset (the low profile's), so that zoomed out a
+ * phone draws the streaks alone.
+ */
+export const PROJECTILE_MODEL_PIXELS = { standard: 2, low: 6 } as const;
+
+const NO_EFFECTS: Record<EffectName, boolean> = {
+  skyLight: false,
+  haze: false,
+  waterSky: false,
+  explosionShapes: false,
+  groundSpecular: false,
+  normalMaps: false,
+  groundNormals: false,
+  waterWaves: false,
+  waterRefraction: false,
+};
+
+// The water's sky term: in every preset (0.01 to 0.04 ms; without it the
+// water is near black against BAR's).
+const LOW_EFFECTS: Record<EffectName, boolean> = { ...NO_EFFECTS, waterSky: true };
+
+// The cheap effects (each within a few hundredths of a millisecond of GPU time
+// at 4,000 units on a Mac; the ground's normals about 0.04 ms and its specular
+// texture a sample per ground pixel, which low leaves out).
+const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
+  ...LOW_EFFECTS,
+  skyLight: true,
+  explosionShapes: true,
+  groundNormals: true,
+  groundSpecular: true,
+  // the water's waves: four reads of a precomputed normal texture (water-over.wgsl), some 0.2 ms
+  // at 2,880 x 1,800 on an M4 Pro (0.85 ms when they were noise in the shader)
+  waterWaves: true,
+};
+
+/**
+ * What each preset turns on. Low is the plain picture: no effects but the
+ * water's sky, no shadows;
+ * medium adds what costs next to nothing, and the water's waves; high adds what costs GPU time or
+ * memory (multisampling, the normal maps' textures), the haze and the water's
+ * refraction.
+ */
+export const PRESETS: Record<PresetName, Quality> = {
+  low: {
+    effects: { ...LOW_EFFECTS },
+    tileAnisotropy: 1,
+    modelAnisotropy: 4,
+    blobShadows: false,
+    craters: true,
+    smokeTrails: false,
+    smokeClouds: false,
+    projectileModelPixels: PROJECTILE_MODEL_PIXELS.low,
+    samples: 1,
+    terrainCells: TERRAIN_CELLS / 2,
+  },
+  medium: {
+    effects: MEDIUM_EFFECTS,
+    tileAnisotropy: 16,
+    modelAnisotropy: 4,
+    blobShadows: true,
+    craters: true,
+    smokeTrails: true,
+    smokeClouds: true,
+    projectileModelPixels: PROJECTILE_MODEL_PIXELS.standard,
+    samples: 1,
+    terrainCells: TERRAIN_CELLS,
+  },
+  high: {
+    // the water's refraction (some 1.4 ms of GPU time at 2,880 x 1,800 on an M4 Pro:
+    // the frame split in two and copied)
+    effects: {
+      ...MEDIUM_EFFECTS,
+      haze: true,
+      normalMaps: true,
+      waterRefraction: true,
+    },
+    tileAnisotropy: 16,
+    modelAnisotropy: 16,
+    blobShadows: true,
+    craters: true,
+    smokeTrails: true,
+    smokeClouds: true,
+    projectileModelPixels: PROJECTILE_MODEL_PIXELS.standard,
+    samples: 4,
+    terrainCells: TERRAIN_CELLS,
+  },
+};
+
+export const DEFAULT_PRESET: PresetName = "medium";
+
+/** The effect bits of a quality, for the shaders. */
+export function effectBits(quality: Quality): number {
+  let bits = 0;
+  for (const [name, bit] of Object.entries(Effect))
+    if (quality.effects[name as EffectName]) bits |= bit;
+  return bits;
+}
+
+/** A copy of a preset, so that changing it leaves the preset as it is. */
+export function preset(name: PresetName): Quality {
+  const p = PRESETS[name];
+  return { ...p, effects: { ...p.effects } };
+}
+
+/** Whether a name is a preset's. */
+export function isPreset(name: string): name is PresetName {
+  return Object.hasOwn(PRESETS, name);
+}

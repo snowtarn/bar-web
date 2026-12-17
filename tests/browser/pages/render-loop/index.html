@@ -1,0 +1,89 @@
+<!doctype html>
+<title>render loop</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 14px ui-monospace, monospace; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; top: 12px; left: 12px; background: #000a; padding: 8px 12px; border-radius: 6px; }
+</style>
+<canvas></canvas>
+<div id="hud">starting…</div>
+<script type="module">
+const shader = `
+struct U { time: f32, aspect: f32 }
+@group(0) @binding(0) var<uniform> u: U;
+
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = array(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+  return vec4f(p[i], 0, 1);
+}
+
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  var z = (pos.xy / vec2f(textureSizeHint()) - 0.5) * vec2f(u.aspect, 1) * 2.6;
+  let c = 0.7885 * vec2f(cos(u.time * 0.4), sin(u.time * 0.4));
+  var n = 0.0;
+  for (var k = 0; k < 200; k++) {
+    if (dot(z, z) > 16.0) { break; }
+    z = vec2f(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+    n += 1.0;
+  }
+  let t = n / 200.0;
+  return vec4f(0.5 + 0.5 * cos(6.283 * (t + vec3f(0.0, 0.33, 0.67))), 1) * step(t, 0.999);
+}
+fn textureSizeHint() -> vec2u { return vec2u(SIZE_W, SIZE_H); }
+`;
+
+const seconds = Number(new URLSearchParams(location.search).get("seconds") ?? 20);
+const hud = document.getElementById("hud");
+const canvas = document.querySelector("canvas");
+canvas.width = innerWidth * devicePixelRatio;
+canvas.height = innerHeight * devicePixelRatio;
+
+const adapter = await navigator.gpu.requestAdapter();
+const device = await adapter.requestDevice();
+const format = navigator.gpu.getPreferredCanvasFormat();
+const context = canvas.getContext("webgpu");
+context.configure({ device, format });
+
+const code = shader.replace("SIZE_W", canvas.width).replace("SIZE_H", canvas.height);
+const module = device.createShaderModule({ code });
+const pipeline = device.createRenderPipeline({
+  layout: "auto",
+  vertex: { module },
+  fragment: { module, targets: [{ format }] },
+});
+const uniforms = device.createBuffer({ size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+const bindGroup = device.createBindGroup({
+  layout: pipeline.getBindGroupLayout(0),
+  entries: [{ binding: 0, resource: { buffer: uniforms } }],
+});
+
+const start = performance.now();
+let frames = 0;
+let last = start;
+let maxFrameMs = 0;
+function frame(now) {
+  maxFrameMs = Math.max(maxFrameMs, now - last);
+  last = now;
+  const t = (now - start) / 1000;
+  device.queue.writeBuffer(uniforms, 0, new Float32Array([t, canvas.width / canvas.height]));
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store" }],
+  });
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, bindGroup);
+  pass.draw(3);
+  pass.end();
+  device.queue.submit([encoder.finish()]);
+  frames++;
+  hud.textContent = `${adapter.info.vendor} ${adapter.info.architecture} · ${canvas.width}×${canvas.height} · ` +
+    `${(frames / t).toFixed(1)} fps · ${Math.max(0, seconds - t).toFixed(0)}s left`;
+  if (t < seconds) return requestAnimationFrame(frame);
+  hud.textContent += " · done";
+  // No document.hasFocus(): Playwright emulates focus, so it says nothing about the real window.
+  window.result = { frames, seconds: t, fps: frames / t, maxFrameMs, width: canvas.width, height: canvas.height,
+    visibility: document.visibilityState, adapter: `${adapter.info.vendor} ${adapter.info.architecture}` };
+}
+requestAnimationFrame(frame);
+</script>

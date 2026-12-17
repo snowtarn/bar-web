@@ -1,0 +1,30 @@
+/* The 404 page: the site's one column, two ways on. */
+html {
+  background: var(--ui-ground);
+  color: var(--ui-text);
+}
+body {
+  margin: 0;
+  font: 14px / 1.4 var(--ui-font);
+}
+main {
+  box-sizing: border-box;
+  max-width: calc(var(--page-width) + 32px);
+  margin: 0 auto;
+  padding: calc(var(--safe-t) + 16px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px)
+    calc(var(--safe-l) + 16px);
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.ways .quiet {
+  background: transparent;
+  border-color: var(--ui-line-strong);
+}

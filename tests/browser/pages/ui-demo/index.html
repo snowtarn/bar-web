@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interface demo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../../pages/player/viewer/hud.css">
+<link rel="stylesheet" href="../../../../pages/ui/ui.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/interface.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/connection/connection.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a3a2a; }
+  #picture { position: fixed; inset: 0; background: repeating-linear-gradient(45deg, #2f402f 0 40px, #344634 40px 80px); touch-action: none; }
+  #minimap { background: #556b55; }
+</style>
+<div id="picture"></div>
+<script type="module">
+  // The shared interface (pages/player/ui/interface.mjs) with made-up data (fake-data.mjs) and
+  // stand-ins for the HUD's panels: no renderer, no recording. Open it at any
+  // size; ?minutes=N for a longer game; ?connection=S for a made-up playback
+  // buffer status (fake-connection.mjs: playing, buffering, too-slow, offline; &view=1 opens its view).
+  import { demo } from "./demo.mjs";
+
+  window.result = await demo(document.body, new URLSearchParams(location.search));
+</script>
+</html>

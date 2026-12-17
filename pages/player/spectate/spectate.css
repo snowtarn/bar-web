@@ -1,0 +1,598 @@
+/* The lobby page: login, Play, the open rooms and running battles, and the game's frame on top. */
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+}
+body {
+  font: 14px / 1.4 var(--ui-font);
+}
+main {
+  box-sizing: border-box;
+  max-width: calc(var(--page-width) + 32px);
+  margin: 0 auto;
+  padding: calc(var(--safe-t) + 16px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px)
+    calc(var(--safe-l) + 16px);
+}
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+/* hidden wins over any display rule */
+main [hidden] {
+  display: none !important;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+}
+#account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+#connection {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: var(--ui-dim);
+  font-size: 12px;
+}
+#connection-state.ok::before {
+  content: "\25CF\00a0";
+  color: #5c5;
+}
+#connection-state.problem {
+  color: var(--ui-text);
+}
+.connection-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connection-field .aside {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#search,
+#order,
+#login input:not([type="checkbox"]),
+#connection-address {
+  box-sizing: border-box;
+  width: 220px;
+  min-height: var(--touch);
+  padding: 0 8px;
+  font: inherit;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+}
+#play {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 20px;
+}
+#play h2,
+#lists h2 {
+  margin: 0;
+  font-size: 16px;
+}
+#play-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#lists h2 {
+  margin: 20px 0 8px;
+}
+#lists h2:first-child {
+  margin-top: 0;
+}
+#play h2 span,
+#lists h2 span {
+  margin-left: 8px;
+  color: var(--ui-dim);
+  font-size: 12px;
+  font-weight: normal;
+}
+.battles {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--ui-rule) solid var(--ui-line);
+}
+.battles li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: var(--touch);
+  padding: 8px 0;
+  border-bottom: var(--ui-rule) solid var(--ui-line);
+}
+.battles li.battle {
+  grid-template-columns: var(--list-map) minmax(0, 1fr) auto auto;
+}
+.battles li.refused {
+  color: var(--ui-dim);
+}
+.battle .title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.battle .detail {
+  overflow: hidden;
+  color: var(--ui-dim);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.battle .time {
+  font-family: var(--ui-num);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.battle .time.unknown {
+  color: var(--ui-dim);
+  font-size: 12px;
+}
+.battle .note {
+  min-width: 96px;
+  color: var(--ui-dim);
+  font-size: 12px;
+  text-align: right;
+}
+.battle button,
+#play button,
+#joining button,
+#login button,
+#account button,
+#connection button,
+#room-view button {
+  box-sizing: border-box;
+  min-width: 96px;
+  min-height: var(--touch);
+  padding: 0 16px;
+  font: inherit;
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border: var(--ui-rule) solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#connection button,
+#account button {
+  min-width: 0;
+  padding: 0 12px;
+}
+.battle button:hover,
+#play button:hover,
+#joining button:hover,
+#login button:hover,
+#account button:hover,
+#connection button:hover,
+#room-view button:hover {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+/* A battle's view before joining (room-view.mjs). */
+#room-view {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 20px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 50%);
+  overflow: auto;
+}
+#room-view::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+#room-view h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.room-view-body {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.room-view-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+}
+.room-view-facts dt {
+  color: var(--ui-dim);
+}
+.room-view-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.room-view-password {
+  display: grid;
+  gap: 4px;
+  max-width: 320px;
+  margin-top: 16px;
+  color: var(--ui-dim);
+  font-size: 12px;
+}
+.room-view-password[hidden] {
+  display: none;
+}
+#room-view .room-view-password input {
+  box-sizing: border-box;
+  min-height: var(--touch);
+  padding: 0 10px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+}
+.room-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+#room-view button.quiet {
+  color: var(--ui-text);
+  background: transparent;
+  border-color: var(--ui-edge);
+}
+#room-view button.quiet:hover {
+  border-color: var(--ui-text);
+}
+#room-view button:last-child {
+  margin-left: auto;
+}
+@media (max-width: 560px) {
+  .room-view-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .room-view-map {
+    width: min(240px, 100%);
+  }
+}
+/* Phone held sideways: a smaller picture, so the ways in show without scrolling. */
+@media (max-height: 500px) {
+  #room-view {
+    padding: 12px 16px;
+  }
+  #room-view h2 {
+    margin-bottom: 10px;
+  }
+  .room-view-body {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .room-view-actions {
+    margin-top: 12px;
+  }
+}
+#stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+#joining {
+  box-sizing: border-box;
+  flex: 1 1 340px;
+  max-width: 460px;
+  padding: 16px 18px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-left: 3px solid var(--ui-accent);
+}
+#joining h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+#joining ol {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+#joining li {
+  padding: 3px 0 3px 22px;
+  color: var(--ui-dim);
+  background-repeat: no-repeat;
+}
+#joining li.done::before {
+  content: "\2713\00a0";
+  margin-left: -22px;
+  display: inline-block;
+  width: 22px;
+}
+#joining li.now {
+  color: var(--ui-text);
+}
+#joining li.now::before {
+  content: "\2192\00a0";
+  margin-left: -22px;
+  display: inline-block;
+  width: 22px;
+}
+#problem {
+  padding: 8px 12px;
+  background: var(--ui-surface);
+  border-left: 3px solid var(--ui-accent);
+}
+:is(#play, #joining, #connection, #account) button.quiet {
+  color: var(--ui-text);
+  background: transparent;
+  border-color: var(--ui-edge);
+}
+:is(#play, #joining, #connection, #account) button.quiet:hover {
+  background: transparent;
+  border-color: var(--ui-text);
+}
+#joining .progress {
+  margin: -4px 0 12px 22px;
+  color: var(--ui-dim);
+  font-family: var(--ui-num);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#login {
+  max-width: 460px;
+  margin: 8px 0 20px;
+  padding: 16px 18px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-left: 3px solid var(--ui-accent);
+}
+#login h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+.login-about {
+  margin: 0 0 10px;
+  color: var(--ui-dim);
+}
+.login-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px 12px;
+}
+.login-fields label {
+  display: grid;
+  gap: 4px;
+  color: var(--ui-dim);
+  font-size: 12px;
+}
+#login input:not([type="checkbox"]) {
+  width: 100%;
+}
+#login .remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+  margin: 4px 0 12px;
+}
+#relogin {
+  margin: 8px 0 20px;
+  color: var(--ui-dim);
+}
+#login button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+#login-problem {
+  margin: 12px 0 0;
+  color: var(--ui-text);
+}
+#list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+#search {
+  flex: 1 1 220px;
+}
+#order {
+  flex: 0 1 auto;
+}
+/* A scroll the frame does not use, as on its loading screen, would move the lobby behind it. */
+html:has(#game-frame),
+body:has(#game-frame) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+/* the site's header would cover the game's own top bar */
+body:has(#game-frame) .site-nav,
+body:has(#game-frame) #room-card {
+  display: none;
+}
+#game-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+}
+@media (max-height: 500px) {
+  header {
+    margin-bottom: 8px;
+  }
+  #play {
+    margin-bottom: 12px;
+  }
+  #list-tools {
+    margin-bottom: 8px;
+  }
+}
+/* Phone held sideways: watching is what a phone does here, so running battles come first. */
+@media (pointer: coarse) and (max-height: 500px) {
+  #play h2 span,
+  #lists h2 span {
+    display: none;
+  }
+  #lists {
+    display: flex;
+    flex-direction: column;
+  }
+  #list-tools {
+    order: -3;
+  }
+  #list-heading {
+    order: -2;
+    margin-top: 0;
+  }
+  #battles {
+    order: -1;
+  }
+  main:has(#lists:not([hidden])) {
+    display: flex;
+    flex-direction: column;
+  }
+  main:has(#lists:not([hidden])) #play {
+    order: 1;
+    margin: 20px 0 0;
+  }
+}
+/* offered after a login, never joined by itself */
+#rejoin-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--ui-line, rgba(255, 255, 255, 0.15));
+  border-radius: 6px;
+}
+#rejoin-offer p {
+  margin: 0;
+  flex: 1 1 16em;
+}
+#rejoin-offer button,
+#relogin button {
+  min-height: var(--touch);
+}
+
+#public-rooms {
+  margin-top: 24px;
+}
+#public-rooms h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.public-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.public-rooms li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 8px 12px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.public-rooms li:has(.list-map) {
+  grid-template-columns: var(--list-map) minmax(0, 1fr) auto;
+}
+.public-rooms li:has(.list-map) > :not(.list-map) {
+  grid-column: 2;
+}
+.public-rooms li:has(.list-map) .play-link {
+  grid-column: 3;
+}
+.public-rooms .list-map {
+  grid-row: 1 / span 2;
+}
+.public-rooms .room-title {
+  font-weight: 600;
+}
+.public-rooms small {
+  grid-column: 1;
+  color: var(--ui-dim);
+}
+.public-rooms .play-link {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+/* The open games page (games.html). */
+.open-games {
+  margin-top: 12px;
+}
+.open-games .none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.public-rooms li.new {
+  animation: room-new 2s ease-out;
+}
+@keyframes room-new {
+  from {
+    border-color: var(--ui-accent-hi);
+    background: var(--ui-hover);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-rooms li.new {
+    animation: none;
+  }
+}
+/* text for screen readers only */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A list row's map picture (list-maps.mjs). Its square stays while it loads or when it has none. */
+:root {
+  --list-map: 48px;
+}
+.list-map {
+  display: block;
+  width: var(--list-map);
+  height: var(--list-map);
+  object-fit: cover;
+  background: var(--ui-pic);
+}

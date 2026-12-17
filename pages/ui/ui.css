@@ -1,0 +1,801 @@
+/* The site's one style, dark only: the tokens every stylesheet uses for colour, rules, corners
+   and type, and the components every page shares (docs/interface-guide.md). The root element
+   carries data-layout (phone, laptop, large). */
+
+:root {
+  color-scheme: dark;
+  /* type: Helvetica Neue and the system's own face first */
+  --ui-font:
+    "Helvetica Neue", Helvetica, -apple-system, "SF Pro Text", "Segoe UI", "Liberation Sans", Arial,
+    system-ui, sans-serif;
+  --ui-num: var(--ui-font); /* figures: tabular, in the same face */
+  --ui-mono: ui-monospace, "DejaVu Sans Mono", monospace; /* only the time and debug read-outs */
+  /* shape: square everywhere (the seek line, its thumb and spinners keep their own) */
+  --ui-radius: 0;
+  --page-width: 1100px; /* every page's column under the site's header: the same left edge */
+  --ui-rule: 1px;
+  /* surfaces */
+  --ui-ground: #0b0c0e;
+  --ui-surface: #121418; /* menus, dialogues, cards that float */
+  --ui-field: rgba(255, 255, 255, 0.04);
+  --ui-hover: rgba(255, 255, 255, 0.08);
+  --ui-pic: #1a1c20; /* behind a map picture */
+  --ui-scrim: rgba(0, 0, 0, 0.6);
+  /* rules: a card's and a divider's, a control's, a floating panel's */
+  --ui-line: #2a2d33;
+  --ui-line-strong: #646a73;
+  --ui-edge: #5a5f68;
+  /* text: 17:1 and 7:1 on the ground */
+  --ui-text: #f2f2f0;
+  --ui-dim: #9ba0a8;
+  /* the one accent: signal red. --ui-accent fills selected squares (white text on it:
+     5.6:1); --ui-accent-hi is the red that carries text, focus and rules on the dark
+     (6:1; #d6001c itself reaches only 3.6:1 there) */
+  --ui-accent: #d6001c;
+  --ui-accent-hover: #b80017;
+  --ui-accent-hi: #ff5a4f;
+  --ui-on-accent: #fff;
+  /* what sits over the 3D view: dark and translucent */
+  --ov-bg: rgba(10, 12, 16, 0.82);
+  --ov-bg-strong: rgba(10, 12, 16, 0.92);
+  --ov-text: #f2f2f0;
+  --ov-dim: #a9afb8;
+  --ov-line: rgba(255, 255, 255, 0.22);
+  --ov-field: rgba(255, 255, 255, 0.06);
+  /* the game's resource colours */
+  --metal: #e6e6e6;
+  --energy: #ffe100;
+  --touch: 44px; /* smallest touch target */
+  --gap: 8px;
+  --handle: 24px; /* a view's handle (32 px on touch, below) */
+  --bar-h: 48px; /* the bar's row */
+  --graph-h: 40px;
+  --bar-space: calc(var(--bar-h) + var(--graph-h) + 4px); /* what panels keep clear of */
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+:root[data-layout="phone"] {
+  --graph-h: 28px;
+  --bar-h: 44px;
+}
+/* a phone held upright: the bar's line takes a row of its own above the buttons (playback-bar.mjs) */
+@media (orientation: portrait) {
+  :root[data-layout="phone"] {
+    --bar-h: calc(2 * var(--touch) + 4px);
+  }
+}
+:root[data-layout="large"] {
+  --graph-h: 56px;
+  font-size: 125%;
+}
+:root[data-bar="hidden"] {
+  --bar-space: 6px;
+}
+
+.ui {
+  position: fixed;
+  color: var(--ui-text);
+  font: 12px / 1.35 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.ui button {
+  font: inherit;
+  color: inherit;
+  background: var(--ov-field);
+  border: var(--ui-rule) solid var(--ov-line);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.ui button:hover:not(:disabled) {
+  border-color: var(--ov-text);
+}
+/* selected: a filled red square */
+.ui button.on {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+input[type="checkbox"] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+input[type="checkbox"]:checked {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--ui-on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+:focus-visible {
+  outline: 2px solid var(--ui-accent-hi);
+  outline-offset: 2px;
+}
+
+/* text for screen readers only */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---- an unhappy state (problem.mjs) ---- */
+
+.problem-card {
+  box-sizing: border-box;
+  max-width: 460px;
+  margin: 24px auto;
+  padding: 16px 18px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-left: 3px solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+  color: var(--ui-text);
+  font: 14px / 1.45 var(--ui-font);
+}
+.problem-card.over {
+  position: fixed;
+  z-index: 60;
+  top: 50%;
+  left: 50%;
+  width: min(460px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  touch-action: pan-y;
+}
+.problem-card h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+}
+.problem-card p {
+  margin: 0 0 12px;
+  color: var(--ui-dim);
+}
+.problem-card .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.problem-card .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--touch);
+  padding: 0 16px;
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.problem-card .button:hover {
+  border-color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.problem-card .button.primary {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.problem-card .button.primary:hover {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+
+.icon {
+  display: block;
+}
+
+/* ---- a newer release: at the bottom, as the top holds the search bar or BAR's top bar ---- */
+
+#release-notice {
+  bottom: calc(var(--safe-b) + var(--gap));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px - var(--safe-l) - var(--safe-r));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border: var(--ui-rule) solid var(--ov-line);
+  border-left: 3px solid var(--ui-accent-hi);
+  border-radius: var(--ui-radius);
+  background: var(--ov-bg-strong);
+  touch-action: manipulation;
+  user-select: text;
+  z-index: 70;
+}
+:root:has(#bar) #release-notice {
+  bottom: calc(var(--bar-space) + var(--gap));
+}
+#release-notice .reload {
+  flex: none;
+  min-height: 28px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+#release-notice .reload:hover {
+  border-color: var(--ui-text);
+}
+#release-notice .close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ui-dim);
+  cursor: pointer;
+}
+#release-notice .close:hover {
+  color: var(--ui-text);
+}
+@media (pointer: coarse) {
+  #release-notice .reload {
+    min-height: 36px;
+  }
+  #release-notice .close {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* ---- toasts: stacked above the playback bar, the newest lowest ---- */
+
+#toasts {
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bar-space) + var(--gap));
+  width: min(440px, calc(100vw - 32px - var(--safe-l) - var(--safe-r)));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 35;
+}
+#toasts .toast {
+  --kind: var(--ui-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 6px 6px 10px;
+  border: var(--ui-rule) solid var(--ov-line);
+  border-left: 3px solid var(--kind);
+  border-radius: var(--ui-radius);
+  background: var(--ov-bg-strong);
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#toasts .toast.info {
+  padding-right: 10px;
+}
+#toasts .toast.warning {
+  --kind: var(--ui-accent-hi);
+}
+#toasts .toast.error {
+  --kind: var(--ui-accent);
+  cursor: auto;
+}
+#toasts .toast .close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ui-dim);
+}
+#toasts .toast .close:hover {
+  color: var(--ui-text);
+}
+@media (pointer: coarse) {
+  #toasts .toast .close {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* ---- the feedback form ---- */
+
+#feedback {
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--safe-t) + var(--gap));
+  width: min(760px, calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)));
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 2 * var(--gap));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  z-index: 33;
+  user-select: text;
+  -webkit-user-select: text;
+  touch-action: pan-y;
+}
+#feedback[hidden] {
+  display: none;
+}
+:root:not([data-layout="phone"]) #feedback {
+  max-height: calc(100dvh - var(--safe-t) - var(--bar-space) - 2 * var(--gap));
+}
+#feedback .head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border-bottom: var(--ui-rule) solid var(--ui-line);
+}
+#feedback h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#feedback .close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+#feedback .body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 10px;
+}
+/* wide enough (a laptop, a phone held sideways): the form and what is attached side by side */
+@media (min-width: 560px) {
+  #feedback .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 16px;
+    align-items: start;
+  }
+  #feedback .extras h4 {
+    margin-top: 0;
+  }
+}
+#feedback .kinds {
+  display: flex;
+  gap: 6px;
+}
+#feedback .kinds label {
+  flex: 1;
+  display: flex;
+}
+#feedback .kinds input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+#feedback .kinds span {
+  flex: 1;
+  padding: 7px 0;
+  text-align: center;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  background: var(--ui-field);
+  cursor: pointer;
+}
+#feedback .kinds label:hover span {
+  background: var(--ui-hover);
+  border-color: var(--ui-text);
+}
+#feedback .kinds input:checked + span {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+#feedback .kinds input:focus-visible + span,
+#feedback .send:focus-visible,
+#feedback textarea:focus-visible,
+#feedback input[type="text"]:focus-visible {
+  outline-offset: 1px;
+}
+#feedback .field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 8px;
+}
+#feedback .label {
+  color: var(--ui-dim);
+}
+#feedback textarea,
+#feedback input[type="text"] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+#feedback textarea {
+  min-height: 5em;
+  resize: vertical;
+}
+#feedback .count {
+  align-self: flex-end;
+  font-size: 11px;
+  color: var(--ui-dim);
+}
+#feedback .count.over {
+  color: #ff6b6b;
+}
+#feedback h4 {
+  margin: 12px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-accent-hi);
+}
+#feedback .attachment summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  cursor: pointer;
+}
+#feedback .attachment .name {
+  flex: 1;
+}
+#feedback .attachment .size {
+  color: var(--ui-dim);
+}
+#feedback .attachment pre {
+  max-height: 9em;
+  overflow: auto;
+  margin: 2px 0 6px;
+  padding: 6px 8px;
+  font: 11px / 1.35 var(--ui-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--ui-radius);
+}
+#feedback .problem {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  color: #ff6b6b;
+}
+#feedback .foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-top: var(--ui-rule) solid var(--ui-line);
+}
+#feedback .privacy {
+  flex: 1;
+  margin: 0;
+  font-size: 11px;
+  color: var(--ui-dim);
+}
+#feedback .send {
+  flex: none;
+  margin-left: auto;
+  min-height: 36px;
+  padding: 0 22px;
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+#feedback .send:disabled {
+  opacity: 0.5;
+}
+#feedback .send:hover:not(:disabled) {
+  background: var(--ui-accent-hover);
+  border-color: var(--ui-accent-hover);
+}
+@media (pointer: coarse) {
+  #feedback .close {
+    min-height: var(--touch);
+    min-width: var(--touch);
+  }
+  #feedback .kinds span {
+    padding: 11px 0;
+  }
+  #feedback .send {
+    min-height: var(--touch);
+  }
+  #feedback .attachment summary {
+    min-height: var(--touch);
+  }
+  #feedback .attachment input {
+    width: 20px;
+    height: 20px;
+  }
+}
+#feedback input[type="checkbox"],
+#feedback input[type="radio"] {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--ui-accent);
+}
+@media (max-height: 320px) {
+  /* an old phone held sideways: the form's fields and the foot take less room */
+  #feedback textarea {
+    min-height: 3em;
+  }
+  #feedback .field {
+    margin-top: 4px;
+  }
+  #feedback .body {
+    padding: 6px 10px;
+  }
+  #feedback .foot {
+    padding: 6px 10px;
+  }
+  #feedback .kinds span {
+    padding: 5px 0;
+  }
+}
+
+/* ---- the settings button and its panel (thread-setting.mjs) ---- */
+
+.thread-setting {
+  position: relative;
+  display: inline-block;
+  color: var(--ui-text);
+  font: 14px / 1.4 var(--ui-font);
+}
+.thread-button {
+  min-height: var(--touch);
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ui-dim);
+  background: transparent;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+/* the landing page's way to the skirmish (landing.mjs) */
+.play-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 14px;
+  font: 600 14px / 1.4 var(--ui-font);
+  color: var(--ui-text);
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--ui-accent);
+  border: var(--ui-rule) solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+}
+.play-link:hover,
+.play-link:focus-visible {
+  filter: brightness(1.15);
+}
+.thread-button:hover,
+.thread-button[aria-expanded="true"] {
+  color: var(--ui-text);
+  background: var(--ui-hover);
+}
+.thread-panel {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(280px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+}
+.thread-panel[hidden] {
+  display: none;
+}
+/* the side it opens to, from where the button is (thread-setting.mjs panelSide) */
+.thread-panel[data-side="left"] {
+  left: 0;
+  right: auto;
+}
+.thread-panel[data-side="right"] {
+  right: 0;
+  left: auto;
+}
+.thread-panel[data-side="both"] {
+  position: fixed;
+  top: auto;
+  left: 8px;
+  right: 8px;
+  width: auto;
+}
+.thread-panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.thread-panel select {
+  min-height: var(--touch);
+  padding: 0 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+.thread-note {
+  margin: 0;
+  color: var(--ui-dim);
+  font-size: 12px;
+}
+
+/* the panel's way to the page's feedback form; last, below a rule */
+.thread-panel .feedback-button {
+  order: 1;
+  min-height: var(--touch);
+  margin-top: 4px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ui-text);
+  background: transparent;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.thread-panel .feedback-button:hover {
+  background: var(--ui-hover);
+}
+
+/* the usage statistics' switch in the panel (usage-switch.mjs) */
+.usage-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+  cursor: pointer;
+}
+.usage-switch input {
+  margin: 0; /* the interface's checkbox (above): a 16 px square */
+}
+
+/* ---- the site's header outside a game (site-nav.mjs) ---- */
+.site-nav {
+  position: sticky;
+  top: 0;
+  z-index: 65; /* above the cards over the page (.problem-card.over), so Settings opens over them */
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 max(12px, var(--safe-r)) 0 max(12px, var(--safe-l));
+  background: var(--ui-ground);
+  border-bottom: var(--ui-rule) solid var(--ui-line);
+}
+.site-logo {
+  flex: none;
+  font: 800 16px / 1 var(--ui-font);
+  letter-spacing: 0.04em;
+  color: var(--ui-text);
+  text-decoration: none;
+}
+.site-mark {
+  color: var(--ui-accent-hi);
+}
+.site-tabs {
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.site-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font: 500 14px / 1 var(--ui-font);
+  color: var(--ui-dim);
+  text-decoration: none;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+.site-tab:hover,
+.site-tab:focus-visible {
+  color: var(--ui-text);
+}
+.site-tab[aria-current="page"] {
+  color: var(--ui-text);
+  border-bottom-color: var(--ui-accent);
+}
+.site-nav-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+@media (max-width: 560px) {
+  .site-nav {
+    gap: 6px;
+    min-height: 44px;
+  }
+  .site-logo span {
+    display: none;
+  }
+  .site-tab {
+    padding: 0 7px;
+    font-size: 13px;
+  }
+  .site-nav .thread-button .label {
+    display: none;
+  }
+}
+
+/* a page with the site's header: its feedback form (settings' Send feedback) and the toast that
+   thanks for it over the header and the page's cards */
+body:has(.site-nav) #feedback,
+body:has(.site-nav) #toasts {
+  z-index: 70;
+}
+/* a secondary way on: the outline only */
+.play-link.quiet {
+  background: transparent;
+  border-color: var(--ui-line-strong);
+}
+/* the logo's link takes a finger: the bar's height, the text as it is */
+@media (pointer: coarse) {
+  .site-logo {
+    position: relative;
+  }
+  .site-logo::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--touch) - 16px) / -2) -6px;
+  }
+}

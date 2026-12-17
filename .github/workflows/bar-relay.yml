@@ -1,0 +1,97 @@
+# bar-relay's release: a tag bar-relay-v<version> (the version in tools/bar-relay/Cargo.toml)
+# builds the static x86_64 Linux binary (musl), tests it, and publishes
+#   - a GitHub release of this repository with the binary, its sha256 and the deploy files
+#     (tools/bar-relay/deploy/), and
+#   - the image ghcr.io/snowtarn/bar-relay:<version> (FROM scratch: the binary only).
+# Only GITHUB_TOKEN is used: no secret of the project's. The build and its tests run with read
+# rights only; the publish job, which runs no code of the build's, gets the write rights.
+name: bar-relay release
+
+on:
+  push:
+    tags: ["bar-relay-v*"]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          version=${GITHUB_REF_NAME#bar-relay-v}
+          crate=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "bar-relay") | .version')
+          [[ $version == "$crate" ]] || { echo "tag $version, crate $crate" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools
+      - name: Test
+        run: cargo test --locked -p bar-relay
+      - name: Build
+        run: |
+          cargo build --locked --release -p bar-relay --target "$TARGET"
+          mkdir -p out
+          cp "target/$TARGET/release/bar-relay" out/bar-relay
+          file out/bar-relay | grep -qE "static(-pie|ally) linked"
+          out/bar-relay --version
+          (cd out && sha256sum bar-relay > bar-relay.sha256)
+          cp tools/bar-relay/deploy/* out/
+          cat out/bar-relay.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bar-relay
+          path: out/
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read # the build's files
+      contents: write # the release
+      packages: write # the image
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bar-relay
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Files
+        run: |
+          gh run download "$GITHUB_RUN_ID" -n bar-relay -D out
+          chmod +x out/bar-relay
+          (cd out && sha256sum -c bar-relay.sha256)
+      - name: Image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f out/Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "$IMAGE:$VERSION" out
+          docker push "$IMAGE:$VERSION"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+          echo "image \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "$digest" > out/bar-relay.image
+      - name: Release
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "bar-relay $VERSION" \
+            --notes "Static x86_64 Linux binary (musl), its sha256, the image digest and the deploy files. See tools/bar-relay/README.md." \
+            out/*

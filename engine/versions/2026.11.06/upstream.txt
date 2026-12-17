@@ -1,0 +1,5 @@
+# The engine our patches apply to: upstream's repository, release tag and its commit.
+# The submodules (streflop, pr-downloader) are at the commits this tag pins.
+url https://github.com/beyond-all-reason/RecoilEngine.git
+tag 2026.11.06
+commit 62c096dd46a2f81012f0098f70149d74ee0531d1

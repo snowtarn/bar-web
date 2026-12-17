@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser features</title>
+<link rel="icon" href="data:,">
+<p>Runs one small test per browser feature the engine needs and sets
+<code>window.result</code>. <code>?wasm=&lt;url&gt;</code> also compiles that wasm file.
+Run by <code>scripts/browser-features.sh</code>.</p>
+<pre id="out">running</pre>
+<script type="module">
+  import { probePage } from "./page-probes.mjs";
+
+  const wasmUrl = new URLSearchParams(location.search).get("wasm");
+  const fromWorker = () =>
+    new Promise((resolve) => {
+      const worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data }) => resolve(data);
+      worker.onerror = (event) => resolve({ error: `worker error: ${event.message}` });
+      worker.postMessage(0);
+    });
+  try {
+    const result = { ...(await probePage(wasmUrl)), worker: await fromWorker() };
+    document.getElementById("out").textContent = JSON.stringify(result, null, 2);
+    window.result = result;
+  } catch (error) {
+    window.result = { error: error.message };
+  }
+</script>

@@ -1,0 +1,761 @@
+# AI/Skirmish/BARb: f4a6ca3ae096631894e194cfa9b4e8e53f4fb78c (the commit the tag pins), registrations rewritten for the generic calling convention.
+# Written by scripts/barb-patch.sh write; applied by scripts/engine-patches.sh apply.
+
+diff --git a/src/circuit/script/BuilderScript.cpp b/src/circuit/script/BuilderScript.cpp
+index 0be6a8350ccb381eefae31d0f7e1e96fc04ae69e..7ecb4cbb5bc6c4466fd05be02b077c8a08a5c8a3 100644
+--- a/src/circuit/script/BuilderScript.cpp
++++ b/src/circuit/script/BuilderScript.cpp
+@@ -10,6 +10,7 @@
+ #include "module/BuilderManager.h"
+ #include "util/ExtAS.h"
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ 
+ namespace circuit {
+ 
+@@ -26,7 +27,7 @@ CBuilderScript::CBuilderScript(CScriptManager* scr, CBuilderManager* mgr)
+ 	asIScriptEngine* engine = script->GetEngine();
+ 
+ 	int r = engine->RegisterObjectType("SResource", sizeof(SResource), asOBJ_VALUE | asOBJ_POD | asGetTypeTraits<SResource>()); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SResource", asBEHAVE_CONSTRUCT, "void f(float, float)", asFUNCTION(ConstructSResourceVal), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SResource", asBEHAVE_CONSTRUCT, "void f(float, float)", CIRCUIT_AS_FUNCTION(ConstructSResourceVal, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SResource", "float metal", asOFFSET(SResource, metal)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SResource", "float energy", asOFFSET(SResource, energy)); ASSERT(r >= 0);
+ 
+@@ -63,11 +64,11 @@ CBuilderScript::CBuilderScript(CScriptManager* scr, CBuilderManager* mgr)
+ 
+ 	r = engine->RegisterObjectType("CBuilderManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CBuilderManager aiBuilderMgr", manager); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", asMETHOD(CBuilderManager, DefaultMakeTask), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ Enqueue(const SBuildTask& in)", asMETHODPR(CBuilderManager, Enqueue, (const TaskB::SBuildTask&), IBuilderTask*), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ Enqueue(const SServBTask& in)", asMETHODPR(CBuilderManager, Enqueue, (const TaskB::SServBTask&), IUnitTask*), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ EnqueueRetreat()", asMETHOD(CBuilderManager, EnqueueRetreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CBuilderManager", "uint GetWorkerCount() const", asMETHOD(CBuilderManager, GetWorkerCount), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", CIRCUIT_AS_METHOD(CBuilderManager, DefaultMakeTask, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ Enqueue(const SBuildTask& in)", CIRCUIT_AS_METHODPR(CBuilderManager, Enqueue, (const TaskB::SBuildTask&), IBuilderTask*, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ Enqueue(const SServBTask& in)", CIRCUIT_AS_METHODPR(CBuilderManager, Enqueue, (const TaskB::SServBTask&), IUnitTask*, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CBuilderManager", "IUnitTask@+ EnqueueRetreat()", CIRCUIT_AS_METHOD(CBuilderManager, EnqueueRetreat, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CBuilderManager", "uint GetWorkerCount() const", CIRCUIT_AS_METHOD(CBuilderManager, GetWorkerCount, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CBuilderManager", "int dangerHysteresis", asOFFSET(CBuilderManager, dangerHysteresis)); ASSERT(r >= 0);
+ 
+ }
+diff --git a/src/circuit/script/EconomyScript.cpp b/src/circuit/script/EconomyScript.cpp
+index 2baf4ae9a7ae7bee620ceaa4c70cf469f5c98a33..d03d4a7226bb71e8799cdf34c32ed09bbb09a6bb 100644
+--- a/src/circuit/script/EconomyScript.cpp
++++ b/src/circuit/script/EconomyScript.cpp
+@@ -10,6 +10,7 @@
+ #include "module/EconomyManager.h"
+ #include "util/ExtAS.h"
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ 
+ namespace circuit {
+ 
+@@ -39,8 +40,8 @@ CEconomyScript::CEconomyScript(CScriptManager* scr, CEconomyManager* mgr)
+ 	r = engine->RegisterObjectProperty("CEconomyManager", "float reclConvertEff", asOFFSET(CEconomyManager, reclConvertEff)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CEconomyManager", "float reclEnergyEff", asOFFSET(CEconomyManager, reclEnergyEff)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CEconomyManager", "float startMexTravel", asOFFSET(CEconomyManager, startMexTravel)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CEconomyManager", "float GetMetalMake(const CCircuitDef@) const", asMETHOD(CEconomyManager, GetMetalMake), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CEconomyManager", "float GetEnergyMake(const CCircuitDef@) const", asMETHOD(CEconomyManager, GetEnergyMake), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CEconomyManager", "float GetMetalMake(const CCircuitDef@) const", CIRCUIT_AS_METHOD(CEconomyManager, GetMetalMake, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CEconomyManager", "float GetEnergyMake(const CCircuitDef@) const", CIRCUIT_AS_METHOD(CEconomyManager, GetEnergyMake, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ CEconomyScript::~CEconomyScript()
+diff --git a/src/circuit/script/FactoryScript.cpp b/src/circuit/script/FactoryScript.cpp
+index 0c47e86ca2505be1df30f191d9cc2ae6e4195a1e..69adfb48051331f3cd13188e818d72363dbb326b 100644
+--- a/src/circuit/script/FactoryScript.cpp
++++ b/src/circuit/script/FactoryScript.cpp
+@@ -11,6 +11,7 @@
+ #include "util/ExtAS.h"
+ 
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ #include "angelscript/add_on/scriptarray/scriptarray.h"
+ 
+ namespace circuit {
+@@ -44,22 +45,22 @@ CFactoryScript::CFactoryScript(CScriptManager* scr, CFactoryManager* mgr)
+ 
+ 	r = engine->RegisterObjectType("CFactoryManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CFactoryManager aiFactoryMgr", manager); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "CCircuitDef@ DefaultGetFactoryToBuild(const AIFloat3& in, bool, bool)", asMETHOD(CFactoryManager, DefaultGetFactoryToBuild), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", asMETHOD(CFactoryManager, DefaultMakeTask), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ Enqueue(const SRecruitTask& in)", asMETHODPR(CFactoryManager, Enqueue, (const TaskS::SRecruitTask&), CRecruitTask*), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ Enqueue(const SServSTask& in)", asMETHODPR(CFactoryManager, Enqueue, (const TaskS::SServSTask&), IUnitTask*), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "CCircuitDef@ DefaultGetFactoryToBuild(const AIFloat3& in, bool, bool)", CIRCUIT_AS_METHOD(CFactoryManager, DefaultGetFactoryToBuild, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", CIRCUIT_AS_METHOD(CFactoryManager, DefaultMakeTask, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ Enqueue(const SRecruitTask& in)", CIRCUIT_AS_METHODPR(CFactoryManager, Enqueue, (const TaskS::SRecruitTask&), CRecruitTask*, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ Enqueue(const SServSTask& in)", CIRCUIT_AS_METHODPR(CFactoryManager, Enqueue, (const TaskS::SServSTask&), IUnitTask*, asCALL_THISCALL)); ASSERT(r >= 0);
+ //	r = engine->RegisterObjectMethod("CFactoryManager", "IUnitTask@+ EnqueueRetreat()", asMETHOD(CFactoryManager, EnqueueRetreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "CCircuitDef@ GetRoleDef(const CCircuitDef@, Type) const", asMETHOD(CFactoryManager, GetRoleDef), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "int GetFactoryCount() const", asMETHOD(CFactoryManager, GetFactoryCount), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "CCircuitDef@ GetRoleDef(const CCircuitDef@, Type) const", CIRCUIT_AS_METHOD(CFactoryManager, GetRoleDef, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "int GetFactoryCount() const", CIRCUIT_AS_METHOD(CFactoryManager, GetFactoryCount, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CFactoryManager", "bool isAssistRequired", asOFFSET(CFactoryManager, isAssistRequired)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CFactoryManager", "float buildpowerRatio", asOFFSET(CFactoryManager, bpRatio)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CFactoryManager", "float responseWeight", asOFFSET(CFactoryManager, reWeight)); ASSERT(r >= 0);
+ 
+ 	// AS docs / "Registering object methods" / "Composite members"
+-	r = engine->RegisterObjectMethod("CFactoryManager", "void SetTierWeights(const CCircuitDef@, int, int, array<float>@+)", asMETHOD(CFactoryScript, SetTierWeights), asCALL_THISCALL, 0, asOFFSET(CFactoryManager, script), true); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "array<float>@ GetTierWeights(const CCircuitDef@, int, int) const", asMETHOD(CFactoryScript, GetTierWeights), asCALL_THISCALL, 0, asOFFSET(CFactoryManager, script), true); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "void SetImportance(const CCircuitDef@, array<float>@+)", asMETHOD(CFactoryScript, SetImportance), asCALL_THISCALL, 0, asOFFSET(CFactoryManager, script), true); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CFactoryManager", "array<float>@ GetImportance(const CCircuitDef@) const", asMETHOD(CFactoryScript, GetImportance), asCALL_THISCALL, 0, asOFFSET(CFactoryManager, script), true); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "void SetTierWeights(const CCircuitDef@, int, int, array<float>@+)", CIRCUIT_AS_COMPOSITE(CFactoryScript, SetTierWeights, CFactoryManager, script)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "array<float>@ GetTierWeights(const CCircuitDef@, int, int) const", CIRCUIT_AS_COMPOSITE(CFactoryScript, GetTierWeights, CFactoryManager, script)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "void SetImportance(const CCircuitDef@, array<float>@+)", CIRCUIT_AS_COMPOSITE(CFactoryScript, SetImportance, CFactoryManager, script)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CFactoryManager", "array<float>@ GetImportance(const CCircuitDef@) const", CIRCUIT_AS_COMPOSITE(CFactoryScript, GetImportance, CFactoryManager, script)); ASSERT(r >= 0);
+ }
+ 
+ CFactoryScript::~CFactoryScript()
+diff --git a/src/circuit/script/InitScript.cpp b/src/circuit/script/InitScript.cpp
+index c3aaefe5d4cfaaaa80c0d858fdc0730a535a594a..3289b3fbeb74d101e2b2349256c324b40ed34b53 100644
+--- a/src/circuit/script/InitScript.cpp
++++ b/src/circuit/script/InitScript.cpp
+@@ -23,6 +23,7 @@
+ #include "util/Utils.h"
+ 
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ #include "angelscript/add_on/scriptarray/scriptarray.h"
+ #include "angelscript/add_on/scriptdictionary/scriptdictionary.h"
+ // FIXME: MinGW didn't like asbind20
+@@ -296,10 +297,10 @@ template <class Base, class Derived>
+ void RegisterCast(asIScriptEngine *engine, const char *base, const char* derived)
+ {
+ 	int r;
+-	r = engine->RegisterObjectMethod(base, std::format("{}@ opCast()", derived).c_str(), asFUNCTION((RefCast<Base, Derived>)), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(derived, std::format("{}@ opImplCast()", base).c_str(), asFUNCTION((RefCast<Derived, Base>)), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(base, std::format("const {}@ opCast() const", derived).c_str(), asFUNCTION((RefCast<Base, Derived>)), asCALL_CDECL_OBJLAST); ASSERT( r >= 0 );
+-	r = engine->RegisterObjectMethod(derived, std::format("const {}@ opImplCast() const", base).c_str(), asFUNCTION((RefCast<Derived, Base>)), asCALL_CDECL_OBJLAST); ASSERT( r >= 0 );
++	r = engine->RegisterObjectMethod(base, std::format("{}@ opCast()", derived).c_str(), CIRCUIT_AS_FUNCTION((RefCast<Base, Derived>), asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(derived, std::format("{}@ opImplCast()", base).c_str(), CIRCUIT_AS_FUNCTION((RefCast<Derived, Base>), asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(base, std::format("const {}@ opCast() const", derived).c_str(), CIRCUIT_AS_FUNCTION((RefCast<Base, Derived>), asCALL_CDECL_OBJLAST)); ASSERT( r >= 0 );
++	r = engine->RegisterObjectMethod(derived, std::format("const {}@ opImplCast() const", base).c_str(), CIRCUIT_AS_FUNCTION((RefCast<Derived, Base>), asCALL_CDECL_OBJLAST)); ASSERT( r >= 0 );
+ }
+ 
+ CInitScript::CInitScript(CScriptManager* scr, CCircuitAI* ai)
+@@ -326,27 +327,27 @@ bool CInitScript::InitConfig(const std::string& profile,
+ 	//        on exit
+ //	int r = engine->BeginConfigGroup(CScriptManager::initName.c_str()); ASSERT(r >= 0);
+ 	int r = engine->RegisterObjectType("SArmorInfo", sizeof(CCircuitDef::SArmorInfo), asOBJ_VALUE | asGetTypeTraits<CCircuitDef::SArmorInfo>()); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ConstructSArmorInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_CONSTRUCT, "void f(const SArmorInfo& in)", asFUNCTION(ConstructCopySArmorInfo), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_DESTRUCT, "void f()", asFUNCTION(DestructSArmorInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("SArmorInfo", "SArmorInfo &opAssign(const SArmorInfo &in)", asFUNCTION(AssignSArmorInfoToSArmorInfo), asCALL_CDECL_OBJFIRST); assert( r >= 0 );
+-	r = engine->RegisterObjectMethod("SArmorInfo", "void AddAir(int)", asFUNCTION(AddAirArmor), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("SArmorInfo", "void AddSurface(int)", asFUNCTION(AddSurfaceArmor), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("SArmorInfo", "void AddWater(int)", asFUNCTION(AddWaterArmor), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_CONSTRUCT, "void f()", CIRCUIT_AS_FUNCTION(ConstructSArmorInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_CONSTRUCT, "void f(const SArmorInfo& in)", CIRCUIT_AS_FUNCTION(ConstructCopySArmorInfo, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SArmorInfo", asBEHAVE_DESTRUCT, "void f()", CIRCUIT_AS_FUNCTION(DestructSArmorInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("SArmorInfo", "SArmorInfo &opAssign(const SArmorInfo &in)", CIRCUIT_AS_FUNCTION(AssignSArmorInfoToSArmorInfo, asCALL_CDECL_OBJFIRST)); assert( r >= 0 );
++	r = engine->RegisterObjectMethod("SArmorInfo", "void AddAir(int)", CIRCUIT_AS_FUNCTION(AddAirArmor, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("SArmorInfo", "void AddSurface(int)", CIRCUIT_AS_FUNCTION(AddSurfaceArmor, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("SArmorInfo", "void AddWater(int)", CIRCUIT_AS_FUNCTION(AddWaterArmor, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectType("SCategoryInfo", sizeof(SInitInfo::SCategoryInfo), asOBJ_VALUE | asGetTypeTraits<SInitInfo::SCategoryInfo>()); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ConstructSCategoryInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_CONSTRUCT, "void f(const SCategoryInfo& in)", asFUNCTION(ConstructCopySCategoryInfo), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_DESTRUCT, "void f()", asFUNCTION(DestructSCategoryInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("SCategoryInfo", "SCategoryInfo &opAssign(const SCategoryInfo &in)", asFUNCTION(AssignSCategoryInfoToSCategoryInfo), asCALL_CDECL_OBJFIRST); assert( r >= 0 );
++	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_CONSTRUCT, "void f()", CIRCUIT_AS_FUNCTION(ConstructSCategoryInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_CONSTRUCT, "void f(const SCategoryInfo& in)", CIRCUIT_AS_FUNCTION(ConstructCopySCategoryInfo, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SCategoryInfo", asBEHAVE_DESTRUCT, "void f()", CIRCUIT_AS_FUNCTION(DestructSCategoryInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("SCategoryInfo", "SCategoryInfo &opAssign(const SCategoryInfo &in)", CIRCUIT_AS_FUNCTION(AssignSCategoryInfoToSCategoryInfo, asCALL_CDECL_OBJFIRST)); assert( r >= 0 );
+ 	r = engine->RegisterObjectProperty("SCategoryInfo", "string air", asOFFSET(SInitInfo::SCategoryInfo, air)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SCategoryInfo", "string land", asOFFSET(SInitInfo::SCategoryInfo, land)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SCategoryInfo", "string water", asOFFSET(SInitInfo::SCategoryInfo, water)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SCategoryInfo", "string bad", asOFFSET(SInitInfo::SCategoryInfo, bad)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SCategoryInfo", "string good", asOFFSET(SInitInfo::SCategoryInfo, good)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectType("SInitInfo", sizeof(SInitInfo), asOBJ_VALUE | asGetTypeTraits<SInitInfo>()); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ConstructSInitInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_CONSTRUCT, "void f(const SInitInfo& in)", asFUNCTION(ConstructCopySInitInfo), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_DESTRUCT, "void f()", asFUNCTION(DestructSInitInfo), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_CONSTRUCT, "void f()", CIRCUIT_AS_FUNCTION(ConstructSInitInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_CONSTRUCT, "void f(const SInitInfo& in)", CIRCUIT_AS_FUNCTION(ConstructCopySInitInfo, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("SInitInfo", asBEHAVE_DESTRUCT, "void f()", CIRCUIT_AS_FUNCTION(DestructSInitInfo, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SInitInfo", "SArmorInfo armor", asOFFSET(SInitInfo, armor)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SInitInfo", "SCategoryInfo category", asOFFSET(SInitInfo, category)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SInitInfo", "array<string>@ profile", asOFFSET(SInitInfo, profile)); ASSERT(r >= 0);
+@@ -491,129 +492,129 @@ void CInitScript::RegisterCore()
+ 	int r = engine->RegisterObjectType("AIFloat3", sizeof(AIFloat3),
+ 			asOBJ_VALUE | asOBJ_POD | asOBJ_APP_CLASS_ALLFLOATS | asOBJ_APP_CLASS_MORE_CONSTRUCTORS | asGetTypeTraits<AIFloat3>()); ASSERT(r >= 0);
+ 	cache->vec3Array = engine->GetTypeInfoByDecl("array<AIFloat3>");
+-	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f()", asFUNCTION(ConstructVec3), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(const AIFloat3& in)", asFUNCTION(ConstructCopyVec3), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(float)", asFUNCTION(ConstructVec3Val1), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(float, float, float)", asFUNCTION(ConstructVec3Val3), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f()", CIRCUIT_AS_FUNCTION(ConstructVec3, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(const AIFloat3& in)", CIRCUIT_AS_FUNCTION(ConstructCopyVec3, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(float)", CIRCUIT_AS_FUNCTION(ConstructVec3Val1, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("AIFloat3", asBEHAVE_CONSTRUCT, "void f(float, float, float)", CIRCUIT_AS_FUNCTION(ConstructVec3Val3, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("AIFloat3", "float x", asOFFSET(float3, x)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("AIFloat3", "float y", asOFFSET(float3, y)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("AIFloat3", "float z", asOFFSET(float3, z)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opAdd(const AIFloat3& in) const", asMETHODPR(float3, operator+, (const float3&) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opAdd(float) const", asMETHODPR(float3, operator+, (const float) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& opAddAssign(const AIFloat3& in)", asMETHOD(float3, operator+=), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opSub(const AIFloat3& in) const", asMETHODPR(float3, operator-, (const float3&) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opSub(float) const", asMETHODPR(float3, operator-, (const float) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "void opSubAssign(const AIFloat3& in)", asMETHOD(float3, operator-=), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opNeg() const", asMETHODPR(float3, operator-, () const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul(const AIFloat3& in) const", asMETHODPR(float3, operator*, (const float3&) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul(float) const", asMETHODPR(float3, operator*, (const float) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul_r(float) const", asFUNCTIONPR(operator*, (float, const float3&), float3), asCALL_CDECL_OBJLAST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "void opMulAssign(const AIFloat3& in)", asMETHODPR(float3, operator*=, (const float3&), void), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& opMulAssign(float)", asMETHODPR(float3, operator*=, (float), float3&), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opDiv(const AIFloat3& in) const", asMETHODPR(float3, operator/, (const float3&) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opDiv(float) const", asMETHODPR(float3, operator/, (const float) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "void opDivAssign(const AIFloat3& in)", asMETHODPR(float3, operator/=, (const float3&), void), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "void opDivAssign(float)", asMETHODPR(float3, operator/=, (const float), void), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool opEquals(const AIFloat3& in) const", asMETHOD(float3, operator==), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float& opIndex(int)", asMETHODPR(float3, operator[], (const int), float&), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "const float& opIndex(int) const", asMETHODPR(float3, operator[], (const int) const, const float&), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool equals(const AIFloat3& in, const AIFloat3& in) const", asMETHOD(float3, equals), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool same(const AIFloat3& in) const", asMETHOD(float3, same), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool binarySame(const AIFloat3& in) const", asMETHOD(float3, binarySame), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float dot(const AIFloat3& in) const", asMETHOD(float3, dot), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float dot2D(const AIFloat3& in) const", asMETHOD(float3, dot2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 cross(const AIFloat3& in) const", asMETHOD(float3, cross), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotate(float, const AIFloat3& in) const", asMETHODPR(float3, rotate<false>, (float angle, const float3& axis) const, float3), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotateByUpVector(const AIFloat3& in, const AIFloat3& in) const", asMETHOD(float3, rotateByUpVector), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotate2D(const AIFloat3& in) const", asMETHOD(float3, rotate2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 snapToAxis() const", asMETHOD(float3, snapToAxis), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float distance(const AIFloat3& in) const", asMETHOD(float3, distance), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float distance2D(const AIFloat3& in) const", asMETHODPR(float3, distance2D, (const float3&) const, float), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float SqDistance(const AIFloat3& in) const", asMETHOD(float3, SqDistance), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float SqDistance2D(const AIFloat3& in) const", asMETHODPR(float3, SqDistance2D, (const float3&) const, float), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float Length() const", asMETHOD(float3, Length), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float Length2D() const", asMETHOD(float3, Length2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float SqLength() const", asMETHOD(float3, SqLength), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float SqLength2D() const", asMETHOD(float3, SqLength2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float LengthNormalize()", asMETHOD(float3, LengthNormalize), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "float LengthNormalize2D()", asMETHOD(float3, LengthNormalize2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& Normalize()", asMETHOD(float3, Normalize), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& Normalize2D()", asMETHOD(float3, Normalize2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& SafeNormalize()", asMETHOD(float3, SafeNormalize), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& SafeNormalize2D()", asMETHOD(float3, SafeNormalize2D), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 PickNonParallel() const", asMETHOD(float3, PickNonParallel), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool Normalized() const", asMETHOD(float3, Normalized), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool CheckNaNs() const", asMETHOD(float3, CheckNaNs), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool IsInMap() const", asMETHOD(float3, IsInMap), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "void ClampInMap()", asMETHOD(float3, ClampInMap), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "string str() const", asMETHOD(float3, str), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("AIFloat3", "string ToString() const", asMETHOD(AIFloat3, ToString), asCALL_THISCALL); ASSERT(r >= 0);  // HAX
+-	r = engine->RegisterObjectMethod("AIFloat3", "string opImplConv() const", asFUNCTION(ConvertVec3ToStr), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("AIFloat3 AiMin(const AIFloat3, const AIFloat3)", asFUNCTION(float3::min), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("AIFloat3 AiMax(const AIFloat3, const AIFloat3)", asFUNCTION(float3::max), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("AIFloat3 AiFabs(const AIFloat3)", asFUNCTION(float3::fabs), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("AIFloat3 AiSign(const AIFloat3)", asFUNCTION(float3::sign), asCALL_CDECL); ASSERT(r >= 0);
+-
+-	r = engine->RegisterObjectMethod("AIFloat3", "bool IsInRange(const AIFloat3& in, float) const", asFUNCTION(geom::is_in_range), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opAdd(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, operator+, (const float3&) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opAdd(float) const", CIRCUIT_AS_METHODPR(float3, operator+, (const float) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& opAddAssign(const AIFloat3& in)", CIRCUIT_AS_METHOD(float3, operator+=, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opSub(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, operator-, (const float3&) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opSub(float) const", CIRCUIT_AS_METHODPR(float3, operator-, (const float) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "void opSubAssign(const AIFloat3& in)", CIRCUIT_AS_METHOD(float3, operator-=, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opNeg() const", CIRCUIT_AS_METHODPR(float3, operator-, () const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, operator*, (const float3&) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul(float) const", CIRCUIT_AS_METHODPR(float3, operator*, (const float) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opMul_r(float) const", CIRCUIT_AS_FUNCTIONPR(operator*, (float, const float3&), float3, asCALL_CDECL_OBJLAST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "void opMulAssign(const AIFloat3& in)", CIRCUIT_AS_METHODPR(float3, operator*=, (const float3&), void, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& opMulAssign(float)", CIRCUIT_AS_METHODPR(float3, operator*=, (float), float3&, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opDiv(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, operator/, (const float3&) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 opDiv(float) const", CIRCUIT_AS_METHODPR(float3, operator/, (const float) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "void opDivAssign(const AIFloat3& in)", CIRCUIT_AS_METHODPR(float3, operator/=, (const float3&), void, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "void opDivAssign(float)", CIRCUIT_AS_METHODPR(float3, operator/=, (const float), void, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool opEquals(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, operator==, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float& opIndex(int)", CIRCUIT_AS_METHODPR(float3, operator[], (const int), float&, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "const float& opIndex(int) const", CIRCUIT_AS_METHODPR(float3, operator[], (const int) const, const float&, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool equals(const AIFloat3& in, const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, equals, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool same(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, same, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool binarySame(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, binarySame, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float dot(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, dot, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float dot2D(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, dot2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 cross(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, cross, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotate(float, const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, rotate<false>, (float angle, const float3& axis) const, float3, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotateByUpVector(const AIFloat3& in, const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, rotateByUpVector, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 rotate2D(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, rotate2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 snapToAxis() const", CIRCUIT_AS_METHOD(float3, snapToAxis, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float distance(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, distance, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float distance2D(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, distance2D, (const float3&) const, float, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float SqDistance(const AIFloat3& in) const", CIRCUIT_AS_METHOD(float3, SqDistance, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float SqDistance2D(const AIFloat3& in) const", CIRCUIT_AS_METHODPR(float3, SqDistance2D, (const float3&) const, float, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float Length() const", CIRCUIT_AS_METHOD(float3, Length, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float Length2D() const", CIRCUIT_AS_METHOD(float3, Length2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float SqLength() const", CIRCUIT_AS_METHOD(float3, SqLength, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float SqLength2D() const", CIRCUIT_AS_METHOD(float3, SqLength2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float LengthNormalize()", CIRCUIT_AS_METHOD(float3, LengthNormalize, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "float LengthNormalize2D()", CIRCUIT_AS_METHOD(float3, LengthNormalize2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& Normalize()", CIRCUIT_AS_METHOD(float3, Normalize, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& Normalize2D()", CIRCUIT_AS_METHOD(float3, Normalize2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& SafeNormalize()", CIRCUIT_AS_METHOD(float3, SafeNormalize, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3& SafeNormalize2D()", CIRCUIT_AS_METHOD(float3, SafeNormalize2D, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "AIFloat3 PickNonParallel() const", CIRCUIT_AS_METHOD(float3, PickNonParallel, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool Normalized() const", CIRCUIT_AS_METHOD(float3, Normalized, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool CheckNaNs() const", CIRCUIT_AS_METHOD(float3, CheckNaNs, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "bool IsInMap() const", CIRCUIT_AS_METHOD(float3, IsInMap, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "void ClampInMap()", CIRCUIT_AS_METHOD(float3, ClampInMap, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "string str() const", CIRCUIT_AS_METHOD(float3, str, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("AIFloat3", "string ToString() const", CIRCUIT_AS_METHOD(AIFloat3, ToString, asCALL_THISCALL)); ASSERT(r >= 0);  // HAX
++	r = engine->RegisterObjectMethod("AIFloat3", "string opImplConv() const", CIRCUIT_AS_FUNCTION(ConvertVec3ToStr, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("AIFloat3 AiMin(const AIFloat3, const AIFloat3)", CIRCUIT_AS_FUNCTION(float3::min, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("AIFloat3 AiMax(const AIFloat3, const AIFloat3)", CIRCUIT_AS_FUNCTION(float3::max, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("AIFloat3 AiFabs(const AIFloat3)", CIRCUIT_AS_FUNCTION(float3::fabs, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("AIFloat3 AiSign(const AIFloat3)", CIRCUIT_AS_FUNCTION(float3::sign, asCALL_CDECL)); ASSERT(r >= 0);
++
++	r = engine->RegisterObjectMethod("AIFloat3", "bool IsInRange(const AIFloat3& in, float) const", CIRCUIT_AS_FUNCTION(geom::is_in_range, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 
+ 	// RegisterGeometry
+ 	geom::CPolygon::RegisterRefCounted(engine, "CPolygon");
+-	r = engine->RegisterObjectBehaviour("CPolygon", asBEHAVE_FACTORY, "CPolygon@ f(const array<AIFloat3>@+)", asFUNCTION(FactoryCPolygon), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CPolygon", "array<AIFloat3>@ GetVerts() const", asFUNCTION(CPolygon_GetVerts), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectBehaviour("CPolygon", asBEHAVE_FACTORY, "CPolygon@ f(const array<AIFloat3>@+)", CIRCUIT_AS_FUNCTION(FactoryCPolygon, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CPolygon", "array<AIFloat3>@ GetVerts() const", CIRCUIT_AS_FUNCTION(CPolygon_GetVerts, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CPolygon", "const float area", asOFFSET(geom::CPolygon, area)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CPolygon", "bool ContainsPoint(const AIFloat3& in) const", asMETHOD(geom::CPolygon, ContainsPoint), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CPolygon", "AIFloat3 Random() const", asMETHOD(geom::CPolygon, Random), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CPolygon", "void Scale(float)", asMETHOD(geom::CPolygon, Scale), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CPolygon", "void Extend(float)", asMETHOD(geom::CPolygon, Extend), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CPolygon", "bool ContainsPoint(const AIFloat3& in) const", CIRCUIT_AS_METHOD(geom::CPolygon, ContainsPoint, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CPolygon", "AIFloat3 Random() const", CIRCUIT_AS_METHOD(geom::CPolygon, Random, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CPolygon", "void Scale(float)", CIRCUIT_AS_METHOD(geom::CPolygon, Scale, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CPolygon", "void Extend(float)", CIRCUIT_AS_METHOD(geom::CPolygon, Extend, asCALL_THISCALL)); ASSERT(r >= 0);
+ 
+ 	// RegisterUtils
+ //	asbind20::global(engine)
+ //		.function("void AiLog(const string& in)", &CInitScript::Log, asbind20::auxiliary(this));
+-	r = engine->RegisterGlobalFunction("void AiLog(const string& in)", asMETHOD(CInitScript, Log), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiAddPoint(const AIFloat3& in, const string& in)", asMETHOD(CInitScript, AddPoint), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiDelPoint(const AIFloat3& in)", asMETHOD(CInitScript, DelPoint), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiAddLine(const AIFloat3& in, const AIFloat3& in)", asMETHOD(CInitScript, AddLine), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiPause(bool, const string& in)", asMETHOD(CInitScript, Pause), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiDice(const array<float>@+)", asMETHOD(CInitScript, Dice), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiNearestPointIdx(const AIFloat3& in, const array<AIFloat3>@+)", asMETHOD(CInitScript, NearestPointIdx), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiMin(int, int)", asMETHODPR(CInitScript, Min<int>, (int, int) const, int), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("float AiMin(float, float)", asMETHODPR(CInitScript, Min<float>, (float, float) const, float), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiMax(int, int)", asMETHODPR(CInitScript, Max<int>, (int, int) const, int), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("float AiMax(float, float)", asMETHODPR(CInitScript, Max<float>, (float, float) const, float), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiRandom(int, int)", asMETHOD(CInitScript, Random), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiSendMessage(const string& in, int = -1)", asMETHOD(CInitScript, SendMessage), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiLog(const string& in)", CIRCUIT_AS_METHOD(CInitScript, Log, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiAddPoint(const AIFloat3& in, const string& in)", CIRCUIT_AS_METHOD(CInitScript, AddPoint, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiDelPoint(const AIFloat3& in)", CIRCUIT_AS_METHOD(CInitScript, DelPoint, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiAddLine(const AIFloat3& in, const AIFloat3& in)", CIRCUIT_AS_METHOD(CInitScript, AddLine, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiPause(bool, const string& in)", CIRCUIT_AS_METHOD(CInitScript, Pause, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiDice(const array<float>@+)", CIRCUIT_AS_METHOD(CInitScript, Dice, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiNearestPointIdx(const AIFloat3& in, const array<AIFloat3>@+)", CIRCUIT_AS_METHOD(CInitScript, NearestPointIdx, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiMin(int, int)", CIRCUIT_AS_METHODPR(CInitScript, Min<int>, (int, int) const, int, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("float AiMin(float, float)", CIRCUIT_AS_METHODPR(CInitScript, Min<float>, (float, float) const, float, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiMax(int, int)", CIRCUIT_AS_METHODPR(CInitScript, Max<int>, (int, int) const, int, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("float AiMax(float, float)", CIRCUIT_AS_METHODPR(CInitScript, Max<float>, (float, float) const, float, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiRandom(int, int)", CIRCUIT_AS_METHOD(CInitScript, Random, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiSendMessage(const string& in, int = -1)", CIRCUIT_AS_METHOD(CInitScript, SendMessage, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
+ 	r = engine->RegisterFuncdef("void AiOnFinish(dictionary@+)"); ASSERT(r >= 0);
+ 	r = engine->RegisterFuncdef("AiOnFinish@+ AiExec(dictionary@+)"); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiRun(AiExec@+, dictionary@)", asMETHOD(CInitScript, Run), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("void AiSleep(uint64)", asFUNCTION(utils::sleep), asCALL_CDECL); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiRun(AiExec@+, dictionary@)", CIRCUIT_AS_METHOD(CInitScript, Run, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("void AiSleep(uint64)", CIRCUIT_AS_FUNCTION(utils::sleep, asCALL_CDECL)); ASSERT(r >= 0);
+ 
+ 	r = engine->RegisterObjectType("IStream", sizeof(std::istream), asOBJ_REF | asOBJ_NOCOUNT); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectType("OStream", sizeof(std::ostream), asOBJ_REF | asOBJ_NOCOUNT); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(bool& out)", asFUNCTION(utils::binary_read<bool>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int8& out)", asFUNCTION(utils::binary_read<int8_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int16& out)", asFUNCTION(utils::binary_read<int16_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int& out)", asFUNCTION(utils::binary_read<int32_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int64& out)", asFUNCTION(utils::binary_read<int64_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint8& out)", asFUNCTION(utils::binary_read<uint8_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint16& out)", asFUNCTION(utils::binary_read<uint16_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint& out)", asFUNCTION(utils::binary_read<uint32_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint64& out)", asFUNCTION(utils::binary_read<uint64_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(float& out)", asFUNCTION(utils::binary_read<float>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(double& out)", asFUNCTION(utils::binary_read<double>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const bool& in)", asFUNCTION(utils::binary_write<bool>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int8& in)", asFUNCTION(utils::binary_write<int8_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int16& in)", asFUNCTION(utils::binary_write<int16_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int& in)", asFUNCTION(utils::binary_write<int32_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int64& in)", asFUNCTION(utils::binary_write<int64_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint8& in)", asFUNCTION(utils::binary_write<uint8_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint16& in)", asFUNCTION(utils::binary_write<uint16_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint& in)", asFUNCTION(utils::binary_write<uint32_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint64& in)", asFUNCTION(utils::binary_write<uint64_t>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const float& in)", asFUNCTION(utils::binary_write<float>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const double& in)", asFUNCTION(utils::binary_write<double>), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-
+-	r = engine->RegisterObjectMethod("string", "string toLower() const", asFUNCTION(utils::StringToLower), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("string", "string toUpper() const", asFUNCTION(utils::StringToUpper), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(bool& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<bool>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int8& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<int8_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int16& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<int16_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<int32_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(int64& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<int64_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint8& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<uint8_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint16& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<uint16_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<uint32_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(uint64& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<uint64_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(float& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<float>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("IStream", "IStream& opShr(double& out)", CIRCUIT_AS_FUNCTION(utils::binary_read<double>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const bool& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<bool>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int8& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<int8_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int16& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<int16_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<int32_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const int64& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<int64_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint8& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<uint8_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint16& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<uint16_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<uint32_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const uint64& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<uint64_t>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const float& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<float>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("OStream", "OStream& opShl(const double& in)", CIRCUIT_AS_FUNCTION(utils::binary_write<double>, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++
++	r = engine->RegisterObjectMethod("string", "string toLower() const", CIRCUIT_AS_FUNCTION(utils::StringToLower, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("string", "string toUpper() const", CIRCUIT_AS_FUNCTION(utils::StringToUpper, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 
+ 	// RegisterCircuitAI
+ 	r = engine->RegisterTypedef("Id", "int"); ASSERT(r >= 0);
+@@ -643,29 +644,29 @@ void CInitScript::RegisterCore()
+ 	r = engine->RegisterObjectProperty("CCircuitAI", "const int skirmishAIId", asOFFSET(CCircuitAI, skirmishAIId)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitAI", "const int teamId", asOFFSET(CCircuitAI, teamId)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitAI", "const int allyTeamId", asOFFSET(CCircuitAI, allyTeamId)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitDef@ GetCircuitDef(const string& in)", asFUNCTION(CCircuitAI_GetCircuitDef), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitDef@ GetCircuitDef(Id)", asMETHODPR(CCircuitAI, GetCircuitDef, (CCircuitDef::Id), CCircuitDef*), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "int GetDefCount() const", asMETHOD(CCircuitAI, GetDefCount), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitUnit@ GetTeamUnit(Id)", asMETHOD(CCircuitAI, GetTeamUnit), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "string GetMapName() const", asFUNCTION(CCircuitAI_GetMapName), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "int GetEnemyTeamSize() const", asMETHOD(CCircuitAI, GetEnemyTeamSize), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "bool IsLoadSave() const", asMETHOD(CCircuitAI, IsLoadSave), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "Type GetBindedRole(Type) const", asMETHOD(CCircuitAI, GetBindedRole), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "int GetLeadTeamId() const", asFUNCTION(CCircuitAI_GetLeadTeamId), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "Type GetSideId() const", asMETHOD(CCircuitAI, GetSideId), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "const string& GetSideName() const", asMETHOD(CCircuitAI, GetSideName), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "array<Id>@ GetTeamIds() const", asFUNCTION(CCircuitAI_GetTeamIds), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "void GiveUnits(const array<CCircuitUnit@>@+, int)", asFUNCTION(CCircuitAI_GiveUnits), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "bool UnitControl(CCircuitUnit@, bool)", asMETHODPR(CCircuitAI, UnitControl, (CCircuitUnit*, bool), bool), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "bool UnitControl(Id, bool)", asMETHODPR(CCircuitAI, UnitControl, (ICoreUnit::Id, bool), bool), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitDef@ GetCircuitDef(const string& in)", CIRCUIT_AS_FUNCTION(CCircuitAI_GetCircuitDef, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitDef@ GetCircuitDef(Id)", CIRCUIT_AS_METHODPR(CCircuitAI, GetCircuitDef, (CCircuitDef::Id), CCircuitDef*, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "int GetDefCount() const", CIRCUIT_AS_METHOD(CCircuitAI, GetDefCount, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "CCircuitUnit@ GetTeamUnit(Id)", CIRCUIT_AS_METHOD(CCircuitAI, GetTeamUnit, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "string GetMapName() const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetMapName, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "int GetEnemyTeamSize() const", CIRCUIT_AS_METHOD(CCircuitAI, GetEnemyTeamSize, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "bool IsLoadSave() const", CIRCUIT_AS_METHOD(CCircuitAI, IsLoadSave, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "Type GetBindedRole(Type) const", CIRCUIT_AS_METHOD(CCircuitAI, GetBindedRole, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "int GetLeadTeamId() const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetLeadTeamId, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "Type GetSideId() const", CIRCUIT_AS_METHOD(CCircuitAI, GetSideId, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "const string& GetSideName() const", CIRCUIT_AS_METHOD(CCircuitAI, GetSideName, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "array<Id>@ GetTeamIds() const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetTeamIds, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "void GiveUnits(const array<CCircuitUnit@>@+, int)", CIRCUIT_AS_FUNCTION(CCircuitAI_GiveUnits, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "bool UnitControl(CCircuitUnit@, bool)", CIRCUIT_AS_METHODPR(CCircuitAI, UnitControl, (CCircuitUnit*, bool), bool, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "bool UnitControl(Id, bool)", CIRCUIT_AS_METHODPR(CCircuitAI, UnitControl, (ICoreUnit::Id, bool), bool, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	// Lua<-->AI communications [in Spring 0.83+]
+-	r = engine->RegisterObjectMethod("CCircuitAI", "string CallRules(const string& in)", asFUNCTION(CCircuitAI_CallRules), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "string CallUI(const string& in)", asFUNCTION(CCircuitAI_CallUI), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "string CallRules(const string& in)", CIRCUIT_AS_FUNCTION(CCircuitAI_CallRules, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "string CallUI(const string& in)", CIRCUIT_AS_FUNCTION(CCircuitAI_CallUI, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	// RulesParams accessors on AI (game/team)
+-	r = engine->RegisterObjectMethod("CCircuitAI", "float GetGameRulesParam(const string& in, float) const", asFUNCTION(CCircuitAI_GetGameRulesParamFloat), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "string GetGameRulesParam(const string& in, const string& in) const", asFUNCTION(CCircuitAI_GetGameRulesParamString), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "float GetTeamRulesParam(const string& in, float) const", asFUNCTION(CCircuitAI_GetTeamRulesParamFloat), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitAI", "string GetTeamRulesParam(const string& in, const string& in) const", asFUNCTION(CCircuitAI_GetTeamRulesParamString), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "float GetGameRulesParam(const string& in, float) const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetGameRulesParamFloat, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "string GetGameRulesParam(const string& in, const string& in) const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetGameRulesParamString, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "float GetTeamRulesParam(const string& in, float) const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetTeamRulesParamFloat, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitAI", "string GetTeamRulesParam(const string& in, const string& in) const", CIRCUIT_AS_FUNCTION(CCircuitAI_GetTeamRulesParamString, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 
+ 	CMaskHandler* sideMasker = &circuit->GetGameAttribute()->GetSideMasker();
+ 	CMaskHandler* roleMasker = &circuit->GetGameAttribute()->GetRoleMasker();
+@@ -674,21 +675,21 @@ void CInitScript::RegisterCore()
+ 	r = engine->RegisterGlobalProperty("CMaskHandler aiSideMasker", sideMasker); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CMaskHandler aiRoleMasker", roleMasker); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CMaskHandler aiAttrMasker", attrMasker); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMaskHandler", "TypeMask GetTypeMask(const string& in)", asMETHOD(CMaskHandler, GetTypeMask), asCALL_THISCALL); ASSERT(r >= 0);
+-
+-	r = engine->RegisterGlobalFunction("TypeMask AiAddRole(const string& in, Type)", asMETHOD(CInitScript, AddRole), asCALL_THISCALL_ASGLOBAL, this); ASSERT(r >= 0);
+-
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetMainRole(Type)", asMETHOD(CCircuitDef, SetMainRole), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "Type GetMainRole() const", asMETHOD(CCircuitDef, GetMainRole), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsRespRoleAny(Mask) const", asMETHOD(CCircuitDef, IsRespRoleAny), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsRoleAny(Mask) const", asMETHOD(CCircuitDef, IsRoleAny), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void AddAttribute(Type)", asMETHOD(CCircuitDef, AddAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void DelAttribute(Type)", asMETHOD(CCircuitDef, DelAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void TglAttribute(Type)", asMETHOD(CCircuitDef, TglAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAttrAny(Mask) const", asMETHOD(CCircuitDef, IsAttrAny), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "const string GetName() const", asFUNCTION(CCircuitDef_GetName), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMaskHandler", "TypeMask GetTypeMask(const string& in)", CIRCUIT_AS_METHOD(CMaskHandler, GetTypeMask, asCALL_THISCALL)); ASSERT(r >= 0);
++
++	r = engine->RegisterGlobalFunction("TypeMask AiAddRole(const string& in, Type)", CIRCUIT_AS_METHOD(CInitScript, AddRole, asCALL_THISCALL_ASGLOBAL), this); ASSERT(r >= 0);
++
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetMainRole(Type)", CIRCUIT_AS_METHOD(CCircuitDef, SetMainRole, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "Type GetMainRole() const", CIRCUIT_AS_METHOD(CCircuitDef, GetMainRole, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsRespRoleAny(Mask) const", CIRCUIT_AS_METHOD(CCircuitDef, IsRespRoleAny, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsRoleAny(Mask) const", CIRCUIT_AS_METHOD(CCircuitDef, IsRoleAny, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void AddAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitDef, AddAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void DelAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitDef, DelAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void TglAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitDef, TglAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAttrAny(Mask) const", CIRCUIT_AS_METHOD(CCircuitDef, IsAttrAny, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "const string GetName() const", CIRCUIT_AS_FUNCTION(CCircuitDef_GetName, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const Id id", asOFFSET(CCircuitDef, id)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAvailable(int)", asMETHODPR(CCircuitDef, IsAvailable, (int) const, bool), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAvailable(int)", CIRCUIT_AS_METHODPR(CCircuitDef, IsAvailable, (int) const, bool, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const int count", asOFFSET(CCircuitDef, count)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const float health", asOFFSET(CCircuitDef, health)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const float speed", asOFFSET(CCircuitDef, speed)); ASSERT(r >= 0);
+@@ -704,38 +705,38 @@ void CInitScript::RegisterCore()
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const float surfThrDmg", asOFFSET(CCircuitDef, surfThrDmg)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const float waterThrDmg", asOFFSET(CCircuitDef, waterThrDmg)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "const float minRange", asOFFSET(CCircuitDef, minRange)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "float GetMaxRange(Type) const", asMETHODPR(CCircuitDef, GetMaxRange, (CCircuitDef::RangeType) const, float), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "float GetMaxRange() const", asMETHODPR(CCircuitDef, GetMaxRange, () const, float), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetRange(Type, float)", asMETHODPR(CCircuitDef, SetRange, (CCircuitDef::RangeType, float), void), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetRange(float)", asMETHODPR(CCircuitDef, SetRange, (float), void), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "float GetAirThreat() const", asMETHOD(CCircuitDef, GetAirThreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "float GetSurfThreat() const", asMETHOD(CCircuitDef, GetSurfThreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "float GetWaterThreat() const", asMETHOD(CCircuitDef, GetWaterThreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAbleToFly() const", asMETHOD(CCircuitDef, IsAbleToFly), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsMobile() const", asMETHOD(CCircuitDef, IsMobile), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "float GetMaxRange(Type) const", CIRCUIT_AS_METHODPR(CCircuitDef, GetMaxRange, (CCircuitDef::RangeType) const, float, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "float GetMaxRange() const", CIRCUIT_AS_METHODPR(CCircuitDef, GetMaxRange, () const, float, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetRange(Type, float)", CIRCUIT_AS_METHODPR(CCircuitDef, SetRange, (CCircuitDef::RangeType, float), void, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetRange(float)", CIRCUIT_AS_METHODPR(CCircuitDef, SetRange, (float), void, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "float GetAirThreat() const", CIRCUIT_AS_METHOD(CCircuitDef, GetAirThreat, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "float GetSurfThreat() const", CIRCUIT_AS_METHOD(CCircuitDef, GetSurfThreat, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "float GetWaterThreat() const", CIRCUIT_AS_METHOD(CCircuitDef, GetWaterThreat, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsAbleToFly() const", CIRCUIT_AS_METHOD(CCircuitDef, IsAbleToFly, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsMobile() const", CIRCUIT_AS_METHOD(CCircuitDef, IsMobile, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "int maxThisUnit", asOFFSET(CCircuitDef, maxThisUnit)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "int sinceFrame", asOFFSET(CCircuitDef, sinceFrame)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitDef", "int cooldown", asOFFSET(CCircuitDef, cooldown)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetIgnore(bool)", asMETHOD(CCircuitDef, SetIgnore), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsIgnore() const", asMETHOD(CCircuitDef, IsIgnore), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetThreatKernel(float)", asMETHOD(CCircuitDef, SetThreatKernel), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "void SetFireState(int)", asMETHOD(CCircuitDef, SetFireState), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitDef", "int GetFireState() const", asMETHOD(CCircuitDef, GetFireState), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetIgnore(bool)", CIRCUIT_AS_METHOD(CCircuitDef, SetIgnore, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "bool IsIgnore() const", CIRCUIT_AS_METHOD(CCircuitDef, IsIgnore, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetThreatKernel(float)", CIRCUIT_AS_METHOD(CCircuitDef, SetThreatKernel, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "void SetFireState(int)", CIRCUIT_AS_METHOD(CCircuitDef, SetFireState, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitDef", "int GetFireState() const", CIRCUIT_AS_METHOD(CCircuitDef, GetFireState, asCALL_THISCALL)); ASSERT(r >= 0);
+ 
+ 	r = engine->RegisterObjectProperty("CCircuitUnit", "const Id id", asOFFSET(CCircuitUnit, id)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitUnit", "const CCircuitDef@ circuitDef", asOFFSET(CCircuitUnit, circuitDef)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "const AIFloat3& GetPos(int)", asMETHODPR(CCircuitUnit, GetPos, (int), const AIFloat3&), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void AddAttribute(Type)", asMETHOD(CCircuitUnit, AddAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void DelAttribute(Type)", asMETHOD(CCircuitUnit, DelAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void TglAttribute(Type)", asMETHOD(CCircuitUnit, TglAttribute), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "bool IsAttrAny(Mask) const", asMETHOD(CCircuitUnit, IsAttrAny), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void SetFireState(int)", asMETHOD(CCircuitUnit, TrySetFireState), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void SetMoveState(int)", asMETHOD(CCircuitUnit, TrySetMoveState), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "void SelfDestruct(bool)", asMETHOD(CCircuitUnit, CmdSelfD), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "const AIFloat3& GetPos(int)", CIRCUIT_AS_METHODPR(CCircuitUnit, GetPos, (int), const AIFloat3&, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void AddAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitUnit, AddAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void DelAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitUnit, DelAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void TglAttribute(Type)", CIRCUIT_AS_METHOD(CCircuitUnit, TglAttribute, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "bool IsAttrAny(Mask) const", CIRCUIT_AS_METHOD(CCircuitUnit, IsAttrAny, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void SetFireState(int)", CIRCUIT_AS_METHOD(CCircuitUnit, TrySetFireState, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void SetMoveState(int)", CIRCUIT_AS_METHOD(CCircuitUnit, TrySetMoveState, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "void SelfDestruct(bool)", CIRCUIT_AS_METHOD(CCircuitUnit, CmdSelfD, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CCircuitUnit", "IUnitTask@ const task", asOFFSET(CCircuitUnit, task)); ASSERT(r >= 0);
+ 	// RulesParams accessor on Unit
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "float GetRulesParam(const string& in, float) const", asFUNCTION(CCircuitUnit_GetRulesParamFloat), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CCircuitUnit", "string GetRulesParam(const string& in, const string& in) const", asFUNCTION(CCircuitUnit_GetRulesParamString), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "float GetRulesParam(const string& in, float) const", CIRCUIT_AS_FUNCTION(CCircuitUnit_GetRulesParamFloat, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CCircuitUnit", "string GetRulesParam(const string& in, const string& in) const", CIRCUIT_AS_FUNCTION(CCircuitUnit_GetRulesParamString, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ }
+ 
+ void CInitScript::RegisterMgr()
+@@ -745,28 +746,28 @@ void CInitScript::RegisterMgr()
+ 	CTerrainManager* terrainMgr = circuit->GetTerrainManager();
+ 	int r = engine->RegisterObjectType("CTerrainManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CTerrainManager aiTerrainMgr", terrainMgr); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiTerrainWidth()", asFUNCTION(CTerrainManager::GetTerrainWidth), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("int AiTerrainHeight()", asFUNCTION(CTerrainManager::GetTerrainHeight), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("float AiTerrainDiagonal()", asFUNCTION(CTerrainManager::GetTerrainDiagonal), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterGlobalFunction("AIFloat3 AiTerrainCenter()", asFUNCTION(CTerrainManager::GetTerrainCenter), asCALL_CDECL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CTerrainManager", "bool IsWaterAVoid() const", asMETHOD(CTerrainManager, IsWaterAVoid), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CTerrainManager", "float GetLandPercent() const", asMETHOD(CTerrainManager, GetLandPercent), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CTerrainManager", "float SetAllyZoneRange(float)", asMETHOD(CTerrainManager, SetAllyZoneRange), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiTerrainWidth()", CIRCUIT_AS_FUNCTION(CTerrainManager::GetTerrainWidth, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("int AiTerrainHeight()", CIRCUIT_AS_FUNCTION(CTerrainManager::GetTerrainHeight, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("float AiTerrainDiagonal()", CIRCUIT_AS_FUNCTION(CTerrainManager::GetTerrainDiagonal, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterGlobalFunction("AIFloat3 AiTerrainCenter()", CIRCUIT_AS_FUNCTION(CTerrainManager::GetTerrainCenter, asCALL_CDECL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CTerrainManager", "bool IsWaterAVoid() const", CIRCUIT_AS_METHOD(CTerrainManager, IsWaterAVoid, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CTerrainManager", "float GetLandPercent() const", CIRCUIT_AS_METHOD(CTerrainManager, GetLandPercent, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CTerrainManager", "float SetAllyZoneRange(float)", CIRCUIT_AS_METHOD(CTerrainManager, SetAllyZoneRange, asCALL_THISCALL)); ASSERT(r >= 0);
+ 
+ 	r = engine->RegisterObjectProperty("CSetupManager", "const CCircuitDef@ commChoice", asOFFSET(CSetupManager, commChoice)); ASSERT(r >= 0);
+ 
+ 	CEnemyManager* enemyMgr = circuit->GetEnemyManager();
+ 	r = engine->RegisterObjectType("CEnemyManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CEnemyManager aiEnemyMgr", enemyMgr); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CEnemyManager", "float GetEnemyThreat(Type) const", asMETHODPR(CEnemyManager, GetEnemyThreat, (CCircuitDef::RoleT) const, float), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CEnemyManager", "float GetEnemyThreat(Type) const", CIRCUIT_AS_METHODPR(CEnemyManager, GetEnemyThreat, (CCircuitDef::RoleT) const, float, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CEnemyManager", "const float mobileThreat", asOFFSET(CEnemyManager, mobileThreat)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CEnemyManager", "float GetEnemyCost(Type) const", asMETHOD(CEnemyManager, GetEnemyCost), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CEnemyManager", "float GetEnemyCost(Type) const", CIRCUIT_AS_METHOD(CEnemyManager, GetEnemyCost, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CEnemyManager", "float maxAAThreat", asOFFSET(CEnemyManager, maxAAThreat)); ASSERT(r >= 0);
+ 
+ 	CThreatMap* thrMap = circuit->GetThreatMap();
+ 	r = engine->RegisterObjectType("CThreatMap", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CThreatMap aiThreat", thrMap); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CThreatMap", "void ApplyRange(CCircuitDef@)", asMETHOD(CThreatMap, ApplyRange), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CThreatMap", "void ApplyRange(CCircuitDef@)", CIRCUIT_AS_METHOD(CThreatMap, ApplyRange, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ bool CInitScript::Init()
+@@ -842,10 +843,10 @@ void CInitScript::RegisterIUnitTask(asIScriptEngine* engine, const char* cls)
+ {
+ 	T::RegisterRefCounted(engine, cls);
+ 	int r;
+-	r = engine->RegisterObjectMethod(cls, "Type GetType() const", asMETHODPR(T, GetType, () const, IUnitTask::Type), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(cls, "array<CCircuitUnit@>@ GetUnits() const", asFUNCTION(IUnitTask_GetUnits), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(cls, "void Abort()", asMETHOD(T, Abort), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(cls, "void Done()", asMETHOD(T, Done), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "Type GetType() const", CIRCUIT_AS_METHODPR(T, GetType, () const, IUnitTask::Type, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "array<CCircuitUnit@>@ GetUnits() const", CIRCUIT_AS_FUNCTION(IUnitTask_GetUnits, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "void Abort()", CIRCUIT_AS_METHOD(T, Abort, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "void Done()", CIRCUIT_AS_METHOD(T, Done, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ template <class T>
+@@ -854,8 +855,8 @@ void CInitScript::RegisterIBuilderTask(asIScriptEngine* engine, const char* cls)
+ 	RegisterIUnitTask<T>(engine, cls);
+ 	RegisterCast<IUnitTask, T>(engine, "IUnitTask", cls);
+ 	int r;
+-	r = engine->RegisterObjectMethod(cls, "Type GetBuildType() const", asMETHODPR(T, GetBuildType, () const, IBuilderTask::BuildType), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod(cls, "const AIFloat3& GetBuildPos() const", asMETHODPR(T, GetPosition, () const, const AIFloat3&), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "Type GetBuildType() const", CIRCUIT_AS_METHODPR(T, GetBuildType, () const, IBuilderTask::BuildType, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod(cls, "const AIFloat3& GetBuildPos() const", CIRCUIT_AS_METHODPR(T, GetPosition, () const, const AIFloat3&, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty(cls, "CCircuitDef@ const buildDef", asOFFSET(T, buildDef)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty(cls, "CCircuitUnit@ const target", asOFFSET(T, target)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty(cls, "bool canAutoAbort", asOFFSET(T, canAutoAbort)); ASSERT(r >= 0);
+@@ -866,14 +867,14 @@ void CInitScript::RegisterIFighterTask(asIScriptEngine* engine, const char* cls)
+ {
+ 	RegisterIUnitTask<T>(engine, cls);
+ 	RegisterCast<IUnitTask, T>(engine, "IUnitTask", cls);
+-	int r = engine->RegisterObjectMethod(cls, "Type GetFightType() const", asMETHODPR(T, GetFightType, () const, IFighterTask::FightType), asCALL_THISCALL); ASSERT(r >= 0);
++	int r = engine->RegisterObjectMethod(cls, "Type GetFightType() const", CIRCUIT_AS_METHODPR(T, GetFightType, () const, IFighterTask::FightType, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ void CInitScript::RegisterCSuperTask(asIScriptEngine* engine)
+ {
+ 	RegisterIFighterTask<CSuperTask>(engine, "CSuperTask");
+ 	RegisterCast<IFighterTask, CSuperTask>(engine, "IFighterTask", "CSuperTask");
+-	int r = engine->RegisterObjectMethod("CSuperTask", "void SetTargetPos(const AIFloat3& in)", asMETHOD(CSuperTask, SetTargetPos), asCALL_THISCALL); ASSERT(r >= 0);
++	int r = engine->RegisterObjectMethod("CSuperTask", "void SetTargetPos(const AIFloat3& in)", CIRCUIT_AS_METHOD(CSuperTask, SetTargetPos, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ void CInitScript::RegisterUnitTasks(asIScriptEngine* engine)
+diff --git a/src/circuit/script/MilitaryScript.cpp b/src/circuit/script/MilitaryScript.cpp
+index 89633988881a5d7a5597a42460884e2488c3fcb8..16b5bcd333577c22417fe7070a6929c161b2e86e 100644
+--- a/src/circuit/script/MilitaryScript.cpp
++++ b/src/circuit/script/MilitaryScript.cpp
+@@ -10,6 +10,7 @@
+ #include "module/MilitaryManager.h"
+ #include "util/ExtAS.h"
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ 
+ namespace circuit {
+ 
+@@ -32,11 +33,11 @@ CMilitaryScript::CMilitaryScript(CScriptManager* scr, CMilitaryManager* mgr)
+ 
+ 	r = engine->RegisterObjectType("CMilitaryManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CMilitaryManager aiMilitaryMgr", manager); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", asMETHOD(CMilitaryManager, DefaultMakeTask), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ Enqueue(const SFightTask& in)", asMETHODPR(CMilitaryManager, Enqueue, (const TaskF::SFightTask&), IFighterTask*), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ EnqueueRetreat()", asMETHOD(CMilitaryManager, EnqueueRetreat), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "void DefaultMakeDefence(int, const AIFloat3& in)", asMETHOD(CMilitaryManager, DefaultMakeDefence), asCALL_THISCALL); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "uint GetGuardTaskNum() const", asMETHOD(CMilitaryManager, GetGuardTaskNum), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ DefaultMakeTask(CCircuitUnit@)", CIRCUIT_AS_METHOD(CMilitaryManager, DefaultMakeTask, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ Enqueue(const SFightTask& in)", CIRCUIT_AS_METHODPR(CMilitaryManager, Enqueue, (const TaskF::SFightTask&), IFighterTask*, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "IUnitTask@+ EnqueueRetreat()", CIRCUIT_AS_METHOD(CMilitaryManager, EnqueueRetreat, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "void DefaultMakeDefence(int, const AIFloat3& in)", CIRCUIT_AS_METHOD(CMilitaryManager, DefaultMakeDefence, asCALL_THISCALL)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "uint GetGuardTaskNum() const", CIRCUIT_AS_METHOD(CMilitaryManager, GetGuardTaskNum, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("CMilitaryManager", "const float armyCost", asOFFSET(CMilitaryManager, armyCost)); ASSERT(r >= 0);
+ 
+ 	// NOTE: Config's "quota" scattered across CMilitaryManager, CEnemyManager, CThreatMap, CFactoryManager, CSetupManager
+@@ -61,8 +62,8 @@ CMilitaryScript::CMilitaryScript(CScriptManager* scr, CMilitaryManager* mgr)
+ 	r = engine->RegisterObjectProperty("SVsInfo", "Type role", asOFFSET(CMilitaryManager::SRoleInfo::SVsInfo, role)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SVsInfo", "float ratio", asOFFSET(CMilitaryManager::SRoleInfo::SVsInfo, ratio)); ASSERT(r >= 0);
+ 	r = engine->RegisterObjectProperty("SVsInfo", "float importance", asOFFSET(CMilitaryManager::SRoleInfo::SVsInfo, importance)); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("SResponseInfo", "SVsInfo@ GetVsInfo(Type) const", asFUNCTION(CMilitaryScript::GetVsInfo), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CMilitaryManager", "SResponseInfo@ GetResponseInfo(Type) const", asMETHOD(CMilitaryManager, GetRoleInfo), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("SResponseInfo", "SVsInfo@ GetVsInfo(Type) const", CIRCUIT_AS_FUNCTION(CMilitaryScript::GetVsInfo, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CMilitaryManager", "SResponseInfo@ GetResponseInfo(Type) const", CIRCUIT_AS_METHOD(CMilitaryManager, GetRoleInfo, asCALL_THISCALL)); ASSERT(r >= 0);
+ }
+ 
+ CMilitaryScript::~CMilitaryScript()
+diff --git a/src/circuit/script/RefCounter.h b/src/circuit/script/RefCounter.h
+index ed7b80dd0882016cd2238784d24cf6f30c913ad8..8c4eefd174302b79ab07ad1c827b386af9450e54 100644
+--- a/src/circuit/script/RefCounter.h
++++ b/src/circuit/script/RefCounter.h
+@@ -10,6 +10,7 @@
+ 
+ #include "util/ExtAS.h"
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ 
+ #include <atomic>
+ 
+@@ -37,9 +38,9 @@ public:
+ 		// Registering the addref/release behaviours
+ 		// NOTE: In prior version used asMETHODPR to register IRefCounter,
+ 		//       asMETHOD may not detect ptrdiff_t of member function (multiple inheritance)
+-		r = engine->RegisterObjectBehaviour(name, asBEHAVE_ADDREF, "void f()", asMETHOD(T, AddRef), asCALL_THISCALL); ASSERT(r >= 0);
+-		r = engine->RegisterObjectBehaviour(name, asBEHAVE_RELEASE, "void f()", asMETHOD(T, Release), asCALL_THISCALL); ASSERT(r >= 0);
+-		r = engine->RegisterObjectMethod(name, "int GetRefCount() const", asMETHOD(T, GetRefCount), asCALL_THISCALL); ASSERT(r >= 0);
++		r = engine->RegisterObjectBehaviour(name, asBEHAVE_ADDREF, "void f()", CIRCUIT_AS_METHOD(T, AddRef, asCALL_THISCALL)); ASSERT(r >= 0);
++		r = engine->RegisterObjectBehaviour(name, asBEHAVE_RELEASE, "void f()", CIRCUIT_AS_METHOD(T, Release, asCALL_THISCALL)); ASSERT(r >= 0);
++		r = engine->RegisterObjectMethod(name, "int GetRefCount() const", CIRCUIT_AS_METHOD(T, GetRefCount, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	}
+ 
+ private:
+diff --git a/src/circuit/script/ScriptManager.cpp b/src/circuit/script/ScriptManager.cpp
+index 477430805c6ff8d80105df2c14684f972f44b271..4605c269e7f1f9888c04cc98d836aa5ee34154b7 100644
+--- a/src/circuit/script/ScriptManager.cpp
++++ b/src/circuit/script/ScriptManager.cpp
+@@ -21,6 +21,7 @@
+ //#define AS_USE_STLNAMES		1
+ 
+ #include "angelscript/include/angelscript.h"
++#include "script/ScriptGeneric.h"
+ #include "angelscript/jit/as_jit.h"
+ #include "angelscript/add_on/scriptstdstring/scriptstdstring.h"
+ #include "angelscript/add_on/scriptarray/scriptarray.h"
+@@ -294,9 +295,9 @@ void CScriptManager::RegisterTracyProfiler()
+ 	r = engine->RegisterObjectType("CProfiler", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CProfiler tracy", &CProfiler::GetInstance()); ASSERT(r >= 0);
+ 
+-	r = engine->RegisterObjectMethod("CProfiler", "void ZoneBegin(const string &in, uint32 = 0)", asFUNCTION(TracyZoneBegin), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CProfiler", "void ZoneText(const string &in)", asFUNCTION(TracyZoneText), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CProfiler", "void ZoneEnd()", asFUNCTION(TracyZoneEnd), asCALL_CDECL_OBJFIRST); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CProfiler", "void ZoneBegin(const string &in, uint32 = 0)", CIRCUIT_AS_FUNCTION(TracyZoneBegin, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CProfiler", "void ZoneText(const string &in)", CIRCUIT_AS_FUNCTION(TracyZoneText, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CProfiler", "void ZoneEnd()", CIRCUIT_AS_FUNCTION(TracyZoneEnd, asCALL_CDECL_OBJFIRST)); ASSERT(r >= 0);
+ }
+ 
+ asIScriptContext* CScriptManager::ProvideContext(asIScriptEngine* engine, void* param)
+diff --git a/src/circuit/script/SetupScript.cpp b/src/circuit/script/SetupScript.cpp
+index dbc220618afc87cf8930ed09df1ab473d6b2eb08..6ddf1bd4a9d1c2d920d1d68fe9ba9f5c9acc95ac 100644
+--- a/src/circuit/script/SetupScript.cpp
++++ b/src/circuit/script/SetupScript.cpp
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "script/SetupScript.h"
++#include "script/ScriptGeneric.h"
+ #include "script/ScriptManager.h"
+ #include "setup/SetupManager.h"
+ 
+@@ -22,9 +23,9 @@ CSetupScript::CSetupScript(CScriptManager* scr, CSetupManager* mgr)
+ 
+ 	int r = engine->RegisterObjectType("CSetupManager", 0, asOBJ_REF | asOBJ_NOHANDLE); ASSERT(r >= 0);
+ 	r = engine->RegisterGlobalProperty("CSetupManager aiSetupMgr", manager); ASSERT(r >= 0);
+-	r = engine->RegisterObjectMethod("CSetupManager", "void SetWaterHarmful(bool)", asMETHOD(CSetupManager, SetWaterHarmful), asCALL_THISCALL); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CSetupManager", "void SetWaterHarmful(bool)", CIRCUIT_AS_METHOD(CSetupManager, SetWaterHarmful, asCALL_THISCALL)); ASSERT(r >= 0);
+ 	// AS docs / "Registering object methods" / "Composite members"
+-	r = engine->RegisterObjectMethod("CSetupManager", "dictionary@+ GetModOptions()", asMETHOD(CSetupScript, GetModOptions), asCALL_THISCALL, 0, asOFFSET(CSetupManager, script), true); ASSERT(r >= 0);
++	r = engine->RegisterObjectMethod("CSetupManager", "dictionary@+ GetModOptions()", CIRCUIT_AS_COMPOSITE(CSetupScript, GetModOptions, CSetupManager, script)); ASSERT(r >= 0);
+ 
+ 	// NOTE: Methods with references to types registered in CInitScript.RegisterCore()
+ 	//       are registered in CInitScript.RegisterMgr()

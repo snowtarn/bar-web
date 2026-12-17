@@ -1,0 +1,28 @@
+{
+  "name": "bar-web-bar-net",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "Networking with BAR's multiplayer: a Spring lobby protocol client that lists battles and joins one as spectator or player; dist/web (npm run build) is the lobby for a page, through a relay.",
+  "engines": {
+    "node": ">=26"
+  },
+  "bin": {
+    "bar-lobby": "src/lobby/cli.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "biome check src package.json tsconfig.json && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "@types/ws": "8.18.2",
+    "typescript": "7.0.2"
+  }
+}

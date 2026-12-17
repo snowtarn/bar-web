@@ -1,0 +1,6 @@
+{
+  "replay": "cbb8086b6cc2a20ac6cf46905768f95d",
+  "game": "Beyond All Reason test-32071-e1cbffe",
+  "map": "isidis_crack_1.1.sd7",
+  "note": "Made from the recording of this replay (render interface version 13) by `replay dump` at frame 11,652: the engine's block replayed from the raw recording, with 332 Sound events among the event ring's 1,024 records, paused at that frame as a viewer's capture is, with the players' names, countries and ranks replaced by invented ones (replay dump --neutral-players, neutral-players.ts), and with three projectiles added by hand (cbb8-shots.json, replay dump --shots: an Armada Rocko rocket, a Cortex Slasher missile and an Armada Merl starburst rocket over the map's middle, real weapon definitions of the game, since no weapon with a model fires in this replay) for the projectile view (paused-status.ts: without that status the pieces, battle and damaged views would draw units in motion and effects differently). Its units are drawn with this game's models, read from a local content directory, never stored here; so are the map's features and ground textures, read from the map's archive (map, in data/content/maps) extracted by scripts/renderer-page.sh conformance."
+}

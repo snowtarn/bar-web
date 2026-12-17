@@ -1,0 +1,22 @@
+{
+  "name": "bar-web-renderer-shader-gen",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "Makes each backend's shader module from its shader files (.wgsl, .glsl, .vert, .frag), with their includes resolved.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "node src/generate.ts",
+    "check-generated": "node src/generate.ts --check",
+    "lint": "biome check . && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

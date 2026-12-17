@@ -1,0 +1,43 @@
+{
+  "shared": {
+    "about": "data helpers both pages need: the site's configuration and address rule, the pages' links to each other, replay ids, browser storage",
+    "uses": []
+  },
+  "usage": {
+    "about": "usage statistics and the page's error watch, on every page",
+    "uses": ["shared"],
+    "reaches": ["docs/telemetry.md", "renderer/ts/scene/src/testing/"],
+    "internal": ["fake-page.mjs"]
+  },
+  "ui": {
+    "about": "the one style: tokens, components and the feedback form both pages use",
+    "uses": ["shared", "usage"]
+  },
+  "landing": {
+    "about": "the landing page: the replay list, its filters and cards",
+    "uses": ["ui", "shared", "usage"],
+    "reaches": ["tools/replay/src/index/"],
+    "tools": ["orders.mjs"]
+  },
+  "not-found": {
+    "about": "the page for an address the site has not: the site's header and ways back, with no script (it links to Replays and Play)",
+    "uses": ["ui", "landing", "player"]
+  },
+  "player": {
+    "about": "the replayer: the watch page, the engine viewer and everything only they use",
+    "uses": ["ui", "shared", "usage"],
+    "reaches": [
+      "renderer/ts/",
+      "engine/wasm/",
+      "tests/fixtures/",
+      "tests/browser/pages/skirmish-checks/",
+      "tools/bar-net/dist/"
+    ],
+    "tools": ["data/", "replay/sync-check.mjs"]
+  },
+  "site": {
+    "about": "the site builder: one site from the packages, and the engine's package (its images are the player's stand-ins)",
+    "uses": ["shared", "usage", "player"],
+    "reaches": ["tests/browser/src/"]
+  }
+}

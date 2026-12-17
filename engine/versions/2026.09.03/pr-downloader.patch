@@ -1,0 +1,16 @@
+# tools/pr-downloader: 185cfba7fda4dc683acec8b2ecbd15838d3022f5..67ed67e211128eaf1b9103f56f2a4c8d0655cd4b
+# Written by scripts/engine-patches.sh export; applied by scripts/engine-patches.sh apply.
+
+diff --git a/src/Version.h b/src/Version.h
+index 6bc999d2663679c2d5f0fe36f839a9d99348fbf6..d5ba58bb26fa7909041acbc1fc35a3906fe3a94c 100644
+--- a/src/Version.h
++++ b/src/Version.h
+@@ -11,7 +11,7 @@ enum class Platform { Windows_x64, Windows_arm64, Linux_x64, Linux_arm64, MacOS_
+ constexpr Platform PRD_CURRENT_PLATFORM = Platform::Windows_x64;
+ #elif defined(_WIN64) && defined(_M_ARM64)
+ constexpr Platform PRD_CURRENT_PLATFORM = Platform::Windows_arm64;
+-#elif defined(__linux__) && defined(__x86_64__)
++#elif (defined(__linux__) && defined(__x86_64__)) || defined(__EMSCRIPTEN__) // wasm never downloads an engine
+ constexpr Platform PRD_CURRENT_PLATFORM = Platform::Linux_x64;
+ #elif defined(__linux__) && defined(__aarch64__)
+ constexpr Platform PRD_CURRENT_PLATFORM = Platform::Linux_arm64;

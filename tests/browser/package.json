@@ -1,0 +1,26 @@
+{
+  "name": "bar-web-browser-tests",
+  "private": true,
+  "license": "GPL-2.0-or-later",
+  "type": "module",
+  "description": "Runs test pages in headless Chromium or in a Chrome driven over the DevTools protocol.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "browser-test": "node src/cli.ts",
+    "lint": "biome check . && tsc --noEmit",
+    "test": "node --test \"src/**/*.test.ts\" \"phone/**/*.test.ts\" \"landing/**/*.test.ts\" \"playback/**/*.test.ts\" \"pages/**/*.test.mjs\"",
+    "test:headless": "node --test --test-concurrency=1 \"headless/*.test.ts\"",
+    "format": "biome check --write ."
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

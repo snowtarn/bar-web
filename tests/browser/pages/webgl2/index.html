@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WebGL2 against WebGPU</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #0d0f14; }
+  canvas { display: block; width: 640px; height: 360px; }
+</style>
+<canvas id="webgpu"></canvas>
+<canvas id="webgl2"></canvas>
+<script type="module">
+  // The conformance dump drawn by the WebGPU renderer and by the WebGL2
+  // backend from the same cameras, compared picture against picture
+  // (webgl2.mjs). Served by scripts/renderer-page.sh webgl2.
+  import { runComparison } from "./webgl2.mjs";
+
+  try {
+    window.result = await runComparison(new URLSearchParams(location.search));
+  } catch (error) {
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>

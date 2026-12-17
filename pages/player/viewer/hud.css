@@ -1,0 +1,84 @@
+/* The viewer's own interface (hud.mjs), after BAR's widgets: dark translucent
+   square-cornered panels (the tokens are ui.css's), metal in white, energy in
+   yellow, names in their team's colour. */
+.hud {
+  position: fixed;
+  background: rgba(0, 0, 0, 0.55);
+  color: var(--ov-text, #f2f2f0);
+  border-radius: var(--ui-radius, 0);
+  font: 12px / 1.35 var(--ui-font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  outline: var(--ui-rule, 1px) solid var(--ov-line, rgba(255, 255, 255, 0.22));
+  outline-offset: -1px;
+}
+.hud button {
+  font: inherit;
+  color: inherit;
+  background: var(--ov-field, rgba(255, 255, 255, 0.06));
+  border: var(--ui-rule, 1px) solid var(--ov-line, rgba(255, 255, 255, 0.22));
+  border-radius: var(--ui-radius, 0);
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.hud button:hover {
+  border-color: var(--ov-text, #f2f2f0);
+}
+.hud button.on {
+  color: var(--ui-on-accent, #fff);
+  background: var(--ui-accent, #d6001c);
+  border-color: var(--ui-accent, #d6001c);
+}
+
+/* Over the rectangle of the canvas the renderer draws the minimap in
+   (minimap-panel.mjs places it): a frame and the pointer, no background. */
+#minimap {
+  left: 8px;
+  top: 8px;
+  background: none;
+  border-radius: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+#selection-box {
+  position: fixed;
+  border: 1px solid #7cff7c;
+  background: rgba(124, 255, 124, 0.08);
+  pointer-events: none;
+}
+
+/* A desync of ours in a game on BAR's server (spectate/sync-warning.mjs): above everything. */
+#sync-warning {
+  position: fixed;
+  /* below BAR's resource bar at the top of the screen */
+  top: calc(var(--safe-t, 0px) + 56px);
+  left: 50%;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 8px 12px;
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-left: 3px solid var(--ui-accent);
+  transform: translateX(-50%);
+}
+#sync-warning p {
+  margin: 0;
+}
+#sync-warning button {
+  flex: none;
+  min-height: var(--touch);
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border: 0;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+
+/* The way out of a spectated battle (live-watch.mjs): top right, where BAR keeps its own menu
+   buttons, in the overlay's dark style; above the load screen, so it is there from the start. */

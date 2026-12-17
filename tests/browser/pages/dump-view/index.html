@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dump view</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../../pages/player/viewer/hud.css">
+<style>
+  html, body { margin: 0; background: #0d0f14; }
+  canvas { display: block; }
+</style>
+<canvas></canvas>
+<script type="module">
+  // Draws a viewer dump from chosen cameras and takes pictures (dump-view.mjs).
+  // Served by scripts/renderer-page.sh dump-view (the repo's pages, the dump and the local game content).
+  import { runDumpView } from "./dump-view.mjs";
+
+  try {
+    window.result = await runDumpView(document.querySelector("canvas"), new URLSearchParams(location.search));
+  } catch (error) {
+    // the message itself (Firefox and WebKit leave it out of the stack)
+    window.result = { error: `${error}`, stack: `${error?.stack ?? ""}` };
+  }
+</script>

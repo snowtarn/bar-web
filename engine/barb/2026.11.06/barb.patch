@@ -1,0 +1,281 @@
+# AI/Skirmish/BARb: f4a6ca3ae096631894e194cfa9b4e8e53f4fb78c (the commit the tag pins), on top of generic-wrappers.patch: the
+# wrappers' header, the hunks the script cannot write, and the job threads' option. Written by hand (engine/barb/README.md);
+# applied by scripts/engine-patches.sh apply.
+
+diff --git a/src/circuit/CircuitAI.cpp b/src/circuit/CircuitAI.cpp
+index 40517444c9a04f4e46aab4e8fcc307283718e945..23b09fba07741a64aa0f259da51b7c8866fc08e3 100644
+--- a/src/circuit/CircuitAI.cpp
++++ b/src/circuit/CircuitAI.cpp
+@@ -1718,6 +1718,11 @@ std::string CCircuitAI::InitOptions()
+ 		gameAttribute->Init(seed);
+ 	}
+ 
++	value = options->GetValueByKey("job_threads");
++	if (value != nullptr) {
++		CScheduler::SetMaxWorkThreads(StringToInt(value));
++	}
++
+ 	value = options->GetValueByKey("profile");
+ 	std::string profile = ((value != nullptr) && strlen(value) > 0) ? value : "";
+ 
+diff --git a/src/circuit/scheduler/Scheduler.cpp b/src/circuit/scheduler/Scheduler.cpp
+index ce0094b6f6cd8ad87903fe7cd7bfbc4446096fff..65b3eecae99628aa1cf157fc5417ff7c51232c94 100644
+--- a/src/circuit/scheduler/Scheduler.cpp
++++ b/src/circuit/scheduler/Scheduler.cpp
+@@ -113,6 +113,13 @@ void CScheduler::Release()
+ 	finishTasks.Clear();
+ }
+ 
++void CScheduler::SetMaxWorkThreads(int count)
++{
++	if (!gIsWorkerRunning.load()) {
++		gMaxWorkThreads = utils::clamp(count, 1, MAX_JOB_THREADS);
++	}
++}
++
+ void CScheduler::StartThreads()
+ {
+ 	if (gIsWorkerRunning.load()) {
+diff --git a/src/circuit/scheduler/Scheduler.h b/src/circuit/scheduler/Scheduler.h
+index 8123aaec78c204145af577bcdd2dcc22b8455530..0b3b18b74eb7b9490c2968119294bae05b9f248d 100644
+--- a/src/circuit/scheduler/Scheduler.h
++++ b/src/circuit/scheduler/Scheduler.h
+@@ -111,6 +111,8 @@ public:
+ 	void RemoveReleaseJob(const std::shared_ptr<IMainJob>& task);
+ 
+ 	static int GetMaxWorkThreads()/* const*/ { return gMaxWorkThreads; }
++	// The number of job threads (the AI option job_threads); only before they start.
++	static void SetMaxWorkThreads(int count);
+ 
+ private:
+ 	std::weak_ptr<CScheduler> self;
+diff --git a/src/circuit/script/ScriptGeneric.h b/src/circuit/script/ScriptGeneric.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3e9d1d782b6c9cb56af9e80d50dcec850b8257a
+--- /dev/null
++++ b/src/circuit/script/ScriptGeneric.h
+@@ -0,0 +1,162 @@
++/*
++ * ScriptGeneric.h
++ *
++ * Registration of native functions with AngelScript on every platform.
++ * Where AngelScript has no native calling convention (AS_MAX_PORTABILITY, which
++ * it forces under Emscripten), each function is wrapped at compile time in a function of
++ * the generic convention; elsewhere the macros give the native registration
++ * unchanged.
++ *
++ * Usage, in place of `asMETHOD(c, m), conv` and its relatives:
++ *   engine->RegisterObjectMethod("T", "int f()", CIRCUIT_AS_METHOD(T, f, asCALL_THISCALL));
++ * and of a composite registration (a method of the object that T's member
++ * pointer `script` points to), `asMETHOD(S, f), asCALL_THISCALL, 0,
++ * asOFFSET(T, script), true`:
++ *   engine->RegisterObjectMethod("T", "int f()", CIRCUIT_AS_COMPOSITE(S, f, T, script));
++ */
++
++#ifndef SRC_CIRCUIT_SCRIPT_SCRIPTGENERIC_H_
++#define SRC_CIRCUIT_SCRIPT_SCRIPTGENERIC_H_
++
++#include "angelscript/include/angelscript.h"
++
++// AngelScript's as_config.h, which only AngelScript's own sources include,
++// forces AS_MAX_PORTABILITY for Emscripten.
++#if defined(AS_MAX_PORTABILITY) || defined(__EMSCRIPTEN__)
++#define CIRCUIT_AS_GENERIC_CALLS
++#endif
++
++#ifdef CIRCUIT_AS_GENERIC_CALLS
++
++#include "asbind20/generic.hpp"
++
++#include <cstddef>
++#include <type_traits>
++#include <utility>
++
++namespace circuit {
++namespace script {
++
++// The object pointer of a call: the script's object, or for a global function
++// bound to an object (THISCALL_ASGLOBAL) the registration's auxiliary.
++template <typename Class, asECallConvTypes Conv>
++Class* GenericThis(asIScriptGeneric* gen)
++{
++	if constexpr (Conv == asCALL_THISCALL_ASGLOBAL) {
++		return static_cast<Class*>(gen->GetAuxiliary());
++	} else {
++		return static_cast<Class*>(gen->GetObject());
++	}
++}
++
++// The script object as the function's parameter Param (OBJFIRST or OBJLAST):
++// a pointer or a reference.
++template <typename Param>
++Param GenericObjectParam(asIScriptGeneric* gen)
++{
++	using Object = std::remove_reference_t<std::remove_pointer_t<Param>>;
++	Object* object = static_cast<Object*>(gen->GetObject());
++	if constexpr (std::is_pointer_v<Param>) {
++		return object;
++	} else {
++		return *object;
++	}
++}
++
++// Calls fn with the script's arguments: fn's parameters First, First+1, ...
++// take script arguments 0, 1, ...; the extra leading arguments (an object)
++// come first.
++template <std::size_t First, typename Fn, typename... Leading, std::size_t... Is>
++void GenericInvoke(asIScriptGeneric* gen, Fn fn, std::index_sequence<Is...>, Leading&&... leading)
++{
++	using Traits = asbind20::function_traits<Fn>;
++	asbind20::set_generic_return_by<typename Traits::return_type>(
++		gen, fn, std::forward<Leading>(leading)...,
++		asbind20::get_generic_arg<typename Traits::template arg_type<First + Is>>(gen, static_cast<asUINT>(Is))...);
++}
++
++// Calls fn with the script's arguments followed by the script object as its
++// last parameter (OBJLAST).
++template <typename Fn, std::size_t... Is>
++void GenericInvokeObjLast(asIScriptGeneric* gen, Fn fn, std::index_sequence<Is...>)
++{
++	using Traits = asbind20::function_traits<Fn>;
++	using Object = typename Traits::template arg_type<sizeof...(Is)>;
++	asbind20::set_generic_return_by<typename Traits::return_type>(
++		gen, fn,
++		asbind20::get_generic_arg<typename Traits::template arg_type<Is>>(gen, static_cast<asUINT>(Is))...,
++		GenericObjectParam<Object>(gen));
++}
++
++template <typename Fn>
++constexpr std::size_t ArgCount = asbind20::function_traits<Fn>::arg_count_v;
++
++// A call of a member function of Class (THISCALL, THISCALL_ASGLOBAL). Class is
++// the registered class, so a method inherited from a base class gets its
++// correctly adjusted `this`.
++template <typename Class, asECallConvTypes Conv, typename Method>
++void CallMethod(asIScriptGeneric* gen, Method method)
++{
++	static_assert(Conv == asCALL_THISCALL || Conv == asCALL_THISCALL_ASGLOBAL, "unsupported calling convention");
++	GenericInvoke<0>(gen, method, std::make_index_sequence<ArgCount<Method>>(), GenericThis<Class, Conv>(gen));
++}
++
++// A call of a member function of Class on the Class object that a member
++// pointer of the registered type Holder points to (a composite registration,
++// THISCALL only).
++template <typename Class, typename Holder, typename Method, typename Member>
++void CallComposite(asIScriptGeneric* gen, Method method, Member member)
++{
++	Holder* holder = static_cast<Holder*>(gen->GetObject());
++	Class* object = static_cast<Class*>(holder->*member);
++	GenericInvoke<0>(gen, method, std::make_index_sequence<ArgCount<Method>>(), object);
++}
++
++// A call of a free function (CDECL, CDECL_OBJFIRST, CDECL_OBJLAST).
++template <asECallConvTypes Conv, typename Function>
++void CallFunction(asIScriptGeneric* gen, Function function)
++{
++	constexpr std::size_t count = ArgCount<Function>;
++	if constexpr (Conv == asCALL_CDECL) {
++		GenericInvoke<0>(gen, function, std::make_index_sequence<count>());
++	} else if constexpr (Conv == asCALL_CDECL_OBJFIRST) {
++		using Object = typename asbind20::function_traits<Function>::template arg_type<0>;
++		GenericInvoke<1>(gen, function, std::make_index_sequence<count - 1>(), GenericObjectParam<Object>(gen));
++	} else {
++		static_assert(Conv == asCALL_CDECL_OBJLAST, "unsupported calling convention");
++		GenericInvokeObjLast(gen, function, std::make_index_sequence<count - 1>());
++	}
++}
++
++} // namespace script
++} // namespace circuit
++
++// A generic function made at the registration: a captureless lambda that makes
++// the call. The function or member pointer is an ordinary constant in it, not a
++// template argument, because GCC refuses a base class's member converted to the
++// derived class's as a template argument.
++#define CIRCUIT_AS_GENERIC(...) \
++	asFUNCTION((+[](asIScriptGeneric* gen) { __VA_ARGS__; })), asCALL_GENERIC
++
++#define CIRCUIT_AS_METHOD(c, m, conv) \
++	CIRCUIT_AS_GENERIC(circuit::script::CallMethod<c, conv>(gen, &c::m))
++#define CIRCUIT_AS_METHODPR(c, m, p, r, conv) \
++	CIRCUIT_AS_GENERIC(circuit::script::CallMethod<c, conv>(gen, static_cast<r (c::*)p>(&c::m)))
++#define CIRCUIT_AS_COMPOSITE(c, m, h, member) \
++	CIRCUIT_AS_GENERIC(circuit::script::CallComposite<c, h>(gen, &c::m, &h::member))
++#define CIRCUIT_AS_FUNCTION(f, conv) \
++	CIRCUIT_AS_GENERIC(circuit::script::CallFunction<conv>(gen, f))
++#define CIRCUIT_AS_FUNCTIONPR(f, p, r, conv) \
++	CIRCUIT_AS_GENERIC(circuit::script::CallFunction<conv>(gen, static_cast<r (*)p>(f)))
++
++#else // CIRCUIT_AS_GENERIC_CALLS
++
++#define CIRCUIT_AS_METHOD(c, m, conv) asMETHOD(c, m), conv
++#define CIRCUIT_AS_METHODPR(c, m, p, r, conv) asMETHODPR(c, m, p, r), conv
++#define CIRCUIT_AS_COMPOSITE(c, m, h, member) asMETHOD(c, m), asCALL_THISCALL, 0, asOFFSET(h, member), true
++#define CIRCUIT_AS_FUNCTION(f, conv) asFUNCTION(f), conv
++#define CIRCUIT_AS_FUNCTIONPR(f, p, r, conv) asFUNCTIONPR(f, p, r), conv
++
++#endif // CIRCUIT_AS_GENERIC_CALLS
++
++#endif // SRC_CIRCUIT_SCRIPT_SCRIPTGENERIC_H_
+diff --git a/src/circuit/script/ScriptManager.cpp b/src/circuit/script/ScriptManager.cpp
+index 4605c269e7f1f9888c04cc98d836aa5ee34154b7..18fb5e7941768a2d3148ae3ad616abd219fbd72e 100644
+--- a/src/circuit/script/ScriptManager.cpp
++++ b/src/circuit/script/ScriptManager.cpp
+@@ -142,7 +142,9 @@ void CScriptManager::Init()
+ 	RegisterStdStringUtils(engine);  // optional
+ 	RegisterScriptDictionary(engine);
+ 	RegisterScriptMath(engine);
++#ifndef CIRCUIT_AS_GENERIC_CALLS  // aatc registers native calls only; BAR's scripts use none of its containers
+ 	aatc::RegisterAllContainers(engine);
++#endif
+ 	RegisterTracyProfiler();
+ 
+ 	engine->SetContextCallbacks(CScriptManager::ProvideContext, CScriptManager::StoreContext, this);
+@@ -321,7 +323,7 @@ void CScriptManager::StoreContext(asIScriptEngine* engine, asIScriptContext* ctx
+ }
+ 
+ // Implement a simple message callback function
+-void CScriptManager::MessageCallback(const asSMessageInfo* msg, void* param)
++void CScriptManager::MessageCallback(const asSMessageInfo* msg)
+ {
+ 	const char* type = "ERR ";
+ 	if (msg->type == asMSGTYPE_WARNING) {
+diff --git a/src/circuit/script/ScriptManager.h b/src/circuit/script/ScriptManager.h
+index 7b2e16bd69cbcdeca1fef3bcafd2b2bcc5aac98a..094dffac2c9bc735fb6fefab7033fd9e26c8df42 100644
+--- a/src/circuit/script/ScriptManager.h
++++ b/src/circuit/script/ScriptManager.h
+@@ -70,7 +70,7 @@ private:
+ 	static asIScriptContext* ProvideContext(asIScriptEngine*, void*);
+ 	static void StoreContext(asIScriptEngine*, asIScriptContext*, void*);
+ 
+-	void MessageCallback(const asSMessageInfo *msg, void *param);
++	void MessageCallback(const asSMessageInfo* msg);  // THISCALL: the message only (the documented form; a wasm call checks the signature)
+ 
+ #ifdef DEBUG_VIS
+ public:
+diff --git a/src/circuit/util/math/Geometry.h b/src/circuit/util/math/Geometry.h
+index e0f290726b5f111611019fee7a9feeb35a864b2c..406e9d20755b082a9066d304194d4b084167deaf 100644
+--- a/src/circuit/util/math/Geometry.h
++++ b/src/circuit/util/math/Geometry.h
+@@ -10,6 +10,8 @@
+ 
+ #include "../Defines.h"
+ 
++#include <cstdlib>  // rand, RAND_MAX: not included through other headers with libc++
++
+ namespace geom {
+ 
+ static inline bool is_equal_pos(const springai::AIFloat3& posA, const springai::AIFloat3& posB, const float slack = SQUARE_SIZE * 2)
+diff --git a/src/circuit/util/math/Region.cpp b/src/circuit/util/math/Region.cpp
+index d8e22df4400da7766d872b45733fc502193cfa62..743dd8eddc401fa628610e63887211b4f34dcd98 100644
+--- a/src/circuit/util/math/Region.cpp
++++ b/src/circuit/util/math/Region.cpp
+@@ -8,6 +8,8 @@
+ #include "util/math/Region.h"
+ #include "util/math/poly1tri.h"
+ 
++#include <cstdlib>  // rand, RAND_MAX: not included through other headers with libc++
++
+ namespace geom {
+ 
+ using namespace springai;

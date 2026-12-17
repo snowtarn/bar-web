@@ -1,0 +1,91 @@
+# The site's engine package (scripts/build-site-engine.sh) built on GitHub's arm64 runner: the
+# pinned Emscripten SDK and the engine's wasm dependencies are kept in one cache (keyed by
+# their scripts), the compiler cache in another (the newest run's). The cache entry
+# site-engine-<version>-<variant>-<run id> holds the package's folder, with the wasm64 and the
+# wasm32 builds. A cache entry, not an artifact: the account's artifact storage quota is small.
+name: site engine
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: the engine version (scripts/engine-versions.sh)
+        type: string
+        required: true
+      variant:
+        description: default, or barb (build-site-engine.sh --barb)
+        type: string
+        default: default
+
+permissions:
+  contents: read
+
+env:
+  EMSDK_PIN: 7.0.1 # install-emsdk.sh's default; not EMSDK_VERSION, which emsdk_env.sh unsets
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180 # two builds, wasm64 and wasm32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build ccache
+          # caches and locks outside the checkout, at a path without '..' (actions/cache refuses one)
+          echo "BAR_WEB_ROOT=$RUNNER_TEMP/bar-web-root" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/bar-web-root/locks"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: toolchain
+        with:
+          path: |
+            ${{ runner.temp }}/bar-web-root/cache/emsdk
+            ${{ runner.temp }}/bar-web-root/cache/wasm-deps/${{ env.EMSDK_PIN }}
+          key: toolchain-arm64-wasm32-wasm64-${{ env.EMSDK_PIN }}-${{ hashFiles('scripts/install-emsdk.sh', 'engine/emscripten/*.patch', 'scripts/build-wasm-deps.sh') }}
+      - name: Toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: scripts/install-emsdk.sh && WASM_ARCHS="wasm32 wasm64" scripts/build-wasm-deps.sh
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bar-web-root/cache/ccache
+          key: ccache-site-engine-${{ inputs.version }}-${{ inputs.variant }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-site-engine-${{ inputs.version }}-${{ inputs.variant }}-
+            ccache-site-engine-${{ inputs.version }}-
+            ccache-site-engine-
+      - name: Build
+        id: build
+        env:
+          ENGINE_MIRROR: ""
+          CCACHE_MAXSIZE: 5G # both architectures' objects
+          VARIANT: ${{ inputs.variant }}
+          ENGINE_VERSION: ${{ inputs.version }}
+        run: |
+          variant=()
+          case $VARIANT in
+            default) ;;
+            barb) variant=(--barb) ;;
+            *) echo "unknown variant $VARIANT" >&2; exit 1 ;;
+          esac
+          package=$(scripts/build-site-engine.sh "${variant[@]}" --work "$RUNNER_TEMP/engine" --out "$RUNNER_TEMP/packages")
+          echo "dir=$package" >> "$GITHUB_OUTPUT"
+          echo "site engine \`$(basename "$package")\`, key \`$(scripts/engine-key.sh "${variant[@]}")\`" >> "$GITHUB_STEP_SUMMARY"
+          CCACHE_DIR=$BAR_WEB_ROOT/cache/ccache/wasm ccache -s
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: ${{ runner.temp }}/bar-web-root/cache/ccache
+          key: ccache-site-engine-${{ inputs.version }}-${{ inputs.variant }}-${{ github.run_id }}
+      - name: Package for the publish job
+        env:
+          DIR: ${{ steps.build.outputs.dir }}
+        run: mv "$DIR" "$RUNNER_TEMP/package"
+      # Only the publish job of the same run restores it (dev-deploy.yml).
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/package
+          key: site-engine-${{ inputs.version }}-${{ inputs.variant }}-${{ github.run_id }}

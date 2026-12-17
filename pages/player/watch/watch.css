@@ -1,0 +1,35 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+  overflow: hidden;
+}
+body {
+  font: 13px / 1.4 var(--ui-font);
+  overscroll-behavior: none;
+}
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+#status {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--bar-space) + 8px);
+  max-width: calc(100vw - 32px);
+  padding: 6px 10px;
+  border-radius: var(--ui-radius);
+  background: #000b;
+  font: 12px / 1.4 var(--ui-mono);
+  white-space: pre-line;
+  pointer-events: none;
+  z-index: 40;
+}
+#status:empty {
+  display: none;
+}

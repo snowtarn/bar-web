@@ -1,0 +1,96 @@
+// How a missile's exhaust and trail look, per weapon definition, from what
+// the interface carries about it (its kind, size and nuclear flag).
+//
+// BAR sets these per weapon: the smoke trail by the definition's smokeTrail,
+// smokeTime, smokeSize, smokeColor and texture2 (drawn by the engine's
+// CSmokeTrailProjectile), the flame at the nozzle by the weapon's cegTag
+// (its Missile Thruster GL4 gadget: a length and a width per tag). None of
+// those fields is in the interface's weapon record, so the values come from
+// rules fitted to BAR's own definitions: small missiles (size up to 2.1) are BAR's
+// anti-air missiles with their light trails; larger ones its rockets with dark
+// smoke; starburst rockets leave long wide trails that grow with their size,
+// nuclear ones the longest. Torpedoes leave bubbles under water, as the
+// engine's torpedoes do whatever their definition says.
+
+import { clamp } from "../math/clamp.ts";
+import { ShotKind } from "../reader/layout.ts";
+import type { WeaponDefInfo } from "../reader/records.ts";
+
+/** What a projectile leaves behind it. */
+export const Trail = { none: 0, smoke: 1, bubbles: 2 } as const;
+export type Trail = (typeof Trail)[keyof typeof Trail];
+
+export interface WeaponLook {
+  trail: Trail;
+  /** The flame behind the nozzle: length and half width (elmos; 0: no flame). */
+  flameLength: number;
+  flameWidth: number;
+  /** The glow around the flame: its half size (elmos; 0: none). */
+  glowSize: number;
+  /** The smoke: frames a piece of trail lasts, how much its half width grows over them (elmos). */
+  smokeTime: number;
+  smokeSize: number;
+  /** The smoke's grey and its opacity where the trail is new. */
+  smokeTone: number;
+  smokeOpacity: number;
+}
+
+const NONE: WeaponLook = {
+  trail: Trail.none,
+  flameLength: 0,
+  flameWidth: 0,
+  glowSize: 0,
+  smokeTime: 0,
+  smokeSize: 0,
+  smokeTone: 0,
+  smokeOpacity: 0,
+};
+
+/** Bubbles last at most this many frames (the engine: 40 to 70). */
+export const BUBBLE_TIME = 70;
+
+/**
+ * A nuclear missile's trail: BAR's railguntrail texture is near opaque (0.95)
+ * across most of its width, its grey 0.12 times the definition's smokeColor 0.85.
+ */
+const NUCLEAR_SMOKE_OPACITY = 0.95;
+
+/** A missile up to this size is one of BAR's anti-air missiles (light trail, long flame). */
+const SMALL_MISSILE = 2.1;
+
+/** The look of weapon definition `def`'s projectiles. */
+export function weaponLook(def: WeaponDefInfo): WeaponLook {
+  if (!def.present) return NONE;
+  if (def.kind === ShotKind.Missile) return missileLook(def.size);
+  if (def.kind === ShotKind.Starburst) return starburstLook(def.size, def.nuclear);
+  if (def.kind === ShotKind.Torpedo) return { ...NONE, trail: Trail.bubbles };
+  return NONE;
+}
+
+function missileLook(size: number): WeaponLook {
+  const small = size <= SMALL_MISSILE;
+  return {
+    trail: Trail.smoke,
+    flameLength: small ? 32 : clamp(8 * size, 13, 32),
+    flameWidth: small ? clamp(size * 1.1, 1.2, 3.7) : clamp(size * 0.8, 1.2, 3.7),
+    glowSize: 28,
+    smokeTime: Math.round(clamp(10 * size - 8, 12, 48)),
+    smokeSize: clamp(2.4 * size, 1.4, 12),
+    smokeTone: small ? 0.8 : 0.2,
+    smokeOpacity: small ? 0.5 : 0.6,
+  };
+}
+
+function starburstLook(size: number, nuclear: boolean): WeaponLook {
+  const length = clamp(3 * size + 12, 20, 105);
+  return {
+    trail: Trail.smoke,
+    flameLength: nuclear ? Math.max(length, 72) : length,
+    flameWidth: clamp(0.2 * size + 2.2, 1.8, 7),
+    glowSize: size >= 4 ? 44 : 28,
+    smokeTime: Math.round(clamp(30 + 3 * size, 30, 130)),
+    smokeSize: clamp(9 + 0.75 * size, 10, 35),
+    smokeTone: nuclear ? 0.1 : 0.15,
+    smokeOpacity: nuclear ? NUCLEAR_SMOKE_OPACITY : 0.6,
+  };
+}

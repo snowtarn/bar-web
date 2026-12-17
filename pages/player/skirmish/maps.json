@@ -1,0 +1,910 @@
+[
+  {
+    "key": "hooked",
+    "label": "Hooked",
+    "mb": 20,
+    "name": "Hooked 1.1.1",
+    "fileName": "hooked_1.1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "faster-than-light",
+    "label": "Faster Than Light",
+    "mb": 22,
+    "name": "Faster Than Light 1.1",
+    "fileName": "faster_than_light_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 13, "y": 23 }, { "x": 73, "y": 73 }] },
+          { "poly": [{ "x": 125, "y": 129 }, { "x": 175, "y": 189 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "altair-crossing",
+    "label": "Altair Crossing",
+    "mb": 23,
+    "name": "Altair_Crossing_V4.1",
+    "fileName": "altair_crossing_v4.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      },
+      "4": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 71, "y": 0 }, { "x": 125, "y": 29 }] },
+          { "poly": [{ "x": 66, "y": 171 }, { "x": 120, "y": 200 }] },
+          { "poly": [{ "x": 0, "y": 74 }, { "x": 41, "y": 117 }] },
+          { "poly": [{ "x": 159, "y": 77 }, { "x": 200, "y": 120 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "sertaleina",
+    "label": "Sertaleina",
+    "mb": 24,
+    "name": "Sertaleina_v9.2",
+    "fileName": "sertaleina_v9.2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "pinewood",
+    "label": "Pinewood Derby",
+    "mb": 25,
+    "name": "Pinewood_Derby_V1",
+    "fileName": "pinewood_derby_v1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "speedmetal",
+    "label": "SpeedMetal",
+    "mb": 25,
+    "name": "SpeedMetal BAR V2",
+    "fileName": "speedmetal_bar_v2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 34, "y": 200 }] },
+          { "poly": [{ "x": 166, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "coast-to-coast",
+    "label": "Coast To Coast",
+    "mb": 30,
+    "name": "Coast To Coast BAR v1.0",
+    "fileName": "coast_to_coast_bar_v1.0",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "great-divide",
+    "label": "Great Divide",
+    "mb": 32,
+    "name": "Great Divide V1",
+    "fileName": "great_divide_v1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "avalanche",
+    "label": "Avalanche",
+    "mb": 36,
+    "name": "Avalanche 3.4",
+    "fileName": "avalanche_3.4",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 50, "y": 50 }] },
+          { "poly": [{ "x": 150, "y": 150 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "lavender-bender",
+    "label": "Lavender Bender",
+    "mb": 36,
+    "name": "Lavender Bender v2",
+    "fileName": "lavender_bender_v2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 180 }, { "x": 140, "y": 200 }] },
+          { "poly": [{ "x": 180, "y": 0 }, { "x": 200, "y": 140 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "ravaged-remake",
+    "label": "Ravaged Remake",
+    "mb": 36,
+    "name": "Ravaged Remake v1.2",
+    "fileName": "ravaged_remake_v1.2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 20, "y": 150 }, { "x": 45, "y": 180 }] },
+          { "poly": [{ "x": 150, "y": 25 }, { "x": 180, "y": 50 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "red-comet-remake",
+    "label": "Red Comet Remake",
+    "mb": 37,
+    "name": "Red Comet Remake 1.8",
+    "fileName": "red_comet_remake_1.8",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "sertagatta",
+    "label": "Sertagatta",
+    "mb": 38,
+    "name": "Sertagatta v6.0.1",
+    "fileName": "sertagatta_v6.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "wanderlust",
+    "label": "Wanderlust",
+    "mb": 38,
+    "name": "Wanderlust 2.1",
+    "fileName": "wanderlust_2.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 30, "y": 200 }] },
+          { "poly": [{ "x": 170, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "comet-catcher",
+    "label": "Comet Catcher Remake",
+    "mb": 42,
+    "name": "Comet Catcher Remake 1.8",
+    "fileName": "comet_catcher_remake_1.8",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      },
+      "4": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 150, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 50, "y": 200 }] },
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 50, "y": 40 }] },
+          { "poly": [{ "x": 150, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "fallendell",
+    "label": "Fallendell",
+    "mb": 46,
+    "name": "Fallendell_V4",
+    "fileName": "fallendell_v4",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "ditched",
+    "label": "Ditched (8v8)",
+    "mb": 50,
+    "name": "Ditched_V1",
+    "fileName": "ditched_v1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "tma20x",
+    "label": "TMA20X",
+    "mb": 51,
+    "name": "TMA20X 1.8",
+    "fileName": "tma20x_1.8",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 70 }] },
+          { "poly": [{ "x": 0, "y": 130 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "center-command",
+    "label": "Center Command",
+    "mb": 52,
+    "name": "Center Command BAR v1.0",
+    "fileName": "center_command_bar_v1.0",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 50, "y": 200 }] },
+          { "poly": [{ "x": 150, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "quicksilver-remake",
+    "label": "Quicksilver Remake",
+    "mb": 53,
+    "name": "Quicksilver Remake 1.24",
+    "fileName": "quicksilver_remake_1.24",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 63 }] },
+          { "poly": [{ "x": 0, "y": 150 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "isidis-crack",
+    "label": "Isidis Crack",
+    "mb": 54,
+    "name": "Isidis crack 1.1",
+    "fileName": "isidis_crack_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 133 }, { "x": 66, "y": 200 }] },
+          { "poly": [{ "x": 133, "y": 0 }, { "x": 200, "y": 66 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "eye-of-horus",
+    "label": "Eye Of Horus",
+    "mb": 54,
+    "name": "Eye Of Horus 1.7.1",
+    "fileName": "eye_of_horus_1.7.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "silent-sea",
+    "label": "Silent Sea",
+    "mb": 59,
+    "name": "Silent Sea v1.0.1",
+    "fileName": "silent_sea_v1.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 50 }] },
+          { "poly": [{ "x": 0, "y": 150 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "tundra",
+    "label": "Tundra",
+    "mb": 59,
+    "name": "Tundra_V2",
+    "fileName": "tundra_v2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "crystallized-plains",
+    "label": "Crystallized Plains",
+    "mb": 59,
+    "name": "Crystallized Plains 1.1",
+    "fileName": "crystallized_plains_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      },
+      "4": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 165, "y": 167 }, { "x": 200, "y": 200 }] },
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 38, "y": 36 }] },
+          { "poly": [{ "x": 31, "y": 151 }, { "x": 72, "y": 188 }] },
+          { "poly": [{ "x": 132, "y": 11 }, { "x": 172, "y": 48 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "argent-strata",
+    "label": "Argent Strata",
+    "mb": 59,
+    "name": "Argent Strata 1.1",
+    "fileName": "argent_strata_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 24, "y": 144 }, { "x": 52, "y": 177 }] },
+          { "poly": [{ "x": 148, "y": 23 }, { "x": 176, "y": 56 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "aurelia",
+    "label": "Aurelia",
+    "mb": 60,
+    "name": "Aurelia v4.1",
+    "fileName": "aurelia_v4.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 52 }] },
+          { "poly": [{ "x": 0, "y": 148 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "canis-river",
+    "label": "Canis River",
+    "mb": 60,
+    "name": "Canis River v1.4",
+    "fileName": "canis_river_v1.4",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 140 }, { "x": 115, "y": 200 }] },
+          { "poly": [{ "x": 85, "y": 0 }, { "x": 200, "y": 60 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "shore-to-shore",
+    "label": "Shore to Shore",
+    "mb": 61,
+    "name": "Shore_to_Shore_V3",
+    "fileName": "shore_to_shore_v3",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "ice-scream",
+    "label": "Ice Scream (8v8)",
+    "mb": 62,
+    "name": "Ice Scream v2.5.2",
+    "fileName": "ice_scream_v2.5.2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 60, "y": 200 }] },
+          { "poly": [{ "x": 140, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "shallow-straits",
+    "label": "Shallow Straits",
+    "mb": 67,
+    "name": "Shallow Straits v1.0.1",
+    "fileName": "shallow_straits_v1.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 110 }, { "x": 70, "y": 200 }] },
+          { "poly": [{ "x": 130, "y": 0 }, { "x": 200, "y": 90 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "full-metal-plate",
+    "label": "Full Metal Plate (8v8)",
+    "mb": 67,
+    "name": "Full Metal Plate 1.7",
+    "fileName": "full_metal_plate_1.7",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 50, "y": 200 }] },
+          { "poly": [{ "x": 150, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      },
+      "4": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 70, "y": 70 }] },
+          { "poly": [{ "x": 130, "y": 130 }, { "x": 200, "y": 200 }] },
+          { "poly": [{ "x": 0, "y": 130 }, { "x": 70, "y": 200 }] },
+          { "poly": [{ "x": 130, "y": 0 }, { "x": 200, "y": 70 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "barr",
+    "label": "BarR",
+    "mb": 68,
+    "name": "BarR 1.1",
+    "fileName": "barr_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 50, "y": 200 }] },
+          { "poly": [{ "x": 150, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "gecko-isle-remake",
+    "label": "Gecko Isle Remake",
+    "mb": 71,
+    "name": "Gecko Isle Remake v1.2.1",
+    "fileName": "gecko_isle_remake_v1.2.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 6,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "all-that-glitters",
+    "label": "All That Glitters (8v8)",
+    "mb": 73,
+    "name": "All That Glitters v2.2.3",
+    "fileName": "all_that_glitters_v2.2.3",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "starwatcher",
+    "label": "Starwatcher (8v8)",
+    "mb": 73,
+    "name": "Starwatcher 1.0",
+    "fileName": "starwatcher_1.0",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "hades-ponds",
+    "label": "Hades Ponds (8v8)",
+    "mb": 75,
+    "name": "Hades Ponds 1.1",
+    "fileName": "hades_ponds_1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "glacier-pass",
+    "label": "Glacier Pass",
+    "mb": 75,
+    "name": "Glacier Pass 1.2",
+    "fileName": "glacier_pass_1.2",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 60, "y": 200 }] },
+          { "poly": [{ "x": 140, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "glacial-gap",
+    "label": "Glacial Gap (8v8)",
+    "mb": 77,
+    "name": "Glacial Gap v1.1",
+    "fileName": "glacial_gap_v1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "archsimkats-valley",
+    "label": "Archsimkats Valley",
+    "mb": 80,
+    "name": "Archsimkats_Valley_V1",
+    "fileName": "archsimkats_valley_v1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 6,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "feast-of-hades",
+    "label": "Feast of Hades",
+    "mb": 82,
+    "name": "Feast of Hades 1.0.1",
+    "fileName": "feast_of_hades_1.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 6,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 60, "y": 80 }] },
+          { "poly": [{ "x": 140, "y": 120 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "angel-crossing",
+    "label": "Angel Crossing",
+    "mb": 83,
+    "name": "Angel Crossing 1.5.1",
+    "fileName": "angel_crossing_1.5.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 5,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 200, "y": 40 }] },
+          { "poly": [{ "x": 0, "y": 160 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "koom-valley",
+    "label": "Koom Valley 3 (8v8)",
+    "mb": 92,
+    "name": "Koom Valley 3 3.1",
+    "fileName": "koom_valley_3_3.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 60, "y": 200 }] },
+          { "poly": [{ "x": 140, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "into-battle-redux",
+    "label": "Into Battle Redux",
+    "mb": 93,
+    "name": "Into Battle Redux v3.0.1",
+    "fileName": "into_battle_redux_v3.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 2,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 150 }, { "x": 50, "y": 200 }] },
+          { "poly": [{ "x": 150, "y": 0 }, { "x": 200, "y": 50 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "devils-postpiles",
+    "label": "Devil's Postpiles",
+    "mb": 99,
+    "name": "Devil's Postpiles 1.1.1",
+    "fileName": "devil_s_postpiles_1.1.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 1,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 32, "y": 200 }] },
+          { "poly": [{ "x": 168, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "plains-and-passes",
+    "label": "Plains and Passes (8v8)",
+    "mb": 100,
+    "name": "Plains and Passes v1.0",
+    "fileName": "plains_and_passes_v1.0",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "mare-oblivionis",
+    "label": "Mare Oblivionis (8v8)",
+    "mb": 119,
+    "name": "Mare Oblivionis 1.0.0",
+    "fileName": "mare_oblivionis_1.0.0",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          {
+            "poly": [
+              { "x": 0, "y": 0 },
+              { "x": 127, "y": 0 },
+              { "x": 127, "y": 14 },
+              { "x": 66, "y": 14 },
+              { "x": 66, "y": 43 },
+              { "x": 40, "y": 43 },
+              { "x": 40, "y": 95 },
+              { "x": 0, "y": 95 }
+            ]
+          },
+          {
+            "poly": [
+              { "x": 200, "y": 200 },
+              { "x": 83, "y": 200 },
+              { "x": 83, "y": 173 },
+              { "x": 157, "y": 173 },
+              { "x": 157, "y": 122 },
+              { "x": 160, "y": 122 },
+              { "x": 160, "y": 76 },
+              { "x": 200, "y": 76 }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "key": "death-valley",
+    "label": "Death Valley",
+    "mb": 120,
+    "name": "Death Valley v1.0.1",
+    "fileName": "death_valley_v1.0.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 3,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 135 }, { "x": 95, "y": 200 }] },
+          { "poly": [{ "x": 105, "y": 0 }, { "x": 200, "y": 65 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "taldarim",
+    "label": "Taldarim",
+    "mb": 131,
+    "name": "Taldarim_V3",
+    "fileName": "taldarim_v3",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 4,
+        "startboxes": [
+          { "poly": [{ "x": 0, "y": 0 }, { "x": 40, "y": 200 }] },
+          { "poly": [{ "x": 160, "y": 0 }, { "x": 200, "y": 200 }] }
+        ]
+      }
+    }
+  },
+  {
+    "key": "supreme-isthmus",
+    "label": "Supreme Isthmus (8v8)",
+    "mb": 138,
+    "name": "Supreme Isthmus v2.1",
+    "fileName": "supreme_isthmus_v2.1",
+    "startboxesSet": {
+      "2": {
+        "maxPlayersPerStartbox": 8,
+        "startboxes": [
+          {
+            "poly": [
+              { "x": 113, "y": 200 },
+              { "x": 112, "y": 197, "strength": 0.5 },
+              { "x": 105, "y": 194, "strength": 0.5 },
+              { "x": 96, "y": 188, "strength": 0.5 },
+              { "x": 91, "y": 180, "strength": 0.5 },
+              { "x": 89, "y": 172, "strength": 0.5 },
+              { "x": 91, "y": 143, "strength": 1 },
+              { "x": 78, "y": 116, "strength": 1 },
+              { "x": 62, "y": 118, "strength": 0.5 },
+              { "x": 51, "y": 117, "strength": 0.5 },
+              { "x": 40, "y": 111, "strength": 0.5 },
+              { "x": 36, "y": 102, "strength": 0.5 },
+              { "x": 37, "y": 95, "strength": 0.5 },
+              { "x": 34, "y": 88, "strength": 0.5 },
+              { "x": 19, "y": 75, "strength": 0.5 },
+              { "x": 10, "y": 73, "strength": 0.5 },
+              { "x": 5, "y": 73, "strength": 0.225 },
+              { "x": 0, "y": 73 },
+              { "x": 0, "y": 134 },
+              { "x": 0, "y": 200 },
+              { "x": 29, "y": 200 },
+              { "x": 59, "y": 200 }
+            ]
+          },
+          {
+            "poly": [
+              { "x": 87, "y": 0 },
+              { "x": 88, "y": 3, "strength": 0.5 },
+              { "x": 95, "y": 6, "strength": 0.5 },
+              { "x": 104, "y": 12, "strength": 0.5 },
+              { "x": 109, "y": 20, "strength": 0.5 },
+              { "x": 111, "y": 28, "strength": 0.5 },
+              { "x": 109, "y": 57, "strength": 1 },
+              { "x": 122, "y": 84, "strength": 1 },
+              { "x": 138, "y": 82, "strength": 0.5 },
+              { "x": 149, "y": 83, "strength": 0.5 },
+              { "x": 160, "y": 89, "strength": 0.5 },
+              { "x": 164, "y": 98, "strength": 0.5 },
+              { "x": 163, "y": 105, "strength": 0.5 },
+              { "x": 166, "y": 112, "strength": 0.5 },
+              { "x": 181, "y": 125, "strength": 0.5 },
+              { "x": 190, "y": 127, "strength": 0.5 },
+              { "x": 195, "y": 127, "strength": 0.225 },
+              { "x": 200, "y": 127 },
+              { "x": 200, "y": 66 },
+              { "x": 200, "y": 0 },
+              { "x": 171, "y": 0 },
+              { "x": 141, "y": 0 }
+            ]
+          }
+        ]
+      }
+    }
+  }
+]

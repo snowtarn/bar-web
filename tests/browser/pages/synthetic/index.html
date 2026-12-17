@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Renderer v0 on a synthetic block</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0f14; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas></canvas>
+<script type="module">
+  // Renderer v0 without an engine: a block written by block.mjs, with
+  // units driving in circles. Serve the repo root, e.g.
+  //   scripts/browser-test.sh --headless --dir . --page tests/browser/pages/synthetic/index.html
+  // (after npm --prefix renderer/ts/webgpu run build).
+  import { runSynthetic } from "./synthetic.mjs";
+
+  window.result = await runSynthetic(document.querySelector("canvas"), new URLSearchParams(location.search));
+</script>

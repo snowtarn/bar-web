@@ -1,0 +1,39 @@
+// The recording's first files (manifest, header, first chunk, minimap), fetched as soon as the HTML
+// is read so the decoder finds them in the HTTP cache; URLs as the decoder uses (renderer/ts/stream FetchSource).
+
+import { parseTime } from "../ui/share-link.mjs";
+import { readLinkAddresses } from "./link-addresses.mjs";
+
+export function chunkAt(manifest, frame) {
+  let found = manifest.chunks[0];
+  for (const c of manifest.chunks) if (c.firstFrame <= frame) found = c;
+  return found;
+}
+
+export function earlyFiles(manifest, rec, params) {
+  const frame = parseTime(params.get("t")) ?? manifest.frames.first;
+  const chunk = chunkAt(manifest, frame);
+  const at = (file) => {
+    const url = new URL(file.file, rec);
+    url.search = `sha256=${file.sha256}`;
+    return url.href;
+  };
+  return [at(manifest.header), ...(chunk ? [at(chunk)] : [])];
+}
+
+const read = (response) => (response.ok ? response.blob() : null);
+
+// Failures and refused addresses are left to the page.
+export async function fetchEarly(params, base, fetchFn = fetch) {
+  const addresses = await readLinkAddresses(base, fetchFn).catch(() => null);
+  if (!addresses) return [];
+  const { rec, minimap } = addresses;
+  const jobs = minimap ? [fetchFn(minimap).then(read)] : [];
+  try {
+    const manifest = await (await fetchFn(new URL("manifest.json", rec))).json();
+    jobs.push(...earlyFiles(manifest, rec, params).map((url) => fetchFn(url).then(read)));
+  } catch {
+    // the page reports what fails when it asks itself
+  }
+  return Promise.allSettled(jobs);
+}

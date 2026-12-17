@@ -1,0 +1,368 @@
+// Team states, players, the view and unit details; team statistics and the
+// game event log.
+import {
+  char,
+  constant,
+  embed,
+  enumeration,
+  f32,
+  flags,
+  type Item,
+  i32,
+  record,
+  reserved,
+  section,
+  u8,
+  u16,
+  u32,
+} from "../schema.ts";
+
+const teamsAndPlayers: Item[] = [
+  section("Team states and players"),
+  flags(
+    "TeamStateFlags",
+    "TEAM_STATE_",
+    "u32",
+    "A team state's `flags`. Team states: what BAR's top bar and player list show per team, written in a frame when any value changed.",
+    [
+      ["Present", 1],
+      ["Dead", 2, "`CTeam::isDead`"],
+    ],
+  ),
+  constant(
+    "RESOURCE_VALUES",
+    "size",
+    7,
+    "values per resource: current, storage, pull, income, expense, share, excess",
+  ),
+  record(
+    "TeamStateHeader",
+    32,
+    "The team state table: this header, then one record per team id (the team table's count).",
+    [
+      u32("sequence", "odd while being written"),
+      i32("frame", "the frame the values are from (−1: never written)"),
+      u32("count", "records (teams)"),
+      u32("recordBytes", "64"),
+      u32("recordsOffset", "from the table's start (32)"),
+      reserved(3),
+    ],
+  ),
+  record("TeamStateRecord", 64, "A team's resources and unit count.", [
+    u32("flags", "", { flags: "TeamStateFlags" }),
+    u32("unitCount", "`CTeam::GetNumUnits()`"),
+    f32(
+      "metal",
+      'current (`res`), storage (`resStorage`), pull (`resPrevPull`), income (`resPrevIncome`), expense (`resPrevExpense`), share (`resShare`), excess (`resPrevExcess`): the values of `Spring.GetTeamResources(team, "metal")` in its order, without sent and received',
+      { count: "RESOURCE_VALUES" },
+    ),
+    f32("energy", "the same for energy", { count: "RESOURCE_VALUES" }),
+  ]),
+  flags("PlayerFlags", "PLAYER_", "u32", "A player's `flags`. Players and spectators.", [
+    ["Present", 1],
+    ["Spectator", 2],
+    ["Active", 4, "connected"],
+    ["FromDemo", 8, "the player of a recorded game, not the viewer"],
+    ["Desynced", 16],
+    ["Truncated", 0x80000000, "a string was cut"],
+  ]),
+  record("PlayerRecord", 64, "A player or spectator, by player number (a table).", [
+    u32("id", "player number"),
+    i32(
+      "team",
+      "the team the player controls (for a spectator, the engine's value: the team it last watched)",
+    ),
+    u32("flags", "", { flags: "PlayerFlags" }),
+    f32(
+      "cpuUsage",
+      "0..1 (`CPlayer::cpuUsage`, from the recorded player info messages); 0 for a replay's viewer",
+    ),
+    i32(
+      "ping",
+      "milliseconds (`CPlayer::ping`; `PATHING_FLAG` 0xffffffff as the engine has it); 0 for a replay's viewer",
+    ),
+    i32("rank", "`PlayerBase::rank`, −1: none"),
+    char("country", 4, "`PlayerBase::countryCode` (two letters)"),
+    reserved(1),
+    char("name", 32, "the player's name"),
+  ]),
+];
+
+const view: Item[] = [
+  section("View"),
+  constant("NO_ALLY_TEAM", "i32", -1, "no ally team: the full view"),
+  record(
+    "ViewRequest",
+    32,
+    "The view: one ally team's line of sight, on request. The request is written by the renderer.",
+    [
+      u32("sequence", "odd while being written"),
+      i32("allyTeam", "the ally team to show; `NO_ALLY_TEAM`: none (the full view)"),
+      reserved(6),
+    ],
+  ),
+  record(
+    "ViewStatus",
+    64,
+    "The view's status, then the unit flags, the grid and the radar errors, each under its own sequence, at offsets the status gives (from the view's start).",
+    [
+      u32("sequence", "odd while being written"),
+      i32("allyTeam", "the ally team shown; `NO_ALLY_TEAM`: none"),
+      i32("sinceFrame", "the frame it was applied at"),
+      u32("requestSequence", "the last request applied"),
+      u32("unitFlagsOffset", "`ViewPartHeader`, then a byte per unit id (`ViewFlags`)"),
+      u32("unitFlagsCapacity", "bytes (`maxUnits`: one per unit id)"),
+      u32(
+        "gridOffset",
+        "`ViewPartHeader`, then `gridWidth · gridHeight` bytes (`GridBits`), rows along z",
+      ),
+      u32("gridWidth", "cells along x (the engine's line-of-sight map: `mapx >> losMipLevel`)"),
+      u32("gridHeight", "cells along z"),
+      f32("gridCellSize", "elmos per cell (`SQUARE_SIZE << losMipLevel`; 64 in BAR)"),
+      u32("radarOffset", "`ViewPartHeader`, then `RadarErrorRecord`s"),
+      u32("radarCapacity", "records the radar error list holds (`maxUnits`)"),
+      reserved(4),
+    ],
+  ),
+  record("ViewPartHeader", 16, "The header of each of the view's three parts.", [
+    u32("sequence", "odd while being written"),
+    i32("frame", "the simulation frame it describes (−1: never written)"),
+    i32("allyTeam", "the ally team it is for"),
+    u32(
+      "count",
+      "unit flags: bytes that changed in the last write; grid: 0; radar errors: records in use",
+    ),
+  ]),
+  flags(
+    "ViewFlags",
+    "VIEW_",
+    "u8",
+    "A unit's byte in the view's unit flags: the engine's `losStatus` bits for the ally team, and `leavesGhost`.",
+    [
+      ["Los", 1, "`LOS_INLOS`: in the ally team's line of sight now"],
+      ["Radar", 2, "`LOS_INRADAR`: a radar or sonar contact now"],
+      ["PrevLos", 4, "`LOS_PREVLOS`: it has been seen"],
+      [
+        "ContRadar",
+        8,
+        "`LOS_CONTRADAR`: in radar ever since it was last seen, so its type is known",
+      ],
+      ["LeavesGhost", 16, "`CUnit::leavesGhost`"],
+    ],
+  ),
+  flags("GridBits", "GRID_", "u8", "A view grid cell's bits.", [
+    ["Los", 1, "line of sight"],
+    ["AirLos", 2, "air line of sight"],
+    ["Radar", 4, "radar, not jammed"],
+    ["Sonar", 8, "sonar, not sonar-jammed"],
+  ]),
+  record("RadarErrorRecord", 16, "A radar contact's position error.", [
+    u32("id", "the unit (`RADAR` and not `LOS`)"),
+    f32(
+      "error",
+      "from the unit's position to where the ally team's radar places it (the engine's `GetErrorVector(allyTeam)`)",
+      { count: 3 },
+    ),
+  ]),
+  constant("VIEW_GRID_FRAMES", "int", 15, "the grid is made again this often (half a second)"),
+];
+
+const details: Item[] = [
+  section("Unit details"),
+  record("DetailsRequest", 32, "A unit's details, on request (written by the renderer).", [
+    u32("sequence", "odd while being written"),
+    u32("unitId", "the unit; `NO_UNIT`: none (stop answering)"),
+    reserved(6),
+  ]),
+  enumeration("DetailsStatus", "DetailsStatus", "u32", "A details answer's `status`.", [
+    ["None", 0],
+    ["Ok", 1],
+    ["NoUnit", 2, "no such unit"],
+  ]),
+  flags("DetailsFlags", "DETAILS_", "u8", "A details answer's `flags`.", [
+    ["BeingBuilt", 1],
+    ["Stunned", 2],
+    ["Cloaked", 4],
+    ["Factory", 8, "the definition's `IsFactoryUnit`"],
+    ["Builder", 16, "the definition's `IsBuilderUnit`"],
+  ]),
+  constant("COMMAND_PARAMS", "size", 5, "parameters a command record holds"),
+  constant("MAX_DETAIL_COMMANDS", "size", 112, "command records a details answer holds"),
+  constant(
+    "MAX_RALLY_COMMANDS",
+    "size",
+    16,
+    "rally records a details answer or an orders entry holds at most: the queue's records leave room for them",
+  ),
+  record("CommandRecord", 32, "A command of a unit's queue.", [
+    i32("id", "the engine's command id; a negative id builds unit definition `−id`"),
+    u32("options", "the command's option bits"),
+    u32("paramCount", "the command's parameters (the first `COMMAND_PARAMS` are here)"),
+    f32("params", "the first parameters (positions are three of them, a target is its id)", {
+      count: "COMMAND_PARAMS",
+    }),
+  ]),
+  record(
+    "DetailsAnswer",
+    4096,
+    "The details answer (written by the engine side). Read as words: word 5 is `unitDefId | team << 16 | flags << 24`.",
+    [
+      u32("sequence", "odd while being written"),
+      u32("requestSequence", "the request it answers"),
+      u32("unitId", "the unit"),
+      i32("frame", "the simulation frame the values are from"),
+      u32("status", "`DetailsStatus`"),
+      u16("unitDefId", "its definition"),
+      u8("team", "its team"),
+      u8("flags", "", { flags: "DetailsFlags" }),
+      f32("health", "its health"),
+      f32("maxHealth", "its maximum health"),
+      f32("experience", "its experience"),
+      f32("buildProgress", "its build progress (0..1)"),
+      f32("paralyzeDamage", "its paralyze damage"),
+      f32(
+        "resources",
+        "metal made, metal used, energy made, energy used (`resourcesMake`, `resourcesUse`: what Lua's `GetUnitResources` gives)",
+        { count: 4 },
+      ),
+      u32(
+        "buildeeId",
+        "the unit it is building (a factory's or a builder's `curBuild`); `NO_UNIT`: none",
+      ),
+      u16("buildeeDefId", "the built unit's definition"),
+      reserved(1, "reserved0", "u16"),
+      f32("buildeeProgress", "the built unit's `buildProgress`"),
+      u32("commandCount", "commands in its queue"),
+      u32("commandsWritten", "records in `commands` (at most `MAX_DETAIL_COMMANDS`)"),
+      u32("commandsOffset", "from the answer's start (512)"),
+      u32("commandBytes", "32"),
+      u32(
+        "rallyCount",
+        "a factory's orders for the units it makes (`CFactoryCAI::newUnitCommands`)",
+      ),
+      u32(
+        "rallyWritten",
+        "rally records in `commands` after the queue's `commandsWritten` (at most `MAX_RALLY_COMMANDS`)",
+      ),
+      reserved(8, "reserved1"),
+      char("humanName", 64, "the definition's `humanName` (BAR's English name)"),
+      char("tooltip", 128, "the definition's `tooltip`"),
+      char(
+        "buildPic",
+        128,
+        "the definition's picture as a path in the game's archives (`unitpics/<buildPicName>`); ask for it as an asset",
+      ),
+      reserved(16, "reserved2"),
+      embed(
+        "CommandRecord",
+        "commands",
+        "the first commands of its queue (`CCommandAI::commandQue`, in order), then its rally orders",
+        { count: "MAX_DETAIL_COMMANDS" },
+      ),
+    ],
+  ),
+];
+
+const statisticsAndEvents: Item[] = [
+  section("Team statistics and game events"),
+  constant(
+    "STATISTICS_FRAMES",
+    "int",
+    30,
+    "Team statistics: the engine's running totals per team (CTeam's current TeamStatistics, the entry its history appends every historyFrames), written once a second of game time (every STATISTICS_FRAMES) when a value changed.",
+  ),
+  flags("TeamStatisticsFlags", "TEAM_STATISTICS_", "u32", "A team statistics record's `flags`.", [
+    ["Present", 1],
+  ]),
+  record(
+    "TeamStatisticsHeader",
+    32,
+    "The team statistics table: this header, then one record per team id (the team table's count).",
+    [
+      u32("sequence", "odd while being written"),
+      i32("frame", "the frame the values are from (−1: never written)"),
+      u32("count", "records (teams)"),
+      u32("recordBytes", "80"),
+      u32("recordsOffset", "from the table's start (32)"),
+      u32(
+        "historyFrames",
+        "the engine's own history interval (`TeamStatistics::statsPeriod` × 30 = 450 frames): `CTeam::statHistory` holds these totals as of every 450th frame",
+      ),
+      reserved(2),
+    ],
+  ),
+  record(
+    "TeamStatisticsRecord",
+    80,
+    "A team's running totals since the game's start (`CTeam::GetCurrentStats()`).",
+    [
+      u32("flags", "", { flags: "TeamStatisticsFlags" }),
+      f32("metalUsed, energyUsed", "resources used"),
+      f32("metalProduced, energyProduced", "resources produced"),
+      f32("metalExcess, energyExcess", "resources wasted"),
+      f32("metalReceived, energyReceived", "from allies"),
+      f32("metalSent, energySent", "to allies"),
+      f32("damageDealt, damageReceived", "damage, without overkill"),
+      i32("unitsProduced", "units finished"),
+      i32("unitsDied", "units lost"),
+      i32("unitsReceived", "units given by allies"),
+      i32("unitsSent", "units given to allies"),
+      i32("unitsCaptured", "units captured"),
+      i32("unitsOutCaptured", "units captured by others"),
+      i32("unitsKilled", "enemy units killed"),
+    ],
+  ),
+  enumeration(
+    "GameEvent",
+    "GameEventKind",
+    "u8",
+    "A game event's `kind`. Game events: what the playback bar marks, appended as they happen and published with the frame. The log keeps the first `capacity`; later ones are counted in `lost`.",
+    [
+      ["CommanderDestroyed", 1, "a unit whose definition has `COMMANDER` died"],
+      ["FirstTier2", 2, "an ally team's first finished unit of tech level 2"],
+      ["FirstTier3", 3, "and of tech level 3 (or more)"],
+      ["NuclearLaunch", 4, "a projectile of a `NUCLEAR` weapon was created"],
+      ["TeamDied", 5, "a team is out of the game"],
+      ["AllyTeamEliminated", 6, "the last team of an ally team is out"],
+    ],
+  ),
+  constant(
+    "GAME_EVENT_CAPACITY",
+    "u32",
+    4096,
+    "the exporter's game event log (the block's dimension)",
+  ),
+  record(
+    "GameEventLogHeader",
+    32,
+    "The game event log: this header, then `capacity` records, filled from the first in the order the events happened.",
+    [
+      u32("sequence", "odd while being written"),
+      u32("count", "records in the log"),
+      u32("capacity", "records it can hold (`GAME_EVENT_CAPACITY` in the exporter)"),
+      u32("recordBytes", "16"),
+      u32("recordsOffset", "from the log's start (32)"),
+      u32("lost", "events after the log was full (not stored)"),
+      reserved(2),
+    ],
+  ),
+  record("GameEventRecord", 16, "A game event.", [
+    i32("frame", "the simulation frame it happened in"),
+    u8("kind", "`GameEvent`"),
+    u8("team", "the team (`NO_TEAM` for an ally team's event)"),
+    u8("allyTeam", "its ally team"),
+    reserved(1, "reserved", "u8"),
+    u32(
+      "def",
+      "the unit definition (commander, tiers) or the weapon definition (launch); 0 otherwise",
+    ),
+    u32("unitId", "the unit (commander, tiers); `NO_UNIT` otherwise"),
+  ]),
+];
+
+export const teamsAndViews: Item[] = [
+  ...teamsAndPlayers,
+  ...view,
+  ...details,
+  ...statisticsAndEvents,
+];

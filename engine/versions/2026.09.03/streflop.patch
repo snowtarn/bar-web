@@ -1,0 +1,178 @@
+# rts/lib/streflop: 570f86fb616a20179914aa7fc9645e683a3f5b4d..6ea4798c5ec9bfea86dc29ad4007f2602823d263
+# Written by scripts/engine-patches.sh export; applied by scripts/engine-patches.sh apply.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 804998c9b7442e667b5d3807f60d8129cf1f9e94..43f146426160114b766be09a8374bc67f5a8e61f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -10,11 +10,12 @@ option(STREFLOP_AUTO "Autodetect the most appropriate Streflop implementation" O
+ option(STREFLOP_SSE "Use SSE instead of x87 extended precision" OFF)
+ option(STREFLOP_NEON "Use ARM NEON (auto-enabled on ARM64 when SSE/SOFT are off)" OFF)
+ option(STREFLOP_SOFT "Use soft float" OFF)
++option(STREFLOP_WASM "WebAssembly: fixed FP environment (default under Emscripten)" ${EMSCRIPTEN})
+ option(STREFLOP_NO_DENORMALS "Squash denormals to zero" OFF)
+ option(BUILD_TESTS "Build test executables" OFF)
+ 
+ # Autodetect STREFLOP mode when STREFLOP_AUTO is ON and no explicit mode is selected
+-if(STREFLOP_AUTO AND NOT STREFLOP_SSE AND NOT STREFLOP_NEON AND NOT STREFLOP_SOFT AND NOT STREFLOP_NO_DENORMALS AND NOT BUILD_TESTS)
++if(STREFLOP_AUTO AND NOT STREFLOP_SSE AND NOT STREFLOP_NEON AND NOT STREFLOP_SOFT AND NOT STREFLOP_WASM AND NOT STREFLOP_NO_DENORMALS AND NOT BUILD_TESTS)
+ 	# Use HOST processor as fallback when cross-compiling (CMAKE_SYSTEM_PROCESSOR may be empty)
+ 	if(NOT CMAKE_SYSTEM_PROCESSOR AND CMAKE_HOST_SYSTEM_PROCESSOR)
+ 		set(_streflop_processor "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+@@ -264,7 +265,7 @@ SET_SOURCE_FILES_PROPERTIES(${libm_flt32_source} PROPERTIES COMPILE_FLAGS "-DLIB
+ SET_SOURCE_FILES_PROPERTIES(${libm_dbl64_source} PROPERTIES COMPILE_FLAGS "-DLIBM_COMPILING_DBL64 ${streflop_cxx_flags} ${libm_extra_flags}")
+ 
+ # Conditionally add long double sources (not for SSE or NEON mode — no x87 extended precision)
+-if(NOT STREFLOP_SSE AND NOT STREFLOP_NEON)
++if(NOT STREFLOP_SSE AND NOT STREFLOP_NEON AND NOT STREFLOP_WASM)
+ 	SET_SOURCE_FILES_PROPERTIES(${libm_ldbl96_source} PROPERTIES COMPILE_FLAGS "-DLIBM_COMPILING_LDBL96 ${streflop_cxx_flags} ${libm_extra_flags}")
+ 	SET(full_libm_source ${libm_flt32_source} ${libm_dbl64_source} ${libm_ldbl96_source})
+ else()
+@@ -327,6 +328,8 @@ elseif(STREFLOP_SSE)
+ 	if(NOT MSVC)
+ 		target_compile_options(streflop PRIVATE -mfpmath=sse -msse -msse2)
+ 	endif()
++elseif(STREFLOP_WASM)
++	target_compile_definitions(streflop PUBLIC STREFLOP_WASM)
+ elseif(STREFLOP_NEON)
+ 	target_compile_definitions(streflop PUBLIC STREFLOP_NEON)
+ 	if(NOT MSVC)
+diff --git a/FPUSettings.h b/FPUSettings.h
+index 5883b36f3cbba6bdb20d397240cdb7063a749bf8..873179385efe88c3d9b6c870c91b2681f1d599cf 100644
+--- a/FPUSettings.h
++++ b/FPUSettings.h
+@@ -625,6 +625,8 @@ template<> inline void streflop_init<Double>() {
+ #error "Extended precision not supported on ARM NEON"
+ #endif
+ 
++#elif defined(STREFLOP_WASM)
++#include "FPUSettingsWasm.h"
+ #elif defined(STREFLOP_SOFT)
+ /// Raise exception for these flags
+ inline int feraiseexcept(FPU_Exceptions excepts) {
+diff --git a/FPUSettingsWasm.h b/FPUSettingsWasm.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..30e31869fd2b1556be2619ff29f887890fdb00b2
+--- /dev/null
++++ b/FPUSettingsWasm.h
+@@ -0,0 +1,73 @@
++/*
++    streflop: STandalone REproducible FLOating-Point
++    Code released according to the GNU Lesser General Public License
++
++    WebAssembly mode, included from FPUSettings.h inside namespace streflop.
++
++    WebAssembly has no floating-point control or status register. Every
++    float and double operation rounds to nearest-even, denormals are always
++    kept (never flushed), and exceptions neither trap nor set flags. The
++    floating-point environment is therefore a constant: the functions below
++    report that constant and refuse to change it.
++*/
++
++#ifndef STREFLOP_FPU_WASM_H
++#define STREFLOP_FPU_WASM_H
++
++#if defined(STREFLOP_NO_DENORMALS)
++#error "STREFLOP: WebAssembly cannot flush denormals; STREFLOP_NO_DENORMALS is not supported"
++#endif
++
++#ifdef Extended
++#error "STREFLOP: extended precision is not supported on WebAssembly"
++#endif
++
++// Emscripten's compat <math.h> defines isnanf and isinff as macros for isnan
++// and isinf, which would rename streflop's own isnanf/isinff in SMath.h.
++#undef isnanf
++#undef isinff
++
++/// Exceptions cannot be raised: there are no flags to set.
++inline int feraiseexcept(FPU_Exceptions) {
++    return -1;
++}
++
++/// Exception flags are always clear.
++inline int feclearexcept(int) {
++    return 0;
++}
++
++/// The rounding mode is always round-to-nearest.
++inline int fegetround() {
++    return FE_TONEAREST;
++}
++
++/// Only round-to-nearest can be "set"; every other mode fails.
++inline int fesetround(FPU_RoundMode roundMode) {
++    return (roundMode == FE_TONEAREST) ? 0 : -1;
++}
++
++/// The environment has no state.
++struct fpenv_t {
++};
++
++/// Default env. Defined here rather than in SMath.cpp: there is nothing to set.
++inline fpenv_t FE_DFL_ENV{};
++
++inline int fegetenv(fpenv_t*) {
++    return 0;
++}
++
++inline int fesetenv(const fpenv_t*) {
++    return 0;
++}
++
++inline int feholdexcept(fpenv_t*) {
++    return 0;
++}
++
++/// Nothing to initialise: the fixed environment is the one streflop wants.
++template<typename T> inline void streflop_init() {
++}
++
++#endif // STREFLOP_FPU_WASM_H
+diff --git a/SMath.cpp b/SMath.cpp
+index 5d317edee8bec032db6e6d423fe8dc6e13ef0b27..95da446831c24bb9a16a5bc7c713090fc84dee44 100644
+--- a/SMath.cpp
++++ b/SMath.cpp
+@@ -37,6 +37,7 @@ namespace streflop {
+     fpenv_t FE_DFL_ENV = {0,0};
+ #elif defined(STREFLOP_NEON)
+     fpenv_t FE_DFL_ENV = {0};
++#elif defined(STREFLOP_WASM) // FE_DFL_ENV is an inline variable in FPUSettingsWasm.h
+ #elif defined(STREFLOP_SOFT)
+     fpenv_t FE_DFL_ENV = {42,0,0};
+ #else
+diff --git a/streflop.h b/streflop.h
+index a39c1f1a2767998cb10e585a094a867e77f8871c..a927c09a384576aa262b5c3ef87b1a2a3ea775fa 100644
+--- a/streflop.h
++++ b/streflop.h
+@@ -25,7 +25,7 @@
+ #error You have to define exactly one of STREFLOP_SSE STREFLOP_NEON STREFLOP_X87 STREFLOP_SOFT, but you defined both STREFLOP_NEON and STREFLOP_SOFT
+ #elif defined(STREFLOP_X87) && defined(STREFLOP_SOFT)
+ #error You have to define exactly one of STREFLOP_SSE STREFLOP_NEON STREFLOP_X87 STREFLOP_SOFT, but you defined both STREFLOP_X87 and STREFLOP_SOFT
+-#elif !defined(STREFLOP_SSE) && !defined(STREFLOP_NEON) && !defined(STREFLOP_X87) && !defined(STREFLOP_SOFT)
++#elif !defined(STREFLOP_SSE) && !defined(STREFLOP_NEON) && !defined(STREFLOP_X87) && !defined(STREFLOP_SOFT) && !defined(STREFLOP_WASM)
+ #error You have to define exactly one of STREFLOP_SSE STREFLOP_NEON STREFLOP_X87 STREFLOP_SOFT, but you defined none
+ #endif
+ 
+@@ -40,7 +40,7 @@ namespace streflop {
+     typedef double Double;
+     #undef Extended
+ 
+-#elif defined(STREFLOP_NEON)
++#elif defined(STREFLOP_NEON) || defined(STREFLOP_WASM)
+ 
+     // NEON always uses native types, denormals are handled by FPU flags
+     typedef float Simple;
+diff --git a/streflop_cond.h b/streflop_cond.h
+index f199a2eb1930c5ac81cc4f0830d975893af6ed17..48589efe7a168e406192884f0fe5a9c832993c22 100644
+--- a/streflop_cond.h
++++ b/streflop_cond.h
+@@ -9,7 +9,7 @@
+ #ifndef STREFLOP_COND_H
+ #define STREFLOP_COND_H
+ 
+-#if (!defined(NOT_USING_STREFLOP) && (defined(STREFLOP_SSE) || defined(STREFLOP_NEON) || defined(STREFLOP_X87) || defined(STREFLOP_SOFT)))
++#if (!defined(NOT_USING_STREFLOP) && (defined(STREFLOP_SSE) || defined(STREFLOP_NEON) || defined(STREFLOP_X87) || defined(STREFLOP_SOFT) || defined(STREFLOP_WASM)))
+ #define STREFLOP_ENABLED 1
+ #endif
+ 

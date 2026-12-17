@@ -1,0 +1,20 @@
+[
+  {
+    "weapon": "armrock_arm_bot_rocket",
+    "team": 0,
+    "position": [3600, 330, 3500],
+    "velocity": [5, 0.3, 3]
+  },
+  {
+    "weapon": "cormist_cortruck_missile",
+    "team": 1,
+    "position": [3660, 340, 3560],
+    "velocity": [-4, 1, 4]
+  },
+  {
+    "weapon": "armmerl_armtruck_rocket",
+    "team": 0,
+    "position": [3560, 300, 3580],
+    "velocity": [0.5, 8, 0.5]
+  }
+]

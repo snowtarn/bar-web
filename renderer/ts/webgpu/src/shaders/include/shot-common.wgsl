@@ -1,0 +1,172 @@
+// Shots and effects share these: a camera-facing quad along a segment, and
+// what each weapon definition looks like (shots.ts: colour rgb, size; then
+// thickness, damage radius, kind).
+#include "frame.wgsl"
+
+@group(0) @binding(1) var<storage, read> weapons: array<vec4f>;
+
+struct Out {
+  @builtin(position) position: vec4f,
+  @location(0) colour: vec4f,
+  @location(1) local: vec2f, // across (-1..1) and along (0..1) the quad
+  @location(2) @interpolate(flat) pixelClass: u32,
+  @location(3) @interpolate(flat) round: u32,
+}
+
+const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
+
+// A width in world units that is at least minPixels wide on the screen at p.
+fn visibleWidth(width: f32, p: vec3f, minPixels: f32) -> f32 {
+  return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
+}
+
+// Corner c (0..5) of a quad from a to b, width w, facing the camera.
+fn segmentCorner(a: vec3f, b: vec3f, w: f32, c: u32, out: ptr<function, Out>) {
+  let along = select(0.0, 1.0, c == 1u || c == 2u || c == 4u);
+  let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+  let mid = (a + b) * 0.5;
+  var dir = b - a;
+  if (dot(dir, dir) < 1e-6) { dir = vec3f(0.0, 1.0, 0.0); }
+  let toEye = frame.eye.xyz - mid;
+  var across = cross(dir, toEye);
+  if (dot(across, across) < 1e-6) { across = vec3f(1.0, 0.0, 0.0); }
+  // the ends stick out by half the width, so that a short segment is a dot
+  let ends = normalize(dir) * w * 0.5 * (along * 2.0 - 1.0);
+  let world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
+  (*out).position = frame.viewProjection * vec4f(world, 1.0);
+  (*out).local = vec2f(side, along);
+}
+
+// Corner c (0..5) of a square of side size around p, facing the camera.
+fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
+  let sx = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+  let sy = select(-1.0, 1.0, c == 1u || c == 2u || c == 4u);
+  let toEye = normalize(frame.eye.xyz - p);
+  var right = cross(vec3f(0.0, 1.0, 0.0), toEye);
+  if (dot(right, right) < 1e-6) { right = vec3f(1.0, 0.0, 0.0); }
+  right = normalize(right);
+  let up = cross(toEye, right);
+  let world = p + (right * sx + up * sy) * size * 0.5;
+  (*out).position = frame.viewProjection * vec4f(world, 1.0);
+  (*out).local = vec2f(sx, (sy + 1.0) * 0.5);
+}
+
+// A harmless weapon (damages nothing): its events are effects such as a
+// walker's footsteps, which the game draws as dust, not as fireballs.
+fn weaponHarmless(weapon: u32) -> bool {
+  return weapon < arrayLength(&weapons) / 4u && weapons[weapon * 4u + 1u].w > 0.5;
+}
+
+fn weaponColour(weapon: u32, kind: u32) -> vec3f {
+  if (weapon < arrayLength(&weapons) / 4u) {
+    let c = weapons[weapon * 4u].rgb;
+    if (dot(c, c) > 0.01) { return c; }
+  }
+  return kindColour(kind);
+}
+
+// A colour per kind for weapons whose definition has none (or debris).
+fn kindColour(kind: u32) -> vec3f {
+  switch kind {
+    case 1u, 2u: { return vec3f(1.0, 0.85, 0.5); }    // shells, bombs
+    case 3u, 4u: { return vec3f(1.0, 0.3, 0.2); }     // lasers, EMG
+    case 5u, 6u, 7u: { return vec3f(0.9, 0.9, 1.0); } // missiles, torpedoes
+    case 8u, 9u: { return vec3f(1.0, 0.55, 0.1); }    // flames, fireballs
+    case 10u, 11u: { return vec3f(0.5, 0.8, 1.0); }   // beams, lightning
+    default: { return vec3f(0.7, 0.6, 0.5); }         // debris and others
+  }
+}
+
+// The weapon's flame: length, half width, glow size, trail (weapon-looks.ts).
+fn weaponFlame(weapon: u32) -> vec4f {
+  if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 2u]; }
+  return vec4f(0.0);
+}
+
+// The weapon's smoke: lifetime (frames), growth, tone, opacity.
+fn weaponSmoke(weapon: u32) -> vec4f {
+  if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 3u]; }
+  return vec4f(0.0);
+}
+
+fn weaponSize(weapon: u32) -> vec4f {
+  if (weapon < arrayLength(&weapons) / 4u) { return vec4f(weapons[weapon * 4u].w, weapons[weapon * 4u + 1u].xyz); }
+  return vec4f(2.0, 1.0, 8.0, 0.0);
+}
+
+const ROUND = 1u;
+const SHAPED = 2u; // an explosion with a shape (FX_EXPLOSION_SHAPES)
+const FLAME = 3u;  // a rocket's exhaust: a cone from the nozzle, white at its root
+const GLOW = 4u;   // the dim glow around a rocket's exhaust
+const SMOKE = 5u;  // a piece of smoke trail (premultiplied, not added)
+const BUBBLE = 6u; // a torpedo's bubble
+
+// BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
+// from the nozzle's to the tail's over 70 % of the length, it fades over the
+// last 40 %, and it is drawn twice as bright as its texture, whose core is
+// near white (so the root is white-hot). At (across, along) the quad, along 1
+// at the nozzle; the texture's shape: widest at the nozzle, narrowing to the tail.
+const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
+const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
+fn flameGlow(local: vec2f) -> vec3f {
+  let t = 1.0 - local.y;
+  let d = abs(local.x) / mix(1.0, 0.25, t);
+  if (d > 1.0) { return vec3f(0.0); }
+  let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
+  let blob = (1.0 - d * d) * pow(1.0 - t, 1.5); // the texture: brightest at the nozzle
+  return colour * 2.0 * blob * (1.0 - smoothstep(0.6, 1.0, t));
+}
+
+// BAR's thruster glow: a camera-facing billboard of its glow texture (grey,
+// about 0.3 at its middle, times its alpha), dim.
+const GLOW_COLOUR = vec3f(0.1, 0.06, 0.012) * 1.1 * 0.3;
+fn thrusterGlow(d: f32) -> vec3f {
+  let g = 1.0 - d;
+  return GLOW_COLOUR * g * g;
+}
+
+// A piece of smoke (BAR's smoke trail textures): dense along the middle,
+// soft at its edges; premultiplied by its opacity.
+fn smokeColour(local: vec2f, colour: vec4f) -> vec4f {
+  let d = abs(local.x);
+  let a = colour.a * (1.0 - smoothstep(0.2, 1.0, d));
+  return vec4f(colour.rgb * a, a);
+}
+
+// The engine's bubble texture: a thin bright rim around a faint inside.
+fn bubbleColour(d: f32, alpha: f32) -> vec4f {
+  let rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
+  let a = alpha * (0.25 * rim + 0.08);
+  return vec4f(vec3f(0.8, 0.9, 1.0) * a * 1.2, a);
+}
+
+// An explosion's glow at distance d (0..1) from its centre, as it
+// fades (1 to 0): a white-hot core that shrinks, inside a ring of its colour
+// at the edge of the blast, over a dimmer fill.
+fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
+  let core = pow(max(1.0 - d / max(fade, 0.15), 0.0), 2.0);
+  let ring = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.85, 1.0, d));
+  let fill = (1.0 - d * d) * 0.35;
+  return (vec3f(1.0, 0.95, 0.85) * core + colour * (ring * 0.9 + fill)) * fade;
+}
+
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+  // across the quad the glow falls off; a round effect (a flash) by distance from its centre
+  var d = abs(in.local.x);
+  let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE;
+  if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
+  if (d > 1.0) { discard; }
+  let glow = (1.0 - d * d) * in.colour.a;
+  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW;
+  if (frame.mode.x == 1u) {
+    if (glow < 0.25 || trail) { discard; }
+    return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
+  }
+  if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
+  if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
+  // premultiplied and alpha 0: added to what is behind (the pipeline blends one, one-minus-src-alpha)
+  if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
+  if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
+  if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+  return vec4f(in.colour.rgb * glow, 0.0);
+}

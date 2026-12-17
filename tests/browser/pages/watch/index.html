@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Watch page measurements</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../../../pages/player/viewer/hud.css">
+<link rel="stylesheet" href="../../../../pages/ui/ui.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/interface.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/connection/connection.css">
+<link rel="stylesheet" href="../../../../pages/player/ui/load-screen.css">
+<link rel="stylesheet" href="../../../../pages/player/watch/watch.css">
+<!-- The watch page (pages/player/watch/) with the measured runs of measures.mjs; served by
+     scripts/renderer-page.sh watch. -->
+<canvas></canvas>
+<div id="status"></div>
+<script type="module" async>
+  import { fetchEarly } from "../../../../pages/player/watch/early-fetch.mjs";
+
+  fetchEarly(new URLSearchParams(location.search), location.href);
+</script>
+<script type="module">
+  import { startDebug } from "../../../../pages/player/debug/index.mjs";
+  import { showFailure, watch } from "../../../../pages/player/watch/watch.mjs";
+  import { startUsage } from "../../../../pages/usage/index.mjs";
+  import { startLoad } from "./alloc.mjs";
+  import { testMeasures } from "./measures.mjs";
+
+  const status = document.getElementById("status");
+  const params = new URLSearchParams(location.search);
+  const page = { canvas: document.querySelector("canvas"), status };
+  page.debug = startDebug(params, page); // a no-op unless debug mode is on
+  page.usage = startUsage("watch"); // a no-op outside a built site
+  try {
+    if (params.get("measure") === "alloc") {
+      if (!params.has("sound")) params.set("sound", "0"); // the renderer's numbers alone
+      await startLoad();
+    }
+    window.result = await watch(page, params, testMeasures);
+  } catch (error) {
+    showFailure(error, status, page.loading);
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>
+</html>

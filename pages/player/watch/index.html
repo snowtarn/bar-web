@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Watch a Beyond All Reason replay | BAR replays</title>
+<meta name="description" content="Watch a recorded Beyond All Reason game in your browser.">
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../../ui/icon.svg">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="stylesheet" href="../viewer/hud.css">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="../ui/connection/connection.css">
+<link rel="stylesheet" href="../ui/load-screen.css">
+<link rel="stylesheet" href="watch.css">
+<canvas></canvas>
+<div id="status"></div>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+<script type="module" async>
+  // The recording's first files, asked for before the page's own module has loaded.
+  import { fetchEarly } from "./early-fetch.mjs";
+
+  fetchEarly(new URLSearchParams(location.search), location.href);
+</script>
+<script type="module">
+  import { RESTARTS_REPLAY, startReleaseNotice } from "../../ui/release-notice.mjs";
+  import { startUsage } from "../../usage/index.mjs";
+  // A recorded replay with the viewer's interface and no engine (watch.mjs);
+  // served by scripts/renderer-page.sh watch.
+  import { startDebug } from "../debug/index.mjs";
+  import { showFailure, watch } from "./watch.mjs";
+
+  const status = document.getElementById("status");
+  const params = new URLSearchParams(location.search);
+  const page = { canvas: document.querySelector("canvas"), status };
+  page.debug = startDebug(params, page); // a no-op unless debug mode is on
+  page.usage = startUsage("watch"); // a no-op unless the site has usage statistics
+  startReleaseNotice({ consequence: RESTARTS_REPLAY }); // a no-op outside a built site
+  try {
+    window.result = await watch(page, params);
+  } catch (error) {
+    page.usage.failed(error);
+    showFailure(error, status, page.loading);
+    window.result = { error: `${error?.stack ?? error}` };
+  }
+</script>
+</html>

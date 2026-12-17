@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { ExitError } from "../common/exit-error.ts";
+import { tempDir, writeReplay } from "../common/testing.ts";
+import { parsePublishArgs } from "./options.ts";
+import { plan } from "./plan.ts";
+import { earlyList, identify, type Publish } from "./publish.ts";
+import { runTogether } from "./steps.ts";
+
+const ID = "0123456789abcdef0123456789abcdef";
+
+// A publish of a minimal replay into a new out root, with the options given.
+function publishOf(...options: string[]): Publish {
+  const dir = tempDir();
+  const replay = writeReplay(dir);
+  return identify(parsePublishArgs([...options, replay, join(dir, "out")]));
+}
+
+const lineOf = (text: string, start: string) => text.split("\n").find((l) => l.startsWith(start));
+
+test("a missing out root or an unknown option is a usage error", () => {
+  assert.throws(() => parsePublishArgs(["game.sdfz"]), ExitError);
+  assert.throws(() => parsePublishArgs(["--nope", "game.sdfz", "out"]), /Unknown option/);
+});
+
+test("a raw recording that is not there is refused", () => {
+  assert.throws(() => parsePublishArgs(["--raw", "/none.zst", "game.sdfz", "out"]), /no such raw/);
+});
+
+test("the plan names the replay, its key and every step as pending", () => {
+  const text = plan(publishOf());
+  assert.equal(lineOf(text, "replay"), `replay ${ID} (Test Map)`);
+  assert.match(lineOf(text, "key") ?? "", /^key {4}i\d+-f\d+-full-[0-9a-f]{8}$/);
+  assert.match(lineOf(text, "folder") ?? "", new RegExp(`^folder recordings/${ID}/2026.09.03/i`));
+  assert.match(text, /state {2}not published/);
+  assert.match(text, / {2}record +pending/);
+  assert.match(text, / {2}index +pending/);
+  assert.match(text, /nice {3}record 15, the other steps 19 and SCHED_IDLE/);
+});
+
+test("the plan shows the texture steps skipped with --no-textures, and the steps done", () => {
+  const p = publishOf("--no-textures");
+  mkdirSync(p.work, { recursive: true });
+  writeFileSync(join(p.work, "encode.done"), "");
+  const text = plan(p);
+  assert.match(text, / {2}textures +skipped/);
+  assert.match(text, / {2}early-textures +skipped/);
+  assert.match(text, / {2}encode +done/);
+});
+
+test("a folder with its publish manifest counts as finished", () => {
+  const p = publishOf();
+  mkdirSync(p.keyDir, { recursive: true });
+  writeFileSync(join(p.keyDir, "publish.json"), "{}");
+  assert.match(plan(p), /state {2}finished/);
+});
+
+test("a draft has its own key and says so in the plan", () => {
+  const draft = plan(publishOf("--draft"));
+  assert.match(draft, /draft {2}chunks brotli-5, phone textures -fast/);
+  assert.notEqual(lineOf(draft, "key"), lineOf(plan(publishOf()), "key"));
+});
+
+test("early textures wait for nothing once the asset step ended or the recording failed", async () => {
+  const p = publishOf();
+  mkdirSync(p.work, { recursive: true });
+  writeFileSync(join(p.work, "assets.ended"), "");
+  assert.equal(await earlyList(p), false);
+  const failed = publishOf();
+  mkdirSync(failed.work, { recursive: true });
+  writeFileSync(`${failed.raw}.failed`, "");
+  assert.equal(await earlyList(failed), false);
+});
+
+test("steps run together that fail are named, with their log", async () => {
+  const fail = async () => {
+    throw new Error("no");
+  };
+  const ok = async () => {};
+  const run = { work: "/work", log: () => {}, ran: [] };
+  await assert.rejects(
+    runTogether(run, [
+      ["encode", ok],
+      ["early-textures", fail],
+      ["stats", ok],
+    ]),
+    { message: "failed: early-textures (log: /work/early-textures.log)" },
+  );
+});

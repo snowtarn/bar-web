@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { againstDemo, againstReference } from "./checksums.ts";
+
+const run = new Map([
+  [10, 0xaa],
+  [20, 0xbb],
+  [30, 0xcc],
+]);
+const expected = (demo: [number, number, number][]) => ({
+  replay: "",
+  map: "",
+  engineVersion: "",
+  lastFrame: 30,
+  demo,
+});
+
+test("every checksum the players reported must match the run's", () => {
+  assert.equal(
+    againstDemo(
+      run,
+      expected([
+        [10, 0, 0xaa],
+        [20, 1, 0xbb],
+      ]),
+    ).ok,
+    true,
+  );
+  const wrong = againstDemo(
+    run,
+    expected([
+      [10, 0, 0xaa],
+      [20, 1, 0xff],
+      [40, 0, 1],
+    ]),
+  );
+  assert.equal(wrong.ok, false);
+  assert.deepEqual(wrong.lines, [
+    "demo checksums: 3, matched: 1, missing: 1, mismatched: 1",
+    "first mismatch at frame 20",
+  ]);
+});
+
+test("a replay without checksums verifies nothing", () => {
+  assert.equal(againstDemo(run, expected([])).ok, false);
+});
+
+test("a reference run must be the same up to the given frame", () => {
+  assert.equal(againstReference(run, new Map([...run, [40, 1]]), 30).ok, true);
+  assert.deepEqual(
+    againstReference(
+      run,
+      new Map([
+        [10, 0xaa],
+        [20, 0xbc],
+      ]),
+      30,
+    ).lines,
+    ["DIFFER at frame 20: 187 against 188"],
+  );
+});
