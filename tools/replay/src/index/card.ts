@@ -153,10 +153,18 @@ export function matchupLines(teams: string[][]): [string, number, Rgb][] {
 }
 
 // The line's text shrunk (to 60 % of its size) and then cut to fit the text column.
-function drawFitted(canvas: Canvas, text: string, y: number, size: number, colour: Rgb) {
+function drawFitted(
+  canvas: Canvas,
+  text: string,
+  y: number,
+  size: number,
+  colour: Rgb,
+  x = MARGIN,
+) {
+  const width = TEXT_WIDTH - (x - MARGIN);
   let px = size;
-  while (px > size * 0.6 && textWidth(text, px) > TEXT_WIDTH) px -= 2;
-  drawText(canvas, fitted(text, px, TEXT_WIDTH), MARGIN, y, px, colour);
+  while (px > size * 0.6 && textWidth(text, px) > width) px -= 2;
+  drawText(canvas, fitted(text, px, width), x, y, px, colour);
 }
 
 function drawMatchup(canvas: Canvas, teams: string[][]) {
@@ -187,5 +195,29 @@ export function drawCard(info: CardInfo, map: CardMap): Uint8Array {
   drawMark(canvas);
   drawMatchup(canvas, info.teams);
   drawFooter(canvas, info);
+  return rgbJpeg(canvas, canvas.data, QUALITY);
+}
+
+/** The site's card: its name and a few lines about it, over a map as a replay's card has it. */
+export interface SiteCardText {
+  name: string;
+  lines: string[];
+  footer: string;
+}
+
+function drawSiteText(canvas: Canvas, text: SiteCardText) {
+  fillRect(canvas, MARGIN, 150, { width: 14, height: 92 }, ACCENT);
+  drawFitted(canvas, text.name, 232, 110, WHITE, MARGIN + 40);
+  text.lines.forEach((line, i) => {
+    drawFitted(canvas, line, 340 + i * 56, 44, WHITE);
+  });
+  drawFitted(canvas, text.footer, 560, 32, DIM);
+}
+
+/** The card every page of the site shows when linked (og:image), as a JPEG. */
+export function drawSiteCard(text: SiteCardText, map: CardMap): Uint8Array {
+  const canvas = backdrop(map);
+  drawMap(canvas, map);
+  drawSiteText(canvas, text);
   return rgbJpeg(canvas, canvas.data, QUALITY);
 }

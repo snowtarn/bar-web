@@ -8,6 +8,7 @@ import {
   cardMapOfSmf,
   cardPath,
   drawCard,
+  drawSiteCard,
   matchupLines,
   sideNames,
 } from "./card.ts";
@@ -26,6 +27,14 @@ test("the card's name is the replay's id", () => {
 
 test("a card is a 1200 by 630 JPEG under 150 KB", () => {
   const bytes = drawCard(duel, cardMapOfSmf(buildSmf().bytes));
+  const image = jpeg.decode(bytes, { useTArray: true });
+  assert.deepEqual([image.width, image.height], [1200, 630]);
+  assert.ok(bytes.length < 150_000, `${bytes.length} bytes`);
+});
+
+test("the site's card is a 1200 by 630 JPEG under 150 KB", () => {
+  const text = { name: "Site", lines: ["One", "Two"], footer: "Three" };
+  const bytes = drawSiteCard(text, cardMapOfSmf(buildSmf().bytes));
   const image = jpeg.decode(bytes, { useTArray: true });
   assert.deepEqual([image.width, image.height], [1200, 630]);
   assert.ok(bytes.length < 150_000, `${bytes.length} bytes`);

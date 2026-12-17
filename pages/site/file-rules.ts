@@ -21,6 +21,7 @@ export const FILE_RULES: Record<string, FileRule> = {
   ".js": { ...script, cache: "hashed" }, // the engine's script and esbuild's chunks
   ".css": { type: "text/css; charset=utf-8", compressible: true, cache: "hashed" },
   ".svg": { type: "image/svg+xml", compressible: true, cache: "hashed" },
+  ".jpg": { type: "image/jpeg", compressible: false, cache: "hashed" }, // the link preview's card
   // the UI bridge's files: as text/x-lua the host would leave them uncompressed
   ".lua": { type: "text/plain; charset=utf-8", compressible: true, cache: "hashed" },
   ".json": { type: "application/json", compressible: true, cache: "revalidated" },

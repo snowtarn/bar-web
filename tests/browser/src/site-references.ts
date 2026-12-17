@@ -65,6 +65,8 @@ const JS_NAMED = new RegExp(
   `["']((?:\\.{1,2}/)*[\\w./-]*-[A-Z2-7]{8}\\.(?:${HASHED_EXTENSIONS.join("|")}))["']`,
   "g",
 );
+// A page's link preview picture (pages/site/link-preview.ts): an absolute address on the site.
+const PREVIEW_IMAGE = /<meta property="og:image" content="([^"]+)">/g;
 const CSS_URL = /url\(\s*["']?(?!data:)([^"')]+)["']?\s*\)|@import\s+["']([^"']+)["']/g;
 
 const matches = (text: string, pattern: RegExp) =>
@@ -82,7 +84,10 @@ export function referencesOf(path: string, text: string): string[][] {
   };
   if (path.endsWith(".html")) {
     const scripts = moduleScripts(text).flatMap((s) => (s.src ? [s.src] : []));
-    return [...scripts, ...localLinks(text).map((l) => l.href)].map((ref) => [at(ref)]);
+    const previews = matches(text, PREVIEW_IMAGE).map((ref) => new URL(ref).pathname);
+    return [...scripts, ...localLinks(text).map((l) => l.href), ...previews].map((ref) => [
+      at(ref),
+    ]);
   }
   if (path.endsWith(".css")) return matches(text, CSS_URL).map((ref) => [at(ref)]);
   if (path === "site.json") return siteJsonReferences(JSON.parse(text));

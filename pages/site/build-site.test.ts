@@ -290,6 +290,18 @@ test("every page carries the site's configuration as a block of data", async () 
   }
 });
 
+test("every page but the watch page shows the site's card when linked", async () => {
+  const { out, page } = await builtSite();
+  const image = (path: string) =>
+    /<meta property="og:image" content="([^"]+)">/.exec(page(path))?.[1];
+  const card = image("replays.html") ?? "";
+  assert.match(card, /^https:\/\/site\.example\/code\/ui\/link-card-\w+\.jpg$/);
+  assert.ok(existsSync(join(out, new URL(card).pathname)));
+  for (const path of ["play.html", "lobby.html", "room.html"])
+    assert.equal(image(path), card, path);
+  assert.equal(image("replays/watch.html"), undefined);
+});
+
 test("BAR online is on an indexed site when built with it, unlinked and not in the sitemap", async () => {
   const { page } = await builtSite();
   assert.equal(JSON.parse(page("site.json")).pages.online, "/lobby");

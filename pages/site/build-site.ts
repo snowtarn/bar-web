@@ -18,6 +18,7 @@ import type { SiteConfig } from "../shared/site-config.mjs";
 import { ENGINE_SCRIPT, MANIFEST } from "./engine-package.ts";
 import { ENGINE_DIR, type SiteEngine, writeEngineManifest } from "./engine-site.ts";
 import { FILE_RULES, siteFileProblems } from "./file-rules.ts";
+import { cardAddress, pagePreview, previewTags } from "./link-preview.ts";
 import {
   BUILD_MAPS,
   BUILD_SITE,
@@ -191,13 +192,21 @@ export function siteFiles(root: string): string[] {
 const readTree = (root: string) =>
   new Map(siteFiles(root).map((path) => [path, new Uint8Array(readFileSync(join(root, path)))]));
 
-// Each served page's html with `config` in its head. The landing page also gets load hints and,
-// on an indexable site, its canonical link.
+// A page's link preview tags, on a site with a public origin and a build with the card. The
+// watch page's come from the site's Worker, one replay at a time.
+function previewOf(name: PageName, html: string, origin?: string, card?: string): string[] {
+  if (origin === undefined || card === undefined || name === "watch") return [];
+  return previewTags(pagePreview(html), cardAddress(origin, card));
+}
+
+// Each served page's html with `config` in its head. On an indexable site every page but the
+// watch page gets its link preview, and the landing page its canonical link. The landing page
+// also gets load hints.
 export function configuredPages(
   files: Map<string, Uint8Array>,
   pages: Record<PageName, BuildPage>,
   config: string,
-  { online = false, origin }: { online?: boolean; origin?: string } = {},
+  { online = false, origin, card }: { online?: boolean; origin?: string; card?: string } = {},
 ): Map<string, string> {
   const names = (Object.keys(pages) as PageName[]).filter(
     (name) => online || !OPTIONAL_PAGES.includes(name),
@@ -215,7 +224,8 @@ export function configuredPages(
               JSON.parse(config),
             )
           : [];
-      const configured = withHead(html, [...hints, configBlock(config)]);
+      const preview = previewOf(name, html, origin, card);
+      const configured = withHead(html, [...preview, ...hints, configBlock(config)]);
       const canonical = name === "landing" && origin !== undefined;
       return [path, canonical ? withCanonical(configured, origin) : configured];
     }),
@@ -239,11 +249,16 @@ export async function configureSite(
   if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
   cpSync(join(dir, BUILD_SITE), out, { recursive: true });
   if (!online) for (const name of OPTIONAL_PAGES) rmSync(join(out, build.pages[name].path));
+  if (origin === undefined && build.card) rmSync(join(out, build.card)); // no page shows it
   const engine = await siteEngines(out, build, options.data, fetchFn);
   const config = (release?: string) => siteConfig({ ...fields, engine, release });
   const files = readTree(out);
   const configured = config(releaseOf(files, config()));
-  for (const [path, html] of configuredPages(files, build.pages, configured, { online, origin }))
+  for (const [path, html] of configuredPages(files, build.pages, configured, {
+    online,
+    origin,
+    card: build.card,
+  }))
     writeFileSync(join(out, path), html);
   writeFileSync(join(out, "site.json"), configured);
   mkdirSync(join(out, "debug"), { recursive: true });

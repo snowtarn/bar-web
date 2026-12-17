@@ -36,6 +36,11 @@ test("a page's absolute paths are from the site's root, whatever the page's dept
   ]);
 });
 
+test("a page names its link preview's picture by its path on the site", () => {
+  const html = '<meta property="og:image" content="https://site.example/code/ui/c-AAAAAAAA.jpg">';
+  assert.deepEqual(referencesOf("play.html", html), [["code/ui/c-AAAAAAAA.jpg"]]);
+});
+
 test("a script names its imports, lazy parts and workers", () => {
   const js =
     'import{a}from"../chunks/c-CCCCCCCC.mjs";import("../chunks/d-DDDDDDDD.mjs");new URL("./w-EEEEEEEE.js",import.meta.url)';

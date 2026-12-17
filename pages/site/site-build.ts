@@ -13,7 +13,7 @@ import {
   type WrittenEngine,
   writeEngineScripts,
 } from "./engine-site.ts";
-import { SiteBundler } from "./site-bundle.ts";
+import { PAGES, SiteBundler } from "./site-bundle.ts";
 import { contentHash } from "./site-hash.ts";
 import { enginePolicy, siteConfig, workerPolicy } from "./site-json.ts";
 import { builtPath, type PageName, SITE_PAGES, type SitePage } from "./site-layout.ts";
@@ -23,6 +23,10 @@ const BUILD_FORMAT = "bar-web site build 1";
 const BUILD_JSON = "build.json";
 export const BUILD_SITE = "site";
 export const BUILD_MAPS = "maps";
+
+// The picture a link to a page shows (link-preview.ts), 1200 by 630: tools/replay's
+// drawSiteCard over a map.
+export const LINK_CARD = `${PAGES}/ui/link-card.jpg`;
 
 export interface BuildPage {
   path: string;
@@ -41,6 +45,7 @@ export interface SiteBuild {
   pages: Record<PageName, BuildPage>;
   engines: BuildEngineVersion[]; // newest first
   defaultEngine?: string; // the version a game of our own runs, when the build has its engine
+  card?: string; // the link preview's picture (LINK_CARD), as built
 }
 
 export interface BuildEngineVersion {
@@ -91,12 +96,13 @@ export async function bundlePages(repo: string, workerSalt: (path: string) => st
     if (name === "watch") continue;
     built[name] = await builder.page(source, name === "landing" ? watchCodeDefine(watch) : {});
   }
+  const card = builtPath(bundler.asset(LINK_CARD));
   const files = laidOut(bundler.files);
   for (const page of Object.values(built)) files.set(page.path, encoded(page.html));
   const pages = Object.fromEntries(
     Object.entries(built).map(([name, page]) => [name, { path: page.path, code: page.code }]),
   ) as Record<PageName, BuildPage>;
-  return { files, maps: laidOut(bundler.maps), pages };
+  return { files, maps: laidOut(bundler.maps), pages, card };
 }
 
 const BARB_ALONE = "an engine with BARb needs the engine of its version too";
@@ -203,7 +209,7 @@ export async function makeBuild(
   const site = join(out, BUILD_SITE);
   mkdirSync(site);
   const engines = await writeEngines(site, builds);
-  const { files, maps, pages } = await bundlePages(repo, workerPolicy(neutralConfig()));
+  const { files, maps, pages, card } = await bundlePages(repo, workerPolicy(neutralConfig()));
   writeAll(site, files);
   writeAll(join(out, BUILD_MAPS), maps);
   const ids = engines.map(({ build, barb }) => [build.stored.id, barb?.stored.id ?? null]);
@@ -215,6 +221,7 @@ export async function makeBuild(
     pages,
     engines,
     ...(defaultEngine ? { defaultEngine } : {}),
+    card,
   };
   writeFileSync(join(out, BUILD_JSON), `${JSON.stringify(build, null, 1)}\n`);
   return build;
