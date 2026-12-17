@@ -73,7 +73,8 @@ function pageFor(page, id) {
 export const watchHref = (id, pages) => pageFor(pages.watch, id);
 
 // A mirrored replay comes from the site's content store and engine index, so nothing is asked
-// of BAR's servers. Any other (`mirrored: false`) asks BAR's replay API by replay=<id>.
+// of BAR's servers. Any other (`mirrored: false`) asks BAR's replay API by replay=<id>, which only
+// a development server's policy allows.
 // `engine`: the replay's engine version, where known.
 export function engineHref(id, pages, { mirrored = true, engine } = {}) {
   const url = new URL(mirrored ? pageFor(pages.engine, id) : pages.engine);

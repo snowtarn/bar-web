@@ -41,3 +41,24 @@ async function recordedAt(url, fetchFn) {
     return null;
   }
 }
+
+// A replay the engine index mirrors (replays/engine.json: its replay file, game and map are on
+// the site's data hosts), by its id; null when no index has it or none answers.
+export async function findMirrored(id, pages, fetchFn = fetch) {
+  if (!isReplayId(id)) return null;
+  for (const index of pages.engineIndexes ?? [pages.engineIndex]) {
+    const entry = await mirroredAt(index, id, fetchFn);
+    if (entry) return entry;
+  }
+  return null;
+}
+
+async function mirroredAt(url, id, fetchFn) {
+  try {
+    const response = await fetchFn(url);
+    const replays = response.ok ? (await response.json()).replays : [];
+    return (replays ?? []).find((entry) => entry.id === id) ?? null;
+  } catch {
+    return null;
+  }
+}

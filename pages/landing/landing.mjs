@@ -11,7 +11,7 @@ import {
   watchHref,
 } from "../shared/page-addresses.mjs";
 import { replayId } from "../shared/replay-id.mjs";
-import { findRecorded } from "../shared/replay-lookup.mjs";
+import { findMirrored, findRecorded } from "../shared/replay-lookup.mjs";
 import { readSite } from "../shared/site-config.mjs";
 import { engineVersions } from "../shared/site-engines.mjs";
 import { browserStorage } from "../shared/storage.mjs";
@@ -499,7 +499,8 @@ async function answerLink(state, text) {
   const { link } = splitSearch(text);
   const id = idOf(link);
   const entry = id ? await findRecorded(id, state.pages) : null;
-  const action = linkAction(text, entry ? [entry] : [], engineDevice(), state.engine);
+  const mirrored = id && !entry && state.engine ? await findMirrored(id, state.pages) : null;
+  const action = linkAction(text, entry ? [entry] : [], engineDevice(), state.engine, mirrored);
   if (splitSearch($("q").value).link !== link) return action; // the bar changed meanwhile
   const out = $("link-answer");
   if (action.error) {
@@ -528,11 +529,17 @@ async function answerLink(state, text) {
         "a",
         {
           className: "button primary",
-          href: engineHref(action.id, state.pages, { mirrored: false }),
+          href: engineHref(action.id, state.pages, { engine: action.engine }),
           dataset: openedAs(action.id, "link"),
         },
         ["Run with the engine"],
       ),
+    );
+  if (action.offer.includes("absent"))
+    parts.push(
+      element("p", { className: "note" }, [
+        "This replay is not on this site yet. Request a recording and watch it here once it is ready.",
+      ]),
     );
   if (action.offer.includes("needs"))
     parts.push(

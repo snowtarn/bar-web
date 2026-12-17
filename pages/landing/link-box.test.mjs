@@ -14,12 +14,20 @@ test("a replay the index has is watched enhanced, on any device", () => {
   assert.equal(action.entry.id, ID);
 });
 
-test("another replay runs with the engine where the browser can, and can be requested", () => {
-  assert.deepEqual(linkAction(ID, [], LAPTOP).offer, ["engine", "request"]);
-  assert.deepEqual(linkAction(ID, [], PHONE).offer, ["engine", "request"]);
-  const old = linkAction(ID, [], { ...PHONE, memory64: false });
+const MIRRORED = { id: ID, playable: true };
+
+test("a mirrored replay runs with the engine where the browser can, and can be requested", () => {
+  assert.deepEqual(linkAction(ID, [], LAPTOP, true, MIRRORED).offer, ["engine", "request"]);
+  assert.deepEqual(linkAction(ID, [], PHONE, true, MIRRORED).offer, ["engine", "request"]);
+  const old = linkAction(ID, [], { ...PHONE, memory64: false }, true, MIRRORED);
   assert.deepEqual(old.offer, ["needs", "request"]);
   assert.equal(old.missing, ENGINE_NEEDS.memory64);
+});
+
+test("a replay the site does not mirror, or whose game files are not there yet, is absent", () => {
+  assert.deepEqual(linkAction(ID, [], LAPTOP).offer, ["absent", "request"]);
+  const unplayable = { ...MIRRORED, playable: false };
+  assert.deepEqual(linkAction(ID, [], LAPTOP, true, unplayable).offer, ["absent", "request"]);
 });
 
 test("a site without engine replays offers only the request", () => {

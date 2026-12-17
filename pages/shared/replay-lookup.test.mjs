@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pagesOf } from "./page-addresses.mjs";
-import { findRecorded, recordedOf } from "./replay-lookup.mjs";
+import { findMirrored, findRecorded, recordedOf } from "./replay-lookup.mjs";
 
 const ID = "cbb8086b6cc2a20ac6cf46905768f95d";
 const REC = `../recordings/${ID}/2026.09.03/i12-f4-full-8d169b4e/`;
@@ -100,4 +100,20 @@ test("a replay comes from the first data source that has it, its addresses from 
 test("a data source that fails leaves the replay to the next", async () => {
   const answer = sources({ has: ["https://data.example"], fail: ["https://dev.example"] });
   assert.match(await recOf(answer), /^https:\/\/data\.example\/recordings\//);
+});
+
+const answering = (body) => async () => new Response(JSON.stringify(body));
+
+test("a mirrored replay is found in the engine index by its id", async () => {
+  const fetchFn = answering({ replays: [{ id: ID, playable: true }] });
+  assert.deepEqual(await findMirrored(ID, PAGES, fetchFn), { id: ID, playable: true });
+});
+
+test("a replay no engine index has, or an index that fails, gives nothing", async () => {
+  assert.equal(await findMirrored(ID, PAGES, answering({ replays: [] })), null);
+  const failing = async () => {
+    throw new Error("offline");
+  };
+  assert.equal(await findMirrored(ID, PAGES, failing), null);
+  assert.equal(await findMirrored("nope", PAGES, answering({ replays: [] })), null);
 });

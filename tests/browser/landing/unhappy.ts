@@ -5,7 +5,7 @@
 // (its site.json and the page's inline copy rewritten). Each case reports the card the page
 // showed (its title and actions) or what it did instead, and whether that is what the case asks for.
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Browser, Page } from "playwright-core";
@@ -170,13 +170,27 @@ async function storageRefused(page: Page, site: UnhappySite, shot: Shot): Promis
   return { listed, answer, ok: listed && /does not let the page keep/.test(answer) };
 }
 
+const MIRRORED_ID = "00000000000000000000000000000abc";
+const ABSENT_ID = "00000000000000000000000000000def";
+
+// An engine index naming the mirrored replay (playable), written for the switch's "on" half;
+// returns how to put the site back.
+function withEngineIndex(root: string): () => void {
+  const path = join(root, "replays", "engine.json");
+  const before = existsSync(path) ? readFileSync(path, "utf8") : null;
+  mkdirSync(join(root, "replays"), { recursive: true });
+  const replays = [{ id: MIRRORED_ID, playable: true, engine: "2026.09.03" }];
+  writeFileSync(path, JSON.stringify({ replays }));
+  return () => (before === null ? rmSync(path) : writeFileSync(path, before));
+}
+
 // The site's engine switch, off (as site.json comes) and on: the engine choice and a
-// pasted link's offer; on a phone the offer says what is missing.
+// pasted link's offer; on a phone the offer says what is missing. A link to a replay the engine
+// index does not mirror is told as not on this site.
 async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Promise<Result> {
-  const link = `${site.landing}?replay=00000000000000000000000000000abc`;
-  const offers = async (screen: Screen, name: string) => {
+  const offers = async (screen: Screen, name: string, id = MIRRORED_ID) => {
     const page = await freshPage(browser, screen);
-    await page.goto(`${site.plain}${link}`);
+    await page.goto(`${site.plain}${site.landing}?replay=${id}`);
     await page.waitForSelector(".card", { timeout: 20_000 }).catch(() => {});
     await page.click("#filters-toggle").catch(() => {});
     await wait(200);
@@ -207,23 +221,29 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
     page,
     pageBefore.replace(INLINE_BLOCK, () => configBlock(withEngine)),
   );
+  const restoreIndex = withEngineIndex(site.root);
   try {
     const on = await offers(LAPTOP, "engine-on");
     const phone = await offers(PHONE, "engine-on-phone");
+    const absent = await offers(LAPTOP, "engine-on-absent", ABSENT_ID);
     return {
       off,
       on,
       phone,
+      absent,
       ok:
         !off.engineChoice &&
         !off.answer.includes("Run with the engine") &&
         on.engineChoice &&
         on.answer.includes("Run with the engine") &&
-        phone.answer.includes("need a desktop computer"),
+        phone.answer.includes("need a desktop computer") &&
+        !absent.answer.includes("Run with the engine") &&
+        absent.answer.includes("not on this site yet"),
     };
   } finally {
     writeFileSync(config, before);
     writeFileSync(page, pageBefore);
+    restoreIndex();
   }
 }
 
