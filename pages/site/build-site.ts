@@ -249,7 +249,6 @@ export async function configureSite(
   if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
   cpSync(join(dir, BUILD_SITE), out, { recursive: true });
   if (!online) for (const name of OPTIONAL_PAGES) rmSync(join(out, build.pages[name].path));
-  if (origin === undefined && build.card) rmSync(join(out, build.card)); // no page shows it
   const engine = await siteEngines(out, build, options.data, fetchFn);
   const config = (release?: string) => siteConfig({ ...fields, engine, release });
   const files = readTree(out);

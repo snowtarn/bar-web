@@ -193,6 +193,12 @@ export function absentProblem(path: string, status: number): string | null {
 // crawlers ask for by their well-known addresses.
 const UNLINKED_FILES = new Set(["_headers", "_redirects", "robots.txt", "sitemap.xml"]);
 
+// The link preview's card (pages/site/link-preview.ts): every site serves the same build, but
+// only a site with a public origin names it.
+const LINK_CARD = /^code\/ui\/link-card-[A-Z2-7]{8}\.jpg$/;
+
+const unlinked = (path: string) => UNLINKED_FILES.has(path) || LINK_CARD.test(path);
+
 // A built site in a folder, answered with the headers its _headers file gives.
 function folderReader(root: string): Reader {
   const rules = parseHeaders(readFileSync(join(root, "_headers"), "utf8"));
@@ -252,8 +258,7 @@ function hostReader(origin: string, login: Record<string, string> = {}): Reader 
 export async function checkFolder(root: string): Promise<string[]> {
   const { problems, reached } = await crawl(folderReader(root));
   for (const path of filesUnder(root))
-    if (!reached.has(path) && !UNLINKED_FILES.has(path))
-      problems.push(`reached by nothing: /${path}`);
+    if (!reached.has(path) && !unlinked(path)) problems.push(`reached by nothing: /${path}`);
   return problems;
 }
 
