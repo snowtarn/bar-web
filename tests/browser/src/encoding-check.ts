@@ -91,6 +91,9 @@ export async function encodingProblems(url: string, get: Get = rawGet): Promise<
 const OFFERED = BROTLI.split(", ");
 // Hosts leave bodies this small uncompressed: compressing them gains nothing.
 const SMALL_BYTES = 1024;
+// Pictures are compressed in their own format, so hosts send them as they are.
+const PICTURE = /\.(jpe?g|png|webp|avif)$/i;
+const sentAsIs = (url: string) => PICTURE.test(new URL(url).pathname);
 
 // The problems with a site file the host compresses for each request: each order on its
 // own fresh key.
@@ -111,7 +114,8 @@ export async function negotiatedProblems(url: string, get: Get = rawGet): Promis
     else if (
       accept !== null &&
       !OFFERED.includes(answer.encoding ?? "") &&
-      answer.bytes >= SMALL_BYTES
+      answer.bytes >= SMALL_BYTES &&
+      !sentAsIs(url)
     )
       problems.push(`${url}: a browser's request got ${shown(answer)}, not compressed`);
   }

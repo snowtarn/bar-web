@@ -66,6 +66,11 @@ test("a site host that leaves a browser's answer uncompressed fails, unless it i
   assert.deepEqual(await negotiatedProblems("https://site.example/c.json", tiny), []);
 });
 
+test("a picture is sent as it is: its own format compresses it", async () => {
+  const plain: Get = async () => ({ status: 200, encoding: null, bytes: 107_000 });
+  assert.deepEqual(await negotiatedProblems("https://site.example/ui/card-A1.jpg", plain), []);
+});
+
 test("a site host that sends an encoding nobody asked for fails", async () => {
   const always: Get = async () => ({ status: 200, encoding: "br", bytes: 300 });
   assert.equal((await negotiatedProblems("https://site.example/a.mjs", always)).length, 2);
