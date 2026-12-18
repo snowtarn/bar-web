@@ -64,11 +64,18 @@ test("the package holds the engine, its data directory, cont and the widget, and
 });
 
 test("the id names the versions and changes with any file", () => {
-  const files = [stored("spring-headless.wasm")];
-  assert.match(packageId("2026.09.03", 12, files), /^2026\.09\.03-i12-[0-9a-f]{12}$/);
+  const id = (files: ReturnType<typeof stored>[]) => packageManifest("2026.09.03", 12, files).id;
+  assert.match(id([stored("spring-headless.wasm")]), /^2026\.09\.03-i12-[0-9a-f]{12}$/);
   assert.notEqual(
-    packageId("2026.09.03", 12, files),
-    packageId("2026.09.03", 12, [stored("spring-headless.wasm", "other")]),
+    id([stored("spring-headless.wasm")]),
+    id([stored("spring-headless.wasm", "other")]),
+  );
+});
+
+test("the id changes with any setting of the manifest", () => {
+  assert.notEqual(
+    packageId("2026.09.03", 12, { blockCache: { blockSize: 1024 } }),
+    packageId("2026.09.03", 12, { blockCache: { blockSize: 2048 } }),
   );
 });
 

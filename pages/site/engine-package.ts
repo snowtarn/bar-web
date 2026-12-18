@@ -132,9 +132,11 @@ export const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).
 
 // The package's name: the engine version, the live version and a hash of the
 // manifest's format and what the package holds.
-export function packageId(engineVersion: string, interfaceVersion: number, files: StoredFile[]) {
-  const listing = `${FORMAT}\n${files.map((f) => `${f.path} ${f.sha256}\n`).join("")}`;
-  return `${engineVersion}-i${interfaceVersion}-${sha256(Buffer.from(listing)).slice(0, 12)}`;
+// The id hashes the whole manifest: its files and the settings the page reads from it, so
+// a changed setting makes a new package instead of one that is never published over.
+export function packageId(engineVersion: string, interfaceVersion: number, manifest: object) {
+  const hash = sha256(Buffer.from(JSON.stringify(manifest))).slice(0, 12);
+  return `${engineVersion}-i${interfaceVersion}-${hash}`;
 }
 
 export const storedPath = (path: string) => `${path}${STORED_SUFFIX}`;
@@ -165,9 +167,8 @@ export function packageManifest(
   interfaceVersion: number,
   files: StoredFile[],
 ) {
-  return {
+  const manifest = {
     format: FORMAT,
-    id: packageId(engineVersion, interfaceVersion, files),
     engineVersion,
     interface: interfaceVersion,
     engine: storedPath(ENGINE_SCRIPT),
@@ -182,6 +183,8 @@ export function packageManifest(
     blockCache: BLOCK_CACHE,
     files: Object.fromEntries(files.map((f) => [storedPath(f.path), f.sha256])),
   };
+  const { format, ...rest } = manifest;
+  return { format, id: packageId(engineVersion, interfaceVersion, manifest), ...rest };
 }
 
 export type EngineManifest = ReturnType<typeof packageManifest>;
