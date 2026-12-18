@@ -475,3 +475,18 @@ test("a bundle whose bytes do not match its hash is refused", async () => {
     /content hash .* expected 0{64}/,
   );
 });
+
+test("a store gives the files of those entries it already holds, and downloads none", async () => {
+  const dir = fakeDirectory();
+  const store = await openStore(dir, { limits: LIMITS });
+  const [first, second] = entriesOf(files);
+  await store.get(first);
+  hits.clear();
+  const stored = await store.storedFiles([first, second]);
+  assert.deepEqual(
+    stored.map((s) => s.path),
+    [first.path],
+  );
+  assert.deepEqual(await bytesOf(stored[0].file), files[0].bytes);
+  assert.equal(requests(), 0);
+});

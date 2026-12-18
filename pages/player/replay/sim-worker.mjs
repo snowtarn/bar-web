@@ -55,7 +55,7 @@ import {
   openStore,
   syncFiles,
 } from "./opfs-cache.mjs";
-import { isTexture } from "./prefetch.mjs";
+import { isFetched, isTexture } from "./prefetch.mjs";
 import { createReadTrace } from "./read-trace.mjs";
 import { RepeatSampler } from "./repeat-sampler.mjs";
 import { CONTENT_MOUNT, gameCache, gameContent, replayContent } from "./replay-content.mjs";
@@ -377,7 +377,7 @@ const HELPER_STOP_MS = 5000;
 
 // The helper (fallback-worker.mjs) serves the background files, the engine's blocking lookups
 // and the page's game-files reads (game-files.mjs). stop() resolves null if it does not answer in time.
-async function startFallbackHelper(limits, background, gameFiles, source) {
+async function startFallbackHelper(limits, background, gameFiles, source, known) {
   const shared = createShared();
   const { port1, port2 } = new MessageChannel();
   const helper = new Worker(new URL("./fallback-worker.mjs", import.meta.url), {
@@ -388,21 +388,24 @@ async function startFallbackHelper(limits, background, gameFiles, source) {
   const summary = new Promise((resolve) => {
     stopped = resolve;
   });
+  const stored = new Map(); // path -> the File the helper holds (fallback.mjs reads it in place)
   const ready = new Promise((resolve) => {
     helper.onmessage = ({ data }) => {
-      if (data.ready) resolve();
+      if (data.stored) for (const { path, file } of data.stored) stored.set(path, file);
+      else if (data.ready) resolve();
       else if (data.stopped) stopped(data.stopped);
       else if (data.note) note(data.note);
     };
   });
   const { kind, base, fallbacks } = source;
   const content = { kind, base, ...(fallbacks ? { fallbacks } : {}) };
-  const message = { shared, limits, background, source: content };
+  const message = { shared, limits, background, source: content, known };
   helper.postMessage({ ...message, gameFiles: { port: port1, index: gameFiles } }, [port1]);
   await ready;
   return {
     pagePort: port2,
     call: createCaller(shared, (entry) => helper.postMessage(entry)),
+    stored: (entry) => stored.get(entry.path) ?? null,
     stop: () => helperSummary(helper, summary, HELPER_STOP_MS),
   };
 }
@@ -562,6 +565,7 @@ async function run(request) {
         backgroundPlan(backgroundMode(request.background, live), inputs.background ?? []),
         inputs.gameFiles,
         request.source,
+        [...inputs.fallback.values()].filter((e) => isFetched(e.name)),
       )
     : null;
   mark("helper");
@@ -593,6 +597,7 @@ async function run(request) {
         fallback = installFallback(m, {
           entries: inputs.fallback,
           fetchFile: waitingNoted(helper.call),
+          stored: helper.stored,
           onFailure: failFetch,
           origin: timings.started,
           standIn: textureStandIn,

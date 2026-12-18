@@ -473,6 +473,14 @@ export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetc
       });
       await writer.flush();
     },
+    // The ones of `entries` already stored, with their files; nothing is downloaded.
+    storedFiles: async (entries) => {
+      const pending = (entry) => packable(entry) && writer.pending(entry.md5);
+      const sorted = await sortEntries(dir, entries);
+      const kept = [...sorted.kept.map(({ entry }) => entry), ...sorted.missing.filter(pending)];
+      const files = await openCached(dir, kept, { writer });
+      return kept.map((entry, i) => ({ path: entry.path, file: files[i] }));
+    },
     stats: () => ({
       downloadedFiles: stats.downloadedFiles,
       downloadedBytes: stats.downloadedBytes,

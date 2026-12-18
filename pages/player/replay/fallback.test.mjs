@@ -33,7 +33,7 @@ function fakeModule() {
   return { module: { FS: { getPath: (n) => n.path, ErrnoError }, WORKERFS }, root, created };
 }
 
-function install({ bytes = new Uint8Array([1, 2, 3]), fail = null } = {}) {
+function install({ bytes = new Uint8Array([1, 2, 3]), fail = null, stored, readBlob } = {}) {
   const { module, root, created } = fakeModule();
   const calls = [];
   const failed = [];
@@ -45,6 +45,7 @@ function install({ bytes = new Uint8Array([1, 2, 3]), fail = null } = {}) {
       return bytes;
     },
     onFailure: (error, e) => failed.push([error.message, e.path]),
+    ...(stored ? { stored, readBlob } : {}),
   });
   // Emscripten's FS asks the node_ops only for names it does not know yet.
   const lookup = (parent, name) =>
@@ -96,4 +97,32 @@ test("the report says what was fetched and how long it took", () => {
   assert.equal(summary.bytes, 3);
   assert.equal(summary.files[0].path, entry.path);
   assert.deepEqual(summary.failures, []);
+});
+
+// The pool file looked up through the hook: its node.
+function lookUpFile({ root, lookup }) {
+  return lookup(lookup(lookup(root, "pool"), "ab"), NAME);
+}
+
+test("a file the helper already stored is read in place, without asking the helper", () => {
+  const setup = install({ stored: () => "blob", readBlob: () => new Uint8Array([7, 8]) });
+  lookUpFile(setup);
+  assert.deepEqual(setup.calls, []);
+  assert.equal(fallbackSummary(setup.fallback.report()).stored, 1);
+});
+
+test("a stored file that cannot be read is asked of the helper", () => {
+  const unreadable = () => {
+    throw new Error("NotReadableError");
+  };
+  const setup = install({ stored: () => "blob", readBlob: unreadable });
+  lookUpFile(setup);
+  assert.deepEqual(setup.calls, [entry.path]);
+  assert.equal(fallbackSummary(setup.fallback.report()).stored, 0);
+});
+
+test("a file not stored yet is asked of the helper", () => {
+  const setup = install({ stored: () => null, readBlob: () => new Uint8Array([7]) });
+  lookUpFile(setup);
+  assert.deepEqual(setup.calls, [entry.path]);
 });

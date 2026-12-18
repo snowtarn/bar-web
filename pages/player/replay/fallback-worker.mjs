@@ -1,12 +1,16 @@
 // The fallback's helper (fallback.mjs), a worker of the simulation worker: holds the content
 // cache open (opfs-cache.mjs), prefetches in the background (prefetch.mjs), answers the engine
 // thread's blocking calls (sync-bridge.mjs) and the page's game file reads (game-files.mjs).
-// First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?}.
-// Then pool entries ({path, url, md5, crc32, unpackedSize}), or {stop: true} -> {stopped}.
+// First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?,
+// known?}. Then pool entries ({path, url, md5, crc32, unpackedSize}), or {stop: true} -> {stopped}.
+// The files the engine may open that are already stored (of `known`) and each background file
+// once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
+// place instead of asking here, one blocking round trip a file (fallback.mjs).
 
 import { serveGameFiles } from "./game-files.mjs";
 import { CACHE_NAME, openCache, openStore } from "./opfs-cache.mjs";
 import { storeFetch } from "./store-fetch.mjs";
+import { storedMembers } from "./stored-members.mjs";
 import { serve } from "./sync-bridge.mjs";
 
 const BACKGROUND_CONCURRENCY = 8;
@@ -29,23 +33,36 @@ function answerer(store, counts) {
   };
 }
 
-function runBackground(store, entries, concurrency) {
+const postStored = (stored) => postMessage({ stored });
+
+// What a stored background entry makes readable: its file, or for a bundle the files in it the
+// engine may open (`known`, by md5). A failed one is left to the engine's ask.
+const storedOne = (store, known) => async (entry) => {
+  if (!entry.bundle) return postStored([{ path: entry.path, file: await store.get(entry) }]);
+  postStored(await store.storedFiles(storedMembers(entry, known)));
+};
+
+function runBackground(store, entries, concurrency, known) {
   const started = performance.now();
   const summary = { files: entries.length, done: false, seconds: null };
-  store.prefetch(entries, concurrency).then(() => {
-    summary.done = true;
-    summary.seconds = (performance.now() - started) / 1000;
-  });
+  const onStored = storedOne(store, new Map(known.map((e) => [e.md5, e])));
+  store
+    .prefetch(entries, concurrency, (entry) => onStored(entry).catch(() => {}))
+    .then(() => {
+      summary.done = true;
+      summary.seconds = (performance.now() - started) / 1000;
+    });
   return summary;
 }
 
 self.onmessage = async ({ data }) => {
-  const { shared, limits, background = [], concurrency, gameFiles, source } = data;
+  const { shared, limits, background = [], concurrency, gameFiles, source, known = [] } = data;
   self.onmessage = null;
   const store = await contentStore(limits, source);
+  store.storedFiles(known).then(postStored, () => {});
   const counts = createCounts();
   if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, (entry) => store.get(entry));
-  const progress = runBackground(store, background, concurrency ?? BACKGROUND_CONCURRENCY);
+  const progress = runBackground(store, background, concurrency ?? BACKGROUND_CONCURRENCY, known);
   const stop = () => {
     postMessage({ stopped: { ...counts, background: progress, ...store.stats() } });
   };

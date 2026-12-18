@@ -12,11 +12,34 @@ const POOL_FILE = /^[0-9a-f]{30}\.gz$/;
 // The pool path "ab" + "cdef...gz" -> the md5 it names.
 const md5Of = (dir, name) => dir + name.slice(0, 30);
 
+const readSync = (blob) => new Uint8Array(new FileReaderSync().readAsArrayBuffer(blob));
+
+// A stored file's bytes, or null when there is none or it cannot be read (the store let it go).
+function storedBytes(blob, read) {
+  if (!blob) return null;
+  try {
+    return read(blob);
+  } catch {
+    return null;
+  }
+}
+
 // entries: Map(md5 -> pool entry). fetchFile(entry) blocks. standIn(entry) -> a Blob to answer
 // with at once (stand-in.mjs), until release() drops them so a later lookup fetches the real file.
+// stored(entry) -> the Blob the helper already stored for it, read here at once instead of
+// asking the helper (one blocking round trip a file); readBlob reads it (FileReaderSync).
 export function installFallback(
   module,
-  { entries, fetchFile, onFailure = () => {}, now, origin, standIn = () => null },
+  {
+    entries,
+    fetchFile,
+    onFailure = () => {},
+    now,
+    origin,
+    standIn = () => null,
+    stored = () => null,
+    readBlob = readSync,
+  },
 ) {
   const { FS, WORKERFS } = module;
   const clock = now ?? (() => performance.now());
@@ -41,7 +64,8 @@ export function installFallback(
     }
     const at = clock();
     try {
-      const bytes = fetchFile(entry);
+      const kept = storedBytes(stored(entry), readBlob);
+      const bytes = kept ?? fetchFile(entry);
       const ms = clock() - at;
       fetched.push({
         path: entry.path,
@@ -49,6 +73,7 @@ export function installFallback(
         ms,
         bytes: bytes.length,
         atMs: at - started,
+        stored: kept !== null,
       });
       return WORKERFS.createNode(parent, name, FILE_MODE, 0, new File([bytes], name));
     } catch (error) {
@@ -86,6 +111,7 @@ export function fallbackSummary({ fetched, standIns = [], failures }) {
   const times = fetched.map((f) => f.ms);
   return {
     count: fetched.length,
+    stored: fetched.filter((f) => f.stored).length,
     bytes: fetched.reduce((n, f) => n + f.bytes, 0),
     totalMs: Math.round(times.reduce((a, b) => a + b, 0)),
     maxMs: Math.round(Math.max(0, ...times)),
