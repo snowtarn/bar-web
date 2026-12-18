@@ -22,6 +22,7 @@ import { minimapSettings as minimapSettingsOf } from "../features/minimap-size-m
 import { sharedRangeSettings } from "../features/range-settings.mjs";
 import { installCensus } from "../memory/census.mjs";
 import { watchMemory } from "../memory/memory-watch.mjs";
+import { errorText } from "../replay/error-text.mjs";
 import { mountSound } from "../sound/mount-sound.mjs";
 import { framedLobby, reportConnect } from "../spectate/handover.mjs";
 import { nameOfGame, playerNameOf, watchSync } from "../spectate/sync-warning.mjs";
@@ -524,7 +525,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   worker.postMessage(workerRequest(manifestUrl, options, game, run.barStart));
   const stopped = watched.done.then((done) => engineStopped(run, done));
   const end = await Promise.race([
-    play(run, page, watched, options).catch((e) => ({ error: `skirmish: ${e?.stack ?? e}` })),
+    play(run, page, watched, options).catch((e) => ({ error: `skirmish: ${errorText(e)}` })),
     stopped,
     deadline(options.deadlineSeconds, run),
     ...(run.friendRoom ? [hostEnded(run.friendRoom).then(() => hostGone(run))] : []),

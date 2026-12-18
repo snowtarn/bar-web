@@ -19,6 +19,7 @@ import { usageHandle } from "../../usage/index.mjs";
 import { trackError } from "../../usage/track.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { startOverlays } from "../features/overlays.mjs";
+import { errorText } from "../replay/error-text.mjs";
 import { gameFileReader } from "../replay/game-files.mjs";
 import { loadMemory } from "../replay/load-memory.mjs";
 import { createLoading } from "../replay/loading.mjs";
@@ -548,7 +549,7 @@ async function playAndDraw(ctx, { engineReady, done }, options, info) {
         info,
         { memory: engine.memory, address, commands, answers, ui, gameFiles: engine.gameFiles },
         ctx.harness,
-      ).catch((e) => ({ error: `viewer: ${e?.stack ?? e}` }))
+      ).catch((e) => ({ error: `viewer: ${errorText(e)}` }))
     : Promise.resolve(null);
   if (ctx.harness?.stopWhenMeasured)
     return { result: finish(ctx, { stoppedEarly: true }, await measured, info) };
