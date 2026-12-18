@@ -1,0 +1,19 @@
+#!/bin/sh
+# Refuses a push of any commit whose author or committer is not the project's public identity
+# (a machine's host name in an e-mail address must never reach GitHub).
+# Set it with: git config user.name snowtarn; git config user.email snowtarn@users.noreply.github.com
+# Fix a branch: git rebase <base> -x 'git commit --amend --no-edit --reset-author'
+identity="snowtarn <snowtarn@users.noreply.github.com>"
+zero=0000000000000000000000000000000000000000
+status=0
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  bad=$(git rev-list --format='%an <%ae>|%cn <%ce>' "$local_sha" --not --remotes 2>/dev/null |
+    grep -v '^commit ' | tr '|' '\n' | grep -vxF "$identity" | sort -u)
+  if [ -n "$bad" ]; then
+    echo "push refused ($local_ref): commits by someone other than $identity:" >&2
+    echo "$bad" | sed 's/^/  /' >&2
+    status=1
+  fi
+done
+exit $status

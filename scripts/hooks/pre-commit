@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The quick checks on the files a commit stages: biome's format and lint errors, rustfmt and
+# the shell linter, in about a second. The full check, scripts/check.sh, still runs before a merge.
+# A tool that is not installed is skipped with a note. Skip them all with git commit --no-verify.
+# They look at the files as they are in the work tree, staged or not.
+# Turn the hooks on once per clone: git config core.hooksPath scripts/hooks
+set -uo pipefail
+
+# The staged files, added or changed, that match the patterns.
+staged() {
+  git diff --cached --name-only --diff-filter=ACMR -z -- "$@" | tr '\0' '\n'
+}
+
+note() {
+  echo "pre-commit: $*" >&2
+}
+
+# BIOME, else the first package's own biome (they share the root biome.json).
+biome_command() {
+  local dir
+  if [[ -n ${BIOME:-} ]]; then
+    echo "$BIOME"
+    return
+  fi
+  for dir in pages interface tests/browser tools/replay renderer/ts/scene; do
+    [[ -x $dir/node_modules/.bin/biome ]] && echo "$dir/node_modules/.bin/biome" && return
+  done
+  return 1
+}
+
+check_biome() {
+  local files biome
+  mapfile -t files < <(staged '*.js' '*.mjs' '*.ts' '*.css' '*.json' '*.jsonc')
+  ((${#files[@]} > 0)) || return 0
+  biome=$(biome_command) || {
+    note "biome left out: no package has it installed (npm ci in pages)"
+    return 0
+  }
+  "$biome" check --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true \
+    "${files[@]}"
+}
+
+check_rust() {
+  [[ -n $(staged '*.rs') ]] || return 0
+  command -v cargo >/dev/null || {
+    note "rustfmt left out: no cargo"
+    return 0
+  }
+  cargo fmt --check
+}
+
+check_shell() {
+  local files
+  mapfile -t files < <(staged '*.sh' '*.bash' '*.bats' 'scripts/hooks/*')
+  ((${#files[@]} > 0)) || return 0
+  command -v shellcheck >/dev/null || {
+    note "shellcheck left out: not installed"
+    return 0
+  }
+  shellcheck "${files[@]}"
+}
+
+main() {
+  local check failed=()
+  cd "$(git rev-parse --show-toplevel)" || return 1
+  for check in check_biome check_rust check_shell; do
+    "$check" || failed+=("${check#check_}")
+  done
+  ((${#failed[@]} == 0)) && return 0
+  note "commit refused, ${failed[*]} found errors above (git commit --no-verify skips the checks)"
+  return 1
+}
+
+main

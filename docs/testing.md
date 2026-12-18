@@ -12,13 +12,20 @@ Whole-game runs are slow and load the machine. Use the cheapest check that can s
 - **Page and loading code:** a short replay with a warm browser profile, or a small synthetic content tree.
 - **The interface:** the demo page (`tests/browser/pages/ui-demo/`, made-up data) and the unit tests of its models.
 
+## Commit hooks
+
+`scripts/hooks/` holds the repository's git hooks. Turn them on once per clone (worktrees share them): `git config core.hooksPath scripts/hooks`.
+
+- **pre-commit:** biome's errors, rustfmt and shellcheck on the staged files, in about a second, so a format or import-order slip never waits for the full check. A tool that is not installed is left out with a note, and `git commit --no-verify` skips the hook.
+- **pre-push:** refuses commits whose author or committer is not the project's public identity.
+
 ## `scripts/check.sh`
 
 Run before every merge, plainly: `scripts/check.sh` (not under a lock of your own; it takes the heavy lock itself, for the engine viewer and the built site only). It runs every step, prints a summary with each step's wall time (the wait for the heavy lock among them) and exits non-zero if any failed; it never builds the engine. It runs niced; the Node packages' lints and tests run side by side (`CHECK_JOBS`, default 4).
 
 A slow step is left out when it passed before on the same inputs, in any worktree: the content of the files it reads (what git would store, uncommitted changes included) and the tools' versions, hashed into a stamp (`scripts/stamps.sh`, kept in `$BAR_WEB_ROOT/cache/check-stamps`). The stamped steps are shellcheck, each Node package's lint and tests (its own folder and the packages it imports), the headless browser, the engine surface, the engine unit tests, the engine viewer, the built site and the bats tests (everything but the docs); their paths are `step_paths` in `check.sh`. The engine viewer's and the built site's stamps also hold the kept web build's hashes and the data host. A step that skips itself (no web build, `CHECK_ENGINE_VIEWER=0`) is not stamped. `scripts/check.sh --affected PATH...` prints which stamped steps an edit of each path runs. So after a change only what it can affect runs again; a branch rebased on a checked `main` reruns only its own area. `CHECK_FORCE=1` runs every step (nightly, before releases, or when a stamp is in doubt).
 
-1. **shellcheck** on every tracked or new `*.sh`, `*.bash` and `*.bats`.
+1. **shellcheck** on every tracked or new `*.sh`, `*.bash` and `*.bats`, and the hooks in `scripts/hooks/`.
 2. **Rust** (fmt, clippy with warnings as errors, tests), when there is a root `Cargo.toml`.
 3. **Node:** each package is its own step. When any runs, first every package with a build script is built (pages and their tests import the built bundles, so no test may run against a stale one); then, per package with a `package-lock.json`, `npm run lint` (Biome and `tsc --noEmit`) and `npm test` (`node --test`). Packages are installed only when stale, under a lock, so concurrent runs in one tree do not remove each other's `node_modules`.
 4. **Page package boundaries:** `node pages/site/package-boundaries.ts`: every folder under `pages/` is a package of `pages/packages.json`, and no module imports a package it does not use (the landing page and the player never each other), another package's tests or internal files, or anything outside `pages/` its package does not name; and no tool imports from a package what it does not offer tools ([site.md](site.md), "Packages").

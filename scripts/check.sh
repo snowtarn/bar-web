@@ -57,7 +57,7 @@ part_times() {
 }
 
 shell_lint() {
-  repo_files '*.sh' '*.bash' '*.bats' | xargs --no-run-if-empty shellcheck
+  repo_files '*.sh' '*.bash' '*.bats' 'scripts/hooks/*' | xargs --no-run-if-empty shellcheck
 }
 
 rust_checks() {
@@ -239,7 +239,7 @@ left_out() {
 # when unsure, name the parent.
 step_paths() {
   case $1 in
-    shellcheck) printf '%s\n' '*.sh' '*.bash' '*.bats' ;;
+    shellcheck) printf '%s\n' '*.sh' '*.bash' '*.bats' 'scripts/hooks/*' ;;
     "unit tests") printf '%s\n' . ':!*.md' ;;
     "headless browser") printf '%s\n' scripts tests/browser pages interface ;;
     "engine surface")
