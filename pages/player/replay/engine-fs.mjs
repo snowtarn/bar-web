@@ -3,7 +3,6 @@
 // tools/replay/src/record/run-engine.ts with scripts/wasm-headless.sh's arguments.
 
 import { CACHE_PATH } from "./archive-cache.mjs";
-import { placeRead } from "./bundle.mjs";
 
 const dirname = (path) => path.slice(0, path.lastIndexOf("/"));
 
@@ -105,19 +104,45 @@ export function stampArchives(module, seconds, paths) {
   for (const path of paths) module.FS.utime(path, seconds * 1000, seconds * 1000);
 }
 
-// Bundled files (bundle.mjs) share the bundle's blocks, so one read also fetches neighbours.
-export function cacheReads(module, cache, bundle = null) {
+// A read of a file at `position` as a read of its pack (place: {id, pack, offset}).
+export function packRead(place, size, position, length) {
+  return {
+    key: `pack:${place.id}`,
+    position: place.offset + position,
+    length: Math.max(0, Math.min(length, size - position)),
+  };
+}
+
+// Files kept in packs (placeOf: pack-store.mjs packPlace) share their pack's blocks, so one
+// read also fetches the neighbours.
+export function cacheReads(module, cache, placeOf = () => null) {
   const { WORKERFS } = module;
   const fetcher = (blob) => (start, end) =>
     new Uint8Array(WORKERFS.reader.readAsArrayBuffer(blob.slice(start, end)));
   WORKERFS.stream_ops.read = (stream, buffer, offset, length, position) => {
     const node = stream.node;
-    const placed = bundle && placeRead(bundle, node.contents, position, length);
-    if (placed) {
-      const { position: at, length: n } = placed;
-      return cache.read("bundle", bundle.size, fetcher(bundle.blob), buffer, offset, n, at);
+    const place = placeOf(node.contents);
+    if (!place) {
+      return cache.read(
+        node.id,
+        node.size,
+        fetcher(node.contents),
+        buffer,
+        offset,
+        length,
+        position,
+      );
     }
-    return cache.read(node.id, node.size, fetcher(node.contents), buffer, offset, length, position);
+    const at = packRead(place, node.size, position, length);
+    return cache.read(
+      at.key,
+      place.pack.size,
+      fetcher(place.pack),
+      buffer,
+      offset,
+      at.length,
+      at.position,
+    );
   };
 }
 

@@ -36,7 +36,6 @@ import { boundSocket, hostRoom } from "../spectate/worker/room-host.mjs";
 import { ARCHIVE_MTIME } from "./archive-cache.mjs";
 import { backgroundMode, backgroundPlan } from "./background-plan.mjs";
 import { createBlockCache } from "./block-cache.mjs";
-import { bundleBlobs } from "./bundle.mjs";
 import * as engineFs from "./engine-fs.mjs";
 import { EngineLogFilter } from "./engine-log-filter.mjs";
 import { enginePhaseOf } from "./engine-phase.mjs";
@@ -55,6 +54,7 @@ import {
   openStore,
   syncFiles,
 } from "./opfs-cache.mjs";
+import { packPlace } from "./pack-store.mjs";
 import { isFetched, isTexture } from "./prefetch.mjs";
 import { createReadTrace } from "./read-trace.mjs";
 import { RepeatSampler } from "./repeat-sampler.mjs";
@@ -302,14 +302,6 @@ function renderInterface(module) {
 // (engine/recoil/wasm/SleepSkip.cpp) 0 in a build without it.
 function sleepControl(module) {
   return Number(module._bar_sleep_control?.() ?? 0);
-}
-
-// (bundle.mjs)
-function bundleContent(mounts) {
-  if (!mounts[CONTENT_MOUNT]) return null;
-  const bundle = bundleBlobs(mounts[CONTENT_MOUNT]);
-  mounts[CONTENT_MOUNT] = bundle.blobs;
-  return bundle;
 }
 
 // (archive-cache.mjs)
@@ -570,7 +562,6 @@ async function run(request) {
     : null;
   mark("helper");
   const blockCache = manifest.blockCache ? createBlockCache(manifest.blockCache) : null;
-  const bundle = blockCache && manifest.blockCache.bundle ? bundleContent(files.mounts) : null;
   const engine = startEngine(createEngine, {
     wasm: manifest.wasm,
     arguments: engineFs.engineArguments(manifest.dataDir, {
@@ -602,7 +593,7 @@ async function run(request) {
           origin: timings.started,
           standIn: textureStandIn,
         });
-      if (blockCache) engineFs.cacheReads(m, blockCache, bundle);
+      if (blockCache) engineFs.cacheReads(m, blockCache, packPlace);
       readCounts = engineFs.countReads(m);
       if (trace) readTrace = engineFs.traceReads(m, trace);
       mark("prepared");

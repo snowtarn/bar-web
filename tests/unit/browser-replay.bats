@@ -108,10 +108,7 @@ manifest() {
 
 @test "reads in 1 MiB blocks by default, or not at all with 0" {
   site_only
-  [ "$(manifest '.blockCache')" = '{"blockSize":1048576,"maxBlocks":64,"bundle":true}' ]
-  rm -rf "$OUT"
-  site_only --no-bundle
-  [ "$(manifest '.blockCache.bundle')" = 'false' ]
+  [ "$(manifest '.blockCache')" = '{"blockSize":1048576,"maxBlocks":64}' ]
   rm -rf "$OUT"
   site_only --block-cache 4096
   [ "$(manifest '.blockCache.maxBlocks')" = '16' ]

@@ -11,6 +11,12 @@ export const PACK_BYTES = 8 * 2 ** 20;
 const INDEX = ".json";
 const PACK = ".pack";
 
+// Where a File that a pack gave lies in its pack. Reading the pack itself costs one round trip to
+// the browser for many neighbouring files, a Blob made of the members' Files one for each
+// (engine-fs.mjs cacheReads).
+const places = new WeakMap(); // member File -> {id, pack, offset}
+export const packPlace = (file) => places.get(file) ?? null;
+
 export const packable = (entry) => entry.md5 !== undefined && entry.path.startsWith("pool/");
 
 // The index of `members` ({path, md5, bytes}) laid end to end, and the pack's size.
@@ -79,7 +85,9 @@ export function createPackIndex(dir) {
       }
       const pack = await files.get(member.id);
       const bytes = pack.slice(member.offset, member.offset + member.length);
-      return new File([bytes], name, { lastModified: pack.lastModified });
+      const file = new File([bytes], name, { lastModified: pack.lastModified });
+      places.set(file, { id: member.id, pack, offset: member.offset });
+      return file;
     },
     paths: () => new Set([...byMd5.values()].map((m) => m.path)),
   };

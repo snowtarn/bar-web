@@ -7,6 +7,7 @@ import {
   membersOf,
   packable,
   packLayout,
+  packPlace,
 } from "./pack-store.mjs";
 
 const member = (md5, text) => ({
@@ -100,4 +101,20 @@ test("another context's index finds the packs on refresh", async () => {
   assert.equal(other.find("aa11"), null);
   await other.refresh();
   assert.equal(await textOf(await other.file(other.find("aa11"), "a")), "one");
+});
+
+test("a file a pack gives knows its place in the pack", async () => {
+  const dir = fakeDirectory();
+  const index = createPackIndex(dir);
+  const writer = createPackWriter(dir, index);
+  writer.add(member("aa11", "one"), member("aa11", "one").bytes);
+  writer.add(member("bb22", "three"), member("bb22", "three").bytes);
+  await writer.flush();
+  const place = packPlace(await index.file(index.find("bb22"), "b"));
+  assert.equal(place.offset, 3);
+  assert.equal(await textOf(place.pack.slice(place.offset, place.offset + 5)), "three");
+});
+
+test("a file not from a pack has no place", () => {
+  assert.equal(packPlace(new File(["x"], "x")), null);
 });

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   engineArguments,
   lastFrameOf,
+  packRead,
   REDUCED_SETTINGS,
   readFrom,
   replayConfig,
@@ -143,4 +144,15 @@ test("a file is read from a byte on, with its size to read on from next time", (
 
 test("a file not written yet reads as nothing", () => {
   assert.deepEqual(readFrom(moduleWith("/c.txt", ""), "/other.txt", 0), { text: "", size: 0 });
+});
+
+test("a read of a packed file is a read of its pack, at the file's offset", () => {
+  const place = { id: "p1", pack: null, offset: 100 };
+  assert.deepEqual(packRead(place, 10, 4, 3), { key: "pack:p1", position: 104, length: 3 });
+});
+
+test("a read of a packed file stops at the file's end", () => {
+  const place = { id: "p1", pack: null, offset: 100 };
+  assert.deepEqual(packRead(place, 10, 8, 5).length, 2);
+  assert.deepEqual(packRead(place, 10, 12, 5).length, 0);
 });

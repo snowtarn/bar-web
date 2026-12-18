@@ -32,7 +32,6 @@
 #                        (default 1024; 0: one browser read per engine read)
 #   --read-trace         record which files the engine reads to read-trace.json
 #                        (pages/player/replay/read-trace.mjs, read-report-cli.mjs)
-#   --no-bundle          with the block cache: no single Blob for the game's files (pages/player/replay/bundle.mjs)
 #   --timeout S          seconds the page may take (default 1800)
 #   --site-only          assemble the site and stop
 #   --viewer             draw the replay with the viewer (pages/player/viewer/); screenshot into browser/
@@ -72,7 +71,6 @@ SYNC_CHECK=1
 REFERENCE=
 TIMEOUT=1800
 BLOCK_KIB=1024
-BUNDLE=1
 READ_TRACE=0
 CONTENT_DIR=
 SITE_ONLY=0
@@ -106,7 +104,6 @@ parse_args() {
       --no-sync-check) SYNC_CHECK=0; shift ;;
       --reference) REFERENCE=${2:-}; shift 2 ;;
       --timeout) TIMEOUT=${2:-}; shift 2 ;;
-      --no-bundle) BUNDLE=0; shift ;;
       --read-trace) READ_TRACE=1; shift ;;
       --content-dir) CONTENT_DIR=${2:-}; shift 2 ;;
       --block-cache) BLOCK_KIB=${2:-}; shift 2 ;;
@@ -301,7 +298,7 @@ write_manifest() {
   [[ -z $map ]] || mounts+=(/content /demo)
   all_files "$site" "$map" "${mounts[@]}" |
     jq -R -s --argjson settings "$(settings_json)" --argjson speed "$SPEED" \
-    --argjson block "$BLOCK_KIB" --argjson bundle "$BUNDLE" --argjson trace "$READ_TRACE" --arg version "$(cat "$site/build/VERSION")" \
+    --argjson block "$BLOCK_KIB" --argjson trace "$READ_TRACE" --arg version "$(cat "$site/build/VERSION")" \
     --arg demo "/demo/$replay_name" --argjson link "$([[ -z $map ]] && echo true || echo false)" '
     split("\n") | map(select(length > 0) | split("\t")
       | {mount: .[0], path: .[1], url: .[2], size: (.[3] | tonumber), stamp: .[4]})
@@ -310,7 +307,7 @@ write_manifest() {
       engine: "/build/spring-headless.js", engineVersion: $version, dataDir: "/engine", mounts: .,
       links: {pool: "/content/pool", packages: "/content/packages", maps: "/content/maps", rapid: "/content/rapid"},
       demoFile: $demo, speed: $speed, settings: $settings,
-      blockCache: (if $block > 0 then {blockSize: ($block * 1024), maxBlocks: ([4, (65536 / $block | floor)] | max), bundle: ($bundle == 1)} else null end),
+      blockCache: (if $block > 0 then {blockSize: ($block * 1024), maxBlocks: ([4, (65536 / $block | floor)] | max)} else null end),
       widget: "/widget/sync_logger.lua", expected: "/expected.json", dump: true,
       readTrace: ($trace == 1)}
     | if $link then del(.demoFile, .expected) else . end' >"$site/manifest.json"

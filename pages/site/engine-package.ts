@@ -42,7 +42,7 @@ const LINKS = {
   rapid: "/content/rapid",
 };
 // The block cache a local site gets by default (browser-replay.sh --block-cache 1024).
-const BLOCK_CACHE = { blockSize: 1024 * 1024, maxBlocks: 64, bundle: true };
+const BLOCK_CACHE = { blockSize: 1024 * 1024, maxBlocks: 64 };
 
 // The inputs: a web build (WASM_ENV=web scripts/build-wasm.sh) and what goes with it.
 export interface PackageInput {
