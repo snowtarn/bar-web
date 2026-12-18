@@ -318,8 +318,10 @@ export function createLoading({
       showNow(clock());
     },
     stop,
+    // Pages call this on every status tick once the load is over: the first call is the load's time.
     loaded() {
-      if (!model.error) memory?.keep(clock() - model.start);
+      if (!model.error && !model.loaded) memory?.keep(clock() - model.start);
+      model.loaded = true;
       stop();
     },
   };

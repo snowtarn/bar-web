@@ -285,6 +285,21 @@ test("the page's last load time is told when it is worth telling, and kept once 
   assert.equal(kept, 31_000);
 });
 
+test("only the first end of the load is kept, not the time playing after it", () => {
+  let now = 0;
+  const kept = [];
+  const loading = createLoading({
+    log: () => {},
+    clock: () => now,
+    memory: { last: () => null, keep: (ms) => kept.push(ms) },
+  });
+  now = 20_000;
+  loading.loaded();
+  now = 161_000;
+  loading.loaded();
+  assert.deepEqual(kept, [20_000]);
+});
+
 test("once playing, the text is the frame, the speed and the engine's memory", () => {
   const model = createModel(0);
   const progress = { frame: 300, lastFrame: 12112, fps: 1500, memoryBytes: 3 * 1024 ** 3 };
