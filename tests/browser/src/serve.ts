@@ -13,13 +13,16 @@
 // --login NAME=VALUE --login-refused FILE stands in for the login in front of a hosted site
 // (login-stand-in.ts): a request without that cookie is sent to a login page on another
 // origin and appended to FILE.
-// Usage: node src/serve.ts DIR [--port N] [--debug] [--storage] [--no-isolation] [--headers] [--no-feedback] [--cors ORIGIN]... [--events FILE] [--upstream URL --upstream-cache DIR] [--login NAME=VALUE --login-refused FILE]
+// --request-log FILE appends every answer to FILE, one JSON line each with its wall-clock start
+// and end in milliseconds (request-log.ts).
+// Usage: node src/serve.ts DIR [--port N] [--debug] [--storage] [--no-isolation] [--headers] [--no-feedback] [--cors ORIGIN]... [--events FILE] [--upstream URL --upstream-cache DIR] [--login NAME=VALUE --login-refused FILE] [--request-log FILE]
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseHeaders } from "../../../pages/site/site-headers.ts";
 import { LOGS_FOLDER } from "./debug-log.ts";
 import { FEEDBACK_FOLDER } from "./feedback.ts";
+import { requestLogger } from "./request-log.ts";
 import { redirectsOf, resolveUnder, startServer } from "./static-server.ts";
 import { Upstream } from "./upstream.ts";
 
@@ -38,6 +41,7 @@ const { values, positionals } = parseArgs({
     "login-refused": { type: "string" },
     upstream: { type: "string" },
     "upstream-cache": { type: "string" },
+    "request-log": { type: "string" },
   },
 });
 const [dir] = positionals;
@@ -47,7 +51,7 @@ if (
   Boolean(values.upstream) !== Boolean(values["upstream-cache"])
 ) {
   console.error(
-    "usage: serve.ts DIR [--port N] [--debug] [--storage] [--no-isolation] [--headers] [--no-feedback] [--cors ORIGIN]... [--events FILE] [--upstream URL --upstream-cache DIR] [--login NAME=VALUE --login-refused FILE]",
+    "usage: serve.ts DIR [--port N] [--debug] [--storage] [--no-isolation] [--headers] [--no-feedback] [--cors ORIGIN]... [--events FILE] [--upstream URL --upstream-cache DIR] [--login NAME=VALUE --login-refused FILE] [--request-log FILE]",
   );
   process.exit(2);
 }
@@ -68,6 +72,7 @@ const server = await startServer(root, Number(values.port), undefined, {
   ...(values.events ? { events: resolve(values.events) } : {}),
   ...loginOption(),
   ...upstreamOption(),
+  ...(values["request-log"] ? { log: requestLogger(resolve(values["request-log"]), 0) } : {}),
 });
 function loginOption() {
   const { login: cookie, "login-refused": refused } = values;

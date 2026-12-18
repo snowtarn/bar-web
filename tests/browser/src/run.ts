@@ -1,5 +1,5 @@
 // One run of the helper: probe, lock, open a session, run each test, write reports.
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectHost, launchHeadless, type Session } from "./browser.ts";
 import { probeCdp } from "./cdp-probe.ts";
@@ -7,8 +7,9 @@ import { barWebRoot, EXIT, hostBrowserLockPath, hostCdpUrl } from "./config.ts";
 import { acquireHostLock } from "./lock.ts";
 import type { Options } from "./options.ts";
 import { createPassThrough } from "./pass-through.ts";
+import { requestLogger } from "./request-log.ts";
 import { type PageReport, runPage } from "./run-page.ts";
-import { resolveUnder, type ServeOptions, startServer } from "./static-server.ts";
+import { resolveUnder, startServer } from "./static-server.ts";
 import type { BrowserTest } from "./suite.ts";
 import { Upstream } from "./upstream.ts";
 
@@ -95,15 +96,6 @@ function upstreamOf(options: Options): Upstream | undefined {
 }
 
 // Appends one JSON line per answer, its times in milliseconds from the first.
-function requestLogger(file: string): ServeOptions["log"] {
-  const origin = Date.now();
-  return (served) =>
-    appendFileSync(
-      file,
-      `${JSON.stringify({ ...served, start: served.start - origin, end: served.end - origin })}\n`,
-    );
-}
-
 function failureSuffix(report: PageReport): string {
   return report.failure ? `: ${report.failure}` : "";
 }

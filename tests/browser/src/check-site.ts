@@ -27,6 +27,9 @@
 // must grow and fetch a second page of the paged list where the view has more than one
 // (list-scroll.ts; the report's "scroll"), and then show cards in an order chosen from the
 // search bar's order menu (landing-order.ts; the report's "scroll.order").
+// --cpu-profile: V8 CPU profiles of the page and its workers, the engine's threads included,
+// from the start until the page reports (cpu-profiles.ts): .cpuprofile files in <out>/cpu, and
+// each target's functions by self time in the report's "cpu". Needs --out.
 // --cookie NAME=VALUE: the browser has this cookie for the page's origin, as a visitor has a
 // login's (the login's stand-in, login-stand-in.ts, asks for it); the page's requests carry
 // it only where the browser sends credentials.
@@ -36,7 +39,7 @@
 // offers to install the page (web-manifest.ts).
 // Usage: node src/check-site.ts <url> [--timeout S] [--listen S] [--selection SIZES [--selection-from F]] [--origins A,B] [--sources A,B] [--isolated]
 //          [--memory] [--profile DIR] [--beacon] [--host] [--cold] [--phone] [--scroll] [--cookie NAME=VALUE]
-//          [--out DIR]
+//          [--cpu-profile] [--out DIR]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -45,6 +48,7 @@ import { beaconProblems, beaconRequests, type SeenRequest } from "./beacon-check
 import { connectHost, launchHeadless } from "./browser.ts";
 import { coldStart } from "./cold-start.ts";
 import { hostBrowserLockPath, hostCdpUrl } from "./config.ts";
+import { CpuProfiles } from "./cpu-profiles.ts";
 import { isOptional, notFoundCovered, withoutCovered } from "./data-fallback.ts";
 import { chooseOrder, orderProblem } from "./landing-order.ts";
 import { listRequests, scrollProblem, scrollThroughList } from "./list-scroll.ts";
@@ -71,6 +75,7 @@ const { positionals, values } = parseArgs({
     sources: { type: "string" },
     isolated: { type: "boolean", default: false },
     memory: { type: "boolean", default: false },
+    "cpu-profile": { type: "boolean", default: false },
     beacon: { type: "boolean", default: false },
     profile: { type: "string" },
     host: { type: "boolean", default: false },
@@ -89,9 +94,10 @@ const REPORT_WAIT_MS = 5000;
 const CONSOLE_LINES = 500; // of the watch page's console, kept in the report
 if (!url)
   throw new Error(
-    "usage: check-site.ts <url> [--timeout S] [--listen S] [--selection SIZES [--selection-from F]] [--origins A,B] [--sources A,B] [--isolated] [--memory] [--profile DIR] [--beacon] [--host] [--cold] [--phone] [--scroll] [--cookie NAME=VALUE] [--forbid PART]... [--out DIR]",
+    "usage: check-site.ts <url> [--timeout S] [--listen S] [--selection SIZES [--selection-from F]] [--origins A,B] [--sources A,B] [--isolated] [--memory] [--profile DIR] [--beacon] [--host] [--cold] [--phone] [--scroll] [--cookie NAME=VALUE] [--forbid PART]... [--cpu-profile] [--out DIR]",
   );
 
+if (values["cpu-profile"] && !values.out) throw new Error("--cpu-profile needs --out");
 if (values.host) hostCdpUrl(); // an unset address fails before the lock is taken
 const lock = values.host ? await acquireHostLock(hostBrowserLockPath()) : null;
 const session = values.host
@@ -179,12 +185,15 @@ async function visited() {
   const sampler = values.memory
     ? startMemorySampler(() => session.page.evaluate(measureInPage), MEMORY_PAUSE_MS)
     : null;
+  const profiles = values["cpu-profile"] ? new CpuProfiles(session.page, url as string) : null;
+  await profiles?.start();
   const r = await runPage(session.page, {
     url: url as string,
     timeoutMs: Number(values.timeout) * 1000,
     ...(out ? { screenshotPath: join(out, "page.png") } : {}),
   });
   const memory = await sampler?.stop();
+  const cpu = profiles ? await profiles.stop(cpuFolder(out as string)) : undefined;
   if (r.failure) problems.push(`page: ${r.failure}`);
   const manifest = r.failure ? null : await checkManifest(session.page);
   if (manifest) problems.push(manifest);
@@ -194,7 +203,18 @@ async function visited() {
   for (const e of r.pageErrors) problems.push(`page error: ${e}`);
   for (const line of withoutCovered(r.console, notFound.filter(covered).length))
     if (/^(error|\[error\])/i.test(line)) problems.push(`console: ${line}`);
-  return { ...r, ...(memory ? { memory } : {}), ...(scroll ? { scroll } : {}) };
+  return {
+    ...r,
+    ...(memory ? { memory } : {}),
+    ...(scroll ? { scroll } : {}),
+    ...(cpu ? { cpu } : {}),
+  };
+}
+
+function cpuFolder(parent: string): string {
+  const dir = join(parent, "cpu");
+  mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 // The cookie "name=value" for the page's origin.

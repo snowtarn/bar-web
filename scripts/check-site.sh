@@ -44,6 +44,9 @@
 #                    units lowers the simulation's frame rate (SIZE, SIZE:RANK or box, e.g. 200,50:3,box)
 #   --selection-from F  with --selection: first seek to simulation frame F (default 0: none)
 #   --host           use Chrome on the host (under the host-browser lock) instead of headless Chromium
+#                    (--engine-data also logs every data request with its time: <out>/data-requests.jsonl)
+#   --cpu-profile    V8 CPU profiles of the page and its workers into <out>/cpu, their functions by
+#                    self time in report.json's "cpu" (not with --listen or --selection)
 #   --out DIR        report and screenshot (default: a dated dir under runs/)
 
 set -euo pipefail
@@ -98,7 +101,7 @@ usage() {
   die "usage: $0 (--site DIR [--page PATH] | --published ROOT --replay ID [--tier NAME]" \
     "| --built ROOT (--replay ID | --landing) | --engine-data DIR (--engine-replay ID | --skirmish Q | --landing) [--upstream URL]" \
     "| --hosted URL (--landing | --replay ID | --engine-replay ID | --skirmish Q) [--renderer R])" \
-    "[--param K=V]... [--storage] [--listen S] [--host] [--frames N] [--profile DIR] [--timeout S] [--out DIR]"
+    "[--param K=V]... [--storage] [--listen S] [--host] [--cpu-profile] [--frames N] [--profile DIR] [--timeout S] [--out DIR]"
 }
 
 # The options each mode takes besides its own, --out and --host.
@@ -106,8 +109,8 @@ declare -A MODE_OPTIONS=(
   [--site]="--page --param --storage --listen --selection --selection-from --profile"
   [--published]="--replay --tier --param --storage --listen"
   [--built]="--replay --landing --param --storage --listen"
-  [--engine-data]="--engine-replay --skirmish --landing --upstream --upstream-cache --engine-id --engine-barb-id --engine-only --frames --speed --max-download --max-requests --profile --timeout --selection --selection-from --layout"
-  [--hosted]="--replay --landing --engine-replay --skirmish --frames --speed --max-download --max-requests --listen --timeout --selection --selection-from --renderer --layout"
+  [--engine-data]="--engine-replay --skirmish --landing --upstream --upstream-cache --engine-id --engine-barb-id --engine-only --frames --speed --max-download --max-requests --profile --timeout --selection --selection-from --layout --cpu-profile"
+  [--hosted]="--replay --landing --engine-replay --skirmish --frames --speed --max-download --max-requests --listen --timeout --selection --selection-from --renderer --layout --cpu-profile"
 )
 GIVEN=() # the options given, in order
 
@@ -133,6 +136,7 @@ parse_args() {
       --landing) LANDING=1; shift; continue ;;
       --storage) SERVE_ARGS+=(--storage); shift; continue ;;
       --host) HOST=(--host); shift; continue ;;
+      --cpu-profile) CHECK_ARGS+=(--cpu-profile); shift; continue ;;
       --site) SITE=$(option_value "$@") ;;
       --page) PAGE=$(option_value "$@") ;;
       --published) PUBLISHED=$(option_value "$@") ;;
@@ -383,7 +387,7 @@ site_for_engine_data() {
   SITE_PORT=$(profile_port "$(ports_dir)" site)
   serve "$root" "$OUT/data-server.log" "$(profile_port "$(ports_dir)" data)" \
     --no-isolation --no-feedback --storage \
-    --cors "http://127.0.0.1:$SITE_PORT" "${upstream[@]}"
+    --cors "http://127.0.0.1:$SITE_PORT" "${upstream[@]}" --request-log "$OUT/data-requests.jsonl"
   data=$SERVED
   SITE="$OUT/site"
   rm -rf "$SITE"
