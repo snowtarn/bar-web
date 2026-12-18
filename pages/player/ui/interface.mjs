@@ -42,10 +42,10 @@ import { cameraAt } from "./player-model.mjs";
 import { mountPlayers, updatePlayers } from "./player-wiring.mjs";
 import { wireResume } from "./resume.mjs";
 import { fullscreenSupported, installedApp, offersFullscreen } from "./screen.mjs";
-import { seekByToggle } from "./seeks.mjs";
+import { seekByToggle, stepBy } from "./seeks.mjs";
 import { applyTeamColours, ordersStart } from "./settings.mjs";
 import { linkTo, readLink } from "./share-link.mjs";
-import { shortcutOf } from "./shortcuts.mjs";
+import { shortcutOf, shortcutsFor } from "./shortcuts.mjs";
 import { Toggle, UndoStack } from "./toggle.mjs";
 import { wireTouchCamera } from "./touch-camera.mjs";
 
@@ -138,22 +138,24 @@ function shortcutActions(ctx) {
       if (sound && (!sound.silent || sound.muted)) sound.setMuted(!sound.muted);
     },
     back: () => onEscape(ctx),
+    step: ({ seconds }) => stepBy(ctx, seconds),
   };
 }
 
 function wireKeys(ctx) {
   const actions = shortcutActions(ctx);
+  const shortcuts = shortcutsFor({ steps: Boolean(ctx.transport.rewinds) });
   // A focused button would also be pressed by Space's release, undoing the toggle, so the page
   // takes the key's press and release itself.
   addEventListener("keydown", (e) => {
-    const shortcut = shortcutOf(e);
+    const shortcut = shortcutOf(e, shortcuts);
     if (!shortcut) return;
     if (shortcut.once) e.preventDefault();
     if (shortcut.once && e.repeat) return;
-    actions[shortcut.id]();
+    actions[shortcut.id](shortcut);
   });
   addEventListener("keyup", (e) => {
-    if (shortcutOf(e)?.once) e.preventDefault();
+    if (shortcutOf(e, shortcuts)?.once) e.preventDefault();
   });
   // The bar shows on any input, as YouTube's does; capture so the camera's presses count too.
   addEventListener("pointermove", (e) => {

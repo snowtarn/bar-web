@@ -59,7 +59,7 @@ function legendContent(o) {
       ),
     );
   parts.push(...marksPart(o.spoilers()));
-  parts.push(...keyboardPart(o.cameraKeys));
+  parts.push(...keyboardPart(o.cameraKeys, o.shortcuts));
   return parts;
 }
 
@@ -81,8 +81,8 @@ function keysElements(groups) {
   ]);
 }
 
-function keyboardPart(cameraKeys) {
-  const rows = shortcutSections(cameraKeys).flatMap(({ rows }, i) =>
+function keyboardPart(cameraKeys, shortcuts) {
+  const rows = shortcutSections(cameraKeys, shortcuts).flatMap(({ rows }, i) =>
     rows.flatMap(([keys, does], j) => [
       element("dt", { className: i > 0 && j === 0 ? "next" : "" }, keysElements(keys)),
       element("dd", { className: i > 0 && j === 0 ? "next" : "", textContent: does }),

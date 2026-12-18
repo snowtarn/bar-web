@@ -20,6 +20,7 @@ export function playerTransport(player, viewer) {
       const from = seconds(player.frame);
       return trackedSeek(() => player.seek(frame, performance.now()), { from, to: seconds(frame) });
     },
+    rewinds: true, // a seek back is as quick as one ahead
     connection: player.connection, // the playback buffer's status
   };
 }

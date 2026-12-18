@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CAMERA_KEYS, PLAY_CAMERA_KEYS } from "../../../renderer/ts/scene/dist/index.js";
-import { SHORTCUTS, shortcutOf, shortcutSections } from "./shortcuts.mjs";
+import { shortcutOf, shortcutSections, shortcutsFor } from "./shortcuts.mjs";
 
 // A key press: `key`, on `target` (a field when it is "input"), with modifiers.
 function press(key, { field = false, ...modifiers } = {}) {
@@ -35,7 +35,7 @@ test("the list shows every bound key, and the camera's from the renderer's table
   const [playback, camera] = shortcutSections(CAMERA_KEYS);
   assert.deepEqual(
     playback.rows.map(([keys]) => keys),
-    SHORTCUTS.map((s) => [[s.label]]),
+    shortcutsFor().map((s) => [[s.label]]),
   );
   assert.deepEqual(camera.rows, [
     [
@@ -57,4 +57,22 @@ test("a game being played lists its own camera keys, and no move it has no key f
     [[["↑", "←", "↓", "→"]], "Move the camera"],
     [[["PgDn", "PgUp"]], "Zoom in, out"],
   ]);
+});
+
+const steps = shortcutsFor({ steps: true });
+const secondsOf = (key) => shortcutOf(press(key), steps)?.seconds ?? null;
+
+test("where the playback goes back, J and L step 5 seconds and comma and period 1 second", () => {
+  assert.equal(secondsOf("j"), -5);
+  assert.equal(secondsOf("L"), 5);
+  assert.equal(secondsOf(","), -1);
+  assert.equal(secondsOf("."), 1);
+});
+
+test("elsewhere the step keys do nothing and are not listed", () => {
+  assert.equal(idOf(press("j")), null);
+  assert.equal(idOf(press(".")), null);
+  const listed = shortcutSections(null, steps)[0].rows.map(([, does]) => does);
+  assert.ok(listed.includes("Back 5 seconds"));
+  assert.ok(!shortcutSections()[0].rows.some(([, does]) => does === "Back 5 seconds"));
 });

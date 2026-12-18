@@ -9,3 +9,14 @@ export function seekByToggle(ctx, key, target) {
   ctx.bar.poke();
   return { undo: choice.undo, done: ctx.bar.queue.idle() };
 }
+
+// The frame `seconds` from `from`, kept within the replay.
+export function stepTarget({ first, last, perSecond }, from, seconds) {
+  return Math.min(last, Math.max(first, Math.round(from + seconds * perSecond)));
+}
+
+// A step from the frame the bar shows, which is a seek still running when keys are pressed fast.
+export function stepBy(ctx, seconds) {
+  ctx.bar.seek(stepTarget(ctx.transport, ctx.bar.frame(), seconds));
+  ctx.bar.poke();
+}

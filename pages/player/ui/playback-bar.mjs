@@ -1,7 +1,8 @@
 // The playback bar, YouTube's way: play, time, a seekable line with graphs and markers,
 // chat, share, gear and fullscreen. It hides itself (bar-model.mjs) and comes back on a poke.
 //   transport: {first, last, perSecond, frame(), paused(), speed(), playingAt() (optional),
-//               setPlayback(speed, paused), seek(frame) -> Promise}
+//               setPlayback(speed, paused), seek(frame) -> Promise, rewinds (optional: a seek
+//               back is quick, so the keys step back and ahead)}
 //   sound:     {silent, muted, problem, setMuted(on), volume(channel), setVolume(channel, v),
 //              onChange(f)} or null
 //   live:      {text(), title(), settled()} or null: a live battle has a read-only bar, since the
@@ -26,6 +27,7 @@ import { chatMarks } from "./chat-model.mjs";
 import { DEFAULT_METRIC, nextMetric } from "./graph/metrics.mjs";
 import { mountGraphPanel } from "./graph/panel.mjs";
 import { fullscreenLook, isFullscreen, onFullscreenChange, toggleFullscreen } from "./screen.mjs";
+import { shortcutsFor } from "./shortcuts.mjs";
 import { soundLook } from "./sound-look.mjs";
 import { allyTeamName } from "./team-name.mjs";
 
@@ -265,12 +267,14 @@ export function mountPlaybackBar(
       allyColour,
       ...names,
       cameraKeys,
+      shortcuts: shortcutsFor({ steps: Boolean(transport.rewinds) }),
       onMetricTap: () => setMetric(nextMetric(state.stats, state.metric)),
       onEvent,
     },
   );
   const now = () => performance.now();
   ui.speed.addEventListener("click", () => onSpeed(nextSpeed(speed())));
+  const shownFrame = () => state.dragFrame ?? transport.frame();
   const seekTo = (frame) => {
     state.dragFrame = frame;
     queue.request(frame);
@@ -407,7 +411,7 @@ export function mountPlaybackBar(
     const dragging =
       ui.track.classList.contains("dragging") || ui.graph.classList.contains("dragging");
     if (!dragging && queue.running === null) state.dragFrame = null;
-    const frame = state.dragFrame ?? transport.frame();
+    const frame = shownFrame();
     if (size.stale) measure();
     writeLines(fractionOf(frame, transport.first, transport.last));
     const time = timeText(frame, transport.last, state.layout);
@@ -435,6 +439,7 @@ export function mountPlaybackBar(
     update,
     poke: () => visibility.poke(now()),
     seek: seekTo,
+    frame: shownFrame,
     closeMenu,
     panel,
     setStats(stats) {
