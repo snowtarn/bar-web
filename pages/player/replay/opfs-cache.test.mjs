@@ -18,7 +18,10 @@ import {
   syncFiles,
 } from "./opfs-cache.mjs";
 
-const LIMITS = { stallMs: 250, attempts: 2, backoffMs: 1 };
+// A loaded machine must not turn a slow answer into a stall and a retry, which would add a
+// request: only the tests of a server gone silent (STALLING) wait so little.
+const LIMITS = { stallMs: 30_000, attempts: 2, backoffMs: 1 };
+const STALLING = { ...LIMITS, stallMs: 250 };
 const hits = new Map(); // path -> requests
 let silent = new Set(); // paths the server accepts but never answers
 let server;
@@ -166,7 +169,7 @@ test("a download that fails names the file, and the next visit resumes with the 
   hits.clear();
   const dir = fakeDirectory();
   silent = new Set([`/${files[2].path}`]);
-  await assert.rejects(sync(dir, files, { concurrency: 1 }), (error) => {
+  await assert.rejects(sync(dir, files, { limits: STALLING, concurrency: 1 }), (error) => {
     assert.ok(error instanceof LoadError);
     assert.equal(error.file, files[2].path);
     return true;
@@ -208,7 +211,7 @@ test("a retry is counted and noted", async () => {
   const notes = [];
   silent = new Set([`/${files[0].path}`]);
   setTimeout(() => (silent = new Set()), 120); // answers from the second attempt on
-  const result = await sync(dir, [files[0]], { onNote: (n) => notes.push(n) });
+  const result = await sync(dir, [files[0]], { limits: STALLING, onNote: (n) => notes.push(n) });
   assert.equal(result.retries, 1);
   assert.match(notes.join("\n"), /retry 1 of pool\/.*no bytes for 0.25 s/);
 });
@@ -222,7 +225,7 @@ function leftInTmp(dir) {
 test("a file is stored by moving a finished one: no temporary file is left, none at a failed name", async () => {
   const dir = fakeDirectory();
   silent = new Set([`/${singles[1].path}`]);
-  await assert.rejects(sync(dir, singles, { concurrency: 1 }));
+  await assert.rejects(sync(dir, singles, { limits: STALLING, concurrency: 1 }));
   silent = new Set();
   assert.ok(storedAt(dir, singles[0].path));
   assert.equal(storedAt(dir, singles[1].path), undefined);
@@ -428,7 +431,7 @@ test("files are fetched DEFAULT_CONCURRENCY at a time, the engine's and the game
   // here is not what this test is about). The server is closed whatever happens: a failure
   // that left it listening would keep the test process alive for good.
   try {
-    await syncFiles(fakeDirectory(), entries, { limits: { ...LIMITS, stallMs: 30_000 } });
+    await syncFiles(fakeDirectory(), entries, { limits: LIMITS });
   } finally {
     slow.close();
   }
