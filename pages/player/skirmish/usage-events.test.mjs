@@ -7,6 +7,7 @@ import {
   buildOf,
   endFields,
   kindOf,
+  loadedFields,
   progressFields,
   startFields,
   trackKind,
@@ -108,4 +109,22 @@ test("page_kind carries a room's tag, never its id, and fits the catalogue", asy
     ["page_kind", { kind: "skirmish" }],
   ]);
   for (const [name, fields] of sent) assert.ok(checkedEvent(name, fields));
+});
+
+test("a load's fields: its time, its parts and its megabytes, all the catalogue's", () => {
+  const fields = loadedFields(
+    21000,
+    { files_ms: 5000, game_ms: 11000 },
+    {
+      received: 212_400_000,
+      reused: 0,
+    },
+  );
+  assert.deepEqual(fields, { ms: 21000, files_ms: 5000, game_ms: 11000, mb: 212, stored_mb: 0 });
+  assert.ok(checkedEvent("skirmish_loaded", fields));
+});
+
+test("a load without its parts or bytes still has its time", () => {
+  assert.deepEqual(loadedFields(21000, {}), { ms: 21000 });
+  assert.ok(checkedEvent("skirmish_loaded", { ms: 21000 }));
 });

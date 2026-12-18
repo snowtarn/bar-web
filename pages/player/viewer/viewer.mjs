@@ -48,6 +48,7 @@ import { readGameJson } from "./game-json.mjs";
 import { mountHud } from "./hud.mjs";
 import { startLiveWatch } from "./live-watch.mjs";
 import { endLoadScreen, loadOver } from "./load-end.mjs";
+import { pageMs } from "./load-timeline.mjs";
 import { headingOfBattle, headingOfReplay } from "./load-heading.mjs";
 import { backdropAddress, showMapBackdrop } from "./map-backdrop.mjs";
 import { firstFound } from "./map-files.mjs";
@@ -74,6 +75,7 @@ export function watchWorker(worker, run) {
   });
   Object.defineProperty(run, "status", { get: () => run.playing ?? loading.text() });
   run.loadEnded = loading.loaded;
+  run.loadBytes = loading.bytes;
   let engine;
   let finished;
   const engineReady = new Promise((resolve) => {
@@ -90,8 +92,8 @@ export function watchWorker(worker, run) {
     if (data.progress?.lastFrame) run.lastFrame = data.progress.lastFrame;
     if (data.progress?.census) run.workerCensus = data.progress.census;
     if (data.progress?.desync !== undefined) run.desynced(data.progress.desync);
-    if (data.phase) run.phases.push({ phase: data.phase, atMs: Math.round(data.at) });
-    if (data.mark) run.phases.push({ phase: data.mark, atMs: Math.round(data.at) });
+    if (data.phase) run.phases.push({ phase: data.phase, atMs: pageMs(data.at) });
+    if (data.mark) run.phases.push({ phase: data.mark, atMs: pageMs(data.at) });
     if (data.barConfig) run.barConfig?.(data.barConfig);
     if (data.waitingFor !== undefined) run.engineWatch?.waitingFor(data.waitingFor);
     if (data.gameSocketClosed) run.live?.socketClosed();

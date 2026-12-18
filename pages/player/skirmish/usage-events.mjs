@@ -73,8 +73,20 @@ export function trackStart(game, manifestUrl) {
   track("skirmish_start", startFields(game, manifestUrl));
 }
 
-export function trackLoaded(ms) {
-  track("skirmish_loaded", { ms });
+const MB = 1_000_000;
+
+// The load's time, its parts (load-timeline.mjs) and its bytes in whole megabytes.
+export function loadedFields(ms, spans, { received, reused } = {}) {
+  return {
+    ms,
+    ...spans,
+    ...(received !== undefined && { mb: Math.round(received / MB) }),
+    ...(reused !== undefined && { stored_mb: Math.round(reused / MB) }),
+  };
+}
+
+export function trackLoaded(ms, spans = {}, bytes = undefined) {
+  track("skirmish_loaded", loadedFields(ms, spans, bytes));
 }
 
 export function trackEnd(result, frame) {

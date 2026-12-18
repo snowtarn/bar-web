@@ -254,8 +254,19 @@ export const SKIRMISH = {
     },
   },
   skirmish_loaded: {
-    when: "the game's first picture is drawn (milliseconds since the page opened)",
-    fields: { ms: "int" },
+    when: "the game's first picture is drawn: milliseconds since the page opened; the load's parts in milliseconds, each from the one before (files: looked up and downloaded; program: the engine's program fetched and started; boot: the engine until it opens the archives; archive: the archives checked; map, game: loaded; picture: the first frame until it is drawn), a part the load did not go through left out; the megabytes downloaded and found stored",
+    fields: {
+      ms: "int",
+      files_ms: "int?",
+      program_ms: "int?",
+      boot_ms: "int?",
+      archive_ms: "int?",
+      map_ms: "int?",
+      game_ms: "int?",
+      picture_ms: "int?",
+      mb: "int?",
+      stored_mb: "int?",
+    },
   },
   skirmish_progress: {
     when: "every minute while a game runs (its game time so far; whether this client is out of sync; the engine's memory in MiB, by 64, once it runs)",

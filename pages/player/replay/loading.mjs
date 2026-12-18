@@ -308,6 +308,11 @@ export function createLoading({
     text: () => render(model, clock()),
     snapshot: () => snapshot(model, clock()),
     history: () => ({ lines, count }),
+    // The bytes the load downloaded and the ones it found stored already.
+    bytes: () => {
+      const t = totals(model);
+      return { received: t.receivedBytes, reused: t.reusedBytes };
+    },
     receive(data) {
       for (const line of data.log ?? []) {
         remember(`[engine] ${line}`);

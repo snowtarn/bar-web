@@ -95,12 +95,14 @@ const flushLog = (counts = repeats.due()) => {
 setInterval(() => flushLog(), LOG_FLUSH_MS);
 
 let currentPhase = "starting";
+// The time on the wall clock, so that the page can put it on its own clock.
+const wallNow = () => performance.timeOrigin + performance.now();
 const phase = (name) => {
   currentPhase = name;
-  postMessage({ phase: name, at: performance.now() });
+  postMessage({ phase: name, at: wallNow() });
 };
 // A moment inside a phase, not a step of the loading screen.
-const mark = (name) => postMessage({ mark: name, at: performance.now() });
+const mark = (name) => postMessage({ mark: name, at: wallNow() });
 const note = (line) => postMessage({ note: line });
 
 async function fetchJson(url) {
@@ -542,10 +544,13 @@ async function run(request) {
   const trace = manifest.readTrace ? createReadTrace() : null;
   let fallback = null;
   let logged = false;
+  let engineStep = null;
   onLogLine = (line) => {
     if (!logged) mark("engine-first-log");
     logged = true;
     const step = enginePhaseOf(line);
+    if (step && step !== engineStep) mark(step);
+    engineStep = step ?? engineStep;
     trace?.setStep(step);
     if (step !== "start" || timings.firstFrame) return;
     timings.firstFrame = performance.now();
