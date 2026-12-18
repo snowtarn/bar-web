@@ -1,5 +1,5 @@
-// Plays one replay to its end with a spring-headless (or anything that takes its arguments,
-// such as scripts/wasm-headless.sh), in a write-dir of its own that links to the shared content
+// Plays one replay to its end with a spring-headless (or anything that takes its arguments after
+// its own first ones, such as Node with the wasm build's script), in a write-dir of its own that links to the shared content
 // (pool, packages, maps, rapid). <out> ends up with:
 //   write-dir/       the engine's write-dir (springsettings.cfg, LuaUI, cache)
 //   startscript.txt  the replay's start script for the engine (a local host on a free UDP port)
@@ -20,6 +20,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { freemem } from "node:os";
 import { basename, join } from "node:path";
 
 const CONTENT = ["pool", "packages", "maps", "rapid"];
@@ -28,6 +29,7 @@ const FIRST_PORT = 28452;
 
 export interface EngineRun {
   engine: string; // the executable
+  engineArgs?: string[]; // its first arguments, before the engine's own
   replay: string;
   out: string; // new or empty
   content: string; // the shared content folder
@@ -36,10 +38,10 @@ export interface EngineRun {
   env?: Record<string, string>;
 }
 
-/** Fails unless `minGb` GB are available (MemAvailable), as one engine run needs. */
-export function checkMemory(minGb: number, meminfo = "/proc/meminfo"): void {
-  const line = /^MemAvailable:\s+(\d+)/m.exec(readFileSync(meminfo, "utf8"));
-  const free = Math.floor(Number(line?.[1] ?? 0) / 1048576);
+/** Fails unless `minGb` GB are available (the system's free memory: MemAvailable on Linux), as
+ * one engine run needs. */
+export function checkMemory(minGb: number, freeBytes = freemem()): void {
+  const free = Math.floor(freeBytes / 2 ** 30);
   if (free < minGb) throw new Error(`only ${free} GB available, need ${minGb} GB (MIN_FREE_GB)`);
 }
 
@@ -68,7 +70,7 @@ function prepareWriteDir(run: EngineRun, writeDir: string): void {
   for (const item of CONTENT) {
     const target = join(run.content, item);
     if (!existsSync(target)) throw new Error(`missing ${target}; fetch the replay (replay fetch)`);
-    symlinkSync(target, join(writeDir, item));
+    symlinkSync(target, join(writeDir, item), "junction"); // a junction on Windows: no rights needed
   }
   const settings = Object.entries(run.settings).map(([k, v]) => `${k} = ${v}\n`);
   writeFileSync(join(writeDir, "springsettings.cfg"), settings.join(""));
@@ -97,7 +99,7 @@ export function keepArchiveCache(cache: string, writeDir: string): void {
 }
 
 function engineProcess(run: EngineRun, writeDir: string, script: string, log: number) {
-  const args = ["--isolation", "--write-dir", writeDir, script];
+  const args = [...(run.engineArgs ?? []), "--isolation", "--write-dir", writeDir, script];
   const child = spawn(run.engine, args, {
     stdio: ["ignore", log, log],
     env: { ...process.env, ...run.env },

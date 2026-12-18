@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tempDir } from "../common/testing.ts";
-import { runEngine, startScript } from "./run-engine.ts";
+import { checkMemory, runEngine, startScript } from "./run-engine.ts";
 
 // An engine stand-in: it records the archive cache it found, then writes one that names its
 // write-dir, as the engine's ArchiveCache does.
@@ -61,4 +61,9 @@ test("the start script hosts the replay locally on the given port", () => {
   const script = startScript("/r/game.sdfz", 28452);
   assert.match(script, /DemoFile=\/r\/game\.sdfz;/);
   assert.match(script, /HostPort=28452;/);
+});
+
+test("a run needs its gigabytes of free memory", () => {
+  assert.doesNotThrow(() => checkMemory(8, 9 * 2 ** 30));
+  assert.throws(() => checkMemory(8, 7.5 * 2 ** 30), /only 7 GB available, need 8 GB/);
 });

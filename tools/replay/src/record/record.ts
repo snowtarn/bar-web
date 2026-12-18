@@ -14,7 +14,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { sha256Hex } from "../common/hash.ts";
 import { checkRawFile } from "../encode/raw.ts";
 import { againstDemo, expectedOf, readChecksums } from "./checksums.ts";
-import { engineVersion, type RecordingEngine } from "./engine.ts";
+import { engineVersion, type RecordingEngine, requireSoundNode } from "./engine.ts";
 import { problems } from "./precheck.ts";
 import { checkMemory, runEngine } from "./run-engine.ts";
 
@@ -53,7 +53,7 @@ function settings(r: Recording, sink: string): Record<string, string> {
 }
 
 /** The engine's archive cache, kept per engine build (`build`: RecordingEngine's; every build
- * starts from the same wrapper, and two builds sharing a cache find each other's base content:
+ * starts from the same Node, and two builds sharing a cache find each other's base content:
  * "duplicate base content detected"). */
 export function archiveCache(root: string, build: string): string {
   const key = sha256Hex(`${build}\n`).slice(0, 16);
@@ -70,13 +70,13 @@ function placeChecksums(r: Recording): void {
 
 async function play(r: Recording, sink: string): Promise<void> {
   await runEngine({
-    engine: r.engine.executable,
+    engine: r.engine.command,
+    engineArgs: r.engine.args,
     replay: r.replay,
     out: join(r.work, "engine"),
     content: r.content,
     settings: settings(r, sink),
     archiveCache: archiveCache(r.root, r.engine.build),
-    env: r.engine.env,
   }).finally(() => placeChecksums(r));
 }
 
@@ -102,6 +102,7 @@ async function playAndCheck(r: Recording): Promise<void> {
 /** Records; the raw file and its markers as above. */
 export async function record(r: Recording, minFreeGb = 8): Promise<void> {
   precheck(r);
+  await requireSoundNode();
   checkMemory(minFreeGb);
   for (const f of [r.raw, `${r.raw}.complete`, `${r.raw}.failed`]) rmSync(f, { force: true });
   log(`recording ${r.replay}`);

@@ -2,7 +2,9 @@
 // The engine plays the replay with the recorder on and writes the raw recording (record.ts);
 // the run's checksums must match the replay's own. A replay id (or a link holding one) names
 // a replay `replay fetch` fetched; its game and map come from $BAR_WEB_ROOT/data/content.
-//   WASM_BUILD_DIR the engine's wasm build (engine.ts)
+//   --recorder  the engine: a build folder, a recorder release file (recorder-wasm64.tar.zst) or
+//               its address, unpacked once into $BAR_WEB_ROOT/cache/recorders (recorder-location.ts);
+//               default RECORDER, else WASM_BUILD_DIR, else the kept build (engine.ts)
 //   --work      the engine's run and the verdict (default: a dated folder under runs/)
 //   --raw-file  the raw recording (default <work>/raw.gz)
 //   --piece-dump  comma-separated frames: at each, the engine's piece transforms go to the engine
@@ -14,12 +16,30 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ExitError } from "../../common/exit-error.ts";
 import { barWebRoot, contentDir, resolveReplay } from "../../common/workspace.ts";
-import { RAW_EXTENSION, recordingEngine } from "../engine.ts";
+import { engineAt, RAW_EXTENSION, type RecordingEngine, recordingEngine } from "../engine.ts";
 import { record } from "../record.ts";
+import { recorderBuild } from "../recorder-location.ts";
 
 function datedWork(root: string): string {
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   return join(root, "runs", `record-${stamp}`);
+}
+
+const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+
+async function download(url: string): Promise<Uint8Array> {
+  const answer = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  if (!answer.ok) throw new Error(`${url}: HTTP ${answer.status}`);
+  return new Uint8Array(await answer.arrayBuffer());
+}
+
+/** The engine the recorder location names, else the one WASM_BUILD_DIR or the workspace has. */
+export async function engineOf(
+  location: string | undefined,
+  root: string,
+): Promise<RecordingEngine> {
+  if (!location) return recordingEngine();
+  return engineAt(await recorderBuild(location, join(root, "cache", "recorders"), download));
 }
 
 export async function run(args: string[]): Promise<void> {
@@ -30,14 +50,15 @@ export async function run(args: string[]): Promise<void> {
       work: { type: "string" },
       "raw-file": { type: "string" },
       "piece-dump": { type: "string" },
+      recorder: { type: "string" },
     },
   });
   if (positionals.length !== 1)
     throw new ExitError(
-      "usage: replay record [--work DIR] [--raw-file FILE] [--piece-dump FRAMES] <replay>",
+      "usage: replay record [--work DIR] [--raw-file FILE] [--recorder LOCATION] [--piece-dump FRAMES] <replay>",
     );
   const root = barWebRoot();
-  const engine = recordingEngine();
+  const engine = await engineOf(values.recorder ?? process.env.RECORDER, root);
   const work = resolve(values.work ?? datedWork(root));
   mkdirSync(work, { recursive: true });
   await record(

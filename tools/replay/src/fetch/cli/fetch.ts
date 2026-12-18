@@ -41,7 +41,7 @@ async function download(url: string): Promise<Uint8Array> {
   return cappedBody(answer, MAX_REPLAY_BYTES, url);
 }
 
-function fetching(): Fetching {
+export function fetching(): Fetching {
   const root = barWebRoot();
   const service = new HttpReplayService(
     process.env.BAR_API ?? BAR_API,

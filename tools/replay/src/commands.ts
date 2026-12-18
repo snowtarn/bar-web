@@ -6,6 +6,10 @@ export const COMMANDS: Commands = {
     summary: "one replay from BAR's replay service, with its game version and map",
     load: () => import("./fetch/cli/fetch.ts"),
   },
+  process: {
+    summary: "one replay to its stream: fetched, recorded and encoded into a folder or a bucket",
+    load: () => import("./process/cli/process.ts"),
+  },
   publish: {
     summary: "one replay to a published folder: every step below, resumable",
     load: () => import("./pipeline/cli/publish.ts"),
