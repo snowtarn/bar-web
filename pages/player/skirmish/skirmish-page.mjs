@@ -41,7 +41,7 @@ import {
   setupOf,
   startsAtOnce,
 } from "./choices.mjs";
-import { gameFailure } from "./game-failure.mjs";
+import { gameFailure, triesWasm32, wasm32Address } from "./game-failure.mjs";
 import {
   againAddress,
   GAME_PARAM,
@@ -231,8 +231,10 @@ async function playGame(options) {
   } finally {
     playing = false;
   }
-  if (window.result.error)
-    throw net || hosted ? new Error(window.result.error) : gameFailure(window.result);
+  if (!window.result.error) return;
+  if (!net && !hosted && triesWasm32(window.result, arch, archParam(params)))
+    return location.replace(wasm32Address(againAddress(location.href, { start: true })));
+  throw net || hosted ? new Error(window.result.error) : gameFailure(window.result);
 }
 
 // A new release is told only outside a game, since a reload would end it.
