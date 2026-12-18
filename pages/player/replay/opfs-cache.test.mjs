@@ -515,6 +515,12 @@ test("the pool files kept loose before packs are removed one at a time, and the 
   assert.equal(await removeLoosePool(dir), 0);
 });
 
+test("storedPaths leaves out the pool files kept loose", async () => {
+  const dir = fakeDirectory();
+  await keepLoose(dir, files[0]);
+  assert.deepEqual([...(await storedPaths(dir))], []);
+});
+
 test("a pool file kept loose is not taken as stored: it is downloaded into a pack", async () => {
   const dir = fakeDirectory();
   await keepLoose(dir, files[0]);

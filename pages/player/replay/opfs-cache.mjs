@@ -536,13 +536,14 @@ function idleFlushed(writer) {
   };
 }
 
-// Found by listing; syncFiles checks them again when asked for.
+// Found by listing; syncFiles checks them again when asked for. The pool files kept loose are
+// not walked: they are no longer taken as stored, and thousands of them took seconds on phones.
 export async function storedPaths(dir) {
   const found = new Set();
   const walk = async (at, prefix) => {
     for await (const [name, handle] of at.entries()) {
       if (handle.kind === "directory") {
-        if (prefix !== "" || ![TMP, BY_STAMP, USES, PACKS].includes(name))
+        if (prefix !== "" || ![TMP, BY_STAMP, USES, PACKS, LOOSE_POOL].includes(name))
           await walk(handle, `${prefix}${name}/`);
       } else found.add(`${prefix}${name}`);
     }

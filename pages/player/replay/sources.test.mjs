@@ -73,14 +73,11 @@ test("the folder around the data folder works too, and a missing file is named",
 
 test("a lookup source says what is not stored yet, with the sizes expected", async () => {
   const cache = fakeDirectory();
-  const pool = await (await cache.getDirectoryHandle("pool", { create: true })).getDirectoryHandle(
-    "ab",
-    { create: true },
-  );
-  await pool.getFileHandle("stored.gz", { create: true });
+  const maps = await cache.getDirectoryHandle("maps", { create: true });
+  await maps.getFileHandle("stored.sd7", { create: true });
   const source = lookupSource("/content", cache);
   const missing = await source.missing([
-    { path: "pool/ab/stored.gz", estimate: 100 },
+    { path: "maps/stored.sd7", estimate: 100 },
     { path: "pool/cd/new.gz", estimate: 300 },
     { path: "pool/ef/exact.gz", size: 50 },
   ]);
