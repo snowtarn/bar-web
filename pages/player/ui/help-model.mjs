@@ -18,16 +18,20 @@ const MOUSE = [
   ["Select", "click a unit, or drag a box"],
 ];
 
-const VIEWS = (touch) => [
+// A recorded replay steps by keys (shortcuts.mjs), which a touch screen has none of.
+const STEP = ["Step", "J and L by 5 seconds, comma and period by 1"];
+
+const VIEWS = (touch, steps) => [
   ["Time", `${touch ? "tap" : "click"} or drag along the bar at the bottom`],
   touch ? ["Show the bar", "tap the picture"] : ["Pause", "Space"],
+  ...(steps && !touch ? [STEP] : []),
   ["Chat", "the speech button in the bar"],
   ["Minimap", `top left: ${touch ? "tap" : "click"} to move there`],
   ["Options", "the gear: playback settings"],
 ];
 
-export function helpLines({ touch }) {
-  return [...(touch ? TOUCH : MOUSE), ...VIEWS(touch)];
+export function helpLines({ touch, steps = false }) {
+  return [...(touch ? TOUCH : MOUSE), ...VIEWS(touch, steps)];
 }
 
 const measured = (params) =>

@@ -14,6 +14,12 @@ test("a touch screen is told about fingers, a mouse about buttons; both about th
       assert.ok(what(lines).includes(view));
 });
 
+test("a recorded replay's help names the step keys, but not on a touch screen", () => {
+  assert.ok(what(helpLines({ touch: false, steps: true })).includes("Step"));
+  assert.ok(!what(helpLines({ touch: false })).includes("Step"));
+  assert.ok(!what(helpLines({ touch: true, steps: true })).includes("Step"));
+});
+
 test("the help is shown once: closed, this browser remembers it", () => {
   const kept = new Map();
   const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };

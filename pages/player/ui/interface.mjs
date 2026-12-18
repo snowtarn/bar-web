@@ -482,6 +482,7 @@ export function mountInterface(root, options) {
   ctx.help = ctx.helpMode
     ? mountHelp(root, {
         touch: matchMedia("(pointer: coarse)").matches,
+        steps: Boolean(ctx.transport.rewinds),
         storage: localStorage,
         mode: ctx.helpMode,
       })

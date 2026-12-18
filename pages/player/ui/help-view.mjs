@@ -4,8 +4,8 @@
 import { element } from "../../ui/dom.mjs";
 import { helpLines, helpSeen, rememberHelpSeen } from "./help-model.mjs";
 
-function buildCard(touch, close) {
-  const rows = helpLines({ touch }).map(([what, how]) =>
+function buildCard(touch, steps, close) {
+  const rows = helpLines({ touch, steps }).map(([what, how]) =>
     element("li", {}, [element("b", { textContent: what }), element("span", { textContent: how })]),
   );
   const done = element("button", { type: "button", className: "got-it", textContent: "Got it" });
@@ -17,12 +17,12 @@ function buildCard(touch, close) {
   );
 }
 
-export function mountHelp(root, { touch, storage, mode = "first" }) {
+export function mountHelp(root, { touch, steps = false, storage, mode = "first" }) {
   const hide = () => {
     card.hidden = true;
     rememberHelpSeen(storage);
   };
-  const card = buildCard(touch, hide);
+  const card = buildCard(touch, steps, hide);
   card.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hide();
   });
