@@ -4,6 +4,7 @@ import { Viewer } from "../../../renderer/ts/scene/dist/index.js";
 import { startRenderer, webGpuBackend } from "../../../renderer/ts/webgpu/dist/index.js";
 import { usageHandle } from "../../usage/index.mjs";
 import { loadPart } from "../ui/load-part.mjs";
+import { gameWebGl2 } from "./webgl2-context.mjs";
 
 // The renderer's start (its choice and WebGPU device) for a page to begin early and hand to
 // createViewer as options.started.
@@ -68,7 +69,7 @@ async function webGl2Viewer(canvas, reader, options) {
   const { GlBackend, passSet } = await loadPart(
     () => import("../../../renderer/ts/webgl2/dist/index.js"),
   );
-  const gl = canvas.getContext("webgl2", { antialias: false, depth: true, alpha: false });
+  const gl = gameWebGl2(canvas);
   const glOptions = { samples: options.samples, skip: passSet(options.skip ?? null) };
   const viewer = new Viewer(canvas, reader, (frame) => new GlBackend(gl, canvas, frame, glOptions));
   const webgl = webglRenderer();
