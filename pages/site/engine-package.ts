@@ -41,8 +41,10 @@ const LINKS = {
   maps: "/content/maps",
   rapid: "/content/rapid",
 };
-// The block cache a local site gets by default (browser-replay.sh --block-cache 1024).
-const BLOCK_CACHE = { blockSize: 1024 * 1024, maxBlocks: 64 };
+// The block cache a local site gets by default (browser-replay.sh --block-cache 128). A 128 KiB
+// block of a pack still brings a small file's neighbours, without a whole MiB read for each
+// small file. On a desktop it loads as fast as 1 MiB blocks and reads a quarter of the bytes.
+const BLOCK_CACHE = { blockSize: 128 * 1024, maxBlocks: 512 };
 
 // The inputs: a web build (WASM_ENV=web scripts/build-wasm.sh) and what goes with it.
 export interface PackageInput {

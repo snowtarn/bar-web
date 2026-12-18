@@ -106,9 +106,9 @@ manifest() {
   grep -q "^REDUCED_SETTINGS=($page)$" "$SCRIPTS/browser-replay.sh"
 }
 
-@test "reads in 1 MiB blocks by default, or not at all with 0" {
+@test "reads in 128 KiB blocks by default, or not at all with 0" {
   site_only
-  [ "$(manifest '.blockCache')" = '{"blockSize":1048576,"maxBlocks":64}' ]
+  [ "$(manifest '.blockCache')" = '{"blockSize":131072,"maxBlocks":512}' ]
   rm -rf "$OUT"
   site_only --block-cache 4096
   [ "$(manifest '.blockCache.maxBlocks')" = '16' ]
