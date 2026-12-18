@@ -10,11 +10,17 @@ const MILESTONES = [
   ["archive", "engine-map"], // the archives checked
   ["map", "engine-game"], // the map loaded
   ["game", "start"], // the game loaded, until its first frame
-  ["picture", "first-picture"], // the first frame until it is drawn
+  ["shown", "shown"], // the interface made: the map shows, the player can place a start
+  ["ready", "first-picture"], // until a frame after the start is drawn: placing included
 ];
 
 // A wall-clock time (a worker's timeOrigin + now) on this page's clock.
 export const pageMs = (wallMs, origin = performance.timeOrigin) => Math.round(wallMs - origin);
+
+// Adds {phase, atMs} to `phases` unless it is there already.
+export function markOnce(phases, phase, atMs = performance.now()) {
+  if (!phases.some((p) => p.phase === phase)) phases.push({ phase, atMs: Math.round(atMs) });
+}
 
 const firstAt = (phases, name) => phases.find((p) => p.phase === name)?.atMs;
 

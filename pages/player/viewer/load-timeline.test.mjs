@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadTimeline, pageMs } from "./load-timeline.mjs";
+import { loadTimeline, markOnce, pageMs } from "./load-timeline.mjs";
 
 const phases = (entries) => entries.map(([phase, atMs]) => ({ phase, atMs }));
 
@@ -14,7 +14,8 @@ const FULL = phases([
   ["engine-map", 7600],
   ["engine-game", 9600],
   ["start", 20600],
-  ["first-picture", 21000],
+  ["shown", 21000],
+  ["first-picture", 31000],
 ]);
 
 test("each stretch runs from one milestone to the next, from the first phase on", () => {
@@ -25,7 +26,8 @@ test("each stretch runs from one milestone to the next, from the first phase on"
     archive_ms: 500,
     map_ms: 2000,
     game_ms: 11000,
-    picture_ms: 400,
+    shown_ms: 400,
+    ready_ms: 10000,
   });
 });
 
@@ -43,4 +45,11 @@ test("a load that has not got far has only its first stretches", () => {
 
 test("a worker's wall-clock time goes on the page's clock", () => {
   assert.equal(pageMs(1_000_250.4, 1_000_000), 250);
+});
+
+test("a phase is marked once, at its first time", () => {
+  const marked = [];
+  markOnce(marked, "shown", 100.4);
+  markOnce(marked, "shown", 200);
+  assert.deepEqual(marked, [{ phase: "shown", atMs: 100 }]);
 });

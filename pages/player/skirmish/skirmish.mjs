@@ -35,7 +35,7 @@ import { deadline } from "../viewer/deadline.mjs";
 import { markFirstPicture } from "../viewer/first-picture.mjs";
 import { mountHud } from "../viewer/hud.mjs";
 import { endLoadScreen } from "../viewer/load-end.mjs";
-import { loadTimeline } from "../viewer/load-timeline.mjs";
+import { loadTimeline, markOnce } from "../viewer/load-timeline.mjs";
 import { showMapBackdrop } from "../viewer/map-backdrop.mjs";
 import { loadMapTexture } from "../viewer/map-texture.mjs";
 import { craterAssets, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
@@ -102,6 +102,7 @@ function workerRequest(
 function showLoading(status, run) {
   return setInterval(() => {
     if (!run.viewer) return;
+    markOnce(run.phases, "shown");
     endLoadScreen(run);
     status.textContent = "";
   }, STATUS_MS);
