@@ -51,6 +51,7 @@ import {
   expectedBytes,
   openCache,
   openCached,
+  openContent,
   openStore,
   syncFiles,
 } from "./opfs-cache.mjs";
@@ -220,10 +221,7 @@ async function sourceInputs(manifest, sourceSpec, load) {
   const files = await prepareFiles(dir, manifest.mounts);
   phase("content");
   const started = performance.now();
-  const source = await openSource(
-    sourceSpec,
-    await dir.getDirectoryHandle("content", { create: true }),
-  );
+  const source = await openSource(sourceSpec, await openContent(dir));
   const lazy = sourceSpec.kind === "http";
   const content = await load(source, { lazy, onPlan: (plan) => postMessage({ plan }) });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
@@ -467,7 +465,7 @@ async function warm(request) {
   phase("warm-background");
   const background = inputs.background ?? [];
   if (background.length > 0) {
-    const dir = await (await openCache(CACHE_NAME)).getDirectoryHandle("content", { create: true });
+    const dir = await openContent(await openCache(CACHE_NAME));
     const store = await openStore(dir, { fetchFn: storeFetch(request.source) });
     await store.prefetch(background, WARM_CONCURRENCY, modelsProgress(background));
   }

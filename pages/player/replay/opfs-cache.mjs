@@ -25,6 +25,7 @@ import { bundleProblem, problemWith } from "./verify-file.mjs";
 export const CACHE_NAME = "bar-web-content-v2";
 const LEGACY_CACHES = ["bar-web-content"];
 const TMP = "tmp";
+const LOOSE_POOL = "pool"; // where pool files were kept before packs
 const MARK = ".ok"; // marks a file kept in place where there is no move()
 
 // File names contain spaces.
@@ -53,6 +54,15 @@ export async function openCache(name) {
   const root = await navigator.storage.getDirectory();
   for (const old of LEGACY_CACHES) await root.removeEntry(old, { recursive: true }).catch(() => {});
   return root.getDirectoryHandle(name, { create: true });
+}
+
+// The content store of `cache`. Pool files were once kept one file each under pool/; they are
+// kept in packs now, and the old ones are removed, so a pool file is fetched again into a pack.
+// Thousands of loose files made every lookup slow on phones.
+export async function openContent(cache) {
+  const dir = await cache.getDirectoryHandle("content", { create: true });
+  await dir.removeEntry(LOOSE_POOL, { recursive: true }).catch(() => {});
+  return dir;
 }
 
 async function parentOf(base, path, create) {
@@ -192,7 +202,7 @@ export async function sortEntries(dir, entries, concurrency = 64) {
   await forEachLimited(
     entries
       .map((entry, i) => ({ entry, i }))
-      .filter(({ entry, i }) => sizes[i] === null && !entry.bundle),
+      .filter(({ entry, i }) => sizes[i] === null && !entry.bundle && !packable(entry)),
     concurrency,
     async ({ entry, i }) => {
       sizes[i] = await storedSize(await place(dir, entry));

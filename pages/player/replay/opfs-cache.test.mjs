@@ -12,6 +12,7 @@ import {
   encodePath,
   forEachLimited,
   openCached,
+  openContent,
   openStore,
   storedPaths,
   sweepDeadContexts,
@@ -489,4 +490,33 @@ test("a store gives the files of those entries it already holds, and downloads n
   );
   assert.deepEqual(await bytesOf(stored[0].file), files[0].bytes);
   assert.equal(requests(), 0);
+});
+
+// A pool file kept one file each, as the store did before packs.
+async function keepLoose(dir, file) {
+  const [pool, sub, name] = file.path.split("/");
+  const at = await (await dir.getDirectoryHandle(pool, { create: true })).getDirectoryHandle(sub, {
+    create: true,
+  });
+  await at.getFileHandle(name, { create: true });
+  storedAt(dir, file.path).bytes = file.bytes;
+}
+
+test("opening the content store removes the pool files kept loose before packs, and keeps the rest", async () => {
+  const cache = fakeDirectory();
+  const content = await cache.getDirectoryHandle("content", { create: true });
+  await keepLoose(content, files[0]);
+  await sync(content, singles.slice(0, 1));
+  const opened = await openContent(cache);
+  assert.equal(opened.dirs.has("pool"), false);
+  assert.deepEqual([...storedAt(opened, singles[0].path).bytes], [...singles[0].bytes]);
+});
+
+test("a pool file kept loose is not taken as stored: it is downloaded into a pack", async () => {
+  const dir = fakeDirectory();
+  await keepLoose(dir, files[0]);
+  hits.clear();
+  const run = await sync(dir, files.slice(0, 1));
+  assert.equal(run.downloadedFiles, 1);
+  assert.notEqual(packsIn(dir).length, 0);
 });

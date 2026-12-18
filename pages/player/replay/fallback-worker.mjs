@@ -8,7 +8,7 @@
 // place instead of asking here, one blocking round trip a file (fallback.mjs).
 
 import { serveGameFiles } from "./game-files.mjs";
-import { CACHE_NAME, openCache, openStore } from "./opfs-cache.mjs";
+import { CACHE_NAME, openCache, openContent, openStore } from "./opfs-cache.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { storedMembers } from "./stored-members.mjs";
 import { serve } from "./sync-bridge.mjs";
@@ -17,7 +17,7 @@ const BACKGROUND_CONCURRENCY = 8;
 const note = (line) => postMessage({ note: line });
 
 async function contentStore(limits, source) {
-  const dir = await (await openCache(CACHE_NAME)).getDirectoryHandle("content", { create: true });
+  const dir = await openContent(await openCache(CACHE_NAME));
   return openStore(dir, { limits, onNote: note, fetchFn: storeFetch(source) });
 }
 

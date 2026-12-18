@@ -6,7 +6,7 @@ import { readSite } from "../../shared/site-config.mjs";
 import { engineDevice } from "../../ui/engine-support.mjs";
 import { clearProblem, showProblem } from "../../ui/problem.mjs";
 import { cacheEntries } from "../replay/mounts.mjs";
-import { CACHE_NAME, openCache, sortEntries } from "../replay/opfs-cache.mjs";
+import { CACHE_NAME, openCache, openContent, sortEntries } from "../replay/opfs-cache.mjs";
 import { contentToDownload } from "../replay/replay-content.mjs";
 import { lookupSource } from "../replay/sources.mjs";
 import { storeFetch } from "../replay/store-fetch.mjs";
@@ -33,11 +33,7 @@ async function engineMissing(manifestUrl, dir) {
 }
 
 const contentSource = async (source, dir) =>
-  lookupSource(
-    source.base,
-    await dir.getDirectoryHandle("content", { create: true }),
-    storeFetch(source),
-  );
+  lookupSource(source.base, await openContent(dir), storeFetch(source));
 
 async function contentMissing(content, dir) {
   const missing = await contentToDownload(await contentSource(content.source, dir), content.setup);
