@@ -71,9 +71,18 @@ test("the 32-bit build needs no 64-bit memory", () => {
 });
 
 test("a page runs wasm64 where the browser has 64-bit memory, else wasm32 where it offers it", () => {
-  assert.equal(engineArch(null, true, true), WASM64);
-  assert.equal(engineArch(null, false, true), WASM32);
-  assert.equal(engineArch(null, false, false), WASM64);
+  assert.equal(engineArch(null, DESKTOP, true), WASM64);
+  assert.equal(engineArch(null, { ...DESKTOP, memory64: false }, true), WASM32);
+  assert.equal(engineArch(null, { ...DESKTOP, memory64: false }, false), WASM64);
+});
+
+test("a phone that tells under 8 GB runs wasm32 where it is offered", () => {
+  const phone = (deviceMemory) => ({ ...DESKTOP, coarse: true, deviceMemory });
+  assert.equal(engineArch(null, phone(4), true), WASM32);
+  assert.equal(engineArch(null, phone(8), true), WASM64);
+  assert.equal(engineArch(null, phone(undefined), true), WASM64);
+  assert.equal(engineArch(null, phone(4), false), WASM64);
+  assert.equal(engineArch(null, { ...DESKTOP, deviceMemory: 4 }, true), WASM64);
 });
 
 test("the address's wasm=32 or wasm=64 chooses the build", () => {
@@ -82,5 +91,9 @@ test("the address's wasm=32 or wasm=64 chooses the build", () => {
   assert.equal(asked("wasm=64"), WASM64);
   assert.equal(asked(""), null);
   assert.throws(() => asked("wasm=16"), /wasm= must be 32 or 64/);
-  assert.equal(engineArch(asked("wasm=32"), true, false), WASM32);
+  assert.equal(engineArch(asked("wasm=32"), DESKTOP, false), WASM32);
+  assert.equal(
+    engineArch(asked("wasm=64"), { ...DESKTOP, coarse: true, deviceMemory: 4 }, true),
+    WASM64,
+  );
 });

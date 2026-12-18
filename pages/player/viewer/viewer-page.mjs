@@ -13,7 +13,7 @@ import { pagesOf } from "../../shared/page-addresses.mjs";
 import { replayIdInPath } from "../../shared/replay-id.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { askedEngine } from "../../shared/site-engines.mjs";
-import { engineDevice, hasMemory64 } from "../../ui/engine-support.mjs";
+import { engineDevice } from "../../ui/engine-support.mjs";
 import { RESTARTS_REPLAY, startReleaseNotice } from "../../ui/release-notice.mjs";
 import { startUsage } from "../../usage/index.mjs";
 import { track } from "../../usage/track.mjs";
@@ -116,7 +116,7 @@ export async function startViewerPage(harness = null) {
 async function startPage(page, elements, harness) {
   const { site, engine, manifest, origins, content, fallbacks, index, indexFallbacks, thumbs } =
     await pageAddresses();
-  const arch = viewerArch(params, hasMemory64());
+  const arch = viewerArch(params, engineDevice());
   await checkStart(manifest, arch);
   const request = await replayRequest(params, elements, {
     origins,

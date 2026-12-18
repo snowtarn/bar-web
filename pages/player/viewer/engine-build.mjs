@@ -12,6 +12,7 @@ export const watchesLive = (params) => params.get("net") === "parent";
 export const asksForLink = (params, site) =>
   Boolean(site?.engine) && !params.has("replay") && !watchesLive(params);
 
-export function viewerArch(params, memory64) {
-  return engineArch(archParam(params), memory64, watchesLive(params));
+// `device`: engineDevice's.
+export function viewerArch(params, device) {
+  return engineArch(archParam(params), device, watchesLive(params));
 }

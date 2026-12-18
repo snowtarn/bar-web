@@ -49,10 +49,20 @@ export function archParam(params) {
   return arch;
 }
 
-// Without 64-bit memory and no wasm32 offered, wasm64 still, which the device check refuses.
-export function engineArch(asked, memory64, offersWasm32) {
+// A phone that tells less memory than this runs the 32-bit build, which needs less: Chrome's
+// navigator.deviceMemory is rounded down to a power of two and at most 8, so a phone under 8 GB
+// tells 4 or less. Browsers that tell nothing keep wasm64.
+const WASM64_PHONE_MIN_GB = 8;
+
+const smallPhone = ({ coarse, deviceMemory }) =>
+  Boolean(coarse) && typeof deviceMemory === "number" && deviceMemory < WASM64_PHONE_MIN_GB;
+
+// `device`: engineDevice's. Without 64-bit memory and no wasm32 offered, wasm64 still, which the
+// device check refuses.
+export function engineArch(asked, device, offersWasm32) {
   if (asked) return asked;
-  return memory64 || !offersWasm32 ? WASM64 : WASM32;
+  if (!offersWasm32) return WASM64;
+  return device.memory64 && !smallPhone(device) ? WASM64 : WASM32;
 }
 
 export function engineDevice(env = globalThis, { withIsolation = false } = {}) {

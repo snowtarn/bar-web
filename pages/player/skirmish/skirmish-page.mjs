@@ -12,13 +12,7 @@ import { allowedAddress, allowedOrigins, ownOrigin } from "../../shared/own-addr
 import { pageAddress, pagesOf } from "../../shared/page-addresses.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { askedEngine } from "../../shared/site-engines.mjs";
-import {
-  archParam,
-  engineArch,
-  engineDevice,
-  hasMemory64,
-  WASM32,
-} from "../../ui/engine-support.mjs";
+import { archParam, engineArch, engineDevice, WASM32 } from "../../ui/engine-support.mjs";
 import { pageFeedback } from "../../ui/page-feedback.mjs";
 import { startReleaseNotice } from "../../ui/release-notice.mjs";
 import { mountSiteNav } from "../../ui/site-nav.mjs";
@@ -90,7 +84,7 @@ async function pageAddresses(here = location.href) {
   return { manifest, barbManifest, listed, origins, source, thumbs, home: homeAddress(site, here) };
 }
 
-const pageArch = () => engineArch(archParam(params), hasMemory64(), true);
+const pageArch = () => engineArch(archParam(params), engineDevice(), true);
 
 function checkDevice(arch) {
   const device = engineDevice(globalThis, { withIsolation: true });

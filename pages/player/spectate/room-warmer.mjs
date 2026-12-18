@@ -3,7 +3,7 @@
 
 import { allowedOrigins } from "../../shared/own-address.mjs";
 import { defaultEngine } from "../../shared/site-engines.mjs";
-import { engineArch, hasMemory64 } from "../../ui/engine-support.mjs";
+import { engineArch, engineDevice } from "../../ui/engine-support.mjs";
 import { createWarmer, warmRequest } from "../replay/warm-up.mjs";
 
 // The data sources add "/<path>" themselves.
@@ -15,7 +15,7 @@ const simWorker = () =>
 export function createRoomWarmer(site, options = {}) {
   const { here = globalThis.location.href, makeWorker = simWorker, onShare = () => {} } = options;
   const manifest = new URL(defaultEngine(site)?.manifest ?? "/manifest.json", here).href;
-  const arch = engineArch(null, hasMemory64(), true);
+  const arch = engineArch(null, engineDevice(), true);
   const origins = allowedOrigins(here, site);
   const warmer = createWarmer(
     makeWorker,
