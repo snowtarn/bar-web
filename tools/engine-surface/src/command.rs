@@ -109,12 +109,17 @@ pub fn parse_args(driver: &[String], source: &str, module: &Path) -> Vec<String>
     out
 }
 
+/// Where a build finds the module: a checkout's engine/, or the copy of it named module/ that
+/// scripts/build-site-engine.sh builds from.
+const MODULE_ROOTS: [&str; 2] = ["engine", "module"];
+
 fn is_module_folder(dir: &str) -> bool {
     let dir = dir.trim_end_matches('/');
-    MODULE_FOLDERS
-        .iter()
-        .chain(["wasm"].iter())
-        .any(|folder| dir.ends_with(&format!("/engine/{folder}")))
+    MODULE_FOLDERS.iter().chain(["wasm"].iter()).any(|folder| {
+        MODULE_ROOTS
+            .iter()
+            .any(|root| dir.ends_with(&format!("/{root}/{folder}")))
+    })
 }
 
 /// The engine's source tree the build was configured from.
@@ -175,6 +180,15 @@ mod tests {
         let entries = [
             entry("/src/rts/lib/RmlUi/Source/Core/RenderInterface.cpp"),
             entry("/r/engine/render-interface/RenderInterfaceUi.cpp"),
+        ];
+        assert_eq!(module_entry(&entries).unwrap().file, entries[1].file);
+    }
+
+    #[test]
+    fn the_module_entry_may_be_the_build_scripts_copy_of_the_module() {
+        let entries = [
+            entry("/src/rts/lib/RmlUi/Source/Core/RenderInterface.cpp"),
+            entry("/work/2026.09.03/module/render-interface/RenderInterfaceUi.cpp"),
         ];
         assert_eq!(module_entry(&entries).unwrap().file, entries[1].file);
     }
