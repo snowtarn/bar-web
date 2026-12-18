@@ -15,7 +15,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-PHASES=(load-engine engine-js helper prepared engine-first-log engine first-picture)
+PHASES=(load-engine engine-js helper prepared engine engine-first-log engine-archive engine-map engine-game start first-picture)
 
 usage() {
   die "usage: $0 [--runs N] [--port N] <out-dir> <label> -- <browser-replay.sh arguments>"
