@@ -17,8 +17,13 @@ export const SKIP_BELOW_BYTES = 20 * MIB;
 
 export const ACCEPTED_KEY = "bar-web.engine-download-accepted";
 
+// The program's address: the manifest's `wasm` (a built site's is on a data host), else beside the
+// script.
+const programAddress = (manifest, base) =>
+  new URL(manifest.wasm ?? String(manifest.engine).replace(/\.js$/, ".wasm"), base);
+
 export async function programBytesOf(manifest, base, fetchFn = fetch) {
-  const url = new URL(String(manifest.engine).replace(/\.js$/, ".wasm"), base);
+  const url = programAddress(manifest, base);
   try {
     const answer = await fetchFn(url, { method: "HEAD" });
     return Number(answer.headers.get("content-length")) || 0;
@@ -27,12 +32,15 @@ export async function programBytesOf(manifest, base, fetchFn = fetch) {
   }
 }
 
-// "about 300 MB": rounded to 10 MB under 100 MB, else to 50 MB.
-export function approximate(bytes) {
+// Megabytes told roughly: rounded to 10 under 100, else to 50, and never less than the step.
+function roughMb(bytes) {
   const mb = bytes / MIB;
   const step = mb < 100 ? 10 : 50;
-  return `${Math.max(step, Math.round(mb / step) * step)} MB`;
+  return Math.max(step, Math.round(mb / step) * step);
 }
+
+// "about 300 MB"
+export const approximate = (bytes) => `${roughMb(bytes)} MB`;
 
 export const FIRST_VISIT = {
   engine: 60 * MIB,
@@ -55,8 +63,10 @@ export function noticeText(plan, what = "replay") {
       `${contentKnown ? "about" : "typically about"} ${approximate(content)} for its game files and map`,
   ].filter(Boolean);
   const kept = stored ? " Part of it is stored on this device already." : "";
+  // the total is the parts as told, so the two add up
+  const total = [engine, content].filter((bytes) => bytes > 0).map(roughMb);
   return {
-    title: `This ${what} downloads about ${approximate(bytesToDownload(plan))}`,
+    title: `This ${what} downloads about ${total.reduce((a, b) => a + b, 0)} MB`,
     text: `${capitalised(parts.join(" and "))}.${kept} Around 4 GB of memory is needed. Consider closing other tabs and using Wi-Fi.`,
   };
 }
