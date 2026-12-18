@@ -131,21 +131,22 @@ export function mountChatView(root, source) {
     else ui.list.scrollTop = 0;
   };
   // In a live game scrolling to the end follows again: the typing line takes the handle's corner.
-  const stopFollowing = () => {
-    state.follow = false;
-    if (ui.now) ui.now.hidden = false;
+  // A live game's view has no handle.
+  const following = (on) => {
+    state.follow = on;
+    if (ui.now) ui.now.hidden = on;
   };
+  const stopFollowing = () => following(false);
   for (const kind of ["wheel", "touchmove", "keydown"])
     ui.list.addEventListener(kind, stopFollowing, { passive: true });
   if (ui.now)
     ui.now.addEventListener("click", () => {
-      state.follow = true;
-      ui.now.hidden = true;
+      following(true);
       scrollToNow();
     });
   else
     ui.list.addEventListener("scroll", () => {
-      if (atEnd(ui.list)) state.follow = true;
+      if (atEnd(ui.list)) following(true);
     });
   ui.list.addEventListener("click", (e) => {
     const li = e.target.closest?.("li[data-index]");
@@ -212,8 +213,7 @@ export function mountChatView(root, source) {
       return ui.typing !== null;
     },
     follow() {
-      state.follow = true;
-      ui.now.hidden = true;
+      following(true);
     },
   };
 }
