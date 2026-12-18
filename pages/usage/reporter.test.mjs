@@ -132,10 +132,13 @@ test("a resource that failed names its element and path", async () => {
   assert.deepEqual([error.kind, error.tag, error.path], ["resource", "img", "/m/a.png"]);
 });
 
+// The address Cloudflare's own injection of the beacon uses.
+const INJECTED_BEACON = `${BEACON}/vcd15cbe7772f49c399c6a5babf22c1241717689176015`;
+
 test("the analytics beacon a blocker refused is one blocked event, not an error", async () => {
   const { sent, reporter, hide } = watching();
-  for (let i = 0; i < 2; i++)
-    reporter.addError({ kind: "resource-error", tag: "SCRIPT", url: BEACON });
+  for (const url of [INJECTED_BEACON, BEACON])
+    reporter.addError({ kind: "resource-error", tag: "SCRIPT", url });
   hide();
   const events = (await sent()).flatMap((b) => b.events);
   assert.deepEqual(

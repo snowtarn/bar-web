@@ -25,7 +25,7 @@ import { PlaybackWatch } from "./playback-watch.mjs";
 import { listenForSeeks, SeekSource } from "./seek-source.mjs";
 import { listenTo, listenToErrors, runSamples, stepNow } from "./track.mjs";
 import { viewportOf } from "./viewport.mjs";
-import { BEACON } from "./web-analytics.mjs";
+import { isBeacon } from "./web-analytics.mjs";
 
 export const HEARTBEAT_MS = 60_000;
 const LONG_FRAME_MS = 1000; // a frame this long is a stall the viewer saw
@@ -142,7 +142,7 @@ export class Reporter {
 
   // The analytics beacon refused by a blocker is not the page's error.
   addError(entry, thrown) {
-    if (entry.kind === "resource-error" && entry.url === BEACON)
+    if (entry.kind === "resource-error" && isBeacon(entry.url))
       return this.add("blocked", { what: "web_analytics" });
     if (entry.kind === "resource-error") return this.errors.resource(entry.tag, entry.url);
     this.errors.report(ERROR_KINDS[entry.kind] ?? "error", thrown ?? entry.message);
