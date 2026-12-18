@@ -128,11 +128,13 @@ export class Reporter {
   }
 
   // An event the interface tracked (track.mjs): a seek gets how it was asked for, the
-  // skirmish's start names the engine for the errors that follow.
+  // skirmish's start names the engine for the errors that follow, and its first picture ends
+  // the load as a replay's does.
   tracked(name, fields) {
     if (name === "seek" && fields.via === undefined)
       return this.add(name, { ...fields, via: this.seekSource.via() });
     if (name === "skirmish_start") this.engine = { arch: fields.arch, build: fields.build };
+    if (name === "skirmish_loaded") this.pictured = true;
     this.add(name, fields);
   }
 
@@ -297,6 +299,7 @@ export class Reporter {
       video: round(this.watch.videoSeconds(this.env.performance.now()), 1),
       position: this.player ? Math.round(this.position()) : undefined,
       since: Math.round(this.seconds()),
+      step: this.pictured ? undefined : (stepNow() ?? undefined),
     };
   }
 

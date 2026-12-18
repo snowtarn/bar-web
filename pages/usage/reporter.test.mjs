@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeEnv, fakePlayer, REPLAY } from "./fake-page.mjs";
 import { HEARTBEAT_MS, isStall, Reporter } from "./reporter.mjs";
-import { sampling, track, trackError } from "./track.mjs";
+import { noteStep, sampling, track, trackError } from "./track.mjs";
 import { BEACON } from "./web-analytics.mjs";
 
 const URL = "https://site.example/v1/logs";
@@ -390,4 +390,35 @@ test("long frames of a hidden page are not stalls; those after it is shown again
     stalls.map((s) => s.ms),
     [1500],
   );
+});
+
+// A skirmish page's reporter, its game loading at `step`.
+function skirmishLoading(step) {
+  const page = fakeEnv();
+  const reporter = new Reporter(page.env, "engine", "0123456789abcdef");
+  reporter.send(URL);
+  noteStep(step);
+  return { ...page, reporter };
+}
+
+const leavesOf = async (sent) =>
+  (await sent()).flatMap((b) => b.events).filter((e) => e.name === "leave");
+
+test("leaving before the first picture says which step the load was in", async (t) => {
+  t.after(() => noteStep(null));
+  const { sent, hide } = skirmishLoading("download");
+  hide();
+  const [leave] = await leavesOf(sent);
+  assert.equal(leave.step, "download");
+});
+
+test("a skirmish's first picture ends its load: a leave has no step, an error says shown", async (t) => {
+  t.after(() => noteStep(null));
+  const { sent, reporter, hide } = skirmishLoading("simulate");
+  track("skirmish_loaded", { ms: 40_000 });
+  reporter.addError({ kind: "rejection" }, new TypeError("bad"));
+  hide();
+  const events = (await sent()).flatMap((b) => b.events);
+  assert.equal(events.find((e) => e.name === "leave").step, undefined);
+  assert.equal(events.find((e) => e.name === "error").state, "shown");
 });

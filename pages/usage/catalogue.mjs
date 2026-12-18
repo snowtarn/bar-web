@@ -91,13 +91,14 @@ export const MEASURED = {
     },
   },
   leave: {
-    when: "the page was hidden (another tab, the app left, the screen locked) or unloaded (closed, navigated away; bfcache: kept to come back to): seconds watched in all (wall-clock), video seconds played in all (missing in older events), the play head, seconds since the page opened",
+    when: "the page was hidden (another tab, the app left, the screen locked) or unloaded (closed, navigated away; bfcache: kept to come back to): seconds watched in all (wall-clock), video seconds played in all (missing in older events), the play head, seconds since the page opened, and before the first picture the load's step",
     fields: {
       why: ["hidden", "unload", "bfcache"],
       seconds: "number",
       video: "number?",
       position: "int?",
       since: "int",
+      step: "word?",
     },
   },
   back: {
