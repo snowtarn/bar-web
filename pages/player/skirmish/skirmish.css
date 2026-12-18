@@ -119,11 +119,9 @@ canvas {
   opacity: 0.5;
   cursor: default;
 }
-/* A phone held sideways: one slim line between BAR's side panels, so the start boxes stay in view. */
-@media (max-height: 500px) {
+/* A phone either way round: one slim line, so the start boxes stay in view. */
+@media (max-height: 500px), (orientation: portrait) and (pointer: coarse) {
   .start-panel:not([hidden]) {
-    top: auto;
-    bottom: 8px;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -154,7 +152,15 @@ canvas {
   }
 }
 
-/* A phone held upright: clear of the phone's bar. */
+/* Held sideways, between BAR's side panels at the bottom. */
+@media (max-height: 500px) {
+  .start-panel:not([hidden]) {
+    top: auto;
+    bottom: 8px;
+  }
+}
+
+/* Held upright, at the top clear of the phone's bar: BAR's panels fill the bottom. */
 @media (orientation: portrait) and (pointer: coarse) {
   .start-panel {
     top: 56px;
