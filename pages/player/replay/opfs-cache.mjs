@@ -56,13 +56,35 @@ export async function openCache(name) {
   return root.getDirectoryHandle(name, { create: true });
 }
 
-// The content store of `cache`. Pool files were once kept one file each under pool/; they are
-// kept in packs now, and the old ones are removed, so a pool file is fetched again into a pack.
-// Thousands of loose files made every lookup slow on phones.
-export async function openContent(cache) {
-  const dir = await cache.getDirectoryHandle("content", { create: true });
-  await dir.removeEntry(LOOSE_POOL, { recursive: true }).catch(() => {});
-  return dir;
+export const openContent = (cache) => cache.getDirectoryHandle("content", { create: true });
+
+const names = async (dir) => {
+  const found = [];
+  for await (const name of dir.keys()) found.push(name);
+  return found;
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Pool files were once kept one file each under pool/. They are kept in packs now (a loose one
+// is not taken as stored), and the old ones are removed a file at a time with a pause between:
+// a phone's storage does one operation at a time, and removing thousands at once held a load
+// for minutes. Returns how many it removed.
+export async function removeLoosePool(content, { pauseMs = 100, wait = sleep } = {}) {
+  const pool = await content.getDirectoryHandle(LOOSE_POOL).catch(() => null);
+  if (!pool) return 0;
+  let removed = 0;
+  for (const sub of await names(pool)) {
+    const dir = await pool.getDirectoryHandle(sub).catch(() => null);
+    for (const name of dir ? await names(dir) : []) {
+      await dir.removeEntry(name).catch(() => {});
+      removed++;
+      await wait(pauseMs);
+    }
+    await pool.removeEntry(sub, { recursive: true }).catch(() => {});
+  }
+  await content.removeEntry(LOOSE_POOL, { recursive: true }).catch(() => {});
+  return removed;
 }
 
 async function parentOf(base, path, create) {

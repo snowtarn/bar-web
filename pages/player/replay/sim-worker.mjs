@@ -396,6 +396,7 @@ async function startFallbackHelper(limits, background, gameFiles, source, known)
     pagePort: port2,
     call: createCaller(shared, (entry) => helper.postMessage(entry)),
     stored: (entry) => stored.get(entry.path) ?? null,
+    tidy: () => helper.postMessage({ tidy: true }),
     stop: () => helperSummary(helper, summary, HELPER_STOP_MS),
   };
 }
@@ -548,6 +549,7 @@ async function run(request) {
     if (step !== "start" || timings.firstFrame) return;
     timings.firstFrame = performance.now();
     fallback?.release();
+    helper?.tidy(); // the store's leftovers, now that the load no longer waits on the store
   };
   const helper = inputs.fallback
     ? await startFallbackHelper(

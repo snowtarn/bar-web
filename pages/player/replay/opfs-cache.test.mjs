@@ -12,8 +12,8 @@ import {
   encodePath,
   forEachLimited,
   openCached,
-  openContent,
   openStore,
+  removeLoosePool,
   storedPaths,
   sweepDeadContexts,
   syncFiles,
@@ -502,14 +502,17 @@ async function keepLoose(dir, file) {
   storedAt(dir, file.path).bytes = file.bytes;
 }
 
-test("opening the content store removes the pool files kept loose before packs, and keeps the rest", async () => {
-  const cache = fakeDirectory();
-  const content = await cache.getDirectoryHandle("content", { create: true });
-  await keepLoose(content, files[0]);
-  await sync(content, singles.slice(0, 1));
-  const opened = await openContent(cache);
-  assert.equal(opened.dirs.has("pool"), false);
-  assert.deepEqual([...storedAt(opened, singles[0].path).bytes], [...singles[0].bytes]);
+test("the pool files kept loose before packs are removed one at a time, and the rest is kept", async () => {
+  const dir = fakeDirectory();
+  for (const file of files) await keepLoose(dir, file);
+  await sync(dir, singles.slice(0, 1));
+  let pauses = 0;
+  const removed = await removeLoosePool(dir, { wait: async () => pauses++ });
+  assert.equal(removed, files.length);
+  assert.equal(pauses, files.length);
+  assert.equal(dir.dirs.has("pool"), false);
+  assert.deepEqual([...storedAt(dir, singles[0].path).bytes], [...singles[0].bytes]);
+  assert.equal(await removeLoosePool(dir), 0);
 });
 
 test("a pool file kept loose is not taken as stored: it is downloaded into a pack", async () => {

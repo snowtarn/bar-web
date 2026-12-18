@@ -2,13 +2,14 @@
 // cache open (opfs-cache.mjs), prefetches in the background (prefetch.mjs), answers the engine
 // thread's blocking calls (sync-bridge.mjs) and the page's game file reads (game-files.mjs).
 // First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?,
-// known?}. Then pool entries ({path, url, md5, crc32, unpackedSize}), or {stop: true} -> {stopped}.
+// known?}. Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
+// started (removes the store's leftovers), or {stop: true} -> {stopped}.
 // The files the engine may open that are already stored (of `known`) and each background file
 // once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
 // place instead of asking here, one blocking round trip a file (fallback.mjs).
 
 import { serveGameFiles } from "./game-files.mjs";
-import { CACHE_NAME, openCache, openContent, openStore } from "./opfs-cache.mjs";
+import { CACHE_NAME, openCache, openContent, openStore, removeLoosePool } from "./opfs-cache.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { storedMembers } from "./stored-members.mjs";
 import { serve } from "./sync-bridge.mjs";
@@ -18,7 +19,18 @@ const note = (line) => postMessage({ note: line });
 
 async function contentStore(limits, source) {
   const dir = await openContent(await openCache(CACHE_NAME));
-  return openStore(dir, { limits, onNote: note, fetchFn: storeFetch(source) });
+  const store = await openStore(dir, { limits, onNote: note, fetchFn: storeFetch(source) });
+  return { dir, store };
+}
+
+// Once, when the game has started: the loose pool files of before packs (opfs-cache.mjs).
+function tidier(dir) {
+  let started = false;
+  return () => {
+    if (started) return;
+    started = true;
+    removeLoosePool(dir).catch(() => {});
+  };
 }
 
 function createCounts() {
@@ -58,7 +70,8 @@ function runBackground(store, entries, concurrency, known) {
 self.onmessage = async ({ data }) => {
   const { shared, limits, background = [], concurrency, gameFiles, source, known = [] } = data;
   self.onmessage = null;
-  const store = await contentStore(limits, source);
+  const { dir, store } = await contentStore(limits, source);
+  const tidy = tidier(dir);
   store.storedFiles(known).then(postStored, () => {});
   const counts = createCounts();
   if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, (entry) => store.get(entry));
@@ -69,7 +82,7 @@ self.onmessage = async ({ data }) => {
   serve(
     shared,
     (handler) => {
-      self.onmessage = ({ data }) => (data.stop ? stop() : handler(data));
+      self.onmessage = ({ data }) => (data.stop ? stop() : data.tidy ? tidy() : handler(data));
     },
     answerer(store, counts),
   );
