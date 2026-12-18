@@ -422,3 +422,29 @@ test("a skirmish's first picture ends its load: a leave has no step, an error sa
   assert.equal(events.find((e) => e.name === "leave").step, undefined);
   assert.equal(events.find((e) => e.name === "error").state, "shown");
 });
+
+// The page's window resized to `innerWidth` by `innerHeight`.
+function resize(env, innerWidth, innerHeight) {
+  Object.assign(env.window, { innerWidth, innerHeight });
+  env.window.dispatchEvent(new Event("resize"));
+}
+
+test("the start says the viewport's orientation and width class", async () => {
+  const { sent, hide } = watching();
+  hide();
+  const start = (await sent()).flatMap((b) => b.events).find((e) => e.name === "start");
+  assert.deepEqual(start, { name: "start", orientation: "landscape", width: "expanded" });
+});
+
+test("a turn between portrait and landscape is told once, with the page's state", async () => {
+  const { sent, hide, env } = watching();
+  resize(env, 390, 844);
+  resize(env, 390, 700); // still portrait
+  resize(env, 844, 390);
+  hide();
+  const turns = (await sent()).flatMap((b) => b.events).filter((e) => e.name === "turn");
+  assert.deepEqual(turns, [
+    { name: "turn", to: "portrait", width: "compact", state: "shown" },
+    { name: "turn", to: "landscape", width: "expanded", state: "shown" },
+  ]);
+});

@@ -77,7 +77,11 @@ export function fakeEnv({ navigator = {}, site = {}, observes = false } = {}) {
     querySelector: () => scripts[0] ?? null,
   });
   const env = {
-    window: Object.assign(new EventTarget(), { devicePixelRatio: 2 }),
+    window: Object.assign(new EventTarget(), {
+      devicePixelRatio: 2,
+      innerWidth: 1280,
+      innerHeight: 800,
+    }),
     document,
     navigator: { hardwareConcurrency: 4, ...navigator },
     location: { origin: ORIGIN, href: `${ORIGIN}/watch/` },

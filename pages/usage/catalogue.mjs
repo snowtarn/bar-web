@@ -14,6 +14,7 @@
 //   [a, b, ...]       one of the listed words
 
 import { isReplayId } from "../shared/replay-id.mjs";
+import { ORIENTATIONS, WIDTHS } from "./viewport.mjs";
 
 const PANELS = [
   "menu",
@@ -47,7 +48,14 @@ const SETTINGS = [
 const FILTERS = ["tag", "size", "length", "since", "engine", "clear"];
 
 export const MEASURED = {
-  start: { when: "the page is ready and usage statistics are on", fields: {} },
+  start: {
+    when: "the page is ready and usage statistics are on: the viewport's orientation by its aspect, and its width's class (compact below 600 CSS pixels, medium below 840, expanded)",
+    fields: { orientation: ORIENTATIONS, width: WIDTHS },
+  },
+  turn: {
+    when: "the viewport turned between portrait and landscape (a phone rotated, a window resized across square): the new orientation, its width's class, and whether the page was still loading",
+    fields: { to: ORIENTATIONS, width: WIDTHS, state: ["loading", "shown"] },
+  },
   entry: {
     when: "the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word)",
     fields: { nav: ["navigate", "reload", "back_forward", "prerender"], from: "word" },

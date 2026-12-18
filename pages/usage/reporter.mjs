@@ -24,6 +24,7 @@ import { Outbox } from "./outbox.mjs";
 import { PlaybackWatch } from "./playback-watch.mjs";
 import { listenForSeeks, SeekSource } from "./seek-source.mjs";
 import { listenTo, listenToErrors, runSamples, stepNow } from "./track.mjs";
+import { viewportOf } from "./viewport.mjs";
 import { BEACON } from "./web-analytics.mjs";
 
 export const HEARTBEAT_MS = 60_000;
@@ -44,6 +45,7 @@ const LIMITS = {
   seek: 100,
   speed: 50,
   slow_link: 20,
+  turn: 50, // a window dragged across square on a computer
 };
 const DEFAULT_LIMIT = 200; // of any other event, per page load
 const MAX_EVENTS = 1500; // and in all
@@ -148,7 +150,7 @@ export class Reporter {
 
   errorContext() {
     return {
-      state: this.pictured ? "shown" : "loading",
+      state: this.pageState(),
       step: stepNow() ?? undefined,
       position: this.player ? Math.round(this.position()) : undefined,
       since: Math.round(this.seconds()),
@@ -262,8 +264,9 @@ export class Reporter {
       later: env.setTimeout,
     });
     this.delivery.resendStored();
-    this.add("start", {});
+    this.add("start", viewportOf(env.window));
     this.addEntry();
+    this.watchTurns();
     const timer = env.setInterval(() => this.heartbeat(false), HEARTBEAT_MS);
     const onVisibility = () => (env.document.hidden ? this.hidden("hidden") : this.shown());
     const onHide = (event) => this.hidden(event?.persisted ? "bfcache" : "unload");
@@ -274,6 +277,24 @@ export class Reporter {
       env.document.removeEventListener("visibilitychange", onVisibility);
       env.window.removeEventListener("pagehide", onHide);
     });
+  }
+
+  // A turn between portrait and landscape, not every resize.
+  watchTurns() {
+    const { env } = this;
+    let last = viewportOf(env.window).orientation;
+    const onResize = () => {
+      const now = viewportOf(env.window);
+      if (now.orientation === last) return;
+      last = now.orientation;
+      this.add("turn", { to: now.orientation, width: now.width, state: this.pageState() });
+    };
+    env.window.addEventListener("resize", onResize);
+    this.stops.push(() => env.window.removeEventListener("resize", onResize));
+  }
+
+  pageState() {
+    return this.pictured ? "shown" : "loading";
   }
 
   addEntry() {

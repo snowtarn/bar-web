@@ -123,7 +123,8 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 
 | Event | Fields | When |
 | --- | --- | --- |
-| `start` | none | the page is ready and usage statistics are on |
+| `start` | orientation (portrait | landscape), width (compact | medium | expanded) | the page is ready and usage statistics are on: the viewport's orientation by its aspect, and its width's class (compact below 600 CSS pixels, medium below 840, expanded) |
+| `turn` | to (portrait | landscape), width (compact | medium | expanded), state (loading | shown) | the viewport turned between portrait and landscape (a phone rotated, a window resized across square): the new orientation, its width's class, and whether the page was still loading |
 | `entry` | nav (navigate | reload | back_forward | prerender), from (word) | the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word) |
 | `page_kind` | kind (skirmish | room_game | online_game | replay | live | online), room (word?) | the engine pages (one name in the statistics) say which they are: a local skirmish, a game in a room by link (room: the room's tag, the same for everyone in it), a game on BAR's server, an engine replay, a battle watched live, the BAR online page |
 | `open` | length (int) | a replay's recording is opened |
