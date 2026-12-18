@@ -5,6 +5,10 @@ import { startRenderer, webGpuBackend } from "../../../renderer/ts/webgpu/dist/i
 import { usageHandle } from "../../usage/index.mjs";
 import { loadPart } from "../ui/load-part.mjs";
 
+// The renderer's start (its choice and WebGPU device) for a page to begin early and hand to
+// createViewer as options.started.
+export const startRendering = (renderer) => startRenderer(renderer ?? null);
+
 // Renderer v0 drawing from `reader` into `canvas` on options.renderer ("webgpu", "webgl2"; null:
 // WebGPU when it gives an adapter, else WebGL2; renderer-start.ts). Throws with the reason in
 // words (error.choice.message) when neither can start. options.started: startRenderer's promise

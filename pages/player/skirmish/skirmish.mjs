@@ -30,7 +30,7 @@ import { spectatorNames } from "../ui/engine-chat.mjs";
 import { mountLoadRoom, reportingLoad } from "../ui/load-room.mjs";
 import { mountLoadScreen } from "../ui/load-screen.mjs";
 import { MENU_BUTTONS, phoneBarSettings, phonePanels, startPreset } from "../ui/phone-defaults.mjs";
-import { createViewer } from "../viewer/create-viewer.mjs";
+import { createViewer, startRendering } from "../viewer/create-viewer.mjs";
 import { deadline } from "../viewer/deadline.mjs";
 import { markFirstPicture } from "../viewer/first-picture.mjs";
 import { mountHud } from "../viewer/hud.mjs";
@@ -40,6 +40,7 @@ import { showMapBackdrop } from "../viewer/map-backdrop.mjs";
 import { loadMapTexture } from "../viewer/map-texture.mjs";
 import { craterAssets, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
 import { viewerSettings } from "../viewer/options.mjs";
+import { rendererMissing } from "../viewer/renderer-missing.mjs";
 import { checkOrder } from "../viewer/skirmish-check.mjs";
 import { sleepSwitch } from "../viewer/sleep-switch.mjs";
 import { openInterface, pageReads, watchWorker } from "../viewer/viewer.mjs";
@@ -108,10 +109,10 @@ function showLoading(status, run) {
   }, STATUS_MS);
 }
 
-async function drawGame(page, reader, engine, options, allyTeam) {
+async function drawGame(page, reader, engine, run, allyTeam) {
   const { viewer, gpu } = await createViewer(page.canvas, reader, {
     samples: preset(presetNow()).samples,
-    renderer: options.renderer,
+    started: run.rendering,
   });
   viewer.setQuality(preset(presetNow()));
   // the quality preset stays BAR's graphics setting's, see barConfig
@@ -243,7 +244,7 @@ async function play(run, page, worker, options) {
     page,
     reader,
     engine,
-    options,
+    run,
     side.allyTeam,
   );
   run.viewer = viewer;
@@ -526,10 +527,13 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   const watched = watchWorker(worker, run);
   run.engineDone = watched.done;
   const loading = showLoading(page.status, run);
+  // Started with the engine, so that a browser that cannot draw is told before the load.
+  run.rendering = startRendering(options.renderer);
   worker.postMessage(workerRequest(manifestUrl, options, game, run.barStart));
   const stopped = watched.done.then((done) => engineStopped(run, done));
   const end = await Promise.race([
     play(run, page, watched, options).catch((e) => ({ error: `skirmish: ${errorText(e)}` })),
+    rendererMissing(run.rendering).then((why) => ({ error: `skirmish: ${why}` })),
     stopped,
     deadline(options.deadlineSeconds, run),
     ...(run.friendRoom ? [hostEnded(run.friendRoom).then(() => hostGone(run))] : []),
