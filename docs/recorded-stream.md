@@ -2,7 +2,7 @@
 
 A second way to feed the renderers: the render interface's frames recorded once, offline, and played back in a page with no simulation. It serves phones (Safari has no 64-bit WebAssembly memory, and phones lack the memory for the engine) and anyone who only wants to watch. Both flows fill the same render interface block, so a renderer cannot tell them apart (see [architecture.md](architecture.md)).
 
-Versions: stored format 5 (chunk format 4, view and details tracks 2, sound track 1, terrain track 1, header 2), raw recording 2, render interface 13. Code: `engine/recorder/` (recorder), `tools/replay/src/encode/` (encoder, `replay encode`), `renderer/ts/stream/` (decoder, player, playback buffer), `pages/player/watch/` (the watch page), `pages/player/sound/` (sound), `tools/replay/src/record/` (`replay record`), `scripts/renderer-page.sh stream`. Publishing a replay as a folder is described in [pipeline.md](pipeline.md).
+Versions: stored format 6, which also reads 5 (chunk format 4, view and details tracks 2, sound track 1, terrain track 1, header 2, height files 1), raw recording 2, render interface 13. Code: `engine/recorder/` (recorder), `tools/replay/src/encode/` (encoder, `replay encode`), `renderer/ts/stream/` (decoder, player, playback buffer), `pages/player/watch/` (the watch page), `pages/player/sound/` (sound), `tools/replay/src/record/` (`replay record`), `scripts/renderer-page.sh stream`. Publishing a replay as a folder is described in [pipeline.md](pipeline.md).
 
 ## Overview
 
@@ -14,6 +14,8 @@ replay.sdfz ─▶ engine (native, or wasm64 under Node; uncapped speed, exporte
 raw ─▶ replay encode (both tiers; reads the raw file as it is written) ─▶ recording directory:
                manifest.json                  identity, encoding, the list of chunks
                header.bin.br                  the block before any frame, table changes, names
+               heights.bin.br                 the map's heights, 16 bits each (not in the lossless tier)
+               heights-coarse.bin.br          every 4th of them each way, for the first picture
                chunks/NNNNNN.bin.br           8 s of game time, in 1 s segments
                chunks/NNNNNN.view.bin.br      every ally team's view in those 8 s
                chunks/NNNNNN.details.bin.br   every unit's details in those 8 s
@@ -54,7 +56,7 @@ What the recorder writes is not the delivery format; it is the exact input for a
 - Settings of the recorder for a recording run without LuaUI: `BarChecksumFile` (each frame's sync checksum, the value `Spring.GetPrevFrameSyncChecksum` gives), `BarRecordSpeed` (the speed, set before frame 0, speed control off), `BarRecordQuitFrames` (quit that many frames after game over).
 - **Native and wasm.** A native `spring-headless` with the exporter and the recorder linked in (the series' module hook, `-DRECOIL_EXTRA_MODULES=engine`) recorded the same stream as the wasm build except for the players region's entry of the local watching client (its own measured CPU use and ping), which `--stable-players` removes: published folders were byte-identical whichever build recorded (checked on the 1v1 and both 8v8s). The replay tool records with the wasm build only.
 
-## The stored format (version 5)
+## The stored format (version 6)
 
 The stored form is its own format, made to compress, not the render interface's layout: columns by field, each field quantised as the recording's tier says, stored only when it changed, as its residual from a prediction, and ordered by unit within each second. The decoder gives the interface's records back; only the coders (`unit-coder.ts`, `piece-coder.ts`, `region-coder.ts`) know a field's meaning.
 
@@ -62,14 +64,27 @@ The stored form is its own format, made to compress, not the render interface's 
 
 | File | Content |
 | --- | --- |
-| `manifest.json` | format name and version, **interface version**, the replay's identity (id from the demo header, file name and SHA-256, engine and game version, map), frame range and frames per second (30), chunk length (240 frames), segment length (30 frames), the **tier** and its **quantisation**, the compressor and the `Content-Encoding`, ally teams, the tracks it has (`view`, `details`, `sound`), the header file, `assets` (the asset list), and the chunk list: file, first frame, frames, bytes, SHA-256, and its track files |
-| `header.bin.br` | the block's static parts as patches (header, regions written once, heightmap, the six tables, the feature table at the start, the projectile table's, event ring's and terrain log's headers), every later change of a table record (frame, table, record, bytes), and each unit definition's names |
+| `manifest.json` | format name and version, **interface version**, the replay's identity (id from the demo header, file name and SHA-256, engine and game version, map), frame range and frames per second (30), chunk length (240 frames), segment length (30 frames), the **tier** and its **quantisation**, the compressor and the `Content-Encoding`, ally teams, the tracks it has (`view`, `details`, `sound`), the header file, `heights` (the map's height files, `full` and `coarse`; none in the lossless tier, whose header keeps the exact heights), `assets` (the asset list), and the chunk list: file, first frame, frames, bytes, SHA-256, and its track files |
+| `header.bin.br` | the block's static parts as patches (header, regions written once, the heightmap only where the manifest names no height files, the six tables, the feature table at the start, the projectile table's, event ring's and terrain log's headers), every later change of a table record (frame, table, record, bytes), and each unit definition's names |
+| `heights.bin.br`, `heights-coarse.bin.br` | the map's heights and every 4th of them each way (see "Height files"); published in the shared content folder, named by hash |
 | `chunks/NNNNNN.bin.br` | one chunk per 8 s of game time |
 | `chunks/NNNNNN.view.bin.br`, `.details.bin.br`, `.sound.bin.br` | the chunk's tracks, each decodable on its own and fetched only while used |
 | `chunks/NNNNNN.terrain.bin.br` | the chunk's terrain track: the ground at its start and its changes; only where the ground differs from the header's or changes, always fetched with the chunk |
 | `assets.json` | the files a viewer reads besides the recording: `game`, `map`, and `files` (path, URL in the content store relative to it, stored bytes, group: `models`, `interface`, `map`, `ground`, `sounds`; sounds also say how often they play) |
 
 Files are stored compressed (Brotli 9 by default), with the encoding as a file extension (`.br`, `.zst`). The server sends them with `Content-Encoding`, so the browser decodes them itself, and with `Cache-Control: immutable`: their names and hashes are in the manifest and a new recording is a new directory. Chunk files rather than one file with range requests: one small request per 8 s, a `Content-Encoding` per file, and caching that works on any static host.
+
+### Height files (version 1)
+
+The map's heights are most of a header (Supreme Isthmus, 1537 by 1537 vertices: 4,277 KB of a 4,390 KB header as float32 with Brotli), are the same for every replay on the map and are not needed in full for the first picture. So the full and thin tiers keep them out of the header in two files of their own (`renderer/ts/stream/src/format/heights.ts`, `tools/replay/src/encode/height-files.ts`):
+
+- **Layout:** nine 32-bit words (magic `BRHH`, version, the map's width and height in vertices, the stride between samples, the grid's width and height, then the offset and the step as float32) and one little-endian int16 per sample.
+- **Quantised over the map's own range:** height = offset + level × step, the offset the lowest height and the step (highest − lowest) / 65535: under 6 mm on that map, below a terrain track's 1/32 elmo. A flat map has step 0.
+- **Plane predictor:** each level is stored as its difference from left + up − up-left (the left one in the first row, the one above in the first column), wrapped to 16 bits, so a slope costs almost nothing; then Brotli at quality 11. On Supreme Isthmus: 1,265 KB.
+- **The coarse file** holds every 4th vertex each way, the last row and column always, on the same offset and step: 137 KB. A player expands it bilinearly into the map's grid; the samples are exact, cliffs between them are off by up to the height of the cliff.
+- **Shared:** the publisher moves both into `content/sha256/<xx>/<sha256>.br`, named by the hash of their stored bytes, and the manifest names them relative to itself, so every replay on the map names the same two files and a browser keeps them for all of them.
+
+The terrain track's heights are differences from the heights the header gives (see "The terrain track"); in a recording with height files those are the full file's.
 
 ### Tiers: what each field keeps
 
@@ -129,6 +144,8 @@ The ground changes during a game: craters, the ground levelled for each new buil
 - **Player** (`stream-player.ts`, the page's thread): owns the one block the renderer reads and its `BlockWriter` (`block-writer.ts`), which writes the frame slot, the pieces under each unit's sequence, the projectile and feature slots, events and regions as the engine side does. It keeps the clock, writes each frame when it is due (the only per-frame work on the page's thread), gives the packets back, answers playback (speed, pause), view and details requests, and asks for a track only once it is used: view and details when the renderer first asks for them, sound while the page plays it.
 - **Decode pace** (`decode-pace.ts`): when decoding cannot keep up, the player plays at most 0.85 of the measured decode rate (no lower than 0.5 of real time), in steps of 0.05, rather than stutter.
 - **Seek:** the page drops its queued frames and asks for frame `F`; the decoder opens the chunk holding `F`, decodes from its start to `F` and sends **one frame that holds everything live at `F`**: the units, every unit's pieces, the projectiles in flight, the features changed since the start, every region's last write, the events of the 60 frames before `F`, every table change up to `F`, the ground at `F` (the terrain track), and the tracks in use with their state. The page clears what the block held of the time before and writes that frame. A seek begins a new seek epoch: the player writes the playback status with the new `epoch` and `epochPublish` before the state frame and tags every event it writes with it (see [render-interface.md](render-interface.md)).
+- **Coarse heights first, then the full ones** (a recording with height files): the decoder opens with the header and the coarse file, fetched side by side, and gives the coarse heights expanded to the map's grid as the header's heightmap; the terrain track decodes over them. Once the first picture is drawn (or at once when the decoder fetches ahead before it), it fetches the full file and, when that is in, sends the page the full heights, the ground decoded over them at the last frame the page wrote, and the terrain changes of the frames it decoded since. The page writes the heights, the ground and those changes, logs the whole map as rewritten in the block's terrain log (so a renderer copies all of it, with no change in the renderer), and replaces the terrain of the frames it holds. A swap that arrives during a seek, or for an earlier seek, is kept and written with the next seek's state frame instead. If the full file does not load the coarse heights stay, with a warning in the log. The renderer's terrain scale (its lowest and highest height) is the coarse heights'.
+- **Older recordings:** a recording of format 5, or of the lossless tier, has its heights in the header and plays as before. A page older than format 6 refuses a format 6 manifest (it reads only 5) and says the recording is damaged, with a retry that reloads the page and so gets the new one; a page of format 6 that meets a newer format says the site was updated (`isNewerFormat`).
 - **No shared memory, no cross-origin isolation:** the watch page works without the isolation headers.
 
 ### The playback buffer
@@ -148,7 +165,7 @@ The ground changes during a game: craters, the ground levelled for each new buil
 - **Requests:** at most 3 at once, at most 2 of them of low priority. A file of 128 KB or more is fetched alone, and not while the decoder waits for another file. No first byte in 15 s, or a body silent for 10 s, gives the request up and asks again, after a pause that starts at 0.5 s and doubles up to 8 s; a client error other than 408 and 429, three times, fails for good.
 - **Look-ahead:** if the next 120 s would arrive late at the measured link speed, everything is raised to high priority (`look-ahead.ts`).
 - **Link speed** (`throughput.ts`): answers of 32 KB or more, timed from first to last byte, cache hits excluded; the estimate is the lower of two moving averages with half-lives of 3 s and 12 s.
-- **Start, hidden page, seek:** nothing is fetched ahead before the first picture; the page's own first requests (`early-fetch.mjs`: manifest, header, the start chunk and the map's minimap, asked for from the HTML before the scripts load) count toward the link speed. A hidden page fetches nothing new. A seek cancels what is no longer wanted, except files the decoder waits for.
+- **Start, hidden page, seek:** nothing is fetched ahead before the first picture; the page's own first requests (`early-fetch.mjs`: manifest, header, the coarse heights, the start chunk and the map's minimap, asked for from the HTML before the scripts load) count toward the link speed. A hidden page fetches nothing new. A seek cancels what is no longer wanted, except files the decoder waits for.
 - **The page's own files** (statistics, players' cursors, models, textures, sounds, in that order) go through a gate (`watch/link-gate.mjs`): at most 2 requests at once, 1 while the stream is short of data, all at low priority, so they never delay the stream.
 - **Status** (`buffer-status.ts`): `starting`, `playing`, `buffering`, `retrying`, `too-slow` or `offline`, sent to the page at once on a change and otherwise at most every 250 ms; the interface shows it as the connection mark (see [interface-guide.md](interface-guide.md)).
 
@@ -172,7 +189,7 @@ Measured on the two reference replays, full tier, Brotli 9, interface version 10
 | sound track | 22 KB | 2.3 MB |
 | raw recording (gzip level 1) | 30 MB | 11 GB |
 
-The terrain track adds about 5 % where the ground changes much (Taldarim V3, 16 minutes, 11 players: 1.71 MB of 34 MB at interface 13, format 5) and almost nothing where it does not (the 1v1's: eleven levelled building sites). The 8v8 streams at about 0.1 MB per second of game time; its chunks have a median of 0.65 MB and a largest of about 2 MB; its header is 4.3 MB. The thin tier is about nine tenths of the full tier on the 8v8.
+The terrain track adds about 5 % where the ground changes much (Taldarim V3, 16 minutes, 11 players: 1.71 MB of 34 MB at interface 13, format 5) and almost nothing where it does not (the 1v1's: eleven levelled building sites). The 8v8 streams at about 0.1 MB per second of game time; its chunks have a median of 0.65 MB and a largest of about 2 MB; its header is 4.3 MB in format 5, 0.11 MB with the height files of format 6 beside it (1.26 MB full, 0.14 MB coarse, shared by the replays on its map). The thin tier is about nine tenths of the full tier on the 8v8.
 
 ## The block's size
 
@@ -241,7 +258,7 @@ The camera, playback and asset channels (the player and the page answer them), a
 | the raw recording | raw version (raw header) | the recorder's file changes; the encoder reads only raw version 2 of this repository's interface version (`tools/replay/src/encode/raw.ts`) |
 | the stored format | format version (manifest; chunk and track versions in each file's header) | the encoding changes |
 | the encoding's options | tier, quantisation, chunk length, compressor, tracks (manifest) | a recording is encoded with other options |
-| the player | `FORMAT_VERSION` (`renderer/ts/stream/src/format/manifest.ts`) and the render interface's `LAYOUT_VERSION` | it plays only these two versions and refuses others with a message saying what to do |
+| the player | `FORMAT_VERSION` and the versions it reads, `READ_VERSIONS` (`renderer/ts/stream/src/format/manifest.ts`), and the render interface's `LAYOUT_VERSION` | it plays only these and refuses others with a message saying what to do |
 
 - A new stored format: recordings are encoded again from their raw recording (minutes), or recorded again if the raw was not kept (an engine run of about half the game's length for a large game).
 - A new layout version: recordings are made again, since the raw recording holds the previous block's layout. The player builds the block in the recording's interface version and the renderer reads only its own.

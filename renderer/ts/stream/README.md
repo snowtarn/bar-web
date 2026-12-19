@@ -10,7 +10,7 @@ storage ──> playback buffer ──> decoder (worker) ──> frame packets �
 
 ## Layout
 
-- `src/format/`: the stored format both ways: the manifest (`FORMAT_VERSION`, the only version a player plays), the header file, chunks and their columns, the coders of unit, piece and region records, the predictor and the quantisation.
+- `src/format/`: the stored format both ways: the manifest (`FORMAT_VERSION`, and `READ_VERSIONS`, the versions a player plays), the header file, the map's height files (`heights.ts`, `base-heights.ts`), chunks and their columns, the coders of unit, piece and region records, the predictor and the quantisation.
 - `src/tracks/`: the view, details and sound tracks (`track-file.ts` is what their files share), and the answers to the renderer's view, details and orders requests made from them.
 - `src/block/`: where a recording's regions are in a block, and the writer that publishes decoded frames into it.
 - `src/decode/`: the decoder (a recording to frames, a seek to its chunk's start), the frame packet sent to the page, and the pools that keep decoding free of garbage.
@@ -24,7 +24,7 @@ storage ──> playback buffer ──> decoder (worker) ──> frame packets �
 
 ## The render interface
 
-The block's layout comes from the scene package's entry for the generated definition (`renderer/ts/scene/dist/interface.js`), so `renderer/ts/scene` is built first. A recording plays only if it is of the interface `LAYOUT_VERSION` the renderer reads and of `FORMAT_VERSION`; anything else is refused with what to do (record or encode it again).
+The block's layout comes from the scene package's entry for the generated definition (`renderer/ts/scene/dist/interface.js`), so `renderer/ts/scene` is built first. A recording plays only if it is of the interface `LAYOUT_VERSION` the renderer reads and of a version in `READ_VERSIONS`; anything else is refused with what to do (record or encode it again).
 
 ## Use
 

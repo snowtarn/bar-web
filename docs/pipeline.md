@@ -57,8 +57,9 @@ The engine page needs the engine itself besides the game: its script, its wasm, 
   content/                                 shared between replays; files by hash, written once
     pool/xx/<md5>.gz                         BAR's own files (models, interface pictures, sounds) under the pool's names
     sha256/xx/<sha256>.gz                    derived files: the map's files, phone texture variants
+    sha256/xx/<sha256>.br                    the map's height files (recorded-stream.md, "Height files")
   recordings/<replay id>/<engine version>/i<interface>-f<format>-full-<hash>/
-    manifest.json  header.bin.br  chunks/NNNNNN{,.view,.details,.sound}.bin.br
+    manifest.json  header.bin.br  chunks/NNNNNN{,.view,.details,.sound,.terrain}.bin.br
     assets.json  stats.json  cameras.json  phone-textures.json  thumbnail.png
     cursors/index.json  cursors/NNNN.bin.br  the players' cursors and clicks (optional)
     publish.json                           written last: its presence means "finished"
@@ -70,7 +71,7 @@ The engine page needs the engine itself besides the game: its script, its wasm, 
 ```
 
 - The watch page opens `/replays/watch/<id>`; the replay's details file (`replays/<id>.json`) names the recording's folder `/recordings/<id>/<engine>/<key>/` (checks that open the `thin/` tier after the key write a details file naming it). The thin tier is nested in the full one so that a scan for recordings stops at the first `manifest.json` and lists a replay once.
-- **Shared:** only `content/`. A game file is stored once whatever the number of replays that use it (a pool file is named by the pool's MD5 of its bytes, a derived file by its SHA-256), so a second replay on the same game version adds only the units the first did not use, and a second replay on the same map adds no map file. Chunks are never shared. The map's ground textures (tens of MB per map) are included unless `--no-ground`.
+- **Shared:** only `content/`. A game file is stored once whatever the number of replays that use it (a pool file is named by the pool's MD5 of its bytes, a derived file by its SHA-256), so a second replay on the same game version adds only the units the first did not use, and a second replay on the same map adds no map file and no height file (the publish manifest lists the height files as content of the group `heights`). Chunks are never shared. The map's ground textures (tens of MB per map) are included unless `--no-ground`.
 - **The key.** The folder's path carries the replay id and engine version, then `i<interface version>-f<format version>-full-` and the first 8 hex digits of a hash of the encoding options (chunk length, compressor, tracks, tiers), the layout version, the side files' version and the recording's version (`tools/replay/src/publish/key.ts`). A change of any of them gives a new folder beside the existing one, which stays as it is until it is withdrawn. Every file under a key is immutable and cached for a year, so nothing is ever republished under the same key: a fix gives a new key, and no cache purge is needed.
 - **The side files' version** (`SIDE_FILES_VERSION`, `tools/replay/src/publish/side-files.ts`) covers what a folder holds besides the stream: statistics and cameras, the asset list, the thumbnail, the cursors, the phone textures and the publish manifest's summary. A test (`side-files.test.ts`) records a fingerprint of the writers' sources with the version (`side-file-writers.ts`: the import closure of the steps' commands, which includes the chat and camera decoder, the texture encoders' installer and the tool's `package.json`; not the stream reader and the interface records, which the format and interface versions cover). When a writer changes, the test fails until the change is decided: raise the version if a side file's content changes for the same replay, then record the new fingerprint (the failure prints it); a change that leaves the output as it was records the fingerprint only. The test cannot tell whether the output changed; it makes the question asked.
 - **The recording's version** (`RECORDING_VERSION`, `tools/replay/src/publish/recording.ts`) covers what makes the stream beyond the format and interface versions: the engine's patch series, the exporter and the recorder compiled into it (`engine/versions`, `engine/RecoilModule.cmake`, `engine/render-interface`, `engine/recorder`), the recorder's build and recording scripts and the stream encoder with the stored format's code it imports (`recording-sources.ts`). `recording.test.ts` records their fingerprint with the version, as the side files' test does: an exporter fix that keeps interface version and format raises it, so the recording gets a new folder rather than one with the old name.
@@ -97,6 +98,10 @@ The landing page reads a **paged list** instead of the whole index (`tools/repla
 - **The whole-index files** (`replays/index.json`, `replays/engine.json`) are written too, unchanged, for sites that read them; the engine page looks a mirrored replay up in `engine.json`.
 - **A local out root** gets the recordings' list too (`replay index`, `tools/replay/src/index/local-list.ts`), for the sites the checks serve.
 - **At a million replays** (not built): the head would get a second level (each order's page list cut the same way), and search would become prefix-of-word on token files sharded by prefix.
+
+## Moving published recordings to height files
+
+`replay migrate-heights --root <out root | s3://BUCKET/PREFIX --endpoint URL> (--all | <recording>...)` moves recordings published in format 5, with the map's heights in the header, to the height files of format 6, in place and in new files only (`tools/replay/src/publish/migrate-heights.ts`): per tier `header.f6.bin.br` without the heights, the map's two height files in `content/sha256/` unless there, the old manifest kept as `manifest.f5.json`, and a `manifest.json` naming the new files; then `publish.json` lists them. The old header stays, so `--roll-back` (which puts each `manifest.f5.json` back) gives the recording as it was. A recording moved already is left as it is; `--dry-run` reads and says what it would write; `--all` takes every recording `replays/index.json` lists. In a bucket (keys from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`) the new files are written with their `Content-Encoding` and cached for a year, the two manifests for a minute so that a roll back takes effect; a manifest cached before the move stays in caches until it expires or the cache is purged. The folder keeps its `f5` key; the index's byte counts are those of the next index run.
 
 ## Players' cursors
 
@@ -137,7 +142,7 @@ Sounds are BAR's own files, in the asset list's `sounds` group (from the recordi
 
 | Change | What must be redone | How |
 | --- | --- | --- |
-| Stored format version (encoder and player change together) | encode again from the raw recording; record again if it was not kept | `replay publish --raw <raw.gz> <id> <root>` (a new key) |
+| Stored format version (encoder and player change together) | encode again from the raw recording; record again if it was not kept; a change of layout only, such as the heights out of the header, can move published recordings in place instead | `replay publish --raw <raw.gz> <id> <root>` (a new key); `replay migrate-heights` |
 | Encoding options (chunk length, compressor, tracks, a tier) | encode again; nothing else | same |
 | Render interface version | record again with an engine of the new version (the raw recording holds the old block's layout); the conformance dump too | `replay publish <id> <root>` with `WASM_BUILD_DIR` pointing at the new build; a raw recording of another version is refused before encoding |
 | Publish layout version | a new key; assemble again | `--force` from a kept raw |
