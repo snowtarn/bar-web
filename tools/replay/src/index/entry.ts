@@ -148,7 +148,8 @@ export function shortGame(gameVersion: string): string {
 
 function recordingBytes(m: Manifest): number {
   const tracks = m.chunks.flatMap((c) => Object.values(c.tracks ?? {}));
-  return [m.header, ...(m.assets ? [m.assets] : []), ...m.chunks, ...tracks].reduce(
+  const heights = m.heights ? [m.heights.coarse, m.heights.full] : [];
+  return [m.header, ...heights, ...(m.assets ? [m.assets] : []), ...m.chunks, ...tracks].reduce(
     (total, f) => total + f.bytes,
     0,
   );
@@ -166,6 +167,9 @@ export function aheadFiles(rec: Recording, mapFiles: MapFiles | null = null): Ah
     { url: `${base}manifest.json`, bytes: 0, kind: "recording" },
     { url: `${base}${withHash(m.header)}`, bytes: m.header.bytes, kind: "recording" },
   ];
+  const coarse = m.heights?.coarse;
+  if (coarse)
+    files.push({ url: `${base}${withHash(coarse)}`, bytes: coarse.bytes, kind: "recording" });
   const first = m.chunks[0];
   if (first)
     files.push({ url: `${base}${withHash(first)}`, bytes: first.bytes, kind: "recording" });

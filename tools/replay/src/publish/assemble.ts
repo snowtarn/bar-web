@@ -1,14 +1,15 @@
 // Completes a staged replay and puts it in place. The stage is the full tier's
 // recording directory (with thumbnail.png and the side files); the other tiers'
 // recording directories are moved into it. The tiers get the asset list and the side
-// files, the assets go into the shared content folder, the publish manifest is
+// files, the assets and the map's height files go into the shared content folder, the
+// publish manifest is
 // written, and the stage is renamed to its key's folder in one step (so a key
 // folder is either not there or finished). Other tiers nest inside the full one: a
 // scan for recordings (the index's generator) stops at the first manifest.json it finds.
 // The replay's folders under other keys are removed: an out root holds one version of it.
 import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import { replayIdentity } from "../encode/identity.ts";
 import {
@@ -21,9 +22,15 @@ import {
 } from "./assets.ts";
 import { replayTimes } from "./demo-header.ts";
 import { listFiles } from "./files.ts";
+import { shareHeights } from "./heights.ts";
 import { currentKey, defaultOptions, keyPath, type PublishKey } from "./key.ts";
 import { PHONE_MANIFEST, phoneAssetSet, placePhoneManifest, readPhoneSet } from "./phone.ts";
-import { buildManifest, PUBLISH_MANIFEST, type PublishedManifest } from "./publish-manifest.ts";
+import {
+  buildManifest,
+  PUBLISH_MANIFEST,
+  type PublishedManifest,
+  tierDir,
+} from "./publish-manifest.ts";
 import { type Stats, summarise } from "./summary.ts";
 import { removeOtherVersions } from "./versions.ts";
 
@@ -81,6 +88,17 @@ async function completeTiers(o: AssembleOptions) {
   return set;
 }
 
+// Each tier's height files into the content folder, named from where the tier will be.
+async function shareTierHeights(o: AssembleOptions, key: PublishKey): Promise<ContentEntry[]> {
+  const entries = new Map<string, ContentEntry>();
+  for (const tier of ["full", ...Object.keys(o.tierDirs)]) {
+    const dir = tier === "full" ? o.stage : join(o.stage, tier);
+    const recording = posix.join(keyPath(key), tierDir(tier));
+    for (const e of await shareHeights(dir, o.root, recording)) entries.set(e.path, e);
+  }
+  return [...entries.values()];
+}
+
 export interface Assembled {
   path: string; // the key's folder under the root
   manifest: PublishedManifest;
@@ -94,12 +112,13 @@ export async function assemble(o: AssembleOptions): Promise<Assembled> {
   checkRecording(key, staged);
   await nestTiers(o);
   const set = await completeTiers(o);
+  const heights = await shareTierHeights(o, key);
   const phone = await readPhoneSet(o.stage);
   const published = await publishContent(set, o.sources, o.root);
   const extra = phone
     ? await publishContent(phoneAssetSet(phone), o.sources, o.root)
     : { entries: [], added: [] };
-  const entries = [...published.entries, ...extra.entries];
+  const entries = [...published.entries, ...extra.entries, ...heights];
   const added = [...published.added, ...extra.added];
   const recording = await readJson<Manifest>(join(o.stage, "manifest.json"));
   const stats = await readJson<Stats>(join(o.stage, "stats.json"));

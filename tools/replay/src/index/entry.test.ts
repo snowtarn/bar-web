@@ -106,6 +106,30 @@ test("with the map's minimap file, that is fetched ahead instead of the whole ma
   assert.equal(entry.bytes.first, 5000 + 1000 + 300 + 380_000);
 });
 
+// A recording that names the map's height files in the shared content folder.
+function withHeights() {
+  const rec = fakeRecording({ seconds: 80 });
+  const file = (sha256: string, bytes: number) => ({
+    file: `../../../../content/sha256/${sha256}/${sha256}.br`,
+    bytes,
+    sha256,
+  });
+  rec.manifest.heights = { coarse: file("cc", 130_000), full: file("ff", 1_200_000) };
+  return rec;
+}
+
+test("the map's coarse heights are fetched ahead after the header; the full ones are not", () => {
+  const ahead = aheadFiles(withHeights());
+  assert.deepEqual(ahead[2], {
+    url: "../recordings/r/2026.09.03/k/../../../../content/sha256/cc/cc.br?sha256=cc",
+    bytes: 130_000,
+    kind: "recording",
+  });
+  const entry = indexEntry(withHeights(), null);
+  assert.equal(entry.bytes.first, 5000 + 130_000 + 1000 + 300 + 70_000);
+  assert.equal(entry.bytes.recording, 5000 + 130_000 + 1_200_000 + 300 + 10 * 1000 + 10 * 10);
+});
+
 test("bytes: the whole recording, and what the first picture needs", () => {
   const entry = indexEntry(fakeRecording({ seconds: 80 }), null); // 10 chunks
   assert.equal(entry.bytes.recording, 5000 + 300 + 10 * 1000 + 10 * 10);
