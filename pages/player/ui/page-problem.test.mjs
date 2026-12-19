@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AddressRefused } from "../../shared/own-address.mjs";
 import { ACTIONS, HttpError } from "../../ui/problems.mjs";
-import { PageProblem, problemFor, refusalProblem } from "./page-problem.mjs";
+import {
+  anywayAddress,
+  PageProblem,
+  problemFor,
+  refusalProblem,
+  triedAnyway,
+} from "./page-problem.mjs";
 
 const HOME = "https://bar.example/pages/landing/";
 const reload = () => {};
@@ -37,6 +43,17 @@ test("a lost graphics device offers a reload; the engine's problems lead to reco
     detail: "downloading",
   });
   assert.match(problemFor(failed, { home: HOME, reload }).text, /while downloading: boom/);
+});
+
+test("a refused device can try anyway, after the way to recorded replays", () => {
+  const anyway = anywayAddress("https://bar.example/play?map=x");
+  const missing = new PageProblem("skirmishMissing", { detail: "A skirmish needs more" });
+  const card = problemFor(missing, { home: HOME, reload, anyway });
+  assert.deepEqual(card.actions, [
+    { label: ACTIONS.recorded, href: HOME },
+    { label: ACTIONS.anyway, href: "https://bar.example/play?map=x&anyway=1" },
+  ]);
+  assert.equal(triedAnyway(new URL(anyway).searchParams), true);
 });
 
 test("a refused address leads back to the list and says nothing was loaded", () => {

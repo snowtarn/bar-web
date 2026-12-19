@@ -33,6 +33,17 @@ export function refusalProblem(error) {
   return error instanceof AddressRefused ? new PageProblem("refused", { cause: error }) : error;
 }
 
+// `anyway=1`: the page skips its device check, for a device refused that the visitor wants to try.
+export const ANYWAY_PARAM = "anyway";
+
+export const triedAnyway = (params) => params.has(ANYWAY_PARAM);
+
+export function anywayAddress(href) {
+  const url = new URL(href);
+  url.searchParams.set(ANYWAY_PARAM, "1");
+  return url.href;
+}
+
 // The way on first in actions.
 const KINDS = {
   offline: { say: () => PROBLEMS.offline("The replay"), actions: ["retry", "home"] },
@@ -45,8 +56,11 @@ const KINDS = {
   gameStopped: { say: (p) => PROBLEMS.gameStopped(firstLine(p.cause)), actions: ["play", "home"] },
   outOfMemory: { say: () => PROBLEMS.outOfMemory(), actions: ["play", "home"] },
   updated: { say: () => PROBLEMS.updated(), actions: ["reload"] },
-  engineMissing: { say: (p) => PROBLEMS.engineMissing(p.detail), actions: ["recorded"] },
-  skirmishMissing: { say: (p) => PROBLEMS.skirmishMissing(p.detail), actions: ["recorded"] },
+  engineMissing: { say: (p) => PROBLEMS.engineMissing(p.detail), actions: ["recorded", "anyway"] },
+  skirmishMissing: {
+    say: (p) => PROBLEMS.skirmishMissing(p.detail),
+    actions: ["recorded", "anyway"],
+  },
   engineOff: { say: () => PROBLEMS.engineOff(), actions: ["recorded"] },
   engineVersion: { say: (p) => PROBLEMS.engineVersion(p.detail), actions: ["recorded"] },
   engineFailed: {
@@ -58,7 +72,7 @@ const KINDS = {
 const firstLine = (cause) => `${cause?.message ?? cause ?? ""}`.split("\n")[0].trim();
 
 // home null: no link to the landing page.
-export function problemFor(problem, { home, reload, play = null }) {
+export function problemFor(problem, { home, reload, play = null, anyway = null }) {
   const kind = KINDS[problem.kind];
   const action = {
     retry: { label: ACTIONS.retry, run: reload },
@@ -66,6 +80,7 @@ export function problemFor(problem, { home, reload, play = null }) {
     home: home ? { label: ACTIONS.home, href: home } : null,
     recorded: home ? { label: ACTIONS.recorded, href: home } : null,
     play: play ? { label: ACTIONS.play, href: play } : null,
+    anyway: anyway ? { label: ACTIONS.anyway, href: anyway } : null,
   };
   return { ...kind.say(problem), actions: kind.actions.map((a) => action[a]).filter(Boolean) };
 }
@@ -74,8 +89,9 @@ export async function showPageProblem(problem, env = globalThis) {
   const home = homeAddress(await readSite(env.location.href), env.location.href);
   const reload = () => env.location.reload();
   const play = env.location.pathname; // the engine pages' own address: the skirmish's is Play
+  const anyway = anywayAddress(env.location.href);
   if (problem.kind === "offline") env.addEventListener("online", reload, { once: true });
-  return showProblem(env.document.body, problemFor(problem, { home, reload, play }), {
+  return showProblem(env.document.body, problemFor(problem, { home, reload, play, anyway }), {
     over: true,
   });
 }

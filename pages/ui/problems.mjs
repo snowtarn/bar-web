@@ -7,6 +7,7 @@ export const ACTIONS = {
   recorded: "Watch recorded replays",
   reload: "Reload",
   play: "Back to Play",
+  anyway: "Try anyway",
 };
 
 // Keeps its status, so a missing file (404) can be told from a server that is down (5xx) or a

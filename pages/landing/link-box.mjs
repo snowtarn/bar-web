@@ -30,6 +30,5 @@ export function linkAction(text, entries, device, engine = true, mirrored = null
   if (!engine) return { id, entry: null, offer: ["request"] };
   if (!mirrored?.playable) return { id, entry: null, offer: ["absent", "request"] };
   const missing = engineMissing(device);
-  const offer = [missing ? "needs" : "engine", "request"];
-  return { id, entry: null, offer, missing, engine: mirrored.engine };
+  return { id, entry: null, offer: ["engine", "request"], missing, engine: mirrored.engine };
 }

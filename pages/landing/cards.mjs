@@ -174,10 +174,10 @@ function shareButton(href, title) {
 
 // `missing` is from ui/engine-support.mjs. `versions` null skips the version check.
 export function engineOffer(entry, missing, versions = null) {
-  if (missing) return { note: missing };
   if (!entry.playable) return { note: "Game files not mirrored yet" };
   if (versions && !versions.includes(entry.engine))
     return { note: `Engine ${entry.engine} is not on this site yet` };
+  if (missing) return { run: true, note: missing };
   return { run: true, note: "Runs with the engine in this browser" };
 }
 

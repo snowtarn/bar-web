@@ -20,7 +20,7 @@ test("a mirrored replay runs with the engine where the browser can, and can be r
   assert.deepEqual(linkAction(ID, [], LAPTOP, true, MIRRORED).offer, ["engine", "request"]);
   assert.deepEqual(linkAction(ID, [], PHONE, true, MIRRORED).offer, ["engine", "request"]);
   const old = linkAction(ID, [], { ...PHONE, memory64: false }, true, MIRRORED);
-  assert.deepEqual(old.offer, ["needs", "request"]);
+  assert.deepEqual(old.offer, ["engine", "request"]);
   assert.equal(old.missing, ENGINE_NEEDS.memory64);
 });
 

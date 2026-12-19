@@ -95,16 +95,14 @@ export const needOf = (missing) =>
 const CHOICE_TITLE =
   "Replays played by the game's own engine, running in your browser (your browser runs the game itself, which needs a recent browser and some GB of memory)";
 
-// The landing page's "engine replays" filter: shown but disabled where this device cannot run
-// the engine, so that people see what they miss.
+// The landing page's "engine replays" filter. Where this device may not run the engine it is
+// still on, and its title says what is missing: the engine page lets the visitor try anyway.
 export function engineChoice(offered, missing) {
   if (!offered) return { hidden: true, disabled: true, label: "engine replays", title: "" };
-  if (missing === null)
-    return { hidden: false, disabled: false, label: "engine replays", title: CHOICE_TITLE };
   return {
     hidden: false,
-    disabled: true,
-    label: "engine replays (not on this browser)",
-    title: missing,
+    disabled: false,
+    label: "engine replays",
+    title: missing ?? CHOICE_TITLE,
   };
 }

@@ -4,9 +4,11 @@
 import { engineOf } from "../../shared/site-engines.mjs";
 import { engineMissing, needOf } from "../../ui/engine-support.mjs";
 import { STEPS } from "../replay/loading.mjs";
-import { PageProblem } from "../ui/page-problem.mjs";
+import { PageProblem, triedAnyway } from "../ui/page-problem.mjs";
 
-export function deviceProblem(device, kind = "engineMissing", arch = undefined) {
+// None once the visitor chose to try anyway (params: the page's).
+export function deviceProblem(device, kind = "engineMissing", arch = undefined, params = null) {
+  if (params && triedAnyway(params)) return null;
   const missing = engineMissing(device, arch);
   // the need's key goes in the message, which reports carry
   return missing ? new PageProblem(kind, { detail: missing, cause: needOf(missing) }) : null;

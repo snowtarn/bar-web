@@ -63,12 +63,12 @@ test("Brave's memory, which it makes up, counts as untold", () => {
   assert.equal(toldMemory(undefined), undefined);
 });
 
-test("the engine filter is shown disabled, saying why, where the engine cannot run", () => {
+test("the engine filter stays on where the engine may not run, saying why", () => {
   assert.equal(engineChoice(true, null).disabled, false);
   assert.equal(engineChoice(true, null).label, "engine replays");
   const old = engineChoice(true, ENGINE_NEEDS.memory64);
-  assert.deepEqual([old.hidden, old.disabled], [false, true]);
-  assert.equal(old.label, "engine replays (not on this browser)");
+  assert.deepEqual([old.hidden, old.disabled], [false, false]);
+  assert.equal(old.title, ENGINE_NEEDS.memory64);
   assert.equal(engineChoice(false, null).hidden, true);
 });
 

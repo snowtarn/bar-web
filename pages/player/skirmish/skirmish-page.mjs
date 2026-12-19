@@ -88,7 +88,7 @@ const pageArch = () => engineArch(archParam(params), engineDevice(), true);
 
 function checkDevice(arch) {
   const device = engineDevice(globalThis, { withIsolation: true });
-  const cannot = deviceProblem(device, "skirmishMissing", arch);
+  const cannot = deviceProblem(device, "skirmishMissing", arch, params);
   if (cannot) throw cannot;
 }
 

@@ -20,6 +20,15 @@ test("a browser without 64-bit memory, or a page that is not isolated, is told b
   assert.equal(deviceProblem({ ...DESKTOP, isolated: false }).kind, "engineMissing");
 });
 
+test("a visitor who chose to try anyway is not refused", () => {
+  const small = { ...DESKTOP, deviceMemory: 2 };
+  assert.equal(
+    deviceProblem(small, "engineMissing", undefined, new URLSearchParams("anyway=1")),
+    null,
+  );
+  assert.notEqual(deviceProblem(small, "engineMissing", undefined, new URLSearchParams()), null);
+});
+
 test("a device problem's message names the missing need, for reports", () => {
   assert.equal(deviceProblem({ ...DESKTOP, deviceMemory: 2 }).message, "engineMissing: memory");
 });

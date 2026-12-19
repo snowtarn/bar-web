@@ -17,9 +17,9 @@ test("an engine replay of a version the site lacks says so", () => {
   assert.equal(engineOffer({ ...entry, engine: "2026.09.03" }, null, ["2026.09.03"]).run, true);
 });
 
-test("on a device that cannot run the engine the card says what is missing", () => {
+test("on a device that may not run the engine the card runs and says what is missing", () => {
   const offer = engineOffer({ playable: true }, ENGINE_NEEDS.memory64);
-  assert.equal(offer.run, undefined);
+  assert.equal(offer.run, true);
   assert.equal(offer.note, ENGINE_NEEDS.memory64);
 });
 

@@ -541,10 +541,10 @@ async function answerLink(state, text) {
         "This replay is not on this site yet. Request a recording and watch it here once it is ready.",
       ]),
     );
-  if (action.offer.includes("needs"))
+  if (action.missing)
     parts.push(
       element("p", { className: "note" }, [
-        `No recording of this replay yet. ${action.missing}: request a recording and watch it here once it is ready.`,
+        `${action.missing}. It may not run here. A recording can be requested and watched on any device.`,
       ]),
     );
   if (action.offer.join() === "request")

@@ -73,7 +73,12 @@ function reloadWithEngine(version) {
 }
 
 async function checkStart(manifest, arch) {
-  const cannot = deviceProblem(engineDevice(globalThis, { withIsolation: true }), undefined, arch);
+  const cannot = deviceProblem(
+    engineDevice(globalThis, { withIsolation: true }),
+    undefined,
+    arch,
+    params,
+  );
   if (cannot) throw cannot;
   if (!(await engineThere(manifest))) throw new PageProblem("engineOff");
   await askDownload(manifest, watchesLive(params) ? "battle" : "replay");
