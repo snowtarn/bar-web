@@ -30,6 +30,10 @@ export function measuredMbit(buffer) {
   return typeof mbit === "number" && Number.isFinite(mbit) ? round(mbit, 1) : null;
 }
 
+export function uiReadyEvent(ms) {
+  return { name: "ui_ready", ms: Math.round(ms) };
+}
+
 export function firstPictureEvent(ms, buffer) {
   return { name: "first_picture", ms: Math.round(ms), mbit: measuredMbit(buffer) };
 }

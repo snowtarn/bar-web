@@ -1,6 +1,8 @@
 // Where the interface says what the viewer did, without knowing whether anyone listens.
 // Names and fields are the catalogue's. Controls need no call: actions.mjs observes `data-event`.
 
+import { uiReadyEvent } from "./events.mjs";
+
 let sink = null;
 const EARLY = 20; // events kept from before the reporter listens (it loads once the site's
 const early = []; // configuration is known), given to it when it does
@@ -13,6 +15,16 @@ export function listenTo(next) {
 export function track(name, fields = {}) {
   if (sink) sink(name, fields);
   else if (early.length < EARLY) early.push([name, fields]);
+}
+
+// The page takes input: told once per page load, in milliseconds since navigation start.
+let uiReadyTold = false;
+
+export function trackUiReady(now = performance.now()) {
+  if (uiReadyTold) return;
+  uiReadyTold = true;
+  const { name, ...fields } = uiReadyEvent(now);
+  track(name, fields);
 }
 
 // A seek to the second it is at already (a link's start placed again) is not tracked. Without

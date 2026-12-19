@@ -138,6 +138,7 @@ export class Reporter {
     if (name === "skirmish_start") this.engine = { arch: fields.arch, build: fields.build };
     if (name === "skirmish_loaded") this.pictured = true;
     this.add(name, fields);
+    if (name === "ui_ready") this.flush(); // as the first picture: sent before a later failure
   }
 
   // The analytics beacon refused by a blocker is not the page's error.

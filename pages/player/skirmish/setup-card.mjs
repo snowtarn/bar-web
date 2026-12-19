@@ -2,6 +2,7 @@
 // Picking who can join beyond "me" opens a room by link with these choices at once.
 
 import { element } from "../../ui/dom.mjs";
+import { trackUiReady } from "../../usage/track.mjs";
 import { checkName } from "../spectate/name-check.mjs";
 import { keepName, keptName } from "../spectate/player-name.mjs";
 import { startAdvice } from "../spectate/room-model.mjs";
@@ -108,6 +109,7 @@ export function askSetup(
       const advice = mode === SKIRMISH ? startAdvice(lobby.room(), null) : null;
       const ready = mode === SCENARIOS_TAB ? !!scenario() : advice.enabled;
       start.disabled = !ready;
+      if (ready) trackUiReady();
       hint.textContent = mode === SKIRMISH ? (ready ? lobby.note() : advice.reason) : "";
       hint.classList.toggle("problem", !ready);
       hint.classList.toggle("changed", ready && hint.textContent !== ""); // the map moved

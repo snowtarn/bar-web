@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { listenTo, listenToErrors, track, trackError, trackedSeek } from "./track.mjs";
+import {
+  listenTo,
+  listenToErrors,
+  track,
+  trackError,
+  trackedSeek,
+  trackUiReady,
+} from "./track.mjs";
 
 test("events tracked before anyone listens are given to the first listener", () => {
   listenTo(null);
@@ -10,6 +17,15 @@ test("events tracked before anyone listens are given to the first listener", () 
   track("pause");
   listenTo(null);
   assert.deepEqual(heard, ["play", "pause"]);
+});
+
+test("the page taking input is told once, in whole milliseconds", () => {
+  const heard = [];
+  listenTo((name, fields) => heard.push([name, fields]));
+  trackUiReady(1234.6);
+  trackUiReady(5000);
+  listenTo(null);
+  assert.deepEqual(heard, [["ui_ready", { ms: 1235 }]]);
 });
 
 test("a tracked seek is told once it is done, with the time it took", async () => {

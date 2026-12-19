@@ -72,6 +72,10 @@ export const MEASURED = {
     when: "the first picture is drawn (milliseconds since the page opened; the link's measured speed then, left out before it was measured)",
     fields: { ms: "int", mbit: "number?" },
   },
+  ui_ready: {
+    when: "the page first takes input, once per page load (milliseconds since navigation start): a replay's controls, timeline and camera mounted; the Play page's Start usable; the landing page's first replay cards listed",
+    fields: { ms: "int" },
+  },
   watch: {
     when: "every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the link's measured speed and the kilobytes downloaded since the last",
     fields: {

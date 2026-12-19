@@ -43,7 +43,7 @@ import { startRenderer } from "../../../renderer/ts/webgpu/dist/index.js";
 import { storageRefused } from "../../shared/storage.mjs";
 import { PROBLEMS } from "../../ui/problems.mjs";
 import { mountToasts } from "../../ui/toasts.mjs";
-import { trackedSeek } from "../../usage/track.mjs";
+import { trackedSeek, trackUiReady } from "../../usage/track.mjs";
 import { RecordedCursors } from "../cursors/source.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { startOverlays } from "../features/overlays.mjs";
@@ -464,6 +464,7 @@ export async function watch(page, params, measures = pageMeasures) {
   );
   // read by the phone checks (tests/browser/phone) and the hosted checks
   globalThis.ui = { player, viewer, hud, ui, sound, profile: profile.get, renderer };
+  trackUiReady();
   endAddresses(location.href).then((pages) =>
     watchReplayEnd(document.body, playerTransport(player, viewer), {
       ...pages,

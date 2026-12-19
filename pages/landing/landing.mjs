@@ -25,7 +25,7 @@ import { ACTIONS, isMissing, isRetryable, PROBLEMS } from "../ui/problems.mjs";
 import { withRetries } from "../ui/retry.mjs";
 import { mountSiteNav } from "../ui/site-nav.mjs";
 import { mountThreadSetting } from "../ui/thread-setting.mjs";
-import { track } from "../usage/track.mjs";
+import { track, trackUiReady } from "../usage/track.mjs";
 import { engineOffered, number, sourceHref } from "./addresses.mjs";
 import { createAhead, upTo } from "./ahead.mjs";
 import { card } from "./cards.mjs";
@@ -337,6 +337,7 @@ function appendCards(state, entries) {
     return c;
   });
   $("list").append(...cards);
+  if (cards.length > 0) trackUiReady();
   startPictures(cards, { first: first === 0 });
   state.view.shown.push(...entries);
   const size = state.view.done ? String(state.view.shown.length) : "-1";
