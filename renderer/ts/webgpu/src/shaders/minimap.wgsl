@@ -1,14 +1,17 @@
 // The minimap, drawn last into its rectangle of the frame's pass (scissored
-// to it): the map's picture with the fog, a square per unit, the camera's
-// outline. Positions are in pixels of the canvas (frame.viewport).
+// to it): the map's picture with the water and the fog, a square per unit, the
+// camera's outline. Positions are in pixels of the canvas (frame.viewport).
 #include "include/frame.wgsl"
+#include "include/heights.wgsl"
+#include "include/terrain-at.wgsl"
+#include "include/sea-floor.wgsl"
 
 struct Minimap {
   rect: vec4f,              // x, y, width, height in pixels from the canvas's top left
   map: vec4f,               // the map's size in elmos (xy), pixels per CSS pixel (z), unused
   corners: array<vec4f, 2>, // the camera's outline: four corners' world x, z
 }
-@group(0) @binding(1) var<uniform> minimap: Minimap;
+@group(0) @binding(9) var<uniform> minimap: Minimap;
 @group(0) @binding(2) var<storage, read> dots: array<vec4f>;
 @group(0) @binding(3) var<storage, read> teams: array<vec4f>;
 @group(0) @binding(4) var mapTexture: texture_2d<f32>;
@@ -49,9 +52,13 @@ struct MapOut {
   return out;
 }
 
+// The map's picture, tinted under water by depth as the engine's minimap
+// tints it (its shading texture), unlit.
 @fragment fn fsMap(in: MapOut) -> @location(0) vec4f {
-  let colour = textureSample(mapTexture, mapSampler, in.uv).rgb;
-  return vec4f(fogged(colour, in.uv * minimap.map.xy), 1.0);
+  let world = in.uv * minimap.map.xy;
+  let picture = textureSample(mapTexture, mapSampler, in.uv).rgb;
+  let colour = picture * seaFloor(vec3f(1.0), 1.0, terrainAt(world.x, world.y));
+  return vec4f(fogged(colour, world), 1.0);
 }
 
 struct DotOut {

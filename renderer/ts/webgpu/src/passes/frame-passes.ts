@@ -465,6 +465,7 @@ export class FramePasses {
     this.edge.bind(this.mapTexture.createView(), this.sampler);
     this.minimap.bind({
       uniforms: this.uniformBuffer,
+      heights: this.heightBuffer,
       teams: this.teamBuffer,
       mapTexture: this.mapTexture,
       sampler: this.sampler,

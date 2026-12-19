@@ -1,6 +1,6 @@
 // The minimap on the GPU (shaders/minimap.wgsl), drawn
 // at the end of the frame's pass, scissored to its rectangle: the map's
-// picture with the fog (two triangles), the page's shapes (coverage, boxes, pings), a square per unit (instanced), the
+// picture with the water and the fog (two triangles), the page's shapes (coverage, boxes, pings), a square per unit (instanced), the
 // camera's outline (four thin quads). Its dots and uniforms are uploaded each
 // frame it is shown; nothing is drawn in class mode, so the page checks that
 // count classes of pixels see the scene alone.
@@ -23,6 +23,7 @@ import { ALPHA_BLEND } from "./pipeline.ts";
 /** The buffers and textures the minimap reads. */
 interface MinimapSources {
   uniforms: GPUBuffer; // the frame's
+  heights: GPUBuffer; // the heightmap (passes/terrain-heights.ts)
   teams: GPUBuffer;
   mapTexture: GPUTexture;
   sampler: GPUSampler;
@@ -75,7 +76,7 @@ export class MinimapGpu {
     const group = (fog: GPUBuffer) =>
       bindGroup(this.device, this.map, [
         sources.uniforms,
-        this.uniforms,
+        sources.heights,
         this.dotBuffer.buffer,
         sources.teams,
         sources.mapTexture.createView(),
@@ -83,6 +84,7 @@ export class MinimapGpu {
         fog,
         sources.orders,
         this.shapeBuffer.buffer,
+        this.uniforms,
       ]);
     return [group(sources.fogFields[0]), group(sources.fogFields[1])];
   }
@@ -145,7 +147,7 @@ function bindGroupLayout(device: GPUDevice): GPUBindGroupLayout {
   return device.createBindGroupLayout({
     entries: [
       { binding: 0, visibility: both, buffer: { type: "uniform" } },
-      { binding: 1, visibility: both, buffer: { type: "uniform" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
       { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
       { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
       texture(4),
@@ -153,6 +155,7 @@ function bindGroupLayout(device: GPUDevice): GPUBindGroupLayout {
       { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
       { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
       { binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      { binding: 9, visibility: both, buffer: { type: "uniform" } },
     ],
   });
 }

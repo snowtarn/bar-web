@@ -869,6 +869,18 @@ return coverageShade(colour, fogLevels(world));
 }
 `;
 
+/** include/sea-floor.wgsl */
+export const SEA_FLOOR_WGSL = `const SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
+const SHALLOW_DEPTH = 10.0;
+fn seaFloor(shade: vec3f, light: f32, y: f32) -> vec3f {
+if (frame.water.w < 0.5 || y >= 0.0) { return shade; }
+let depth = -y;
+let water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
+let sun = min(light * 2.0 + 0.4, 1.0);
+return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
+}
+`;
+
 /** include/water-over.wgsl */
 export const WATER_OVER_WGSL = `fn shoreCover(depth: f32, change: f32) -> f32 {
 return clamp(depth / max(change, 1e-4) + 0.5, 0.0, 1.0);
@@ -926,12 +938,15 @@ return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
 
 /** minimap.wgsl */
 export const MINIMAP_WGSL = `${FRAME_WGSL}
+${HEIGHTS_WGSL}
+${TERRAIN_AT_WGSL}
+${SEA_FLOOR_WGSL}
 struct Minimap {
 rect: vec4f,
 map: vec4f,
 corners: array<vec4f, 2>,
 }
-@group(0) @binding(1) var<uniform> minimap: Minimap;
+@group(0) @binding(9) var<uniform> minimap: Minimap;
 @group(0) @binding(2) var<storage, read> dots: array<vec4f>;
 @group(0) @binding(3) var<storage, read> teams: array<vec4f>;
 @group(0) @binding(4) var mapTexture: texture_2d<f32>;
@@ -965,8 +980,10 @@ out.position = clipOf(out.uv * minimap.rect.zw);
 return out;
 }
 @fragment fn fsMap(in: MapOut) -> @location(0) vec4f {
-let colour = textureSample(mapTexture, mapSampler, in.uv).rgb;
-return vec4f(fogged(colour, in.uv * minimap.map.xy), 1.0);
+let world = in.uv * minimap.map.xy;
+let picture = textureSample(mapTexture, mapSampler, in.uv).rgb;
+let colour = picture * seaFloor(vec3f(1.0), 1.0, terrainAt(world.x, world.y));
+return vec4f(fogged(colour, world), 1.0);
 }
 struct DotOut {
 @builtin(position) position: vec4f,
@@ -1508,7 +1525,7 @@ specularTex: vec4u,
 @group(0) @binding(13) var<storage, read> drawnTiles: array<vec4u>;
 ${FOG_SHADE_WGSL}
 ${WATER_OVER_WGSL}
-const SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
+${SEA_FLOOR_WGSL}
 const TILE_FADE = vec2f(2.5, 3.5);
 struct Out {
 @builtin(position) position: vec4f,
@@ -1636,14 +1653,6 @@ normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
 let light = max(dot(normal, frame.sun.xyz), 0.0);
 let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
 return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(in, height, normal, spec);
-}
-const SHALLOW_DEPTH = 10.0;
-fn seaFloor(shade: vec3f, light: f32, y: f32) -> vec3f {
-if (frame.water.w < 0.5 || y >= 0.0) { return shade; }
-let depth = -y;
-let water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
-let sun = min(light * 2.0 + 0.4, 1.0);
-return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
 }
 fn groundSpecular(in: Out, height: f32, normal: vec3f, spec: vec4f) -> vec3f {
 if (!effect(FX_GROUND_SPECULAR)) { return vec3f(0.0); }

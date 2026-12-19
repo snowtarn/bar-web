@@ -94,3 +94,8 @@ test("the classes are the scene's (pixel-census.ts)", () => {
   );
   assert.deepEqual(declared, expected);
 });
+
+test("the minimap's picture is shaded under water by the terrain's depth, as the ground is", () => {
+  assert.match(MAP_FRAGMENT, /seaFloor\(vec3\(1\.0\), 1\.0, terrainAt\(world\.x, world\.y\)\)/);
+  assert.match(TERRAIN_FRAGMENT, /vec3 seaFloor\(/);
+});

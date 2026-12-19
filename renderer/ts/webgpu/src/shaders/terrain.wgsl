@@ -46,8 +46,8 @@ struct Ground {
 @group(0) @binding(13) var<storage, read> drawnTiles: array<vec4u>;
 #include "include/fog-shade.wgsl"
 #include "include/water-over.wgsl"
+#include "include/sea-floor.wgsl"
 
-const SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0; // the engine's
 const TILE_FADE = vec2f(2.5, 3.5); // tile mip levels over which far ground turns to the minimap
 
 struct Out {
@@ -207,19 +207,6 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
   let light = max(dot(normal, frame.sun.xyz), 0.0);
   let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
   return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(in, height, normal, spec);
-}
-
-// The ground's shade under water, as the engine's SMF shader shades it
-// (SMF_WATER_ABSORPTION): the map's base colour less its absorption for every elmo
-// of depth, at least its least colour, lit by the sun; blended in over the first
-// SHALLOW_DEPTH elmos.
-const SHALLOW_DEPTH = 10.0;
-fn seaFloor(shade: vec3f, light: f32, y: f32) -> vec3f {
-  if (frame.water.w < 0.5 || y >= 0.0) { return shade; }
-  let depth = -y;
-  let water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
-  let sun = min(light * 2.0 + 0.4, 1.0);
-  return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
 }
 
 // The sun's highlight on the ground, on the detail normals, as the engine's

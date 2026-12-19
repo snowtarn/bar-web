@@ -70,3 +70,11 @@ test("every shader starts with the scene's constants by their SCENE_ names", () 
     assert.match(shaders.SCENE_CONSTANTS, new RegExp(`^const SCENE_${name} = ${value};$`, "m"));
   assert.ok(shaders.TERRAIN_SHADER.startsWith(shaders.SCENE_CONSTANTS));
 });
+
+test("the minimap's picture is shaded under water by the terrain's depth, as the ground is", () => {
+  assert.match(
+    shaders.MINIMAP_SHADER,
+    /seaFloor\(vec3f\(1\.0\), 1\.0, terrainAt\(world\.x, world\.y\)\)/,
+  );
+  assert.match(shaders.TERRAIN_SHADER, /fn seaFloor\(/);
+});

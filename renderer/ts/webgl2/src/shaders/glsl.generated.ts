@@ -958,6 +958,18 @@ return vec3(size * 0.5, float(SCENE_OCEAN_RADIUS) * min(size.x, size.y));
 }
 `;
 
+/** include/sea-floor.glsl */
+export const SEA_FLOOR_GLSL = `const float SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
+const float SHALLOW_DEPTH = 10.0;
+vec3 seaFloor(vec3 shade, float light, float y) {
+if (frame.water.w < 0.5 || y >= 0.0) return shade;
+float depth = -y;
+vec3 water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
+float sun = min(light * 2.0 + 0.4, 1.0);
+return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
+}
+`;
+
 /** include/water-over.glsl */
 export const WATER_OVER_GLSL = `const float SHORE_DEPTH = 3.0;
 const vec3 WATER_SKY = vec3(0.55, 0.66, 0.80);
@@ -1154,13 +1166,18 @@ vParams = vec2(params.x, width);
 
 /** minimap.frag */
 export const MINIMAP_FRAG = `${FRAGMENT_GLSL}
+${HEIGHTS_GLSL}
+${TERRAIN_AT_GLSL}
+${SEA_FLOOR_GLSL}
 ${MINIMAP_GLSL}
 ${FOG_SHADE_GLSL}
 uniform sampler2D mapTexture;
 in vec2 vUv;
 void main() {
-vec3 c = texture(mapTexture, vUv).rgb;
-fragColour = vec4(fogged(c, vUv * minimap.map.xy), 1.0);
+vec2 world = vUv * minimap.map.xy;
+vec3 picture = texture(mapTexture, vUv).rgb;
+vec3 c = picture * seaFloor(vec3(1.0), 1.0, terrainAt(world.x, world.y));
+fragColour = vec4(fogged(c, world), 1.0);
 }
 `;
 
@@ -1700,6 +1717,7 @@ export const TERRAIN_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
 ${TERRAIN_AT_GLSL}
 ${WATER_OVER_GLSL}
+${SEA_FLOOR_GLSL}
 layout(std140) uniform Ground {
 uvec4 flags;
 uvec4 flips;
@@ -1723,7 +1741,6 @@ in float vHeight;
 in vec2 vUv;
 in vec2 vWorld;
 in vec3 vNormal;
-const float SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
 const vec2 TILE_FADE = vec2(2.5, 3.5);
 vec2 mapUv(vec2 uv, uint flipped) {
 return flipped == 1u ? vec2(uv.x, 1.0 - uv.y) : uv;
@@ -1747,14 +1764,6 @@ bool mapped = ground.specularTex.x == 1u;
 vec3 colour = mapped ? spec.rgb : ground.specular.rgb;
 float exponent = mapped ? spec.a * 16.0 : frame.modelAmbient.w;
 return colour * pow(clamp(dot(normal, h), 0.001, 1.0), exponent);
-}
-const float SHALLOW_DEPTH = 10.0;
-vec3 seaFloor(vec3 shade, float light, float y) {
-if (frame.water.w < 0.5 || y >= 0.0) return shade;
-float depth = -y;
-vec3 water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
-float sun = min(light * 2.0 + 0.4, 1.0);
-return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
 }
 vec3 surfaceNormal(vec2 world) {
 vec2 size = vec2(textureSize(groundNormals, 0));

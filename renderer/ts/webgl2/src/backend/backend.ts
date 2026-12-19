@@ -181,6 +181,7 @@ export class GlBackend implements Backend {
     this.ghostInputs = this.modelInputs(this.ghostModels);
     this.minimapInputs = {
       mapTexture: this.terrain.mapTexture,
+      heights: this.terrain.heights,
       fogField: this.fog.field,
       teams: this.teams.texture,
       samplers: this.samplers,

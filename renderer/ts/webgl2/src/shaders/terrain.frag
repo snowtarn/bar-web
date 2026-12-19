@@ -4,6 +4,7 @@
 #include "include/heights.glsl"
 #include "include/terrain-at.glsl"
 #include "include/water-over.glsl"
+#include "include/sea-floor.glsl"
 
 // The ground's textures beyond the minimap (ground-data.ts groundUniforms: the same words).
 layout(std140) uniform Ground {
@@ -30,7 +31,6 @@ in vec2 vUv;
 in vec2 vWorld;
 in vec3 vNormal;
 
-const float SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
 const vec2 TILE_FADE = vec2(2.5, 3.5);
 
 vec2 mapUv(vec2 uv, uint flipped) {
@@ -59,16 +59,6 @@ vec3 groundSpecular(float height, vec3 normal, vec4 spec) {
   vec3 colour = mapped ? spec.rgb : ground.specular.rgb;
   float exponent = mapped ? spec.a * 16.0 : frame.modelAmbient.w;
   return colour * pow(clamp(dot(normal, h), 0.001, 1.0), exponent);
-}
-
-// The ground's shade under water (webgpu's terrain.wgsl seaFloor).
-const float SHALLOW_DEPTH = 10.0;
-vec3 seaFloor(vec3 shade, float light, float y) {
-  if (frame.water.w < 0.5 || y >= 0.0) return shade;
-  float depth = -y;
-  vec3 water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
-  float sun = min(light * 2.0 + 0.4, 1.0);
-  return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
 }
 
 // webgpu's terrain.wgsl surfaceNormal and groundNormal.

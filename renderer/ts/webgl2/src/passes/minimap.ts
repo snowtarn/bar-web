@@ -1,5 +1,5 @@
 // The minimap on WebGL2 (webgpu's passes/minimap.ts's counterpart), drawn last,
-// scissored to its rectangle: the map's picture with the fog (two
+// scissored to its rectangle: the map's picture with the water and the fog (two
 // triangles), the page's shapes, a square per unit (instanced from the frame's dots), the
 // camera's outline (four thin quads). Not drawn in class mode.
 import {
@@ -40,6 +40,7 @@ export function glScissorY(y: number, h: number, canvasHeight: number): number {
 /** What the minimap reads of the others. */
 export interface MinimapInputs {
   mapTexture: WebGLTexture;
+  heights: WebGLTexture; // the heightmap (R32F, passes/terrain.ts)
   fogField: WebGLTexture;
   teams: WebGLTexture;
   samplers: GlSamplers;
@@ -60,7 +61,7 @@ export class MinimapGl {
     this.uniforms = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.uniforms);
     gl.bufferData(gl.UNIFORM_BUFFER, MINIMAP_UNIFORM_FLOATS * 4, gl.DYNAMIC_DRAW);
-    this.map = makeProgram(gl, [MAP_VERTEX, MAP_FRAGMENT], ["mapTexture", "fogField"]);
+    this.map = makeProgram(gl, [MAP_VERTEX, MAP_FRAGMENT], ["mapTexture", "heights", "fogField"]);
     this.line = makeProgram(gl, [LINE_VERTEX, LINE_FRAGMENT]);
     this.dots = new InstancedPass(gl, {
       sources: [DOT_VERTEX, DOT_FRAGMENT],
@@ -114,6 +115,7 @@ export class MinimapGl {
     applyState(gl, STATES.overlay);
     gl.useProgram(this.map.program);
     bindTexture(gl, this.map, "mapTexture", inputs.mapTexture, inputs.samplers.map);
+    bindTexture(gl, this.map, "heights", inputs.heights);
     bindTexture(gl, this.map, "fogField", inputs.fogField);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this.shapes.draw();
