@@ -15,4 +15,5 @@ test("a command run without what it needs says its usage, as an expected failure
   await usageError("stats", ["recording-dir"]);
   await usageError("migrate-heights", []);
   await usageError("migrate-heights", ["--root", "out"]);
+  await usageError("migrate-heights", ["--root", "out", "--all", "--replay", "aa"]);
 });

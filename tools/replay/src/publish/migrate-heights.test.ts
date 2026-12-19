@@ -10,7 +10,14 @@ import { recording } from "../../../../renderer/ts/stream/src/testing/recording.
 import type { TerrainPatch } from "../../../../renderer/ts/stream/src/tracks/terrain-track.ts";
 import { tempDir } from "../common/testing.ts";
 import { FileSource } from "../encode/file-source.ts";
-import { BACKUP_MANIFEST, indexedRecordings, migrateHeights, rollBack } from "./migrate-heights.ts";
+import { rootOfConfig } from "./cli/migrate-heights.ts";
+import {
+  BACKUP_MANIFEST,
+  indexedRecordings,
+  migrateHeights,
+  recordingsOf,
+  rollBack,
+} from "./migrate-heights.ts";
 import { DryRun, FolderStore } from "./store.ts";
 
 const REC = "recordings/r/2026.09.03/k";
@@ -142,4 +149,15 @@ test("every recording the replay index lists", async () => {
   const rec = `../${REC}/`;
   writeFileSync(join(root, "replays", "index.json"), JSON.stringify({ replays: [{ rec }] }));
   assert.deepEqual(await indexedRecordings(new FolderStore(root)), [REC]);
+});
+
+test("a replay's recordings are picked by its id; an id without one is an error", () => {
+  const all = ["recordings/aa/e/k1", "recordings/aa/e/k2", "recordings/bb/e/k"];
+  assert.deepEqual(recordingsOf(all, ["aa"]), ["recordings/aa/e/k1", "recordings/aa/e/k2"]);
+  assert.throws(() => recordingsOf(all, ["cc"]), /replay cc/);
+});
+
+test("the jobs' upload file names the bucket as a root", () => {
+  const where = rootOfConfig({ endpoint: "https://a.r2", bucket: "data", prefix: "" });
+  assert.deepEqual(where, { root: "s3://data/", endpoint: "https://a.r2", region: "auto" });
 });
