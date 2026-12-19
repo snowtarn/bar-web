@@ -303,6 +303,17 @@ export const ONLINE = {
     when: "a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used)",
     fields: { ok: "bool", kept: "bool" },
   },
+  ping: {
+    when: "once a minute while a connection is open, its round trips in that minute: the lobby on BAR's server (PING to PONG), a room by link's socket (ping to pong), and an online game, a room game or a battle watched live (the engine's own ping of this client). via: the hosted relay, a relay of one's own, or the room's socket",
+    fields: {
+      link: ["lobby", "room", "game"],
+      via: ["relay", "own_relay", "room"],
+      median_ms: "int",
+      p95_ms: "int",
+      max_ms: "int",
+      samples: "int",
+    },
+  },
   battle: {
     when: "a battle was entered (watching, joining a room as a player or spectator, a game against an AI, a rejoin): how it ended and how long it took",
     fields: {

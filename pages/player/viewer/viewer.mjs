@@ -26,6 +26,7 @@ import { createLoading } from "../replay/loading.mjs";
 import { requestInfo } from "../replay/replay-link.mjs";
 import { startPlay } from "../skirmish/play.mjs";
 import { createEngineWatch, logButton, statusLine } from "../spectate/engine-watch.mjs";
+import { watchHandoverPing } from "../spectate/game-ping.mjs";
 import { reportConnect } from "../spectate/handover.mjs";
 import { nameOfGame, playerNameOf, watchSync } from "../spectate/sync-warning.mjs";
 import { inWords, NOTICE_STRINGS } from "../ui/bar-notice.mjs";
@@ -500,6 +501,7 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
     });
     run.onLog = reportConnect(run.live.online, run.sync.lines);
     run.engineWatch = createEngineWatch();
+    watchHandoverPing(request.handover, () => run.viewer?.players?.()); // for the page's life
     run.live.battle().then((battle) => run.loadScreen?.heading(headingOfBattle(battle)));
     feedLiveChat(run, request.handover?.script);
   }

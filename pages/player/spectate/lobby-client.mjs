@@ -7,6 +7,8 @@ import {
   openRelayLink,
   passwordHash,
 } from "../../../tools/bar-net/dist/web/index.js";
+import { DEFAULT_RELAY } from "../../shared/online-use.mjs";
+import { PingSamples, trackPings } from "../../usage/ping-summary.mjs";
 import { AIS } from "../skirmish/setup.mjs";
 import { lobbyRequest, withOpponents } from "./lobby-opponents.mjs";
 import { clientIdOf } from "./login.mjs";
@@ -35,6 +37,19 @@ export function sessionKeeper(storage = globalThis.sessionStorage) {
   };
 }
 
+// The statistics' name of the relay a connection goes through.
+export const viaOf = (relay) => (relay === DEFAULT_RELAY ? "relay" : "own_relay");
+
+// The lobby's round trips (PING to PONG), told once a minute (a page has one lobby at a time).
+const lobbyPings = new PingSamples();
+let stopLobbyPings = null;
+
+function timeLobby(link, relay) {
+  stopLobbyPings?.();
+  stopLobbyPings = trackPings("lobby", viaOf(relay), lobbyPings);
+  link.onRoundTrip = (ms) => lobbyPings.add(ms);
+}
+
 // Rejects with the lobby's answer, such as "login failed: DENIED ...". `onPrepared` runs once the
 // relay has a battle's game and map.
 export async function connectLobby(
@@ -48,6 +63,7 @@ export async function connectLobby(
   let progress = null;
   const content = relayContent(relay);
   const link = await openRelayLink(relay, (line) => console.debug(`[lobby] ${line}`));
+  timeLobby(link, relay);
   const lobby = await logIn(
     link,
     { user, passwordHash: hash, clientId: clientIdOf(newClientId) },

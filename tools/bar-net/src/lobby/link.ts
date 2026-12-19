@@ -1,12 +1,13 @@
 // A lobby link: lines in, commands out, over any byte stream (TCP or TLS in Node, a relay's
-// WebSocket in Node or in a page), with a PING when the client has been quiet for 30 s (as
-// Chobby does) and a log of everything sent with the password hash left out. The stream is the
+// WebSocket in Node or in a page), with a PING every 30 s (Chobby sends one after 30 quiet
+// seconds), each PONG timed for `onRoundTrip`, and a log of everything sent with the password
+// hash left out. The stream is the
 // caller's (connection.ts for Node, ../web/relay-link.ts for a page): it feeds received text to
 // `received`, says `ended` when it closes, and writes what `send` gives it.
 
 import { type Line, parseLine, redact } from "./protocol.ts";
 
-const PING_AFTER_MS = 30_000;
+const PING_EVERY_MS = 30_000;
 const PING_CHECK_MS = 5_000;
 
 export class LineQueue {
@@ -15,10 +16,16 @@ export class LineQueue {
   #partial = "";
   #closed = false;
 
+  // Its lines' observer, told each line as it arrives (before anyone reads it).
+  onLine: ((line: string) => void) | null = null;
+
   push(chunk: string): void {
     const parts = (this.#partial + chunk).split("\n");
     this.#partial = parts.pop() ?? "";
-    for (const part of parts) this.#deliver(part);
+    for (const part of parts) {
+      this.onLine?.(part);
+      this.#deliver(part);
+    }
   }
 
   close(): void {
@@ -52,14 +59,18 @@ export class LineLink {
   readonly #queue = new LineQueue();
   readonly #log: (message: string) => void;
   readonly #pinger: ReturnType<typeof setInterval>;
-  #lastSent = Date.now();
+  #lastPing = Date.now();
+  readonly #pingsOut: number[] = []; // the PINGs' send times: TCP answers them in order
+  // Told each PING's round trip in milliseconds, PING sent to PONG read.
+  onRoundTrip: ((ms: number) => void) | null = null;
   bytesSent = 0;
   bytesReceived = 0;
 
   constructor(stream: LinkStream, log: (message: string) => void) {
     this.#stream = stream;
     this.#log = log;
-    this.#pinger = setInterval(() => this.#pingIfQuiet(), PING_CHECK_MS);
+    this.#pinger = setInterval(() => this.#pingIfDue(), PING_CHECK_MS);
+    this.#queue.onLine = (line) => this.#pong(line);
   }
 
   // The stream's side: text it received (`bytes` long on the wire), and its end.
@@ -80,10 +91,10 @@ export class LineLink {
   }
 
   send(command: string): void {
+    if (command === "PING") this.#pingsOut.push(performance.now());
     this.#log(`> ${redact(command)}`);
     this.#stream.write(`${command}\n`);
     this.bytesSent += command.length + 1;
-    this.#lastSent = Date.now();
   }
 
   close(): void {
@@ -91,7 +102,16 @@ export class LineLink {
     this.#stream.end();
   }
 
-  #pingIfQuiet(): void {
-    if (Date.now() - this.#lastSent >= PING_AFTER_MS) this.send("PING");
+  #pingIfDue(): void {
+    const now = Date.now();
+    if (now - this.#lastPing < PING_EVERY_MS) return;
+    this.#lastPing = now;
+    this.send("PING");
+  }
+
+  #pong(line: string): void {
+    if (line.trim() !== "PONG") return;
+    const sentAt = this.#pingsOut.shift();
+    if (sentAt !== undefined) this.onRoundTrip?.(performance.now() - sentAt);
   }
 }

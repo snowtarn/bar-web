@@ -192,6 +192,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | Event | Fields | When |
 | --- | --- | --- |
 | `login` | ok (bool), kept (bool) | a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used) |
+| `ping` | link (lobby | room | game), via (relay | own_relay | room), median_ms (int), p95_ms (int), max_ms (int), samples (int) | once a minute while a connection is open, its round trips in that minute: the lobby on BAR's server (PING to PONG), a room by link's socket (ping to pong), and an online game, a room game or a battle watched live (the engine's own ping of this client). via: the hosted relay, a relay of one's own, or the room's socket |
 | `battle` | action (watch | join | spectate | play | rejoin), result (ready | failed | left), seconds (int) | a battle was entered (watching, joining a room as a player or spectator, a game against an AI, a rejoin): how it ended and how long it took |
 | `disconnect` | kind (lobby | game) | the lobby's connection ended without a logout, or an online game's engine stopped |
 | `sync_error` | position (int) | the game server said our engine went out of sync in an online game (the game time of that frame, seconds); once per page load |

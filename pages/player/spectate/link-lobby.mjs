@@ -2,6 +2,7 @@
 // room and sends it to the friends after every change. Friends send requests to the host.
 // Ref: bar-infra workers/site/src/rooms.mjs, a Durable Object per room
 
+import { PingSamples, trackPings } from "../../usage/ping-summary.mjs";
 import { filled } from "../skirmish/solo-lobby.mjs";
 import {
   createRoom,
@@ -19,6 +20,7 @@ import {
   viewOf,
   withFittingMap,
 } from "./link-room.mjs";
+import { socketPings } from "./socket-ping.mjs";
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
 const ID_LENGTH = 20;
@@ -98,6 +100,16 @@ export const HOST_GONE = "The room closed because its host left.";
 export const NOT_OPEN =
   "This room is not open. Its host may have closed it, or the link is incomplete.";
 
+// The room socket's round trips, told once a minute (a page has one room at a time).
+const roomPings = new PingSamples();
+let roomPingsTracked = false;
+
+function pingsOf(socket) {
+  if (!roomPingsTracked) trackPings("room", "room", roomPings);
+  roomPingsTracked = true;
+  return socketPings(socket, roomPings);
+}
+
 // A WebSocket refuses to send before it opens, so earlier messages are held until then.
 export function heldSender(socket) {
   const held = [];
@@ -132,6 +144,7 @@ export function hostLobby({
   let error;
   let keepListed = null; // timer while listed
   const send = heldSender(socket);
+  const pings = pingsOf(socket);
   const list = () => keepListed && send(listingOf(state, me));
   const share = () => {
     send({ type: "state", room: state });
@@ -150,6 +163,7 @@ export function hostLobby({
   };
 
   socket.onmessage = (event) => {
+    if (pings.pong(event.data)) return;
     const message = parsed(event.data);
     if (!message) return;
     if (message.type === "joined") update(friendJoined(state, message.peer, message.name));
@@ -162,6 +176,7 @@ export function hostLobby({
     update(friendAsked(state, message.from, message));
   };
   socket.onclose = () => {
+    pings.stop();
     if (keepListed) stopEvery(keepListed);
     keepListed = null;
     if (!left) onClosed(CONNECTION_LOST);
@@ -227,6 +242,7 @@ export function friendLobby({
   checkName = async () => null,
 }) {
   let socket = null;
+  let pings = null;
   let left = false; // then the socket's close is no news
   let state = null;
   let token = null;
@@ -244,8 +260,11 @@ export function friendLobby({
   };
   const join = (as) => {
     socket = open("player", `?name=${encodeURIComponent(as)}`);
-    socket.onmessage = (event) => take(parsed(event.data));
+    pings?.stop();
+    pings = pingsOf(socket);
+    socket.onmessage = (event) => pings.pong(event.data) || take(parsed(event.data));
     socket.onclose = () => {
+      pings.stop();
       if (left) return;
       if (peer !== null) return onClosed(HOST_GONE);
       if (!retry) return onClosed(NOT_OPEN);

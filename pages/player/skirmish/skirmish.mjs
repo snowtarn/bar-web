@@ -24,6 +24,7 @@ import { installCensus } from "../memory/census.mjs";
 import { watchMemory } from "../memory/memory-watch.mjs";
 import { errorText } from "../replay/error-text.mjs";
 import { mountSound } from "../sound/mount-sound.mjs";
+import { watchHandoverPing } from "../spectate/game-ping.mjs";
 import { framedLobby, reportConnect } from "../spectate/handover.mjs";
 import { nameOfGame, playerNameOf, watchSync } from "../spectate/sync-warning.mjs";
 import { spectatorNames } from "../ui/engine-chat.mjs";
@@ -516,6 +517,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   const picture = loadingPicture(game.thumbs, game);
   if (picture) run.removeBackdrop = showMapBackdrop(page.canvas, picture);
   if (run.net) watchNetSync(run);
+  const stopPing = watchHandoverPing(run.net?.request.handover, () => run.viewer?.players?.());
   if (options.memory) {
     run.memoryWatch = watchRunMemory(run);
     // for tests/browser/src/memory-run.ts
@@ -541,6 +543,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   clearInterval(loading);
   clearInterval(run.catchUp);
   stopSamples();
+  stopPing();
   run.memoryWatch?.stop();
   return resultOf(run, end);
 }
