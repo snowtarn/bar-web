@@ -121,7 +121,9 @@ export class PageBuilder {
   }
 }
 
-export function watchCodeDefine(watch: BuiltPage): Record<string, string> {
-  const relative = watch.code.map((path) => relativeUrl(watch.path, path));
+// `imports`: the chunks its scripts import statically (built paths), which a module waits for.
+export function watchCodeDefine(watch: BuiltPage, imports: string[] = []): Record<string, string> {
+  const code = [...new Set([...watch.code, ...imports])];
+  const relative = code.map((path) => relativeUrl(watch.path, path));
   return { [WATCH_CODE_GLOBAL]: JSON.stringify(relative) };
 }

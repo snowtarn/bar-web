@@ -15,6 +15,7 @@ import {
 } from "./engine-site.ts";
 import { PAGES, SiteBundler } from "./site-bundle.ts";
 import { contentHash } from "./site-hash.ts";
+import { staticImports } from "./site-hints.ts";
 import { enginePolicy, siteConfig, workerPolicy } from "./site-json.ts";
 import { builtPath, type PageName, SITE_PAGES, type SitePage } from "./site-layout.ts";
 import { type BuiltPage, PageBuilder, watchCodeDefine } from "./site-pages.ts";
@@ -91,10 +92,15 @@ export async function bundlePages(repo: string, workerSalt: (path: string) => st
   const bundler = new SiteBundler(repo, workerSalt);
   const builder = new PageBuilder(repo, bundler);
   const watch = await builder.page(SITE_PAGES.watch.source);
+  const watchFiles = laidOut(bundler.files);
+  const imports = watch.code
+    .filter((path) => path.endsWith(".mjs"))
+    .flatMap((path) => staticImports(watchFiles, path));
   const built = { watch } as Record<PageName, BuiltPage>;
   for (const [name, { source }] of Object.entries(SITE_PAGES) as [PageName, SitePage][]) {
     if (name === "watch") continue;
-    built[name] = await builder.page(source, name === "landing" ? watchCodeDefine(watch) : {});
+    const define = name === "landing" ? watchCodeDefine(watch, imports) : {};
+    built[name] = await builder.page(source, define);
   }
   const card = builtPath(bundler.asset(LINK_CARD));
   const files = laidOut(bundler.files);

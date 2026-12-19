@@ -71,6 +71,15 @@ test("the page's code lists its bundles and stylesheets", async () => {
   assert.ok(define.every((path: string) => /^\.{1,2}\//.test(path)));
 });
 
+test("the watch page's code ahead holds the chunks its scripts import, once", async () => {
+  const { page } = await built();
+  const chunk = "code/chunks/chunk-A.mjs";
+  const define = watchCodeDefine(page, [chunk, chunk])[WATCH_CODE_GLOBAL] as string;
+  const code = JSON.parse(define) as string[];
+  assert.equal(code.length, page.code.length + 1);
+  assert.ok(code.some((path) => path.endsWith("chunks/chunk-A.mjs")));
+});
+
 // The built HTML of a page in folder w/ whose body is `body`.
 async function builtWith(body: string) {
   const root = tempTree({ [`${P}/w/index.html`]: `<!doctype html>${body}` });
