@@ -34,6 +34,17 @@ const brotli = (quality: number): Compressor => ({
     }),
 });
 
+// Files carry their Content-Encoding as an extension, as precompressed files
+// usually do; a server (or the storage's metadata) sends it with them.
+const SUFFIX: Record<string, string> = { br: ".br", zstd: ".zst", identity: "" };
+
+/** The extension of a file stored with `encoding` (br, zstd or identity). */
+export function suffixOf(encoding: string): string {
+  const suffix = SUFFIX[encoding];
+  if (suffix === undefined) throw new Error(`no such encoding ${encoding}`);
+  return suffix;
+}
+
 export const NONE: Compressor = { name: "none", compress: async (bytes) => bytes };
 
 export const COMPRESSORS: Compressor[] = [

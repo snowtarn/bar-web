@@ -1,5 +1,6 @@
 // Writes a recording's output directory from a raw recording: manifest.json,
-// header.bin and chunks/NNNNNN.bin (with the tracks asked for,
+// header.bin, the map's height files (heights.bin and heights-coarse.bin, height-files.ts;
+// a lossless tier keeps its heights in the header) and chunks/NNNNNN.bin (with the tracks asked for,
 // chunks/NNNNNN.view.bin, .details.bin and .sound.bin, and where the ground
 // changed or had changed, chunks/NNNNNN.terrain.bin), each compressed file stored
 // as it is to be served (with its Content-Encoding named in the manifest). The
@@ -9,6 +10,7 @@
 // the number of threads), so the same input gives the same bytes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { withoutHeights } from "../../../../renderer/ts/stream/src/format/base-heights.ts";
 import {
   ChunkBuilder,
   type ChunkOptions,
@@ -44,7 +46,9 @@ import {
   ViewState,
 } from "../../../../renderer/ts/stream/src/tracks/view-track.ts";
 import { sha256Hex } from "../common/hash.ts";
+import { suffixOf } from "./compress.ts";
 import { CompressPool } from "./compress-pool.ts";
+import { type HeightFiles, heightFilesOf, writeHeightFiles } from "./height-files.ts";
 import { Recording, recordWords } from "./recording.ts";
 import type { Frame } from "./replay.ts";
 import { writeInTierThreads } from "./tier-threads.ts";
@@ -70,11 +74,8 @@ export interface ReplayIdentity {
   map: string;
 }
 
-// Files carry their Content-Encoding as an extension, as precompressed files
-// usually do; a server (or the storage's metadata) sends it with them.
-const SUFFIX: Record<string, string> = { br: ".br", zstd: ".zst", identity: "" };
 const chunkName = (index: number, kind: string, encoding: string) =>
-  `chunks/${String(index).padStart(6, "0")}${kind === "base" ? "" : `.${kind}`}.bin${SUFFIX[encoding]}`;
+  `chunks/${String(index).padStart(6, "0")}${kind === "base" ? "" : `.${kind}`}.bin${suffixOf(encoding)}`;
 
 export function encodingOf(compressor: string): string {
   if (compressor.startsWith("brotli")) return "br";
@@ -94,7 +95,8 @@ class Encoder {
   terrainFiles = 0; // chunks with a terrain file so far
   private readonly quantised: boolean; // the tracks' values too
 
-  constructor(recording: Recording, o: WriteOptions) {
+  // heights: the ground at the start, as the reader has it (the header's, or the height files').
+  constructor(recording: Recording, o: WriteOptions, heights: TerrainBase) {
     const start = recording.start;
     if (!start) throw new Error("no start");
     const words = recordWords(start.replay);
@@ -108,7 +110,7 @@ class Encoder {
       : null;
     this.details = tracks.includes("details") ? new DetailsState() : null;
     this.sound = tracks.includes("sound");
-    this.terrain = new TerrainState(terrainBaseOf(recording), this.quantised);
+    this.terrain = new TerrainState(heights, this.quantised);
   }
 
   // Takes the next frame of the chunk. The base stream is encoded at once; of the tracks
@@ -192,10 +194,14 @@ class OpenChunk {
   }
 }
 
+function startOf(recording: Recording) {
+  if (!recording.start) throw new Error("no start");
+  return recording.start;
+}
+
 // The heightmap at the stream's start (the header's), from the recording's base patches.
 function terrainBaseOf(recording: Recording): TerrainBase {
-  const start = recording.start;
-  if (!start) throw new Error("no start");
+  const start = startOf(recording);
   const { offset, width, height } = start.replay.layout.heightmap;
   const patch = start.base.find((p) => p.offset === offset);
   if (!patch) throw new Error("no heightmap in the stream's base");
@@ -217,6 +223,7 @@ class TierWriter {
   private readonly encoding: string;
   private readonly pending: Promise<ManifestChunk>[] = [];
   encoder: Encoder | null = null;
+  private heights: HeightFiles | null = null; // null: in the header (a lossless tier)
   private openFrames = 0; // frames in the open chunk
   private openFirst: number | null = null; // its first frame
 
@@ -230,10 +237,17 @@ class TierWriter {
 
   // Adds a frame to the open chunk.
   add(recording: Recording, frame: Frame): void {
-    this.encoder ??= new Encoder(recording, this.o);
+    this.encoder ??= this.startEncoder(recording);
     this.encoder.add(frame);
     this.openFrames++;
     this.openFirst ??= frame.frame;
+  }
+
+  // The encoder, over the heights the reader will have: the height files' unless lossless.
+  private startEncoder(recording: Recording): Encoder {
+    const separate = !isLossless(quantisationNamed(this.o.tier));
+    this.heights = separate ? heightFilesOf(startOf(recording).base) : null;
+    return new Encoder(recording, this.o, this.heights?.heights ?? terrainBaseOf(recording));
   }
 
   // Ends the open chunk; its files are compressed and written as the pool gets to them.
@@ -274,13 +288,15 @@ class TierWriter {
       encodeHeader({
         interfaceVersion: start.header.interfaceVersion,
         blockBytes: start.header.blockBytes,
-        base: start.base,
+        base: this.heights ? withoutHeights(start.base) : start.base,
         tableChanges: recording.tableChanges,
         defNames: recording.defNames,
       }),
     );
-    const headerFile = `header.bin${SUFFIX[this.encoding]}`;
+    const headerFile = `header.bin${suffixOf(this.encoding)}`;
     writeFileSync(join(this.out.outDir, headerFile), header);
+    const heights =
+      this.heights && (await writeHeightFiles(this.out.outDir, this.heights, this.encoding));
     const manifest: Manifest = {
       format: FORMAT_NAME,
       formatVersion: FORMAT_VERSION,
@@ -296,6 +312,7 @@ class TierWriter {
       allyTeams: encoder.view?.teams.length ?? 0,
       tracks: tracksOf(encoder),
       header: { file: headerFile, bytes: header.length, sha256: sha256Hex(header) },
+      ...(heights ? { heights } : {}),
       chunks,
     };
     writeFileSync(join(this.out.outDir, "manifest.json"), `${JSON.stringify(manifest, null, 1)}\n`);
