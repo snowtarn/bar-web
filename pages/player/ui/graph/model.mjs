@@ -57,9 +57,8 @@ export function intensity(stats, columns) {
 }
 
 // Markers of one kind closer than `mergeWithin` merge into one with a count: a long game can have
-// a hundred nuclear launches. Every event is a spoiler, so none without spoilers.
-export function markers(stats, { spoilers, mergeWithin = 0 }) {
-  if (!spoilers) return [];
+// a hundred nuclear launches. Shown whether or not spoilers are: the project owner's decision.
+export function markers(stats, { mergeWithin = 0 } = {}) {
   const { first, last } = stats.frames;
   const span = Math.max(1, last - first);
   const out = [];

@@ -35,9 +35,11 @@ export const RANGE_TOGGLES = Object.freeze([
       "Radar, sonar, jammer and sight range of the selected units (a radar's ring is wide: zoom out)",
   },
   {
+    // Off in the replay viewer, under a key of its own: the project owner's decision.
     name: "metalspots",
     label: "Metal spots",
     fallback: true,
+    replay: { key: "metalspots.replay", fallback: false },
     title: "Rings round the map's metal spots",
   },
   {
@@ -81,9 +83,14 @@ export const SENSOR_KINDS = Object.freeze(["radar", "sonar", "jammer", "los"]);
 const keyOf = (toggle) => toggle.key ?? toggle.name;
 const kindKey = (side, kind) => `${side}.${kind}`;
 
-export function rangeSettings({ params, storage } = {}) {
+// A toggle as the replay viewer has it (its own key and default), or as the games have it.
+const forPage = (t, replay) => (replay && t.replay ? { ...t, ...t.replay } : t);
+
+// `replay`: the replay viewer's defaults (useReplayDefaults).
+export function rangeSettings({ params, storage, replay = false } = {}) {
+  const toggles = RANGE_TOGGLES.map((t) => forPage(t, replay));
   const state = new Map(
-    RANGE_TOGGLES.map((t) => [
+    toggles.map((t) => [
       t.name,
       settingValue(
         params ?? new URLSearchParams(),
@@ -101,7 +108,7 @@ export function rangeSettings({ params, storage } = {}) {
     set(name, on) {
       if (!state.has(name)) throw new Error(`no range setting ${name}`);
       state.set(name, on);
-      const toggle = RANGE_TOGGLES.find((t) => t.name === name);
+      const toggle = toggles.find((t) => t.name === name);
       if (toggle.remembered !== false) remember(keyOf(toggle), on ? "1" : "0", storage);
       for (const listener of listeners) listener(name, on);
     },
@@ -113,7 +120,7 @@ export function rangeSettings({ params, storage } = {}) {
     reset() {
       opacity.clear();
       defenceKinds.clear();
-      for (const t of RANGE_TOGGLES) {
+      for (const t of toggles) {
         remember(keyOf(t), null, storage);
         const on = t.fallback;
         if (state.get(t.name) === on) continue;
@@ -125,8 +132,17 @@ export function rangeSettings({ params, storage } = {}) {
 }
 
 let shared = null;
+let replayDefaults = false;
+
+// The replay viewer's pages say so before any feature asks for the settings.
+export function useReplayDefaults() {
+  replayDefaults = true;
+}
 
 export function sharedRangeSettings() {
-  shared ??= rangeSettings({ params: new URLSearchParams(location.search) });
+  shared ??= rangeSettings({
+    params: new URLSearchParams(location.search),
+    replay: replayDefaults,
+  });
   return shared;
 }

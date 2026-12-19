@@ -58,16 +58,13 @@ function legendContent(o) {
           ),
       ),
     );
-  parts.push(...marksPart(o.spoilers()));
+  parts.push(...marksPart());
   parts.push(...keyboardPart(o.cameraKeys, o.shortcuts));
   return parts;
 }
 
-// The game's events are spoilers, so without spoilers only where they are.
-function marksPart(spoilers) {
+function marksPart() {
   const title = element("h3", { textContent: "Marks (tap: go there; again: back)" });
-  if (!spoilers)
-    return [title, element("p", { textContent: "The game's events show with spoilers on." })];
   const kinds = Object.entries(MARKER_LABELS).map(([kind, text]) =>
     element("li", {}, [element("span", { className: "marker-shape", dataset: { kind } }), text]),
   );
@@ -159,10 +156,7 @@ export function mountGraphPanel(bar, o) {
   const drawMarkers = () => {
     const stats = o.stats();
     state.markers = stats
-      ? markers(stats, {
-          spoilers: o.spoilers(),
-          mergeWithin: MERGE_PX / Math.max(1, bar.ui.graph.clientWidth),
-        })
+      ? markers(stats, { mergeWithin: MERGE_PX / Math.max(1, bar.ui.graph.clientWidth) })
       : [];
     bar.ui.marks.replaceChildren(...state.markers.map(markerButton));
   };

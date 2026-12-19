@@ -18,6 +18,7 @@ import { RESTARTS_REPLAY, startReleaseNotice } from "../../ui/release-notice.mjs
 import { startUsage } from "../../usage/index.mjs";
 import { track } from "../../usage/track.mjs";
 import { startDebug } from "../debug/index.mjs";
+import { useReplayDefaults } from "../features/range-settings.mjs";
 import { replayRequest, requestAddresses } from "../replay/entry.mjs";
 import { NotListed } from "../replay/replay-link.mjs";
 import { sourceFromParams } from "../replay/source-param.mjs";
@@ -102,6 +103,7 @@ export async function startViewerPage(harness = null) {
   page.debug = startDebug(params, page);
   page.usage = startUsage("engine");
   track("page_kind", { kind: watchesLive(params) ? "live" : "replay" });
+  if (!watchesLive(params)) useReplayDefaults();
   startReleaseNotice({ consequence: RESTARTS_REPLAY });
   try {
     await startPage(page, elements, harness);

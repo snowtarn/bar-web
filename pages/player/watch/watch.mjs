@@ -48,6 +48,7 @@ import { trackedSeek, trackUiReady } from "../../usage/track.mjs";
 import { RecordedCursors } from "../cursors/source.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { startOverlays } from "../features/overlays.mjs";
+import { useReplayDefaults } from "../features/range-settings.mjs";
 import { mountSound, preloadSet } from "../sound/mount-sound.mjs";
 import { helpMode } from "../ui/help-model.mjs";
 import { mountLoadScreen } from "../ui/load-screen.mjs";
@@ -88,6 +89,8 @@ import { openRecording } from "./recording-open.mjs";
 import { endAddresses, watchReplayEnd } from "./replay-end.mjs";
 import { playerTransport, sideFile } from "./transport.mjs";
 import { recordedMusic } from "./watch-music.mjs";
+
+useReplayDefaults();
 
 // An automatic ground below full is judged again on the measured link rate.
 const GROUND_STEP_UP = { everyMs: 30_000, times: 10 };

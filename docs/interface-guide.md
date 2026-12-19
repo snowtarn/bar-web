@@ -73,7 +73,7 @@ It applies to the team views ("Their fog"), the fog switch, "Orders", "Cursors",
 ## Graph and markers
 
 - **The graph** over the bar shows one metric: damage taken per second, units alive, metal or energy income, units killed or built per minute, each on a linear scale from 0 to the highest value shown (twice as high is twice as much; the legend says so). Without spoilers all teams are one area; with spoilers, a line per ally team. A tap on the label steps to the next metric; the choice is kept on the device and in share links. The data is the engine's own team statistics, from the replay's `stats.json` or, in the engine flow, as the game is simulated.
-- **Markers** on the line, one shape per kind in team colour: commander lost, first tech 2 unit, first tech 3 unit, nuclear launch, player out, ally team eliminated. Every event is a spoiler (where they fall tells how the game goes), so they show only with "Show spoilers" on. A tap seeks 5 s before and, for an event about a unit, moves the camera there; the same marker again goes back. Markers of a kind close together merge.
+- **Markers** on the line, one shape per kind in team colour: commander lost, first tech 2 unit, first tech 3 unit, nuclear launch, player out, ally team eliminated. They show whether or not spoilers are on. A tap seeks 5 s before and, for an event about a unit, moves the camera there; the same marker again goes back. Markers of a kind close together merge.
 - **Spoilers** are off by default: who is ahead stays hidden (unit lines, eliminations, the future part of the chat).
 
 ## Chat

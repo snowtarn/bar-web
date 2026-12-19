@@ -32,6 +32,23 @@ test("the defaults are BAR's: enemy defences on, own defences off, metal values 
   );
 });
 
+const replay = (query = "", storage = memory()) =>
+  rangeSettings({ params: new URLSearchParams(query), storage, replay: true });
+
+test("the replay viewer starts without metal spots, the games with them", () => {
+  assert.equal(replay().isOn("metalspots"), false);
+  assert.equal(settings().isOn("metalspots"), true);
+});
+
+test("the replay viewer remembers its metal spots apart from the games", () => {
+  const storage = memory();
+  settings("", storage).set("metalspots", true);
+  assert.equal(replay("", storage).isOn("metalspots"), false);
+  replay("", storage).set("metalspots", true);
+  assert.equal(replay("", storage).isOn("metalspots"), true);
+  assert.equal(replay("metalspots=0", storage).isOn("metalspots"), false);
+});
+
 test("the address overrides the default", () => {
   assert.equal(settings("attackrange=0").isOn("attackrange"), false);
   assert.equal(settings("allydefence=1").isOn("allydefence"), true);

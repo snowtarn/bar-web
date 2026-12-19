@@ -53,15 +53,14 @@ test("more columns than bins repeat each bin", () => {
   assert.deepEqual(intensity(s, 4), [1, 1, 0, 0]);
 });
 
-test("every event is a spoiler: no markers without spoilers", () => {
+test("each event is a marker at its place on the line", () => {
   const events = [
     { frame: 30, kind: "tier2", allyTeam: 0 },
     { frame: 60, kind: "ally-eliminated", allyTeam: 1 },
   ];
   const s = stats({ damage: [[0, 0, 0, 0], []], events });
-  assert.deepEqual(markers(s, { spoilers: false }), []);
   assert.deepEqual(
-    markers(s, { spoilers: true }).map((m) => [m.kind, m.at, m.label]),
+    markers(s).map((m) => [m.kind, m.at, m.label]),
     [
       ["tier2", 30 / 90, "First tier 2 unit"],
       ["ally-eliminated", 60 / 90, "Team eliminated"],
@@ -85,7 +84,7 @@ test("markers of one kind close together are one marker with a count", () => {
   ];
   const s = stats({ damage: [[0, 0, 0, 0], []], events });
   assert.deepEqual(
-    markers(s, { spoilers: true, mergeWithin: 0.05 }).map((m) => [m.frame, m.count, m.label]),
+    markers(s, { mergeWithin: 0.05 }).map((m) => [m.frame, m.count, m.label]),
     [
       [30, 3, "Nuclear launch ×3"],
       [90, 1, "Nuclear launch"],
@@ -108,7 +107,7 @@ test("a series shorter than the game fills only its part of the line (graphs fil
 test("merged markers keep their events; an event's label names it, whose, when", () => {
   const nuke = (frame) => ({ frame, kind: "nuke", allyTeam: 0, team: 1 });
   const s = stats({ damage: [[0, 0, 0, 0], []], events: [nuke(30), nuke(31)] });
-  const [m] = markers(s, { spoilers: true, mergeWithin: 0.1 });
+  const [m] = markers(s, { mergeWithin: 0.1 });
   assert.equal(m.events.length, 2);
   const names = {
     teamName: (t) => `P${t}`,
