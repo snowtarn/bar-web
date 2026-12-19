@@ -119,8 +119,14 @@ export const MEASURED = {
   },
   view: { when: "the replay has played for ten seconds (once per page load)", fields: {} },
   stall: {
-    when: "playback was held: waiting for data, retrying, offline, or a frame over a second",
-    fields: { kind: ["network", "retrying", "offline", "main-thread"], ms: "int", position: "int" },
+    when: "playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted",
+    fields: {
+      kind: ["network", "retrying", "offline", "main-thread"],
+      ms: "int",
+      position: "int",
+      hidden: "bool",
+      shifts: "int",
+    },
   },
   slow_link: {
     when: "the link is slower than the stream needs",

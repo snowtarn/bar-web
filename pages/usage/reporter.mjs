@@ -25,6 +25,7 @@ import { PlaybackWatch } from "./playback-watch.mjs";
 import { listenForSeeks, SeekSource } from "./seek-source.mjs";
 import { listenTo, listenToErrors, runSamples, stepNow } from "./track.mjs";
 import { viewportOf } from "./viewport.mjs";
+import { VisibilityLog } from "./visibility-log.mjs";
 import { isBeacon } from "./web-analytics.mjs";
 
 export const HEARTBEAT_MS = 60_000;
@@ -32,8 +33,8 @@ const LONG_FRAME_MS = 1000; // a frame this long is a stall the viewer saw
 
 // A long-animation-frame entry is a stall only if it began while the page was shown (since
 // `shownAt`, the page's clock).
-export function isStall(entry, hidden, shownAt) {
-  return entry.duration >= LONG_FRAME_MS && !hidden && entry.startTime >= shownAt;
+export function isStall(entry) {
+  return entry.duration >= LONG_FRAME_MS;
 }
 // per page load
 const LIMITS = {
@@ -95,8 +96,9 @@ export class Reporter {
       context: () => this.errorContext(),
       origin: env.location?.origin ?? "",
     });
+    this.visibility = new VisibilityLog(env.document.hidden);
     this.watch = new PlaybackWatch(
-      (event) => this.add(event.name, event),
+      (event) => this.add(event.name, event.name === "stall" ? this.withVisibility(event) : event),
       () => this.position(),
     );
     this.listen();
@@ -114,7 +116,21 @@ export class Reporter {
       listenToErrors(null);
     });
     if (env.requestAnimationFrame) this.stops.push(meterFrames(this.frames, env));
+    this.watchVisibility();
     this.watchLongFrames();
+  }
+
+  watchVisibility() {
+    const { env } = this;
+    const onVisibility = () => this.visibility.note(env.document.hidden, env.performance.now());
+    env.document.addEventListener("visibilitychange", onVisibility);
+    this.stops.push(() => env.document.removeEventListener("visibilitychange", onVisibility));
+  }
+
+  // A stall that ends now, with the page's visibility while it lasted.
+  withVisibility(stall) {
+    const now = this.env.performance.now();
+    return { ...stall, ...this.visibility.during(now - stall.ms, now) };
   }
 
   // A view is sent at once: the count should not wait for the minute.
@@ -226,30 +242,23 @@ export class Reporter {
     this.errors.report("load", error);
   }
 
-  // Frames the browser calls long (Chromium's long-animation-frame entries), while the page is
-  // shown: a hidden page's timers run once a second, each a "frame" of about a second.
+  // Frames the browser calls long (Chromium's long-animation-frame entries), hidden or not:
+  // each says whether the page was hidden when it began and how often that changed in it.
   watchLongFrames() {
     const { env } = this;
-    let shownAt = env.document.hidden ? Number.POSITIVE_INFINITY : 0;
-    const onVisibility = () => {
-      if (!env.document.hidden) shownAt = env.performance.now();
-    };
     try {
       const observer = env.observe((list) => {
         for (const entry of list.getEntries())
-          if (isStall(entry, env.document.hidden, shownAt))
+          if (isStall(entry))
             this.add("stall", {
               kind: "main-thread",
               ms: Math.round(entry.duration),
               position: Math.round(this.position()),
+              ...this.visibility.during(entry.startTime, entry.startTime + entry.duration),
             });
       });
       observer.observe({ type: "long-animation-frame", buffered: false });
-      env.document.addEventListener("visibilitychange", onVisibility);
-      this.stops.push(() => {
-        observer.disconnect();
-        env.document.removeEventListener("visibilitychange", onVisibility);
-      });
+      this.stops.push(() => observer.disconnect());
     } catch {
       // not in every browser
     }

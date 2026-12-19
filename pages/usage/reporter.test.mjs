@@ -368,30 +368,31 @@ test("the batches carry the visitor id the reporter was given, and none otherwis
   assert.equal("visitor" in (await none.sent())[0].context, false);
 });
 
-test("a long frame is a stall only while the page is shown, and begun after it was shown", () => {
-  const frame = (startTime, duration = 1200) => ({ startTime, duration });
-  assert.equal(isStall(frame(5000), false, 0), true);
-  assert.equal(isStall(frame(5000, 900), false, 0), false, "short");
-  assert.equal(isStall(frame(5000), true, 0), false, "the page is hidden");
-  assert.equal(isStall(frame(5000), false, 6000), false, "begun while it was hidden");
-  assert.equal(isStall(frame(5000), false, Number.POSITIVE_INFINITY), false, "never shown yet");
+test("a frame of a second or more is a stall", () => {
+  assert.equal(isStall({ startTime: 5000, duration: 1200 }), true);
+  assert.equal(isStall({ startTime: 5000, duration: 900 }), false);
 });
 
-test("long frames of a hidden page are not stalls; those after it is shown again are", async () => {
+test("long frames count while hidden too, each saying how the page's visibility was", async () => {
   const { env, clock, sent, hide, show, tick, longFrame } = fakeEnv({ observes: true });
   const reporter = new Reporter(env, "landing", "0123456789abcdef");
   reporter.send(URL);
+  clock.now = 2000;
   hide();
-  longFrame({ startTime: 1000, duration: 1010 });
   clock.now = 5000;
   show();
-  longFrame({ startTime: 4000, duration: 1010 }); // begun while hidden, told after
-  longFrame({ startTime: 6000, duration: 1500 });
+  longFrame({ startTime: 1000, duration: 1010 }); // begun shown, hidden in it
+  longFrame({ startTime: 3000, duration: 1010 }); // all hidden
+  longFrame({ startTime: 6000, duration: 1500 }); // all shown
   tick();
   const stalls = (await sent()).flatMap((b) => b.events).filter((e) => e.name === "stall");
   assert.deepEqual(
-    stalls.map((s) => s.ms),
-    [1500],
+    stalls.map((s) => [s.ms, s.hidden, s.shifts]),
+    [
+      [1010, false, 1],
+      [1010, true, 0],
+      [1500, false, 0],
+    ],
   );
 });
 
