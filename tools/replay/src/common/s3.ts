@@ -1,4 +1,4 @@
-// Writing files to an S3-compatible bucket (Cloudflare R2, AWS S3, MinIO) with the AWS
+// Reading and writing files of an S3-compatible bucket (Cloudflare R2, AWS S3, MinIO) with the AWS
 // Signature Version 4, in Node alone. The keys come from the environment (AWS_ACCESS_KEY_ID,
 // AWS_SECRET_ACCESS_KEY), as the AWS tools take them, and are never printed.
 import { createHash, createHmac } from "node:crypto";
@@ -82,39 +82,87 @@ export function keysFromEnv(env = process.env): S3Keys {
   return { accessKeyId, secretAccessKey };
 }
 
-/** Writes `body` to `key` (path-style address: endpoint/bucket/key). */
+/** How an object is served: its type, and optionally its encoding and cache lifetime. */
+export interface ObjectHeaders {
+  contentType: string;
+  contentEncoding?: string;
+  cacheControl?: string;
+}
+
+const headersOf = (h: ObjectHeaders): Record<string, string> => ({
+  "content-type": h.contentType,
+  ...(h.contentEncoding ? { "content-encoding": h.contentEncoding } : {}),
+  ...(h.cacheControl ? { "cache-control": h.cacheControl } : {}),
+});
+
+/** A signed request for `key` (path-style address: endpoint/bucket/key). */
+export function signedRequest(
+  b: S3Bucket,
+  keys: S3Keys,
+  method: string,
+  key: string,
+  {
+    body = new Uint8Array(0) as Uint8Array,
+    headers = {} as Record<string, string>,
+    now = new Date(),
+  } = {},
+): { url: URL; init: RequestInit } {
+  const url = new URL(b.endpoint);
+  const path = `/${encodeSegment(b.bucket)}/${encodeKey(key)}`;
+  const payloadHash = sha256(body);
+  const amzDate = amzDateOf(now);
+  const signed = { method, host: url.host, path, headers, payloadHash, amzDate, region: b.region };
+  return {
+    url: new URL(path, url),
+    init: {
+      method,
+      ...(method === "PUT" ? { body: new Uint8Array(body) } : {}),
+      headers: {
+        ...headers,
+        "x-amz-content-sha256": payloadHash,
+        "x-amz-date": amzDate,
+        authorization: authorization(signed, keys),
+      },
+    },
+  };
+}
+
+/** Writes `body` to `key`; `headers` as a string is the content type alone. */
 export async function putObject(
   b: S3Bucket,
   keys: S3Keys,
   key: string,
   body: Uint8Array,
-  contentType: string,
+  headers: string | ObjectHeaders,
   now = new Date(),
 ): Promise<void> {
-  const url = new URL(b.endpoint);
-  const path = `/${encodeSegment(b.bucket)}/${encodeKey(key)}`;
-  const payloadHash = sha256(body);
-  const amzDate = amzDateOf(now);
-  const headers = { "content-type": contentType };
-  const signed = {
-    method: "PUT",
-    host: url.host,
-    path,
-    headers,
-    payloadHash,
-    amzDate,
-    region: b.region,
-  };
-  const answer = await fetch(new URL(path, url), {
-    method: "PUT",
-    body: new Uint8Array(body),
-    headers: {
-      ...headers,
-      "x-amz-content-sha256": payloadHash,
-      "x-amz-date": amzDate,
-      authorization: authorization(signed, keys),
-    },
-  });
+  const own = headersOf(typeof headers === "string" ? { contentType: headers } : headers);
+  const { url, init } = signedRequest(b, keys, "PUT", key, { body, headers: own, now });
+  const answer = await fetch(url, init);
   if (!answer.ok)
     throw new Error(`PUT ${b.bucket}/${key}: HTTP ${answer.status} ${await answer.text()}`);
+}
+
+/** The object at `key`, as served (its Content-Encoding undone); null if there is none. */
+export async function getObject(
+  b: S3Bucket,
+  keys: S3Keys,
+  key: string,
+): Promise<{ bytes: Uint8Array; encoded: boolean } | null> {
+  const { url, init } = signedRequest(b, keys, "GET", key);
+  const answer = await fetch(url, init);
+  if (answer.status === 404) return null;
+  if (!answer.ok) throw new Error(`GET ${b.bucket}/${key}: HTTP ${answer.status}`);
+  const encoding = answer.headers.get("content-encoding");
+  const encoded = encoding !== null && encoding !== "identity"; // fetch undid it
+  return { bytes: new Uint8Array(await answer.arrayBuffer()), encoded };
+}
+
+/** Whether the bucket holds `key`. */
+export async function hasObject(b: S3Bucket, keys: S3Keys, key: string): Promise<boolean> {
+  const { url, init } = signedRequest(b, keys, "HEAD", key);
+  const answer = await fetch(url, init);
+  if (answer.status === 404) return false;
+  if (!answer.ok) throw new Error(`HEAD ${b.bucket}/${key}: HTTP ${answer.status}`);
+  return true;
 }
