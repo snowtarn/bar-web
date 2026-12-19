@@ -124,6 +124,20 @@ copy_assets() {
     done
 }
 
+# A published recording names the map's height files in the shared content folder: copy them
+# into the exported recording and name them there.
+copy_height_files() {
+  local dir manifest file
+  dir="$OUT/recording/$(replay_id)"
+  manifest="$dir/manifest.json"
+  jq -r '.heights // {} | .[] | .file' "$manifest" |
+    while read -r file; do
+      [[ $file == */* ]] && cp "$RECORDING/$file" "$dir/$(basename "$file")"
+    done
+  jq 'if .heights then .heights[].file |= (split("/") | last) else . end' "$manifest" >"$manifest.new"
+  mv "$manifest.new" "$manifest"
+}
+
 copy_phone_textures() {
   local phone="$RECORDING/phone-textures.json" url
   if [[ ! -f $phone ]]; then
@@ -171,6 +185,7 @@ main() {
   parse_args "$@"
   copy_code
   copy_assets
+  copy_height_files
   copy_phone_textures
   report_downloads
   report_sounds
