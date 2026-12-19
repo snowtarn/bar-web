@@ -2,6 +2,7 @@
 // scrolls, search and filters kept in the address, and fetching ahead for the watch page.
 // Parameters: filter.mjs, shared/page-addresses.mjs, and replay=LINK for a link in the search bar.
 
+import { firstFiles } from "../shared/first-files.mjs";
 import { AddressRefused } from "../shared/own-address.mjs";
 import {
   engineHref,
@@ -79,7 +80,9 @@ const LIST_STEP = 24; // cards added at a time
 const AUTO_STEPS = 5;
 const NEAR_END_PX = 900; // how close to the list's end scrolling adds the next cards
 const AHEAD_AFTER_MS = 300; // the list draws before anything is fetched ahead
-const PHONE_AHEAD_BYTES = 1_500_000; // the top replay's files fetched ahead on a phone
+const PHONE_AHEAD_BYTES = 1_500_000; // the likely replays' files fetched ahead on a phone
+const LIKELY = 3; // the top replays fetched ahead before anyone points at one
+const SLOW_LINKS = new Set(["slow-2g", "2g"]); // nothing is fetched ahead on these
 const SAVE_AFTER_MS = 200; // the list's place is saved this long after scrolling stops
 // The watch page's code, relative to it. A built site hands over its hashed bundles (build-site.ts).
 const WATCH_CODE = globalThis.SITE_WATCH_CODE ?? [
@@ -453,33 +456,70 @@ function savedPlace() {
   return place && place.key === placeKey() ? place : null;
 }
 
-// Nothing with save-data, a little on a phone's mobile data, else all. A chosen replay is whole.
+// Nothing with save-data or on a 2G link, a little on a phone's mobile data, else all. A chosen
+// replay is whole.
 function capOf(state, chosen) {
-  if (globalThis.navigator?.connection?.saveData) return 0;
+  const link = globalThis.navigator?.connection;
+  if (link?.saveData || SLOW_LINKS.has(link?.effectiveType)) return 0;
   if (chosen) return Number.POSITIVE_INFINITY;
   return state.layout === "phone" ? PHONE_AHEAD_BYTES : Number.POSITIVE_INFINITY;
 }
 
-async function fetchAhead(state, entry, chosen) {
-  const code = WATCH_CODE.map((path) => ({ url: new URL(path, state.pages.watch).href, bytes: 0 }));
-  state.ahead.want(code);
+const watchCode = (state) =>
+  WATCH_CODE.map((path) => ({ url: new URL(path, state.pages.watch).href, bytes: 0 }));
+
+// A replay's files for its first picture: the recording's from its manifest (true after a
+// migration, which the details' list written at upload is not), then, with `maps`, the map's
+// pictures from the details (the minimap). The manifest itself is fetched here.
+async function replayFiles(state, entry, maps) {
+  const at = fromIndex(entry.details, state.pages);
+  const details = await (await fetch(at)).json();
+  // the details' files are relative to the details file (its source's)
+  const listed = details.ahead.map((f) => ({
+    ...f,
+    url: fromIndex(new URL(f.url, at).href, state.pages),
+  }));
+  const manifestUrl = listed.find((f) => f.url.endsWith("/manifest.json"))?.url;
+  const manifest = manifestUrl ? await (await fetch(manifestUrl)).json() : null;
+  const recording = manifest ? firstFiles(manifest, new URL(".", manifestUrl).href) : [];
+  const pictures = listed.filter((f) => f.kind === "assets" && !f.url.endsWith("/assets.json"));
+  return [...recording, ...(maps ? pictures : [])];
+}
+
+async function fetchAhead(state, entry) {
+  state.ahead.want(watchCode(state));
   try {
-    const at = fromIndex(entry.details, state.pages);
-    const details = await (await fetch(at)).json();
+    const files = await replayFiles(state, entry, true);
     if (state.choice !== entry.id) return; // a newer choice came
-    // the details' files are relative to the details file (its source's)
-    const whole = (url) => fromIndex(new URL(url, at).href, state.pages);
-    const files = details.ahead.map((f) => ({ ...f, url: whole(f.url) }));
-    state.ahead.want([...code, ...upTo(files, capOf(state, chosen))]);
+    state.ahead.want([...watchCode(state), ...upTo(files, capOf(state, true))]);
   } catch {
     // ahead-fetching is a bonus: the watch page fetches what it lacks
   }
 }
 
-function aheadFor(state, entry, chosen) {
+// A replay pointed at or touched: its files, whole.
+function aheadFor(state, entry) {
   if (!entry || state.choice === entry.id || !entry.enhanced) return;
   state.choice = entry.id;
-  state.pending = fetchAhead(state, entry, chosen);
+  state.pending = fetchAhead(state, entry);
+}
+
+// While nobody has pointed at a replay: the top LIKELY replays' first files, the first with its
+// map's pictures, within the link's cap. A choice takes over (its fetches abort these).
+async function fetchLikely(state) {
+  const cap = capOf(state, false);
+  if (cap === 0) return;
+  const files = [];
+  const likely = state.view.shown.filter((e) => e.enhanced).slice(0, LIKELY);
+  for (const [i, entry] of likely.entries()) {
+    try {
+      files.push(...(await replayFiles(state, entry, i === 0)));
+    } catch {
+      continue; // the next replay may do
+    }
+    if (state.choice !== null) return;
+    state.ahead.want([...watchCode(state), ...upTo(files, cap)]);
+  }
 }
 
 function watchChoices(state) {
@@ -489,7 +529,6 @@ function watchChoices(state) {
       aheadFor(
         state,
         state.view.shown.find((e) => e.id === id),
-        true,
       );
   };
   for (const type of ["pointerover", "focusin", "touchstart"])
@@ -794,8 +833,10 @@ export async function landing(params) {
   mountPlaceSaving(state);
   mountSearchLink(state);
   watchChoices(state);
-  // the top replay, unless the visitor has pointed at one already
-  setTimeout(() => state.choice ?? aheadFor(state, state.view.shown[0], false), AHEAD_AFTER_MS);
+  // the likely replays, unless the visitor has pointed at one already
+  setTimeout(() => {
+    if (state.choice === null) state.pending = fetchLikely(state);
+  }, AHEAD_AFTER_MS);
   globalThis.landing = state; // for the checks (tests/browser/landing)
   const shown = state.view.shown.map((e) => e.id);
   return { replays: countOf(listsOf(state)), shown, layout, engine };

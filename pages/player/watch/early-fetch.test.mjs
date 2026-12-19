@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chunkAt, earlyFiles, fetchEarly } from "./early-fetch.mjs";
+import { earlyFiles, fetchEarly } from "./early-fetch.mjs";
 
 // A made-up manifest: three chunks of 240 frames.
 const MANIFEST = {
@@ -14,24 +14,9 @@ const MANIFEST = {
 };
 const REC = new URL("http://site/recordings/a/e/k/");
 
-test("the chunk holding a frame", () => {
-  assert.equal(chunkAt(MANIFEST, 0).sha256, "c0");
-  assert.equal(chunkAt(MANIFEST, 479).sha256, "c1");
-  assert.equal(chunkAt(MANIFEST, 9999).sha256, "c2");
-});
-
 test("the header and the first chunk, with their hashes as the decoder asks", () => {
   assert.deepEqual(earlyFiles(MANIFEST, REC, new URLSearchParams()), [
     "http://site/recordings/a/e/k/header.bin.br?sha256=h",
-    "http://site/recordings/a/e/k/chunks/000000.bin.br?sha256=c0",
-  ]);
-});
-
-test("the map's coarse heights beside the header, when the recording names height files", () => {
-  const heights = { coarse: { file: "../../../../content/c.br", sha256: "hc" } };
-  assert.deepEqual(earlyFiles({ ...MANIFEST, heights }, REC, new URLSearchParams()), [
-    "http://site/recordings/a/e/k/header.bin.br?sha256=h",
-    "http://site/content/c.br?sha256=hc",
     "http://site/recordings/a/e/k/chunks/000000.bin.br?sha256=c0",
   ]);
 });
