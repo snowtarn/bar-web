@@ -35,6 +35,7 @@ import {
 import {
   COMPUTER_BUDGET_BYTES,
   decodedAheadBudget,
+  isNewerFormat,
   openInWorker,
   PHONE_BUDGET_BYTES,
   transferOfEntry,
@@ -317,6 +318,7 @@ export async function watch(page, params, measures = pageMeasures) {
   };
   const player = await openRecording(() => openInWorker(rec, opening), rec, {
     onWait: (ms) => loading.step(`opening the recording again in ${ms / 1000} s`),
+    isNewer: isNewerFormat,
   }).catch((e) => {
     loading.fail("recording", e.cause ?? e, rec);
     throw e;

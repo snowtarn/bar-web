@@ -1,5 +1,6 @@
-// The recording's first files (manifest, header, first chunk, minimap), fetched as soon as the HTML
-// is read so the decoder finds them in the HTTP cache; URLs as the decoder uses (renderer/ts/stream FetchSource).
+// The recording's first files (manifest, header, the map's coarse heights, first chunk, minimap),
+// fetched as soon as the HTML is read so the decoder finds them in the HTTP cache; URLs as the
+// decoder uses (renderer/ts/stream FetchSource).
 
 import { parseTime } from "../ui/share-link.mjs";
 import { leaveEarly } from "./early-files.mjs";
@@ -19,7 +20,8 @@ export function earlyFiles(manifest, rec, params) {
     url.search = `sha256=${file.sha256}`;
     return url.href;
   };
-  return [at(manifest.header), ...(chunk ? [at(chunk)] : [])];
+  const coarse = manifest.heights?.coarse;
+  return [at(manifest.header), ...(coarse ? [at(coarse)] : []), ...(chunk ? [at(chunk)] : [])];
 }
 
 const read = (response) => (response.ok ? response.blob() : null);

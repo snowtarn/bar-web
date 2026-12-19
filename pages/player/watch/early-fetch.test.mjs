@@ -27,6 +27,15 @@ test("the header and the first chunk, with their hashes as the decoder asks", ()
   ]);
 });
 
+test("the map's coarse heights beside the header, when the recording names height files", () => {
+  const heights = { coarse: { file: "../../../../content/c.br", sha256: "hc" } };
+  assert.deepEqual(earlyFiles({ ...MANIFEST, heights }, REC, new URLSearchParams()), [
+    "http://site/recordings/a/e/k/header.bin.br?sha256=h",
+    "http://site/content/c.br?sha256=hc",
+    "http://site/recordings/a/e/k/chunks/000000.bin.br?sha256=c0",
+  ]);
+});
+
 test("a share link's time starts in its chunk", () => {
   const files = earlyFiles(MANIFEST, REC, new URLSearchParams("t=0:10"));
   assert.equal(files[1], "http://site/recordings/a/e/k/chunks/000001.bin.br?sha256=c1");

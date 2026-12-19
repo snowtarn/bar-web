@@ -31,6 +31,14 @@ test("a recording that is not there is missing", async () => {
   await assert.rejects(openRecording(failing, REC, quick(env)), { kind: "missing" });
 });
 
+test("a recording of a newer format than the player reads means the site was updated", async () => {
+  const env = browser(() => ({ status: 200, body: { formatVersion: 7 } }));
+  const isNewer = (m) => m.formatVersion > 6;
+  await assert.rejects(openRecording(failing, REC, { ...quick(env), isNewer }), {
+    kind: "updated",
+  });
+});
+
 test("a passing failure is asked again; a second failure means the recording is damaged", async () => {
   let calls = 0;
   const flaky = async () => {
