@@ -75,6 +75,7 @@ import { phoneTextures } from "../viewer/phone-textures.mjs";
 import { until } from "../viewer/waits.mjs";
 import { assetReader } from "./assets.mjs";
 import { profileAndScale } from "./device.mjs";
+import { takeEarly } from "./early-files.mjs";
 import { groundChoice, groundInputs, stepUpLater } from "./ground-level.mjs";
 import { readLinkAddresses } from "./link-addresses.mjs";
 import { LinkGate, recordingTransfers } from "./link-gate.mjs";
@@ -167,6 +168,11 @@ async function assetList(player, rec, content, { ground }, gate) {
   const list = response ? await response.json() : { files: [] };
   const groups = ["models", "interface", "map", "effects", ...(ground ? ["ground"] : [])];
   return { list, groups, fetchFn, gate, reader: contentReader(list, content, groups, fetchFn) };
+}
+
+// The early fetch's minimap when it got it, else the page's own.
+async function minimapBytes(url, fetchFn) {
+  return (await takeEarly(url)) ?? fetchMinimap(url, fetchFn);
 }
 
 const onPhone = () => matchMedia("(pointer: coarse)").matches;
@@ -301,7 +307,7 @@ export async function watch(page, params, measures = pageMeasures) {
   const rendererChoice = rendererStart(params);
   const gpu = draw ? startRenderer(rendererSetting(rendererChoice)) : null;
   const gate = new LinkGate(fetch);
-  const minimap = draw && minimapUrl ? fetchMinimap(minimapUrl, gate.at("needed")) : null;
+  const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
   minimap?.catch(() => {});
   loading.step("recording");
   const opening = {

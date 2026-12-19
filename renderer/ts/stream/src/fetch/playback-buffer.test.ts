@@ -207,6 +207,19 @@ test("a seek cancels what is no longer needed and keeps what is held", async () 
   assert.ok(!s.net.open.includes(main(0)), "chunk 0 is held: not fetched again");
 });
 
+test("a held file's bytes are handed over once, and let go once the play head passes them", async () => {
+  const s = setup([1000, 1000, 1000]);
+  s.buffer.ready(main(0));
+  s.buffer.ready(main(1));
+  s.net.finish(main(0), 1000, 0, Uint8Array.of(1));
+  s.net.finish(main(1), 1000, 0, Uint8Array.of(2));
+  await settle();
+  assert.deepEqual(await s.buffer.take(main(0)), Uint8Array.of(1));
+  assert.equal(await s.buffer.take(main(0)), null, "taken already: read from the cache");
+  s.buffer.setPlayHead(240 * 2 - 1);
+  assert.equal(await s.buffer.take(main(1)), null, "passed: let go");
+});
+
 test("a seek does not cancel a file the decoder waits for", () => {
   const s = setup(Array(40).fill(1000));
   s.buffer.ready(main(3));

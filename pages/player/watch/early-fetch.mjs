@@ -2,6 +2,7 @@
 // is read so the decoder finds them in the HTTP cache; URLs as the decoder uses (renderer/ts/stream FetchSource).
 
 import { parseTime } from "../ui/share-link.mjs";
+import { leaveEarly } from "./early-files.mjs";
 import { readLinkAddresses } from "./link-addresses.mjs";
 
 export function chunkAt(manifest, frame) {
@@ -22,13 +23,20 @@ export function earlyFiles(manifest, rec, params) {
 }
 
 const read = (response) => (response.ok ? response.blob() : null);
+const bytesOf = async (response) =>
+  response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
 
 // Failures and refused addresses are left to the page.
 export async function fetchEarly(params, base, fetchFn = fetch) {
   const addresses = await readLinkAddresses(base, fetchFn).catch(() => null);
   if (!addresses) return [];
   const { rec, minimap } = addresses;
-  const jobs = minimap ? [fetchFn(minimap).then(read)] : [];
+  const jobs = [];
+  if (minimap) {
+    const bytes = fetchFn(minimap).then(bytesOf);
+    leaveEarly(minimap, bytes); // the page takes them (watch.mjs)
+    jobs.push(bytes);
+  }
   try {
     const manifest = await (await fetchFn(new URL("manifest.json", rec))).json();
     jobs.push(...earlyFiles(manifest, rec, params).map((url) => fetchFn(url).then(read)));

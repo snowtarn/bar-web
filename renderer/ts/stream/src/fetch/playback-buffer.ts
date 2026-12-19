@@ -1,7 +1,8 @@
 // The playback buffer: decides which of a recording's files to fetch
 // and when (request-plan.ts), apart from decoding and from the player's clock.
-// It fetches whole files into the browser's HTTP cache (compressed: the decoder
-// reads them from there once they are held), keeps a measured link speed
+// It fetches whole files and keeps each one's bytes until a reader takes them or the
+// play head passes its chunk; a file read again later (a seek back) comes from the
+// browser's HTTP cache, which a private window keeps small. It keeps a measured link speed
 // (throughput.ts), looks ahead over the manifest's chunk sizes (look-ahead.ts),
 // holds playback when it runs low and lets it go on once enough is held again,
 // retries failed requests with a growing pause and gives up on a request that
@@ -70,7 +71,7 @@ const WAIT_MARGIN = 1.25; // the look-ahead's wait, made longer for the estimate
 const FATAL_AFTER = 3; // a file the server refuses (HTTP 4xx) this often fails for good
 
 interface Waiter {
-  resolve: (bytes: Uint8Array | null) => void; // the file's bytes when they were kept for it
+  resolve: () => void;
   reject: (error: Error) => void;
 }
 
@@ -88,7 +89,7 @@ interface FileState {
   retryAt: number | null; // asked again from then
   error: Error | null; // failed for good
   waiters: Waiter[];
-  keep: boolean; // a reader wants the bytes themselves (not to read them from the cache again)
+  bytes: Uint8Array | null; // fetched and not yet taken by a reader nor passed by the play head
 }
 
 const mbit = (bytesPerSecond: number) => (bytesPerSecond * 8) / 1e6;
@@ -104,6 +105,8 @@ export class PlaybackBuffer {
   private readonly meter = new ThroughputMeter();
   private readonly files = new Map<string, FileState>();
   private readonly sizes = new Map<string, number>(); // every file the manifest lists, by name
+  private readonly chunkOfFile = new Map<string, number>(); // each chunk file's chunk index
+  private readonly kept = new Set<string>(); // the files whose bytes are kept for a reader
   private readonly awaited: string[] = []; // in the order asked
   private tracks: Track[] = [];
   private frame: number;
@@ -132,8 +135,12 @@ export class PlaybackBuffer {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     this.frame = manifest.frames.first - 1;
     this.sizes.set(manifest.header.file, manifest.header.bytes);
-    for (const c of manifest.chunks)
-      for (const p of chunkFiles(c, SIDE_TRACKS)) this.sizes.set(p.name, p.bytes);
+    manifest.chunks.forEach((c, k) => {
+      for (const p of chunkFiles(c, SIDE_TRACKS)) {
+        this.sizes.set(p.name, p.bytes);
+        this.chunkOfFile.set(p.name, k);
+      }
+    });
     this.status = new Watched(this.describe(this.measure()), statusDiffers);
     this.tick();
   }
@@ -141,22 +148,10 @@ export class PlaybackBuffer {
   // ---- what the player and the decoder say ----
 
   // Resolves once `name` is held (fetched to its end); asks for it first if it is not.
-  async ready(name: string): Promise<void> {
-    await this.await(name, false);
-  }
-
-  // The bytes of `name` (a file read whole, such as the header) if they had to be
-  // fetched for it now; null if it is held, or was under way already (then read it
-  // from the cache): a file is not read twice only to be handed over.
-  take(name: string): Promise<Uint8Array | null> {
-    return this.await(name, true);
-  }
-
-  private await(name: string, keep: boolean): Promise<Uint8Array | null> {
+  ready(name: string): Promise<void> {
     const f = this.file(name);
-    if (f.held) return Promise.resolve(null);
+    if (f.held) return Promise.resolve();
     if (f.error) f.error = null; // asked again: try again
-    if (keep && !f.request) f.keep = true;
     return new Promise((resolve, reject) => {
       f.waiters.push({ resolve, reject });
       if (!this.awaited.includes(name)) this.awaited.push(name);
@@ -164,9 +159,21 @@ export class PlaybackBuffer {
     });
   }
 
+  // The bytes of `name` once it is held, handed over once: null when they were taken or
+  // passed already (then read it from the cache).
+  async take(name: string): Promise<Uint8Array | null> {
+    await this.ready(name);
+    const f = this.file(name);
+    const bytes = f.bytes;
+    f.bytes = null;
+    this.kept.delete(name);
+    return bytes;
+  }
+
   // The play head: the last frame published.
   setPlayHead(frame: number): void {
     this.frame = frame;
+    this.dropPassed();
     this.pump();
   }
 
@@ -208,6 +215,7 @@ export class PlaybackBuffer {
     const waitedFor = (name: string) => (this.files.get(name)?.waiters.length ?? 0) > 0;
     this.awaited.splice(0, this.awaited.length, ...this.awaited.filter(waitedFor));
     for (const [name, f] of this.files) if (f.request && !this.stillWanted(name)) this.cancel(f);
+    this.dropPassed();
     this.pump();
   }
 
@@ -319,7 +327,7 @@ export class PlaybackBuffer {
         retryAt: null,
         error: null,
         waiters: [],
-        keep: false,
+        bytes: null,
       };
       this.files.set(name, f);
     }
@@ -340,7 +348,7 @@ export class PlaybackBuffer {
       .fetch(this.urlOf(want.name), {
         signal: request.abort.signal,
         priority: want.priority,
-        keep: f.keep,
+        keep: true,
         onProgress: () => {
           request.lastProgress = this.clock.now();
           request.answered = true;
@@ -357,10 +365,11 @@ export class PlaybackBuffer {
     f.request = null;
     f.held = true;
     f.failures = 0;
-    f.keep = false;
+    f.bytes = done.bytes;
+    if (done.bytes) this.kept.add(name);
     this.meter.add(done.transfer);
     this.removeAwaited(name);
-    for (const w of f.waiters.splice(0)) w.resolve(done.bytes);
+    for (const w of f.waiters.splice(0)) w.resolve();
     this.pump();
   }
 
@@ -388,6 +397,17 @@ export class PlaybackBuffer {
   private cancel(f: FileState): void {
     f.request?.abort.abort();
     f.request = null;
+  }
+
+  // Bytes of chunks wholly before the play head are let go: a seek back reads them from the cache.
+  private dropPassed(): void {
+    for (const name of this.kept) {
+      const k = this.chunkOfFile.get(name);
+      const c = k === undefined ? undefined : this.manifest.chunks[k];
+      if (!c || c.firstFrame + c.frames - 1 > this.frame) continue;
+      this.file(name).bytes = null;
+      this.kept.delete(name);
+    }
   }
 
   private removeAwaited(name: string): void {

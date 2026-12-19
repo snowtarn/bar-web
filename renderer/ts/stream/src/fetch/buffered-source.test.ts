@@ -52,21 +52,23 @@ test("a whole file fetched for its reader is handed over, not read again", async
   assert.deepEqual(read, Uint8Array.of(7));
 });
 
-test("a whole file the buffer holds already is read from the cache", async () => {
+test("a file fetched ahead is handed over once, then read from the cache", async () => {
   const { net, source } = setup();
   await source.manifest();
   source.buffer?.ready(main(0));
-  net.finish(`http://x/${main(0)}`, 3);
+  net.finish(`http://x/${main(0)}`, 3, 0, Uint8Array.of(7));
   await settle();
+  assert.deepEqual(await source.file(main(0)), Uint8Array.of(7));
   assert.deepEqual(await source.file(main(0)), Uint8Array.of(1, 2, 3));
 });
 
-test("a stream waits for its file to be held, then reads it", async () => {
+test("a stream waits for its file to be held, then reads the fetched bytes", async () => {
   const { net, source } = setup();
   await source.manifest();
   const body = source.stream(main(0));
   const first = body.next();
   await settle();
-  net.finish(`http://x/${main(0)}`, 3);
-  assert.deepEqual((await first).value, Uint8Array.of(1, 2, 3));
+  net.finish(`http://x/${main(0)}`, 3, 0, Uint8Array.of(7));
+  assert.deepEqual((await first).value, Uint8Array.of(7));
+  assert.equal((await body.next()).done, true);
 });
