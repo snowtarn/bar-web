@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LAYOUT_VERSION } from "../../../scene/dist/interface.js";
-import { checkManifest, FORMAT_NAME, FORMAT_VERSION, type Manifest } from "./manifest.ts";
+import {
+  checkManifest,
+  FORMAT_NAME,
+  FORMAT_VERSION,
+  isNewerFormat,
+  type Manifest,
+} from "./manifest.ts";
 
 const manifest = (changes: Partial<Manifest>) =>
   ({
@@ -22,9 +28,20 @@ test("a recording of another interface version is refused, saying what to do", (
   );
 });
 
-test("a recording of another format version is refused, saying what to do", () => {
+test("a recording of the format version before, which holds its heights in the header, is read", () => {
+  assert.doesNotThrow(() => checkManifest(manifest({ formatVersion: 5 })));
+});
+
+test("a recording of an older format version is refused, saying what to do", () => {
   assert.throws(
-    () => checkManifest(manifest({ formatVersion: FORMAT_VERSION - 1 })),
-    /format version \d+; this player reads version \d+ \(encode the recording again from its raw file\)/,
+    () => checkManifest(manifest({ formatVersion: 4 })),
+    /format version 4; this player reads versions 5 and 6 \(encode the recording again from its raw file\)/,
   );
+});
+
+test("a recording of a newer format version is refused as a sign of a newer site", () => {
+  const newer = manifest({ formatVersion: FORMAT_VERSION + 1 });
+  assert.equal(isNewerFormat(newer), true);
+  assert.equal(isNewerFormat(manifest({})), false);
+  assert.throws(() => checkManifest(newer), /reads up to version \d+ \(the site was updated/);
 });

@@ -8,11 +8,16 @@
 // ahead is the source's business (the playback buffer). A seek decodes from its chunk's start and sends
 // one frame that holds everything live at the target (not a copy of a block).
 // The terrain track comes with every frame that changes the ground, and a
-// seek gives the ground at its target (the tiles that differ from the header's).
+// seek gives the ground at its target (the tiles that differ from the base heights).
+// A recording with height files (heights.ts) starts on the coarse file's heights; once the
+// full file arrived (asked for after the first picture), the decoder moves to it and gives the
+// page the full heights with the ground at a frame the page drew and the ground's changes in the
+// frames decoded since, over them (a heights swap).
 
 import { HeaderField } from "../block/block-layout.ts";
 import type { Patch, TableChange } from "../block/block-writer.ts";
 import type { Source } from "../fetch/source.ts";
+import { baseHeights, withHeights } from "../format/base-heights.ts";
 import {
   ChunkReader,
   ChunkSplitter,
@@ -22,6 +27,7 @@ import {
   type StreamFrame,
 } from "../format/chunk.ts";
 import { type DefNames, decodeHeader } from "../format/header.ts";
+import { decodeHeightGrid, mapHeights } from "../format/heights.ts";
 import { checkManifest, chunkIndexOf, type Manifest, type Track } from "../format/manifest.ts";
 import { type DetailsFrame, DetailsState, detailsChunkReader } from "../tracks/details-track.ts";
 import { type SoundFrame, soundChunkReader, withSoundEvents } from "../tracks/sound-track.ts";
@@ -68,7 +74,16 @@ export interface Seeked {
   packet: ArrayBuffer; // everything live at `frame`, and every table change up to it
   view?: TrackCatchUp<ViewFrame>;
   details?: TrackCatchUp<DetailsFrame>;
-  terrain: TerrainFrame; // the ground at `frame`: the tiles that differ from the header's
+  terrain: TerrainFrame; // the ground at `frame`: the tiles that differ from the base heights
+}
+
+// The decoder's move from the coarse heights to the full ones (float32 bits): the ground at
+// `frame` over them, and the ground's changes in every frame decoded after it, over them.
+export interface HeightsSwap {
+  frame: number;
+  heights: Uint32Array;
+  ground: TerrainFrame;
+  frames: TerrainFrame[]; // those that change the ground
 }
 
 interface DecoderStats {
@@ -86,24 +101,16 @@ interface OpenChunk {
   body: AsyncIterator<Uint8Array>;
 }
 
-// The heightmap of the block before the first frame (the terrain track's base).
-function terrainBaseOf(base: Patch[]): TerrainBase | null {
-  const header = base.find((p) => p.offset === 0);
-  if (!header || header.bytes.length < HeaderField.bytes) return null;
-  const view = new DataView(header.bytes.buffer, header.bytes.byteOffset);
-  const word = (field: number) => view.getUint32(field, true);
-  const offset = word(HeaderField.heightmapOffset);
-  const width = word(HeaderField.heightmapWidth);
-  const height = word(HeaderField.heightmapHeight);
-  const bytes = width * height * 4;
-  const holder = base.find(
-    (p) => p.offset <= offset && offset + bytes <= p.offset + p.bytes.length,
-  );
-  if (!holder) return null;
-  const at = offset - holder.offset;
-  const copy = new Uint8Array(bytes); // patches may be unaligned views (or Node buffers)
-  copy.set(holder.bytes.subarray(at, at + bytes));
-  return { heights: new Uint32Array(copy.buffer), width, height };
+// A height file's heights at every vertex of the map.
+function heightsFrom(bytes: Uint8Array): Float32Array {
+  return mapHeights(decodeHeightGrid(bytes));
+}
+
+// Heights of a map of `like`'s size as the terrain track's base.
+function terrainBaseFrom(heights: Float32Array, like: TerrainBase): TerrainBase {
+  if (heights.length !== like.width * like.height)
+    throw new Error(`${heights.length} heights for a heightmap of ${like.width} x ${like.height}`);
+  return { heights: new Uint32Array(heights.buffer), width: like.width, height: like.height };
 }
 
 // The block's maxUnits, from its header's patch.
@@ -121,14 +128,17 @@ type StateTrack = "view" | "details"; // the tracks with a state that a page cat
 
 // A chunk's track file: its bytes, read frame by frame as they are asked for
 // (in order; asking for an earlier frame reads the file again from its start).
+// A terrain file is read over the decoder's heights of the moment: after a heights swap, again
+// from its start.
 class TrackFile {
   private readonly track: Track;
   private readonly bytes: Uint8Array;
-  private readonly terrain: TerrainBase | null;
+  private readonly terrain: () => TerrainBase | null;
+  private openedOver: TerrainBase | null = null; // the heights the terrain reader reads over
   private reader: TrackReader<TrackFrame>;
   private at: number; // the frame the reader gives next
 
-  constructor(track: Track, bytes: Uint8Array, terrain: TerrainBase | null) {
+  constructor(track: Track, bytes: Uint8Array, terrain: () => TerrainBase | null) {
     this.track = track;
     this.bytes = bytes;
     this.terrain = terrain;
@@ -149,7 +159,7 @@ class TrackFile {
   }
 
   frame(frame: number): TrackFrame {
-    if (frame < this.at) {
+    if (frame < this.at || this.stale()) {
       this.reader = this.open();
       this.at = this.reader.firstFrame;
     }
@@ -160,18 +170,24 @@ class TrackFile {
 
   // The ground at `frame` (a frame of this file's chunk): the tiles that differ from the base.
   ground(frame: number): TerrainFrame {
-    const reader = terrainChunkReader(this.bytes, this.terrain as TerrainBase);
+    const reader = terrainChunkReader(this.bytes, this.terrain() as TerrainBase);
     for (let f = reader.firstFrame; f <= frame && f < reader.firstFrame + reader.count; f++)
       reader.next();
     return reader.state.tiles(frame);
+  }
+
+  // A terrain reader opened over other heights than the decoder's now.
+  private stale(): boolean {
+    return this.track === "terrain" && this.openedOver !== this.terrain();
   }
 
   private open(): TrackReader<TrackFrame> {
     if (this.track === "view") return viewChunkReader(this.bytes);
     if (this.track === "details") return detailsChunkReader(this.bytes);
     if (this.track === "terrain") {
-      if (!this.terrain) throw new Error("a terrain track without a heightmap in the header");
-      return terrainChunkReader(this.bytes, this.terrain);
+      this.openedOver = this.terrain();
+      if (!this.openedOver) throw new Error("a terrain track without the map's heights");
+      return terrainChunkReader(this.bytes, this.openedOver);
     }
     return soundChunkReader(this.bytes);
   }
@@ -247,7 +263,9 @@ export class StreamDecoder {
   private base: Patch[] | null;
   private readonly blockBytes: number;
   private readonly maxUnits: number; // the view track's flags per unit id
-  private readonly terrain: TerrainBase | null; // the terrain track's base
+  private heights: TerrainBase | null; // the heights decoded over: the coarse, then the full ones
+  private fullHeights: Promise<TerrainBase> | null = null; // asked for
+  private fullArrived: TerrainBase | null = null;
   private readonly defNames: DefNames[];
   private chunk: OpenChunk | null = null;
   private tableAt = 0;
@@ -268,26 +286,67 @@ export class StreamDecoder {
     this.base = base;
     this.blockBytes = blockBytes;
     this.maxUnits = maxUnitsOf(base);
-    this.terrain = manifest.tracks.includes("terrain") ? terrainBaseOf(base) : null;
+    this.heights = baseHeights(base);
     this.tableChanges = tableChanges;
     this.defNames = defNames;
     this.nextFrameValue = manifest.frames.first;
   }
 
+  // Reads the manifest, then the header and the coarse heights side by side.
   static async open(source: Source): Promise<StreamDecoder> {
     const manifest = await source.manifest();
     checkManifest(manifest);
-    const header = decodeHeader(await source.file(manifest.header.file));
+    const coarse = manifest.heights?.coarse;
+    const [headerBytes, heights] = await Promise.all([
+      source.file(manifest.header.file),
+      coarse ? source.file(coarse.file).then(heightsFrom) : null,
+    ]);
+    const header = decodeHeader(headerBytes);
     const decoder = new StreamDecoder(
       source,
       manifest,
-      header.base,
+      heights ? withHeights(header.base, heights) : header.base,
       header.blockBytes,
       header.tableChanges,
       header.defNames,
     );
-    decoder.stats.requests += 2;
+    decoder.stats.requests += heights ? 3 : 2;
     return decoder;
+  }
+
+  // The terrain track's base: the heights decoded over, if the recording has the track.
+  private get terrain(): TerrainBase | null {
+    return this.manifest.tracks.includes("terrain") ? this.heights : null;
+  }
+
+  // Asks for the full height file (once); resolves once it arrived, at once without one.
+  loadFullHeights(): Promise<void> {
+    const file = this.manifest.heights?.full;
+    if (!file) return Promise.resolve();
+    this.fullHeights ??= this.source.file(file.file).then((bytes) => {
+      this.stats.requests++;
+      this.fullArrived = terrainBaseFrom(heightsFrom(bytes), this.heights as TerrainBase);
+      return this.fullArrived;
+    });
+    return this.fullHeights.then(() => {});
+  }
+
+  // Moves to the full heights if they arrived and it has not yet, from `drawn` (a frame the page
+  // drew; the frames decoded from now on are over them). Null when there is nothing to move to.
+  async swapHeights(drawn: number): Promise<HeightsSwap | null> {
+    const full = this.fullArrived;
+    if (!full || this.heights === full) return null;
+    this.heights = full;
+    const frame = Math.max(
+      this.manifest.frames.first - 1,
+      Math.min(drawn, this.nextFrameValue - 1),
+    );
+    const frames: TerrainFrame[] = [];
+    for (let f = frame + 1; f < this.nextFrameValue && this.terrain; f++) {
+      const changes = (await this.trackFrame("terrain", f)) as TerrainFrame | undefined;
+      if (changes && changes.patches.length > 0) frames.push(changes);
+    }
+    return { frame, heights: full.heights.slice(), ground: await this.ground(frame), frames };
   }
 
   // The block before the first frame, for the page (given once: the decoder keeps none of it).
@@ -372,7 +431,7 @@ export class StreamDecoder {
     return out;
   }
 
-  // The ground at `frame`: the tiles that differ from the header's heightmap
+  // The ground at `frame`: the tiles that differ from the base heights
   // (none in a chunk without a terrain file).
   private async ground(frame: number): Promise<TerrainFrame> {
     const file =
@@ -484,7 +543,7 @@ export class StreamDecoder {
       this.stats.requests++;
       found = this.source
         .file(file.file)
-        .then((bytes) => new TrackFile(track, bytes, this.terrain));
+        .then((bytes) => new TrackFile(track, bytes, () => this.terrain));
       this.trackFiles.set(key, found);
       for (const k of [...this.trackFiles.keys()]) {
         const [t, i] = k.split(":");

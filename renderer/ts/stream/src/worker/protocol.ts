@@ -2,9 +2,9 @@
 // (decoder-host.ts, in a worker): the page says how far it has drawn and how
 // far it wants frames, seeks and which tracks it needs, and gives back the
 // frames' buffers once it wrote them; the decoder sends decoded frames, the
-// result of a seek and a track's state when it is added.
+// result of a seek, a track's state when it is added and its move to the map's full heights.
 
-import type { DecodedFrame, Opened, Seeked, TrackCatchUp } from "../decode/decoder.ts";
+import type { DecodedFrame, HeightsSwap, Opened, Seeked, TrackCatchUp } from "../decode/decoder.ts";
 import type { Wait } from "../decode/wait-log.ts";
 import type { BufferStatus } from "../fetch/buffer-status.ts";
 import type { FetchReport } from "../fetch/source.ts";
@@ -18,7 +18,7 @@ export type ToDecoder =
   | { type: "want"; applied: number; upTo: number }
   | { type: "playback"; speed: number; paused: boolean } // for the playback buffer
   | { type: "visible"; visible: boolean }
-  | { type: "drawn" } // the first picture is drawn: fetching ahead may start
+  | { type: "drawn" } // the first picture is drawn: fetching ahead and the full heights may start
   | { type: "transfers"; transfers: Transfer[] } // the page's own requests for the recording
   | { type: "seek"; id: number; frame: number }
   | { type: "track"; track: Track; from: number }
@@ -35,6 +35,7 @@ export type FromDecoder =
       track: Track;
       catchUp: TrackCatchUp<ViewFrame | DetailsFrame> | null;
     }
+  | { type: "heights"; seek: number; swap: HeightsSwap } // the frames from now on are over its heights
   | { type: "stats"; stats: DecoderReport }
   | { type: "buffer"; status: BufferStatus } // the playback buffer's status, when it changed
   | { type: "error"; message: string }
@@ -44,7 +45,7 @@ export type FromDecoder =
 export interface OpenOptions {
   budgetBytes?: number; // compressed chunk files held ahead, at most
   decodedAheadBytes?: number; // decoded frames the page has not drawn yet, at most (decoder-host.ts)
-  aheadAfterPicture?: boolean; // fetch ahead only once the page says its first picture is drawn
+  aheadAfterPicture?: boolean; // fetch ahead and the full heights only once the page says its first picture is drawn
 }
 
 // What the worker's own scope reports: an uncaught error, an unhandled

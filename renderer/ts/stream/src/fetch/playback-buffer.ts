@@ -135,6 +135,8 @@ export class PlaybackBuffer {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     this.frame = manifest.frames.first - 1;
     this.sizes.set(manifest.header.file, manifest.header.bytes);
+    for (const f of manifest.heights ? [manifest.heights.coarse, manifest.heights.full] : [])
+      this.sizes.set(f.file, f.bytes);
     manifest.chunks.forEach((c, k) => {
       for (const p of chunkFiles(c, SIDE_TRACKS)) {
         this.sizes.set(p.name, p.bytes);

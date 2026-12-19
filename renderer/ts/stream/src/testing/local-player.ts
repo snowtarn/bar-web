@@ -2,7 +2,7 @@
 import type { Source } from "../fetch/source.ts";
 import { StreamPlayer } from "../player/stream-player.ts";
 import { DecoderHost } from "../worker/decoder-host.ts";
-import type { FromDecoder, Port, ToDecoder } from "../worker/protocol.ts";
+import type { FromDecoder, OpenOptions, Port, ToDecoder } from "../worker/protocol.ts";
 
 // Two ports joined in-process, each message delivered on a later task.
 export function portPair<A, B>(): [Port<A, B>, Port<B, A>] {
@@ -20,8 +20,8 @@ export function portPair<A, B>(): [Port<A, B>, Port<B, A>] {
 }
 
 // A player whose decoder runs on this thread, reading `source`.
-export function openLocal(source: Source): Promise<StreamPlayer> {
+export function openLocal(source: Source, options: OpenOptions = {}): Promise<StreamPlayer> {
   const [page, decoder] = portPair<FromDecoder, ToDecoder>();
   new DecoderHost(decoder, () => source);
-  return StreamPlayer.open(page, "local");
+  return StreamPlayer.open(page, "local", options);
 }

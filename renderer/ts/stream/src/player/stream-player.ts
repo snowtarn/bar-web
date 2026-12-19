@@ -6,11 +6,14 @@
 // gives back to the worker to be filled again), and answers the renderer's
 // requests as the engine side would: playback (speed, pause), the view of an
 // ally team and a unit's details (on-request.ts, from the recording's tracks,
-// asked of the decoder only once the renderer wants them).
+// asked of the decoder only once the renderer wants them). When the decoder moves to the map's
+// full heights (after the coarse ones of the first picture), the block takes them at once, with
+// the ground's changes up to the frame drawn, and the frames waiting take their changes over
+// them; or, while a seek is under way, with its ground.
 import { HeaderField, type Layout, PlaybackStatusWord } from "../block/block-layout.ts";
 import { BlockWriter } from "../block/block-writer.ts";
 import { TerrainWriter } from "../block/terrain-writer.ts";
-import type { DecodedFrame, Seeked, TrackCatchUp } from "../decode/decoder.ts";
+import type { DecodedFrame, HeightsSwap, Seeked, TrackCatchUp } from "../decode/decoder.ts";
 import { packetBytes, unpackFrame } from "../decode/frame-packet.ts";
 import type { Wait } from "../decode/wait-log.ts";
 import { type BufferStatus, statusDiffers, Watched } from "../fetch/buffer-status.ts";
@@ -111,6 +114,7 @@ export class StreamPlayer {
   private readonly writer: BlockWriter;
   private readonly terrain: TerrainWriter;
   private released: ArrayBuffer[] = []; // packets written, to give back
+  private heightsAtSeek: Uint32Array | null = null; // taken with the next seek's ground
   private readonly u32: Uint32Array;
   private readonly f32: Float32Array;
   private queue: DecodedFrame[] = [];
@@ -432,6 +436,8 @@ export class StreamPlayer {
       if (m.id === this.seeking?.id) this.seeked(m.seeked);
     } else if (m.type === "track") {
       if (m.seek === this.seekId && !this.seeking) this.trackArrived(m.track, m.catchUp);
+    } else if (m.type === "heights") {
+      this.heightsArrived(m.seek, m.swap);
     } else if (m.type === "buffer") {
       this.connection.set(m.status);
     } else if (m.type === "stats") {
@@ -453,7 +459,9 @@ export class StreamPlayer {
     this.beginEpoch(s.frame);
     this.writer.resetDynamic(s.frame);
     this.writer.resetTables();
-    this.terrain.reset(s.terrain);
+    if (this.heightsAtSeek) this.terrain.rebase(this.heightsAtSeek, s.terrain);
+    else this.terrain.reset(s.terrain);
+    this.heightsAtSeek = null;
     this.write(s.packet, true);
     this.applied = s.frame;
     this.dropQueue();
@@ -464,6 +472,24 @@ export class StreamPlayer {
     const seeking = this.seeking;
     this.seeking = null;
     seeking?.done();
+  }
+
+  // The decoder moved to the full heights: the block takes them with the ground at swap.frame
+  // and the changes of the frames drawn since; the frames waiting were decoded over the coarse
+  // heights and take their changes over the full ones. While a seek is under way, they come
+  // with its ground (decoded over them).
+  private heightsArrived(seek: number, swap: HeightsSwap): void {
+    if (seek !== this.seekId || this.seeking) {
+      this.heightsAtSeek = swap.heights;
+      return;
+    }
+    this.terrain.rebase(swap.heights, swap.ground);
+    const changes = new Map(swap.frames.map((f) => [f.frame, f]));
+    for (let f = swap.frame + 1; f <= this.applied; f++) {
+      const frame = changes.get(f);
+      if (frame) this.terrain.write(frame);
+    }
+    for (const f of this.queue) f.terrain = changes.get(f.frame);
   }
 
   private trackArrived(track: Track, catchUp: TrackCatchUp<ViewFrame | DetailsFrame> | null): void {

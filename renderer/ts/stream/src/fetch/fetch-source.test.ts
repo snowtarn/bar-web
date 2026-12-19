@@ -29,6 +29,20 @@ test("a file the manifest lists is asked for with its hash, others as they are",
   assert.equal(asked[0], "http://host/rec/manifest.json");
 });
 
+test("the map's height files, outside the recording's folder, are asked for with their hashes", async () => {
+  const file = (name: string, sha256: string) => ({ file: name, bytes: 1, sha256 });
+  const manifest = {
+    header: file("header.bin.br", "aa"),
+    heights: { coarse: file("../content/c.br", "cc"), full: file("../content/f.br", "ff") },
+    chunks: [],
+  };
+  globalThis.fetch = (async () => new Response(JSON.stringify(manifest))) as typeof fetch;
+  const source = new FetchSource("http://host/recordings/rec/");
+  await source.manifest();
+  assert.equal(source.url("../content/c.br").href, "http://host/recordings/content/c.br?sha256=cc");
+  assert.equal(source.url("../content/f.br").search, "?sha256=ff");
+});
+
 test("a chunk is read piece by piece, each piece valid until the next", async () => {
   const body = new Uint8Array(200_000).map((_, i) => i % 251);
   let asked = 0;

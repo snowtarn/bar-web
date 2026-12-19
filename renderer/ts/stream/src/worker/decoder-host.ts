@@ -1,7 +1,8 @@
 // The decoder's side of the conversation (protocol.ts): decodes frames ahead of
 // the page up to the frame it wants, but never more than the open's decodedAheadBytes
 // (default MAX_BUFFERED_BYTES, decoded-ahead.ts) of frames the page has not drawn yet (the bounded buffer),
-// seeks, adds tracks.
+// seeks, adds tracks, and moves to the map's full heights once they arrived (asked for when
+// the first picture is drawn, or at once without aheadAfterPicture).
 // One request at a time: each is queued behind the one before. Between batches
 // of frames it yields, so a seek is taken up within a batch.
 
@@ -77,6 +78,8 @@ export class DecoderHost {
   private lastStats = 0;
   private statusDue: ReturnType<typeof setTimeout> | null = null;
   private readonly tracks = new Set<Track>(); // asked for by the page
+  private heightsWanted = false; // the full heights may be fetched
+  private heightsAsked = false;
 
   constructor(
     port: Port<ToDecoder, FromDecoder>,
@@ -121,8 +124,10 @@ export class DecoderHost {
     const buffer = this.source?.buffer;
     if (m.type === "playback") buffer?.setPlayback(m.speed, m.paused);
     else if (m.type === "visible") buffer?.setVisible(m.visible);
-    else if (m.type === "drawn") buffer?.startReadingAhead();
-    else if (m.type === "transfers") buffer?.addTransfers(m.transfers);
+    else if (m.type === "drawn") {
+      buffer?.startReadingAhead();
+      this.wantHeights();
+    } else if (m.type === "transfers") buffer?.addTransfers(m.transfers);
     else return false;
     return true;
   }
@@ -142,6 +147,8 @@ export class DecoderHost {
     if (!options.aheadAfterPicture) source.buffer?.startReadingAhead();
     const opened = this.decoder.opened();
     this.port.post({ type: "opened", opened });
+    if (!options.aheadAfterPicture) this.heightsWanted = true;
+    if (this.heightsWanted) this.askForHeights();
     if (source.buffer) this.postStatus(source.buffer.status.value);
   }
 
@@ -161,6 +168,32 @@ export class DecoderHost {
     if (this.statusDue !== null) clearTimeout(this.statusDue);
     this.statusDue = null;
     this.port.post({ type: "buffer", status });
+  }
+
+  private wantHeights(): void {
+    this.heightsWanted = true;
+    if (this.decoder) this.askForHeights();
+  }
+
+  // The full heights, once: when they arrived, the decoder moves to them between two batches,
+  // from the last frame the page said it drew.
+  private askForHeights(): void {
+    const decoder = this.decoder;
+    if (!decoder || this.heightsAsked) return;
+    this.heightsAsked = true;
+    decoder.loadFullHeights().then(
+      () => this.queue(() => this.swapHeights()),
+      (error) => this.warn(`the map's full heights did not load, the coarse ones stay: ${error}`),
+    );
+  }
+
+  private async swapHeights(): Promise<void> {
+    const swap = await this.required().swapHeights(this.applied);
+    if (swap) this.port.post({ type: "heights", seek: this.seekId, swap }, [swap.heights.buffer]);
+  }
+
+  private warn(text: string): void {
+    this.port.post({ type: "log", level: "warn", text });
   }
 
   private async seek(id: number, frame: number): Promise<void> {

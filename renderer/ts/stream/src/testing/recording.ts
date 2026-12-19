@@ -1,12 +1,22 @@
 // A small recording for tests, made in memory: the renderer's committed
 // fixture block as the base, two units moving 1 elmo a frame along x, view
-// and details tracks, (optionally) events per frame and a sound track.
+// and details tracks, (optionally) events per frame, a sound track, a terrain
+// track and the map's heights in height files.
 import { readFileSync } from "node:fs";
 import { LAYOUT_VERSION } from "../../../scene/dist/reader/layout.js";
 import { layoutOf } from "../block/block-layout.ts";
 import { MemorySource } from "../fetch/source.ts";
+import { withoutHeights } from "../format/base-heights.ts";
 import { encodeChunk, type SourceFrame, StreamState } from "../format/chunk.ts";
 import { encodeHeader } from "../format/header.ts";
+import {
+  coarseGrid,
+  encodeHeightGrid,
+  fullGrid,
+  heightsOf,
+  type Quantised,
+  quantise,
+} from "../format/heights.ts";
 import { FORMAT_NAME, FORMAT_VERSION, type Manifest } from "../format/manifest.ts";
 import { LOSSLESS } from "../format/quantise.ts";
 import { DetailsState, encodeDetailsChunk } from "../tracks/details-track.ts";
@@ -89,29 +99,53 @@ const NO_EVENTS: EventsOf = () => new Uint32Array(0);
 /** The heightmap's rectangles rewritten in frame n. */
 type TerrainOf = (n: number) => TerrainPatch[];
 
-// The fixture's heightmap (3 x 2 vertices), as the terrain track's base.
-function terrainBase() {
+// The fixture's heightmap (3 x 2 vertices).
+function fixtureHeights(): Float32Array {
   const { offset, width, height } = layout.heightmap;
-  const heights = new Uint32Array(FIXTURE.slice(offset, offset + width * height * 4).buffer);
-  return { heights, width, height };
+  return new Float32Array(FIXTURE.slice(offset, offset + width * height * 4).buffer);
+}
+
+/** The fixture's heights quantised, as in its height files. */
+export const QUANTISED = quantise(
+  fixtureHeights(),
+  layout.heightmap.width,
+  layout.heightmap.height,
+);
+
+// The terrain track's base: the fixture's heights, or the height files' (`q`).
+function terrainBase(q: Quantised | null) {
+  const { width, height } = layout.heightmap;
+  const heights = q ? heightsOf(q) : fixtureHeights();
+  return { heights: new Uint32Array(heights.buffer), width, height };
+}
+
+// The map's height files and the manifest's entry naming them.
+function addHeightFiles(files: Map<string, Uint8Array>, q: Quantised): Manifest["heights"] {
+  files.set("heights.bin", encodeHeightGrid(fullGrid(q)));
+  files.set("heights-coarse.bin", encodeHeightGrid(coarseGrid(q)));
+  const file = (name: string) => ({ file: name, bytes: 1, sha256: "" });
+  return { full: file("heights.bin"), coarse: file("heights-coarse.bin") };
 }
 
 // A recording of `count` frames from FIRST in chunks of `chunkFrames`, with view and details
 // tracks, a sound track when `sounds` gives each frame's Sound events, and a terrain
-// track when `terrain` gives each frame's rewritten rectangles.
+// track when `terrain` gives each frame's rewritten rectangles; with `heightFiles`, the
+// heights in height files (QUANTISED) instead of the header.
 export function recording(
   count: number,
   chunkFrames: number,
   events = NO_EVENTS,
   sounds?: EventsOf,
   terrain?: TerrainOf,
+  { heightFiles = false } = {},
 ): MemorySource {
   const files = new Map<string, Uint8Array>();
+  const q = heightFiles ? QUANTISED : null;
   const state = new StreamState(new Map());
   const view = new ViewState(layout.maxUnits, 2);
   const unitDetails = new DetailsState();
   const options = { quantisation: LOSSLESS, words: WORDS };
-  const ground = new TerrainState(terrainBase(), false);
+  const ground = new TerrainState(terrainBase(q), false);
   const chunks = [];
   for (let at = 0; at < count; at += chunkFrames) {
     const n = Math.min(chunkFrames, count - at);
@@ -171,7 +205,7 @@ export function recording(
     encodeHeader({
       interfaceVersion: LAYOUT_VERSION,
       blockBytes: FIXTURE.length,
-      base: [{ offset: 0, bytes: FIXTURE }],
+      base: q ? withoutHeights([{ offset: 0, bytes: FIXTURE }]) : [{ offset: 0, bytes: FIXTURE }],
       tableChanges: [],
       defNames: [{ def: 12, bytes: names }],
     }),
@@ -196,6 +230,7 @@ export function recording(
       ...(terrain ? (["terrain"] as const) : []),
     ],
     header: { file: "header.bin", bytes: 1, sha256: "" },
+    ...(q ? { heights: addHeightFiles(files, q) } : {}),
     chunks,
   };
   return new MemorySource(manifest, files, 64);

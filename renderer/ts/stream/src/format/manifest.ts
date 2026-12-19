@@ -1,14 +1,16 @@
 // A recording's manifest.json: what it is a recording of, how it is encoded,
 // and its files (the header, the chunks, the chunks' optional track files, the
-// list of game files a viewer needs) with their sizes and hashes. The chunk
-// list is the index: chunk k holds frames [firstFrame, firstFrame + frames).
+// list of game files a viewer needs, the map's height files) with their sizes and hashes. The
+// chunk list is the index: chunk k holds frames [firstFrame, firstFrame + frames).
 import { LAYOUT_VERSION } from "../../../scene/dist/interface.js";
 import type { Quantisation } from "./quantise.ts";
 
 export const FORMAT_NAME = "bar-recorded-stream";
-// The stored format's version (docs/recorded-stream.md): a player plays only
-// recordings of its own version and of its renderer's render interface version.
-export const FORMAT_VERSION = 5;
+// The stored format's version (docs/recorded-stream.md): a player plays recordings of the
+// versions it reads and of its renderer's render interface version. Version 6 may name the
+// map's height files (`heights`), and then its header holds no heightmap; version 5 never does.
+export const FORMAT_VERSION = 6;
+export const READ_VERSIONS: readonly number[] = [5, 6];
 
 // The tracks a recording may carry, each a file per chunk. The view, details
 // and sound tracks are optional, and a player fetches them only while they are
@@ -29,6 +31,14 @@ export interface ManifestChunk extends ManifestFile {
   firstFrame: number;
   frames: number;
   tracks?: Partial<Record<Track, ManifestFile>>;
+}
+
+// The map's heights in files of their own (heights.ts), shared by the recordings on the map:
+// the coarse file for the first picture, then the full file. Relative to the manifest, as
+// every file it names.
+export interface MapHeights {
+  full: ManifestFile;
+  coarse: ManifestFile;
 }
 
 export interface Manifest {
@@ -54,7 +64,13 @@ export interface Manifest {
   tracks: Track[];
   header: ManifestFile;
   assets?: ManifestFile; // the game's files a viewer needs (assets.json)
+  heights?: MapHeights; // without it, the header holds the heightmap
   chunks: ManifestChunk[];
+}
+
+/** A recording of a format version newer than this player's: the site was updated since. */
+export function isNewerFormat(m: Pick<Manifest, "formatVersion">): boolean {
+  return m.formatVersion > FORMAT_VERSION;
 }
 
 export function checkManifest(m: Manifest): void {
@@ -63,9 +79,13 @@ export function checkManifest(m: Manifest): void {
     throw new Error(
       `recording of render interface version ${m.interfaceVersion}; this renderer reads ${LAYOUT_VERSION} (record the replay again with a current engine)`,
     );
-  if (m.formatVersion !== FORMAT_VERSION)
+  if (isNewerFormat(m))
     throw new Error(
-      `recording format version ${m.formatVersion}; this player reads version ${FORMAT_VERSION} (encode the recording again from its raw file)`,
+      `recording format version ${m.formatVersion}; this player reads up to version ${FORMAT_VERSION} (the site was updated: reload the page)`,
+    );
+  if (!READ_VERSIONS.includes(m.formatVersion))
+    throw new Error(
+      `recording format version ${m.formatVersion}; this player reads versions ${READ_VERSIONS.join(" and ")} (encode the recording again from its raw file)`,
     );
 }
 

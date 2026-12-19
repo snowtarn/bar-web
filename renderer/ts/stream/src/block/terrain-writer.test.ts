@@ -65,3 +65,18 @@ test("a seek to unchanged ground from unchanged ground logs nothing", () => {
   b.writer.reset({ frame: 30, patches: [] });
   assert.equal(b.u32[b.log + TerrainLogWord.written], 1);
 });
+
+test("other base heights are written with the ground over them, and the whole map is logged", () => {
+  const b = block();
+  b.writer.rebase(bits(1, 2, 3, 4, 5, 6), { frame: 40, patches: [patch(1, 0, 1, 1, -5, -5)] });
+  assert.deepEqual([...b.heights], [1, -5, 3, 4, -5, 6]);
+  assert.equal(b.u32[b.log + TerrainLogWord.frame], 40);
+  assert.deepEqual(b.record(1), [40, 0, 0, 2, 1]);
+});
+
+test("a seek after other base heights puts those back", () => {
+  const b = block();
+  b.writer.rebase(bits(1, 2, 3, 4, 5, 6), { frame: 40, patches: [patch(1, 0, 1, 1, -5, -5)] });
+  b.writer.reset({ frame: 50, patches: [] });
+  assert.deepEqual([...b.heights], [1, 2, 3, 4, 5, 6]);
+});

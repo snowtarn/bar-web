@@ -112,6 +112,7 @@ function filesOf(m: Manifest): ManifestFile[] {
   return [
     m.header,
     ...(m.assets ? [m.assets] : []),
+    ...(m.heights ? [m.heights.coarse, m.heights.full] : []),
     ...m.chunks.flatMap((c) => [c, ...Object.values(c.tracks ?? {})]),
   ];
 }

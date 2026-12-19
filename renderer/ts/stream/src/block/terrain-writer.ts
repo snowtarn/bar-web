@@ -3,7 +3,8 @@
 // heightmap region, the rectangles into the terrain log, under the log's
 // sequence. A seek puts back the header's heights where the ground had
 // changed, writes the ground at the target, and logs every tile it touched,
-// so that a renderer copies just those.
+// so that a renderer copies just those. A move to other base heights (the map's full
+// heights after the coarse ones) writes them with the ground over them, and logs the whole map.
 import type { TerrainFrame, TerrainPatch } from "../tracks/terrain-track.ts";
 import { forTiles, TERRAIN_TILE } from "../tracks/terrain-track.ts";
 import { type Layout, TERRAIN_CHANGE_BYTES, TerrainLogWord } from "./block-layout.ts";
@@ -16,7 +17,7 @@ export class TerrainWriter {
   private readonly width: number;
   private readonly height: number;
   private readonly log: number; // word index of the log's header
-  private readonly base: Uint32Array; // the heights as the header has them
+  private readonly base: Uint32Array; // the base heights, as the block had them before any change
   private readonly changed = new Set<number>(); // tiles that may differ from the base
 
   // `u32`: the block, with the header's heightmap and the log's header already in it.
@@ -57,6 +58,18 @@ export class TerrainWriter {
       });
       for (const p of ground.patches) this.copyIn(p, p.heights);
       return rects;
+    });
+  }
+
+  /** Other base heights (float32 bits, every vertex) and the ground over them: the whole map is logged. */
+  rebase(heights: Uint32Array, ground: TerrainFrame): void {
+    this.base.set(heights);
+    this.changed.clear();
+    for (const p of ground.patches) this.noteTiles(p);
+    this.locked(ground.frame, () => {
+      this.u32.set(this.base, this.heights);
+      for (const p of ground.patches) this.copyIn(p, p.heights);
+      return [{ x1: 0, z1: 0, x2: this.width - 1, z2: this.height - 1 }];
     });
   }
 
