@@ -172,7 +172,7 @@ async function assetList(player, rec, content, { ground }, gate) {
 
 // The early fetch's minimap when it got it, else the page's own.
 async function minimapBytes(url, fetchFn) {
-  return (await takeEarly(url)) ?? fetchMinimap(url, fetchFn);
+  return (await takeEarly("minimap", url)) ?? fetchMinimap(url, fetchFn);
 }
 
 const onPhone = () => matchMedia("(pointer: coarse)").matches;

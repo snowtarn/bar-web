@@ -1,6 +1,7 @@
-// Files the early fetch (early-fetch.mjs) reads for the page, by address, so the page takes
-// them rather than asking again while they are under way. On the global object: the early
-// fetch's script and the page's are bundled apart.
+// Files the early fetch (early-fetch.mjs) reads for the page, by kind, so the page takes them
+// rather than asking again while they are under way. A kind is left before the early fetch
+// knows the file's address, so the page finds it however their awaits interleave. On the
+// global object: the early fetch's script and the page's are bundled apart.
 
 const EARLY = Symbol.for("bar-web.early-files");
 
@@ -9,14 +10,15 @@ const files = (env) => {
   return env[EARLY];
 };
 
-// `bytes`: a promise of the file's bytes, or of null when it failed.
-export function leaveEarly(url, bytes, env = globalThis) {
-  files(env).set(url, bytes);
+// `file`: a promise of {url, bytes}, or of null when there is none or it failed.
+export function leaveEarly(kind, file, env = globalThis) {
+  files(env).set(kind, file);
 }
 
-// The early fetch's bytes of `url`, taken once; null when it did not fetch it or failed.
-export async function takeEarly(url, env = globalThis) {
-  const bytes = files(env).get(url);
-  files(env).delete(url);
-  return (await bytes?.catch(() => null)) ?? null;
+// The early fetch's bytes of `kind` at `url`, taken once; null when it did not fetch that file.
+export async function takeEarly(kind, url, env = globalThis) {
+  const file = files(env).get(kind);
+  files(env).delete(kind);
+  const got = await file?.catch(() => null);
+  return got?.url === url ? got.bytes : null;
 }
