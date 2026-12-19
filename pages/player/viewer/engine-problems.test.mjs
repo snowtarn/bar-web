@@ -20,6 +20,10 @@ test("a browser without 64-bit memory, or a page that is not isolated, is told b
   assert.equal(deviceProblem({ ...DESKTOP, isolated: false }).kind, "engineMissing");
 });
 
+test("a device problem's message names the missing need, for reports", () => {
+  assert.equal(deviceProblem({ ...DESKTOP, deviceMemory: 2 }).message, "engineMissing: memory");
+});
+
 test("the skirmish page says what a skirmish needs, not what a replay needs", () => {
   const problem = deviceProblem({ ...DESKTOP, memory64: false }, "skirmishMissing");
   assert.equal(problem.kind, "skirmishMissing");

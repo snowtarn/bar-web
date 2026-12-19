@@ -8,6 +8,7 @@ import {
   engineDevice,
   engineMissing,
   hasMemory64,
+  toldMemory,
   WASM32,
   WASM64,
 } from "./engine-support.mjs";
@@ -54,6 +55,12 @@ test("the device is read from the browser; isolation only when asked", () => {
   };
   assert.deepEqual(engineDevice(env), { coarse: true, memory64: true, deviceMemory: 4 });
   assert.equal(engineDevice(env, { withIsolation: true }).isolated, true);
+});
+
+test("Brave's memory, which it makes up, counts as untold", () => {
+  assert.equal(toldMemory({ deviceMemory: 4 }), 4);
+  assert.equal(toldMemory({ deviceMemory: 0.5, brave: {} }), undefined);
+  assert.equal(toldMemory(undefined), undefined);
 });
 
 test("the engine filter is shown disabled, saying why, where the engine cannot run", () => {

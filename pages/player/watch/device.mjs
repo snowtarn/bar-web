@@ -7,13 +7,14 @@ import {
   profileSetting,
   startingProfile,
 } from "../../../renderer/ts/scene/dist/index.js";
+import { toldMemory } from "../../ui/engine-support.mjs";
 import { renderResolution, screenSize } from "../ui/render-resolution.mjs";
 import { decodeLimit } from "./notice.mjs";
 
 function deviceHints(viewer, gpuInfo, screen) {
   return {
     cores: navigator.hardwareConcurrency ?? null,
-    memoryGb: navigator.deviceMemory ?? null,
+    memoryGb: toldMemory(navigator) ?? null,
     gpu: gpuInfo?.webgl?.renderer ?? gpuInfo?.webgpu?.description ?? null,
     timerQuery: viewer.caps.timestamps,
     screen,

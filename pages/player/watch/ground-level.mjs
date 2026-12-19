@@ -1,6 +1,8 @@
 // What the page knows of the device and its link for choosing the ground's texture level
 // (renderer's ground-level.ts): hints, browser network hints, and the page's own download rate.
 
+import { toldMemory } from "../../ui/engine-support.mjs";
+
 const MIN_BYTES = 200_000; // less says nothing of the link
 const MIN_SECONDS = 0.25;
 
@@ -39,7 +41,7 @@ export function groundDownloadBytes(list) {
 
 export function groundInputs({ viewer, list, entries = performance.getEntriesByType("resource") }) {
   return {
-    memoryGb: navigator.deviceMemory ?? null,
+    memoryGb: toldMemory(navigator) ?? null,
     cores: navigator.hardwareConcurrency ?? null,
     maxTextureSize: viewer.maxTextureSize ?? null,
     network: networkHints(),

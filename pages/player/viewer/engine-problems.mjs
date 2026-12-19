@@ -2,13 +2,14 @@
 // cannot run the engine, a site without one, and a run that ended before anything was drawn.
 
 import { engineOf } from "../../shared/site-engines.mjs";
-import { engineMissing } from "../../ui/engine-support.mjs";
+import { engineMissing, needOf } from "../../ui/engine-support.mjs";
 import { STEPS } from "../replay/loading.mjs";
 import { PageProblem } from "../ui/page-problem.mjs";
 
 export function deviceProblem(device, kind = "engineMissing", arch = undefined) {
   const missing = engineMissing(device, arch);
-  return missing ? new PageProblem(kind, { detail: missing }) : null;
+  // the need's key goes in the message, which reports carry
+  return missing ? new PageProblem(kind, { detail: missing, cause: needOf(missing) }) : null;
 }
 
 // Anything but 404 counts, so the engine's own loader reports any other trouble.

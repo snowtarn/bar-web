@@ -65,11 +65,15 @@ export function engineArch(asked, device, offersWasm32) {
   return device.memory64 && !smallPhone(device) ? WASM64 : WASM32;
 }
 
+// Brave tells a random amount at most the real one, as little as 0.5 GB on a desktop, so its
+// answer is taken as none.
+export const toldMemory = (nav) => (nav?.brave ? undefined : nav?.deviceMemory);
+
 export function engineDevice(env = globalThis, { withIsolation = false } = {}) {
   return {
     coarse: env.matchMedia?.("(pointer: coarse)").matches ?? false,
     memory64: hasMemory64(env.WebAssembly),
-    deviceMemory: env.navigator?.deviceMemory,
+    deviceMemory: toldMemory(env.navigator),
     ...(withIsolation ? { isolated: env.crossOriginIsolated === true } : {}),
   };
 }
@@ -83,6 +87,10 @@ export function engineMissing({ memory64, deviceMemory, isolated }, arch = WASM6
   if (isolated === false) return ENGINE_NEEDS.isolated;
   return null;
 }
+
+// The key of ENGINE_NEEDS that `missing` is, for reports.
+export const needOf = (missing) =>
+  Object.keys(ENGINE_NEEDS).find((k) => ENGINE_NEEDS[k] === missing);
 
 const CHOICE_TITLE =
   "Replays played by the game's own engine, running in your browser (your browser runs the game itself, which needs a recent browser and some GB of memory)";
