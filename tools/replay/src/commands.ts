@@ -54,6 +54,10 @@ export const COMMANDS: Commands = {
     summary: "the players' cursors and clicks added to a published replay",
     load: () => import("./publish/cli/cursors.ts"),
   },
+  "add-previews": {
+    summary: "the texture previews of published recordings made where missing",
+    load: () => import("./publish/cli/add-previews.ts"),
+  },
   "migrate-heights": {
     summary: "published recordings' heights out of their headers into the map's height files",
     load: () => import("./publish/cli/migrate-heights.ts"),

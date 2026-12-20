@@ -18,10 +18,12 @@ export const foundLater = (url: string, sources: string[], answered: Set<string>
   laterAddresses(url, sources).some((address) => answered.has(address));
 
 // A file whose absence is itself an answer, so its 404 is no problem: a game version's bundle
-// list (pages/player/data/bundles.mjs), which a data host has only for the versions it bundled;
-// without one the page fetches the version's files one by one.
+// list (pages/player/data/bundles.mjs), which a data host has only for the versions it bundled
+// (without one the page fetches the version's files one by one), and a texture's preview
+// (renderer/ts/assets previews.ts), which recordings published before previews may lack in a
+// bucket not given them since (the page draws the texture whole then).
 export const isOptional = (url: string) =>
-  /\/content\/bundles\/[0-9a-f]{32}\.json$/.test(new URL(url).pathname);
+  /\/content\/(bundles\/[0-9a-f]{32}\.json|preview\/.+\.gz)$/.test(new URL(url).pathname);
 
 // Whether the 404 for `url` is no problem: the file is optional, or a later source answered it.
 export const notFoundCovered = (url: string, sources: string[], answered: Set<string>) =>

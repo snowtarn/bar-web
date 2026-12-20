@@ -10,7 +10,8 @@
 #   --feedback-url URL  where the pages post feedback: a path (default /feedback) or an https address
 #   --out DIR         the site (must not exist); open pages/watch/index.html?replay=ID
 #
-# Game files come from $BAR_WEB_ROOT/data/content. A phone texture set and sounds are copied too.
+# Game files come from $BAR_WEB_ROOT/data/content. A phone texture set and sounds are copied too,
+# and the large unit textures' previews are made.
 
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -124,6 +125,11 @@ copy_assets() {
     done
 }
 
+# The previews of the copied textures (docs/pipeline.md, "Texture previews"), made from them.
+make_previews() {
+  replay_tool add-previews --root "$OUT" "recording/$(replay_id)" >/dev/null
+}
+
 # A published recording names the map's height files in the shared content folder: copy them
 # into the exported recording and name them there.
 copy_height_files() {
@@ -185,6 +191,7 @@ main() {
   parse_args "$@"
   copy_code
   copy_assets
+  make_previews
   copy_height_files
   copy_phone_textures
   report_downloads

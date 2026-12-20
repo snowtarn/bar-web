@@ -32,6 +32,11 @@ test("the console's 404 lines go only as many as the 404s a later source answere
   assert.deepEqual(withoutCovered(lines, 0), lines);
 });
 
+test("a texture preview's 404 is an answer too", () => {
+  assert.equal(isOptional("https://data.example/content/preview/512/pool/f1/ea8c.gz"), true);
+  assert.equal(isOptional("https://data.example/content/pool/f1/ea8c.gz"), false);
+});
+
 test("a bundle list's 404 is an answer, any other file's is not", () => {
   const list = `https://data.example/content/bundles/${"a".repeat(32)}.json`;
   assert.equal(isOptional(list), true);

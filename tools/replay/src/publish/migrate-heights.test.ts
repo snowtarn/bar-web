@@ -10,7 +10,7 @@ import { recording } from "../../../../renderer/ts/stream/src/testing/recording.
 import type { TerrainPatch } from "../../../../renderer/ts/stream/src/tracks/terrain-track.ts";
 import { tempDir } from "../common/testing.ts";
 import { FileSource } from "../encode/file-source.ts";
-import { rootOfConfig } from "./cli/migrate-heights.ts";
+import { rootOfConfig } from "./cli/bucket-root.ts";
 import {
   BACKUP_MANIFEST,
   indexedRecordings,
