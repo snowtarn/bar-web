@@ -31,3 +31,10 @@ export function fallbackFetch(base, fallbacks = [], fetchFn = fetch) {
 
 export const sourceFetch = (source, fetchFn = fetch) =>
   source?.kind === "http" ? fallbackFetch(source.base, source.fallbacks, fetchFn) : fetchFn;
+
+// The content stores in the order to ask them for a recording's files (`rec`: its folder): the
+// store of the data source that holds it first, then the others in the site's order.
+export function storesFor(rec, stores) {
+  const holds = (store) => rec.startsWith(new URL("../", store).href);
+  return [...stores.filter(holds), ...stores.filter((store) => !holds(store))];
+}

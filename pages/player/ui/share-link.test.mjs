@@ -1,14 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatCamera, linkTo, parseCamera, parseTime, readLink } from "./share-link.mjs";
-
-test("a time reads as minutes and seconds, hours, or seconds", () => {
-  assert.equal(parseTime("12:34"), 754 * 30);
-  assert.equal(parseTime("1:02:05"), 3725 * 30);
-  assert.equal(parseTime("90"), 2700);
-  assert.equal(parseTime("soon"), null);
-  assert.equal(parseTime(null), null);
-});
+import { formatCamera, linkTo, parseCamera, readLink } from "./share-link.mjs";
 
 test("a camera reads with or without its angles, and refuses nonsense", () => {
   assert.deepEqual(parseCamera("100,200,1500"), { x: 100, z: 200, distance: 1500 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentFallbacks, fallbackFetch, sourceFetch } from "./data-sources.mjs";
+import { contentFallbacks, fallbackFetch, sourceFetch, storesFor } from "./data-sources.mjs";
 
 // A fetch that answers 200 with the address for each address in `held`, else 404, and keeps
 // what it was asked.
@@ -55,4 +55,18 @@ test("one source is the plain fetch; the stores of a site's other sources are in
     ["https://a.example/content/", "https://b.example/d/content/"],
   );
   assert.deepEqual(contentFallbacks({}), []);
+});
+
+test("the content store of the data source holding the recording is asked first", () => {
+  const stores = ["https://dev.example/content/", "https://prod.example/content/"];
+  assert.deepEqual(storesFor("https://prod.example/recordings/a/e/k/", stores), [
+    "https://prod.example/content/",
+    "https://dev.example/content/",
+  ]);
+  assert.deepEqual(storesFor("https://dev.example/recordings/a/e/k/", stores), stores);
+});
+
+test("a recording no data source holds keeps the site's order of stores", () => {
+  const stores = ["https://dev.example/content/", "https://prod.example/content/"];
+  assert.deepEqual(storesFor("https://other.example/recordings/a/", stores), stores);
 });

@@ -3,7 +3,7 @@
 // decoder uses (renderer/ts/stream FetchSource).
 
 import { firstFiles } from "../../shared/first-files.mjs";
-import { parseTime } from "../ui/share-link.mjs";
+import { parseTime } from "../../shared/link-time.mjs";
 import { leaveEarly } from "./early-files.mjs";
 import { readLinkAddresses } from "./link-addresses.mjs";
 

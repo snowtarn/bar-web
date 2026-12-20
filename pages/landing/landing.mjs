@@ -2,6 +2,8 @@
 // scrolls, search and filters kept in the address, and fetching ahead for the watch page.
 // Parameters: filter.mjs, shared/page-addresses.mjs, and replay=LINK for a link in the search bar.
 
+import { startFrame } from "../shared/curated-starts.mjs";
+import { storesFor } from "../shared/data-sources.mjs";
 import { firstFiles } from "../shared/first-files.mjs";
 import { AddressRefused } from "../shared/own-address.mjs";
 import {
@@ -63,6 +65,7 @@ import {
 import { takeUpTo, viewStream } from "./list-stream.mjs";
 import { openedAs } from "./opened.mjs";
 import { mountOrderMenu } from "./order-menu.mjs";
+import { previewFiles } from "./preview-files.mjs";
 import { mountTagCombo } from "./tag-combo.mjs";
 import { startPictures } from "./thumbs.mjs";
 import { addViewCounts, readViews } from "./views.mjs";
@@ -469,8 +472,9 @@ const watchCode = (state) =>
   WATCH_CODE.map((path) => ({ url: new URL(path, state.pages.watch).href, bytes: 0 }));
 
 // A replay's files for its first picture: the recording's from its manifest (true after a
-// migration, which the details' list written at upload is not), then, with `maps`, the map's
-// pictures from the details (the minimap). The manifest itself is fetched here.
+// migration, which the details' list written at upload is not) at the moment its card opens it
+// (curated-starts.mjs), then, with `maps`, the map's pictures from the details (the minimap), then
+// its textures' previews from its asset list. The manifest and the asset list are fetched here.
 async function replayFiles(state, entry, maps) {
   const at = fromIndex(entry.details, state.pages);
   const details = await (await fetch(at)).json();
@@ -481,9 +485,19 @@ async function replayFiles(state, entry, maps) {
   }));
   const manifestUrl = listed.find((f) => f.url.endsWith("/manifest.json"))?.url;
   const manifest = manifestUrl ? await (await fetch(manifestUrl)).json() : null;
-  const recording = manifest ? firstFiles(manifest, new URL(".", manifestUrl).href) : [];
+  const rec = manifestUrl && new URL(".", manifestUrl).href;
+  const frame = startFrame(entry.id) ?? undefined;
+  const recording = manifest ? firstFiles(manifest, rec, frame) : [];
   const pictures = listed.filter((f) => f.kind === "assets" && !f.url.endsWith("/assets.json"));
-  return [...recording, ...(maps ? pictures : [])];
+  const previews = manifest?.assets ? await replayPreviews(state, manifest, rec) : [];
+  return [...recording, ...(maps ? pictures : []), ...previews];
+}
+
+// The previews of the textures the recording at `rec` lists, from the store the watch page reads.
+async function replayPreviews(state, manifest, rec) {
+  const list = await (await fetch(new URL(manifest.assets.file, rec))).json();
+  const [store] = storesFor(rec, [state.pages.content, ...(state.pages.contentFallbacks ?? [])]);
+  return previewFiles(list, store);
 }
 
 async function fetchAhead(state, entry) {

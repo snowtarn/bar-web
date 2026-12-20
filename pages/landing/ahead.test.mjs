@@ -70,6 +70,19 @@ test("a newer choice replaces what is queued; nothing is fetched twice", async (
   );
 });
 
+test("a file named twice in one wish is fetched once", async () => {
+  const net = fakeFetch();
+  const ahead = createAhead({ fetchFn: net.fetchFn, atOnce: 1 });
+  ahead.want(files("texture", "b", "texture"));
+  await net.answer();
+  await net.answer();
+  await ahead.idle();
+  assert.deepEqual(
+    net.asked.map((a) => a.url),
+    ["texture", "b"],
+  );
+});
+
 test("a failed file may be asked for again", async () => {
   const net = fakeFetch({ fail: ["a"] });
   const ahead = createAhead({ fetchFn: net.fetchFn });

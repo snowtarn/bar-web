@@ -16,7 +16,7 @@
   "landing": {
     "about": "the landing page: the replay list, its filters and cards",
     "uses": ["ui", "shared", "usage"],
-    "reaches": ["tools/replay/src/index/"],
+    "reaches": ["tools/replay/src/index/", "renderer/ts/assets/dist/previews.js"],
     "tools": ["orders.mjs"]
   },
   "not-found": {

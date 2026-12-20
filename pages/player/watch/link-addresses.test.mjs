@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PageProblem } from "../ui/page-problem.mjs";
-import { linkAddresses, pageReplayId, readLinkAddresses, storesFor } from "./link-addresses.mjs";
+import { linkAddresses, pageReplayId, readLinkAddresses } from "./link-addresses.mjs";
 
 const ID = "cbb8086b6cc2a20ac6cf46905768f95d";
 const SITE = { version: 2, data: "https://data.example/" };
@@ -47,20 +47,6 @@ test("the details file names the recording and the minimap, the site the content
     "https://bar.example/site.json",
     `https://data.example/replays/${ID}.json`,
   ]);
-});
-
-test("the content store of the data source holding the recording is asked first", () => {
-  const stores = ["https://dev.example/content/", "https://prod.example/content/"];
-  assert.deepEqual(storesFor("https://prod.example/recordings/a/e/k/", stores), [
-    "https://prod.example/content/",
-    "https://dev.example/content/",
-  ]);
-  assert.deepEqual(storesFor("https://dev.example/recordings/a/e/k/", stores), stores);
-});
-
-test("a recording no data source holds keeps the site's order of stores", () => {
-  const stores = ["https://dev.example/content/", "https://prod.example/content/"];
-  assert.deepEqual(storesFor("https://other.example/recordings/a/", stores), stores);
 });
 
 test("the details file is read once for the page, by every copy of the module", async () => {

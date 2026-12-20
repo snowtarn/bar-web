@@ -4,15 +4,8 @@
 //   fog=2                                by the team number shown ("Team 2")
 //   follow=9                             the replay's player number
 
+import { parseTime } from "../../shared/link-time.mjs";
 import { clock } from "../../ui/clock.mjs";
-
-const PER_SECOND = 30;
-
-export function parseTime(text) {
-  if (!text || !/^\d+(:\d{1,2}){0,2}$/.test(text)) return null;
-  const seconds = text.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-  return seconds * PER_SECOND;
-}
 
 export function parseCamera(text) {
   if (!text) return null;

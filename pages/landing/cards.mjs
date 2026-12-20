@@ -2,6 +2,7 @@
 // middle click and "open in new tab" work. A replay without a recording gets an engine card,
 // disabled with a short reason where it cannot run.
 
+import { withStart } from "../shared/curated-starts.mjs";
 import { engineHref, fromIndex, watchHref } from "../shared/page-addresses.mjs";
 import { element } from "../ui/dom.mjs";
 import { icon } from "../ui/icons.mjs";
@@ -221,7 +222,7 @@ function engineCard(entry, pages, nowMs, missing, here, versions) {
 // `here`: the landing page's address, which the players' links search from.
 export function card(entry, pages, nowMs, { missing = null, here, views = null, versions = null }) {
   if (!entry.enhanced) return engineCard(entry, pages, nowMs, missing, here, versions);
-  const href = watchHref(entry.id, pages);
+  const href = withStart(watchHref(entry.id, pages), entry.id);
   const size = sizeLabel(entry.teams);
   const play = element(
     "a",

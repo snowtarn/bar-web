@@ -52,8 +52,12 @@ export function createAhead({ fetchFn = fetch, atOnce = AT_ONCE } = {}) {
       const wanted = new Set(files.map((f) => f.url));
       for (const f of queue) done.delete(f.url); // dropped before they were asked for
       for (const [url, stop] of running) if (!wanted.has(url)) stop.abort();
-      queue = files.filter((f) => !done.has(f.url));
-      for (const f of queue) done.add(f.url);
+      queue = [];
+      for (const f of files) {
+        if (done.has(f.url)) continue; // fetched, under way, or named twice (shared textures)
+        done.add(f.url);
+        queue.push(f);
+      }
       pump();
       settle();
     },

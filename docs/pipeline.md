@@ -58,6 +58,7 @@ The engine page needs the engine itself besides the game: its script, its wasm, 
     pool/xx/<md5>.gz                         BAR's own files (models, interface pictures, sounds) under the pool's names
     sha256/xx/<sha256>.gz                    derived files: the map's files, phone texture variants
     sha256/xx/<sha256>.br                    the map's height files (recorded-stream.md, "Height files")
+    preview/512/pool/xx/<md5>.gz             large unit textures' previews, named by the original ("Texture previews")
   recordings/<replay id>/<engine version>/i<interface>-f<format>-full-<hash>/
     manifest.json  header.bin.br  chunks/NNNNNN{,.view,.details,.sound,.terrain}.bin.br
     assets.json  stats.json  cameras.json  phone-textures.json  thumbnail.png
@@ -129,6 +130,10 @@ The work is spread over every core: each image (a level of a layer) is cut into 
 | specular texture (colour, exponent in alpha) | 8 × 8 | RGBA8 |
 
 The page's choice among them (by device and profile: the minimap always full, the ground's textures by the ground level) is described in [renderer.md](renderer.md). `replay add-textures <out root> <id>` adds a set to a replay already published and rewrites its `publish.json`; it and the cursor step (above) are the steps that change a finished folder in place.
+
+## Texture previews
+
+The unit textures are large (a faction's colour sheet is 4 to 6 MB gzipped, DXT5 at 4096 texels with every level), so the first picture would wait seconds for them. Every texture in the asset list's `models` group that is a DDS file of at least 256 KiB has a preview: the file's levels from 512 texels down, cut from it as they are (no decoding or encoding), gzipped (`tools/replay/src/publish/previews.ts`; a colour sheet's is 130 KB). It is stored at `content/preview/512/` followed by the original's name, so the page finds it from the asset list alone (`renderer/ts/assets/src/previews.ts` `previewUrl`, the one rule both use) and every replay that uses the texture shares it; the asset list does not change. The publisher makes the previews when it assembles a recording and lists them in `publish.json`'s content (group `previews`). `replay add-previews` (the root and recording arguments of `replay migrate-heights`, and `--dry-run`) does the same for recordings published before, where they are missing, and rewrites their `publish.json`; the watch-site export makes them for what it copies. A page whose preview is missing (a 404) loads the texture whole.
 
 ## Sounds
 

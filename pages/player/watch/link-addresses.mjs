@@ -1,6 +1,7 @@
 // The watch page's addresses (rec, minimap, content stores), found from the replay id its own
 // address names (/replays/watch/<id>, or replay=<id> on a development server). Shared with the early fetch.
 
+import { storesFor } from "../../shared/data-sources.mjs";
 import { fromIndex, pagesOf } from "../../shared/page-addresses.mjs";
 import { replayIdInPath } from "../../shared/replay-id.mjs";
 import { findRecorded } from "../../shared/replay-lookup.mjs";
@@ -26,11 +27,6 @@ export function linkAddresses(entry, pages) {
     minimap: entry.minimap ? fromIndex(entry.minimap, pages) : null,
     details: { fileName: entry.fileName, players: entry.players }, // for the loading screen
   };
-}
-
-export function storesFor(rec, stores) {
-  const holds = (store) => rec.startsWith(new URL("../", store).href);
-  return [...stores.filter(holds), ...stores.filter((store) => !holds(store))];
 }
 
 async function resolved(here, fetchFn) {
