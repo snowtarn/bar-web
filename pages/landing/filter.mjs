@@ -37,7 +37,9 @@ export const SORTS = {
   watched: { label: "Most watched", order: "best", watched: true },
 };
 
-export const DEFAULT_SORT = "latest";
+export const DEFAULT_SORT = "watched";
+// The order shown when the counts cannot be read, so that "Most watched" is not offered.
+export const WITHOUT_COUNTS_SORT = "best";
 
 export function offeredSorts(hasCounts) {
   return Object.fromEntries(Object.entries(SORTS).filter(([, sort]) => hasCounts || !sort.watched));

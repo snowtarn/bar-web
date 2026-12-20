@@ -104,8 +104,8 @@ test("with several tags a replay needs all of them", () => {
   assert.ok(!matches(entry({ tags: ["knockout"] }), both, NOW));
 });
 
-test("the list is newest first until another order is chosen", () => {
-  assert.equal(readFilters(new URLSearchParams()).sort, "latest");
+test("the list is most watched first until another order is chosen", () => {
+  assert.equal(readFilters(new URLSearchParams()).sort, "watched");
   assert.equal(readFilters(new URLSearchParams("sort=best")).sort, "best");
   assert.equal(
     writeFilters(new URLSearchParams(), filters({ sort: "best" })).toString(),
@@ -224,7 +224,7 @@ test("the order menu offers these orders and no other", () => {
     ],
   );
   assert.equal(offeredSorts(true).watched.label, "Most watched");
-  assert.equal(readFilters(new URLSearchParams("sort=uploaded")).sort, "latest");
+  assert.equal(readFilters(new URLSearchParams("sort=uploaded")).sort, "watched");
 });
 
 test("the age filter offers the last 24 hours, 7 days and 30 days, and no other", () => {

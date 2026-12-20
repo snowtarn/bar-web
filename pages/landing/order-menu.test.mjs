@@ -13,5 +13,5 @@ test("the arrows move through the orders and wrap; Home and End go to the ends",
 
 test("the icon names the order chosen, the default for an unknown one", () => {
   assert.equal(orderTitle("long"), "Order: Longest");
-  assert.equal(orderTitle("nonsense"), "Order: Newest");
+  assert.equal(orderTitle("nonsense"), "Order: Most watched");
 });

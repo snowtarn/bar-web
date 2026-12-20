@@ -50,6 +50,7 @@ import {
   tagList,
   tagText,
   toggleTag,
+  WITHOUT_COUNTS_SORT,
   writeFilters,
 } from "./filter.mjs";
 import { closeIntro, introClosed, rememberClosed } from "./intro.mjs";
@@ -825,7 +826,7 @@ export async function landing(params) {
     },
     requests: enhanceRequests(browserStorage()),
   };
-  if (!views && SORTS[state.filters.sort]?.watched) state.filters.sort = DEFAULT_SORT;
+  if (!views && SORTS[state.filters.sort]?.watched) state.filters.sort = WITHOUT_COUNTS_SORT;
   $("q").value = params.get("replay") ?? state.filters.q;
   const changed = async (filters) => {
     state.filters = filters;
