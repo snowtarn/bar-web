@@ -4,7 +4,8 @@
 // publish manifest's content, as the files it uses.
 import { posix } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { previewOf, previewUrl } from "../../../../renderer/ts/assets/src/previews.ts";
+import { ddsBytesUpTo } from "../../../../renderer/ts/assets/src/dds.ts";
+import { PREVIEW_SIZE, previewUrl } from "../../../../renderer/ts/assets/src/previews.ts";
 import { sha256Hex } from "../common/hash.ts";
 import type { AssetSet } from "../encode/asset-set.ts";
 import type { ContentEntry } from "./assets.ts";
@@ -13,6 +14,19 @@ import type { Store } from "./store.ts";
 
 /** The group previews are in among a publish manifest's content. */
 export const PREVIEWS_GROUP = "previews";
+
+/**
+ * The preview of a DDS file (its bytes, not gzipped): its levels from PREVIEW_SIZE down; a
+ * file that is not a plain 2D DDS texture is its own preview, so that every entry previewUrl
+ * names has one.
+ */
+export function previewOf(dds: Uint8Array): Uint8Array {
+  try {
+    return ddsBytesUpTo(dds, PREVIEW_SIZE);
+  } catch {
+    return dds;
+  }
+}
 
 const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 

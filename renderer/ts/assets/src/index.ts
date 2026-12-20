@@ -19,7 +19,6 @@ export {
   PREVIEW_MIN_BYTES,
   PREVIEW_SIZE,
   type PreviewSource,
-  previewOf,
   previewUrl,
 } from "./previews.ts";
 export { flipRows, halve, mipChain, type RgbaImage } from "./rgba.ts";

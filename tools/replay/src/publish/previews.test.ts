@@ -6,7 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { readDds } from "../../../../renderer/ts/assets/src/dds.ts";
 import { buildDds } from "../../../../renderer/ts/assets/src/testing/fixtures.ts";
 import { tempDir } from "../common/testing.ts";
-import { addPreviews, PREVIEWS_GROUP, storePreviews } from "./previews.ts";
+import { addPreviews, PREVIEWS_GROUP, previewOf, storePreviews } from "./previews.ts";
 import { DryRun, FolderStore } from "./store.ts";
 
 const REC = "recordings/r/2026.09.03/k";
@@ -95,4 +95,23 @@ test("a dry run writes nothing", async () => {
   await addPreviews(new DryRun(new FolderStore(root), (l) => said.push(l)), REC);
   assert.equal(said.length, 2); // the preview and the publish manifest
   assert.deepEqual(JSON.parse(readFileSync(join(root, REC, "publish.json"), "utf8")).content, []);
+});
+
+test("a preview is the texture's levels from 512 texels down, as they are", () => {
+  const original = texture();
+  const preview = readDds(previewOf(original));
+  assert.equal(preview.width, 512);
+  assert.equal(preview.levels.length, 10);
+  const from = readDds(original).levels[2];
+  const at = preview.levels[0];
+  assert.ok(from && at);
+  assert.deepEqual(
+    previewOf(original).subarray(at.offset, at.offset + at.byteLength),
+    original.subarray(from.offset, from.offset + from.byteLength),
+  );
+});
+
+test("a file that is not a DDS texture is its own preview", () => {
+  const bytes = new TextEncoder().encode("not a texture");
+  assert.equal(previewOf(bytes), bytes);
 });

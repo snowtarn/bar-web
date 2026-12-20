@@ -1,10 +1,10 @@
 // Texture previews: a large unit texture's small copy, drawn until the texture itself is in
 // (docs/pipeline.md, "Texture previews"). A preview is the DDS file's levels from
-// PREVIEW_SIZE down, cut from the file as they are, and stored gzipped beside the content
-// store's files at a name made from the original's (previewUrl), so that a page finds it
-// from the asset list alone and every recording that uses the texture shares it. The
-// publisher makes one for every entry previewUrl names.
-import { ddsBytesUpTo } from "./dds.ts";
+// PREVIEW_SIZE down, cut from the file as they are (tools/replay publish/previews.ts), and
+// stored gzipped beside the content store's files at a name made from the original's
+// (previewUrl), so that a page finds it from the asset list alone and every recording that
+// uses the texture shares it. The publisher makes one for every entry previewUrl names. This
+// module imports nothing, so that the landing page can name previews to fetch ahead.
 
 /** The largest side of a preview's first level. */
 export const PREVIEW_SIZE = 512;
@@ -26,17 +26,4 @@ export function previewUrl(entry: PreviewSource): string | null {
   const large = entry.bytes >= PREVIEW_MIN_BYTES;
   const unitDds = entry.group === "models" && entry.path.toLowerCase().endsWith(".dds");
   return large && unitDds ? `${PREVIEW_FOLDER}${entry.url}` : null;
-}
-
-/**
- * The preview of a DDS file (its bytes, not gzipped): its levels from PREVIEW_SIZE down; a
- * file that is not a plain 2D DDS texture is its own preview, so that every entry
- * previewUrl names has one.
- */
-export function previewOf(dds: Uint8Array): Uint8Array {
-  try {
-    return ddsBytesUpTo(dds, PREVIEW_SIZE);
-  } catch {
-    return dds;
-  }
 }
