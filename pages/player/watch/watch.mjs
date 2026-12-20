@@ -75,7 +75,7 @@ import {
 } from "../viewer/page-shell.mjs";
 import { phoneTextures } from "../viewer/phone-textures.mjs";
 import { until } from "../viewer/waits.mjs";
-import { assetReader } from "./assets.mjs";
+import { assetReader, previewReader } from "./assets.mjs";
 import { profileAndScale } from "./device.mjs";
 import { takeEarly } from "./early-files.mjs";
 import { groundChoice, groundInputs, stepUpLater } from "./ground-level.mjs";
@@ -100,6 +100,8 @@ function storageNote() {
   return `${title}. ${text}`;
 }
 
+// Model and texture files the loader fetches at a time (the link gate caps the page's own).
+const MODEL_FILES_AT_ONCE = 4;
 const STREAM_AHEAD_FOR_SOUND = 15; // frames the stream holds before a sound may be fetched
 
 function smfBytes(viewer, assets) {
@@ -152,6 +154,9 @@ async function groundAfter(viewer, assets, { bc, ground, phone, specular, level 
 // content: {base, fallbacks}
 const contentReader = (list, content, groups, fetchFn) =>
   assetReader(list, content.base, { groups, fetchFn, fallbacks: content.fallbacks });
+
+const contentPreviews = (list, content, fetchFn) =>
+  previewReader(list, content.base, { fetchFn, fallbacks: content.fallbacks });
 
 async function withPhoneSet(viewer, listed, rec, content, { bc }, textures) {
   const caps = { ...viewer.caps, bc: bc && viewer.supportsBc };
@@ -423,8 +428,11 @@ export async function watch(page, params, measures = pageMeasures) {
   page.debug?.note?.({ kind: "ground-specular", on: specular.on, why: specular.why });
   const sound = watchSound(player, viewer, listed.list, content, params, profile, gate);
   page.usage?.attachSound(sound);
-  viewer.enableModels(modelAssets(assets.read, { bc: options.bc && viewer.supportsBc }), {
+  const previews = contentPreviews(listed.list, content, listed.fetchFn);
+  const bc = options.bc && viewer.supportsBc;
+  viewer.enableModels(modelAssets(assets.read, { bc, preview: previews.read }), {
     ...(params.has("loadbytes") ? { loadBytesPerFrame: Number(params.get("loadbytes")) } : {}),
+    concurrency: MODEL_FILES_AT_ONCE,
   });
   viewer.enableIcons(iconAssets(assets.read));
   viewer.enableCraters(craterAssets(assets.read, { bc: options.bc && viewer.supportsBc }));

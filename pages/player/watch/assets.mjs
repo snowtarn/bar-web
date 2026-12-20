@@ -1,7 +1,9 @@
 // Reads the game's and map's files by content hash from the content store, as the recording's
 // assets.json lists them: gzipped, unpacked in the page. fallbacks: other stores asked on a 404
-// (shared/data-sources.mjs).
+// (shared/data-sources.mjs). Large unit textures also have previews (renderer/ts/assets
+// previews.ts), read by previewReader.
 
+import { previewUrl } from "../../../renderer/ts/assets/dist/index.js";
 import { fallbackFetch } from "../../shared/data-sources.mjs";
 import { gunzipStream } from "../data/gzip.mjs";
 
@@ -16,9 +18,12 @@ async function gunzip(response) {
   return gunzipStream(response.body);
 }
 
+const folderOf = (base) =>
+  new URL(base.endsWith("/") ? base : `${base}/`, globalThis.location?.href).href;
+
 export function assetReader(list, base, { groups, fetchFn = fetch, fallbacks = [] } = {}) {
   const index = assetIndex(list, groups ?? ["models", "interface", "map"]);
-  const root = new URL(base.endsWith("/") ? base : `${base}/`, globalThis.location?.href).href;
+  const root = folderOf(base);
   const get = fallbackFetch(root, fallbacks, fetchFn);
   const stats = { requests: 0, storedBytes: 0, misses: 0 };
   const read = async (path) => {
@@ -34,4 +39,25 @@ export function assetReader(list, base, { groups, fetchFn = fetch, fallbacks = [
     return gunzip(response);
   };
   return { read, stats, index };
+}
+
+// The previews of the textures `list` names (the recording's own list, not one pointed at phone
+// variants): read(path) gives a preview's bytes, or null without one (no request) or when it
+// cannot be fetched (the texture itself is read then).
+export function previewReader(list, base, { fetchFn = fetch, fallbacks = [] } = {}) {
+  const index = assetIndex(list, ["models"]);
+  const root = folderOf(base);
+  const get = fallbackFetch(root, fallbacks, fetchFn);
+  const stats = { requests: 0, failed: 0 };
+  const read = async (path) => {
+    const entry = index.get(path.toLowerCase());
+    const url = entry && previewUrl(entry);
+    if (!url) return null;
+    stats.requests++;
+    const response = await get(new URL(url, root).href).catch(() => null);
+    if (response?.ok) return gunzip(response);
+    stats.failed++;
+    return null;
+  };
+  return { read, stats };
 }

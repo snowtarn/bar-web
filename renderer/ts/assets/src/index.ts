@@ -15,6 +15,13 @@ export {
   type TextureSize,
   withPhoneVariants,
 } from "./phone-set.ts";
+export {
+  PREVIEW_MIN_BYTES,
+  PREVIEW_SIZE,
+  type PreviewSource,
+  previewOf,
+  previewUrl,
+} from "./previews.ts";
 export { flipRows, halve, mipChain, type RgbaImage } from "./rgba.ts";
 export { readS3o, type S3oModel } from "./s3o.ts";
 export { readSmf, type SmfMap } from "./smf.ts";

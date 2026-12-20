@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { assetIndex, assetReader } from "./assets.mjs";
+import { assetIndex, assetReader, previewReader } from "./assets.mjs";
 
 const LIST = {
   files: [
@@ -47,4 +47,32 @@ test("a file the browser has unpacked (Content-Encoding) is not unpacked again",
   const fetchFn = async () => new Response("model", { headers: { "content-encoding": "gzip" } }); // as fetch gives it: decoded
   const { read } = assetReader(LIST, "http://x/content", { fetchFn });
   assert.equal(new TextDecoder().decode(await read("objects3d/armpw.s3o")), "model");
+});
+
+const TEXTURES = {
+  files: [
+    { path: "unittextures/arm_color.dds", url: "pool/0e/ed.gz", bytes: 4_051_132, group: "models" },
+    { path: "unittextures/xmasball.dds", url: "pool/38/ba.gz", bytes: 120, group: "models" },
+  ],
+};
+
+test("a large texture's preview is read from its place beside the store's files", async () => {
+  const asked = [];
+  const fetchFn = async (url) => {
+    asked.push(`${url}`);
+    return new Response(gzipSync(Buffer.from("small")));
+  };
+  const { read, stats } = previewReader(TEXTURES, "http://x/content", { fetchFn });
+  assert.equal(new TextDecoder().decode(await read("UnitTextures/arm_color.dds")), "small");
+  assert.equal(await read("unittextures/xmasball.dds"), null);
+  assert.equal(await read("unittextures/unlisted.dds"), null);
+  assert.deepEqual(asked, ["http://x/content/preview/512/pool/0e/ed.gz"]);
+  assert.deepEqual(stats, { requests: 1, failed: 0 });
+});
+
+test("a preview that cannot be fetched is null, and counted", async () => {
+  const fetchFn = async () => new Response("", { status: 404 });
+  const { read, stats } = previewReader(TEXTURES, "http://x/content", { fetchFn });
+  assert.equal(await read("unittextures/arm_color.dds"), null);
+  assert.deepEqual(stats, { requests: 1, failed: 1 });
 });

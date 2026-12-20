@@ -42,9 +42,11 @@ export async function parseTexture(bytes, path, bc) {
   throw new Error(`unknown texture format: ${path}`);
 }
 
-export function modelAssets(fetch, { bc }) {
+// preview: a texture's preview by path, or null (watch/assets.mjs previewReader); absent: none.
+export function modelAssets(fetch, { bc, preview }) {
   return {
     fetch,
+    ...(preview ? { preview } : {}),
     parseModel: readS3o,
     parseTexture: (bytes, path) => parseTexture(bytes, path, bc),
   };
