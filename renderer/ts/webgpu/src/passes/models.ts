@@ -16,6 +16,7 @@ import {
 } from "../../../scene/dist/index.js";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
+import { type MaterialKey, materialsNaming } from "./material-keys.ts";
 
 // What the engine uses when a texture cannot be loaded (S3OTextureHandler):
 // tex1 red with a full team colour mask, tex2 no illumination, no reflection, opaque.
@@ -40,11 +41,6 @@ interface GpuModel {
   indexFormat: GPUIndexFormat;
   indexCount: number;
   material: number;
-}
-
-interface MaterialKey {
-  textures: (string | null)[];
-  surface: Surface;
 }
 
 export class UnitModels {
@@ -82,21 +78,18 @@ export class UnitModels {
     ];
   }
 
-  // A texture set again (the file after its preview) replaces the one before in every
-  // material that names it.
+  // A texture set takes the place of the stand-in, or of the one set before (the file after its
+  // preview), in every material that names it.
   setTexture(key: string, texture: TextureData): void {
     const old = this.textures.get(key);
     const bytes = textureBytes(texture);
     this.textures.set(key, { texture: uploadTexture(this.device, texture), bytes });
     this.stats.textureBytes += bytes - (old?.bytes ?? 0);
-    if (!old) {
-      this.stats.textures++;
-      return;
+    if (!old) this.stats.textures++;
+    for (const i of materialsNaming(this.materialKeys, key)) {
+      this.materials[i] = this.materialGroup(this.materialKeys[i] as MaterialKey);
     }
-    this.materialKeys.forEach((material, i) => {
-      if (material.textures.includes(key)) this.materials[i] = this.materialGroup(material);
-    });
-    old.texture.destroy(); // once the work submitted with it is done
+    old?.texture.destroy(); // once the work submitted with it is done
   }
 
   // The material of textures by key (null, or not set yet: the engine's stand-in until
