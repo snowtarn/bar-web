@@ -46,7 +46,7 @@ interface GlModel {
 }
 
 interface GlMaterial {
-  textures: WebGLTexture[];
+  keys: (string | null)[]; // tex1, tex2, normal map: looked up when bound
   surface: Surface;
 }
 
@@ -71,6 +71,7 @@ export class ModelsGl implements ModelSink {
   private readonly programs: Record<ModelKind, Program>;
   private readonly byDef: (GlModel | undefined)[] = [];
   private readonly textures = new Map<string, WebGLTexture>();
+  private readonly textureSizes = new Map<string, number>(); // bytes, by key
   private readonly materials: GlMaterial[] = [];
   private readonly surfaceAt: Record<ModelKind, WebGLUniformLocation | null>;
   private readonly materialIds = new Map<string, number>();
@@ -95,19 +96,20 @@ export class ModelsGl implements ModelSink {
     };
   }
 
-  hasTexture(key: string): boolean {
-    return this.textures.has(key);
-  }
-
-  addTexture(key: string, texture: TextureData): void {
-    if (this.textures.has(key)) return;
+  // A texture set again (the file after its preview) replaces the one before; materials
+  // look their textures up by key when bound.
+  setTexture(key: string, texture: TextureData): void {
+    const old = this.textures.get(key);
+    const bytes = textureBytes(texture);
+    this.stats.textureBytes += bytes - (this.textureSizes.get(key) ?? 0);
     this.textures.set(key, uploadTexture(this.gl, this.caps, texture));
-    this.stats.textures++;
-    this.stats.textureBytes += textureBytes(texture);
+    this.textureSizes.set(key, bytes);
+    if (old) this.gl.deleteTexture(old);
+    else this.stats.textures++;
   }
 
-  // The material of three textures added before (by key; null or unknown: the
-  // stand-in) and a surface.
+  // The material of three textures by key (null, or not set yet: the stand-in until it is)
+  // and a surface.
   material(
     tex1: string | null,
     tex2: string | null,
@@ -118,17 +120,18 @@ export class ModelsGl implements ModelSink {
     const key = `${keys.join("\n")}\n${surface}`;
     const known = this.materialIds.get(key);
     if (known !== undefined) return known;
-    const textures = keys.map(
-      (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
-    );
-    this.materials.push({ textures, surface });
+    this.materials.push({ keys, surface });
     this.materialIds.set(key, this.materials.length - 1);
     this.stats.materials++;
     return this.materials.length - 1;
   }
 
   setModel(def: number, mesh: ModelMesh, material: number): void {
-    if (this.byDef[def]) return;
+    const known = this.byDef[def];
+    if (known) {
+      known.material = material;
+      return;
+    }
     const sixteen = mesh.indices instanceof Uint16Array;
     this.byDef[def] = {
       vao: this.vertexArray(mesh),
@@ -175,8 +178,10 @@ export class ModelsGl implements ModelSink {
     material: number,
     sampler: WebGLSampler,
   ): void {
-    const { textures, surface } = this.materials[material] as GlMaterial;
-    const [tex1, tex2, normals] = textures;
+    const { keys, surface } = this.materials[material] as GlMaterial;
+    const [tex1, tex2, normals] = keys.map(
+      (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
+    );
     this.gl.uniform4fv(this.surfaceAt[kind], SURFACES[surface] as Float32Array);
     bindTexture(this.gl, program, "tex1", tex1 as WebGLTexture, sampler);
     bindTexture(this.gl, program, "tex2", tex2 as WebGLTexture, sampler);

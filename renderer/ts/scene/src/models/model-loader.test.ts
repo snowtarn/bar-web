@@ -12,7 +12,9 @@ import {
   texturePaths,
 } from "./model-loader.ts";
 
-const TEXTURE: TextureData = { format: "rgba8unorm", levels: [] };
+// A texture's bytes become its format, so that a test can tell which file a texture came from.
+const textureOf = (bytes: Uint8Array) =>
+  ({ format: new TextDecoder().decode(bytes), levels: [] }) as unknown as TextureData;
 
 // A triangle; the file's bytes are the texture names, separated by a comma.
 function parse(bytes: Uint8Array): ParsedModel {
@@ -25,56 +27,97 @@ function parse(bytes: Uint8Array): ParsedModel {
   };
 }
 
-// Files by path (any case, as in the engine's file system); every fetch is
-// logged; at most one is in flight at a time.
-function fakeAssets(files: Record<string, string>) {
+const bytesOf = (files: Record<string, string>, path: string) => {
+  const text = files[path.toLowerCase()];
+  return text === undefined ? null : new TextEncoder().encode(text);
+};
+
+// Files (and previews) by path, in any case as in the engine's file system; every fetch is
+// logged (a preview as "preview:<path>"); at most `atOnce` are in flight at a time.
+function fakeAssets(
+  files: Record<string, string>,
+  previews: Record<string, string> = {},
+  atOnce = 1,
+) {
   const fetched: string[] = [];
-  let inFlight = 0;
+  const state = { inFlight: 0, most: 0 };
+  const served = async (log: string, bytes: Uint8Array | null) => {
+    state.most = Math.max(state.most, ++state.inFlight);
+    assert.ok(state.inFlight <= atOnce, `more than ${atOnce} requests at once`);
+    fetched.push(log);
+    await new Promise((resolve) => setImmediate(resolve));
+    state.inFlight--;
+    return bytes;
+  };
   const assets: ModelAssets = {
-    async fetch(path) {
-      assert.equal(inFlight++, 0, "two requests at once");
-      fetched.push(path);
-      await Promise.resolve();
-      inFlight--;
-      const text = files[path.toLowerCase()];
-      return text === undefined ? null : new TextEncoder().encode(text);
+    fetch: (path) => served(path, bytesOf(files, path)),
+    preview: async (path) => {
+      const bytes = bytesOf(previews, path);
+      return bytes && served(`preview:${path}`, bytes);
     },
     parseModel: parse,
     async parseTexture(bytes) {
       if (new TextDecoder().decode(bytes) === "bad") throw new Error("unreadable");
-      return TEXTURE;
+      return textureOf(bytes);
     },
   };
-  return { assets, fetched };
+  return { assets, fetched, state };
 }
 
+// The sink's textures by key (their file's text), each model's material (texture keys), and
+// what it was told in order.
 function fakeSink() {
-  const textures = new Set<string>();
+  const textures = new Map<string, string>();
   const models = new Map<number, (string | null)[]>();
   const materials: (string | null)[][] = [];
+  const events: string[] = [];
   const sink: ModelSink = {
-    hasTexture: (key) => textures.has(key),
-    addTexture: (key) => void textures.add(key),
+    setTexture: (key, texture) => {
+      textures.set(key, texture.format);
+      events.push(`texture ${key}=${texture.format}`);
+    },
     material: (a, b, normals) => materials.push(normals ? [a, b, normals] : [a, b]) - 1,
-    setModel: (def, _mesh, material) => void models.set(def, materials[material] ?? [null, null]),
+    setModel: (def, _mesh, material) => {
+      models.set(def, materials[material] ?? [null, null]);
+      events.push(`model ${def}`);
+    },
   };
-  return { sink, textures, models };
+  return { sink, textures, models, events };
 }
 
-function load(files: Record<string, string>, wanted: [number, string][]) {
-  const { assets, fetched } = fakeAssets(files);
-  const { sink, textures, models } = fakeSink();
+function load(
+  files: Record<string, string>,
+  wanted: [number, string][],
+  {
+    previews = {},
+    concurrency = 1,
+  }: { previews?: Record<string, string>; concurrency?: number } = {},
+) {
+  const { assets, fetched, state } = fakeAssets(files, previews, concurrency);
+  const { sink, textures, models, events } = fakeSink();
   const loaded: number[] = [];
-  const loader = new ModelLoader(assets, sink, (def) => loaded.push(def));
+  const loader = new ModelLoader(assets, sink, (def) => loaded.push(def), null, { concurrency });
   for (const [def, name] of wanted) loader.want(def, name);
-  return { loader, fetched, textures, models, loaded };
+  return { loader, fetched, textures, models, events, loaded, state };
 }
 
 const ARM = {
   "objects3d/units/armpw.s3o": "Arm_color.dds,arm_other.dds",
   "objects3d/units/armck.s3o": "arm_color.dds,arm_other.dds",
-  "unittextures/arm_color.dds": "",
-  "unittextures/arm_other.dds": "",
+  "unittextures/arm_color.dds": "arm colour",
+  "unittextures/arm_other.dds": "arm other",
+};
+
+const COR = {
+  "objects3d/units/corak.s3o": "cor_color.dds,cor_other.dds",
+  "unittextures/cor_color.dds": "cor colour",
+  "unittextures/cor_other.dds": "cor other",
+};
+
+// Previews of the colour textures only.
+const PREVIEWS = {
+  "unittextures/arm_color.dds": "small arm colour",
+  "unittextures/cor_color.dds": "small cor colour",
 };
 
 test("models are looked for under objects3d/ first, then as named", () => {
@@ -93,6 +136,16 @@ test("loads a model and its two textures, one request at a time", async () => {
   ]);
   assert.deepEqual(run.models.get(5), ["arm_color.dds", "arm_other.dds"]);
   assert.deepEqual(run.loaded, [5]);
+});
+
+test("a model is drawn as soon as its file is in, its textures replace the stand-ins after", async () => {
+  const run = load(ARM, [[5, "units/armpw.s3o"]]);
+  await run.loader.settled();
+  assert.deepEqual(run.events, [
+    "model 5",
+    "texture arm_color.dds=arm colour",
+    "texture arm_other.dds=arm other",
+  ]);
 });
 
 test("a texture shared by name (in any case) is loaded once", async () => {
@@ -133,7 +186,7 @@ test("a texture that cannot be read leaves the stand-in, and is not asked for ag
     [6, "units/armck.s3o"],
   ]);
   await run.loader.settled();
-  assert.deepEqual(run.models.get(5), [null, "arm_other.dds"]);
+  assert.deepEqual([...run.textures.keys()], ["arm_other.dds"]);
   assert.equal(run.loader.stats.textureFailures.length, 1);
   assert.equal(run.fetched.filter((p) => p.toLowerCase().includes("arm_color")).length, 1);
 });
@@ -148,9 +201,59 @@ test("the statistics count files, bytes and time", async () => {
   const run = load(ARM, [[5, "units/armpw.s3o"]]);
   await run.loader.settled();
   const { files, bytes, models, firstWantedAt, lastLoadedAt, busyMs, fetchMs } = run.loader.stats;
-  assert.deepEqual([files, bytes, models], [3, "Arm_color.dds,arm_other.dds".length, 1]);
+  const read = "Arm_color.dds,arm_other.dds" + "arm colour" + "arm other";
+  assert.deepEqual([files, bytes, models], [3, read.length, 1]);
   assert.ok(busyMs >= fetchMs);
   assert.ok(firstWantedAt !== null && lastLoadedAt !== null && lastLoadedAt >= firstWantedAt);
+  assert.equal(run.loader.idle, true);
+});
+
+test("models first, a texture's preview before it is loaded whole after everything else", async () => {
+  const run = load(
+    { ...ARM, ...COR },
+    [
+      [5, "units/armpw.s3o"],
+      [6, "units/corak.s3o"],
+    ],
+    { previews: PREVIEWS },
+  );
+  await run.loader.settled();
+  assert.deepEqual(run.fetched, [
+    "objects3d/units/armpw.s3o",
+    "objects3d/units/corak.s3o",
+    "preview:unittextures/Arm_color.dds",
+    "unittextures/arm_other.dds", // no preview: whole at once
+    "preview:unittextures/cor_color.dds",
+    "unittextures/cor_other.dds",
+    "unittextures/Arm_color.dds",
+    "unittextures/cor_color.dds",
+  ]);
+  assert.deepEqual(run.textures.get("arm_color.dds"), "arm colour");
+  assert.deepEqual([run.loader.stats.previews, run.loader.stats.textures], [2, 4]);
+});
+
+test("a preview that cannot be read: the texture is loaded whole at once", async () => {
+  const run = load(ARM, [[5, "units/armpw.s3o"]], {
+    previews: { "unittextures/arm_color.dds": "bad" },
+  });
+  await run.loader.settled();
+  assert.deepEqual(run.events.slice(0, 2), ["model 5", "texture arm_color.dds=arm colour"]);
+  assert.equal(run.loader.stats.previews, 0);
+});
+
+test("with a concurrency of three, up to three files are in flight", async () => {
+  const files: Record<string, string> = {};
+  const wanted: [number, string][] = [];
+  for (let def = 0; def < 6; def++) {
+    files[`objects3d/u${def}.s3o`] = `t${def}.dds,`;
+    files[`unittextures/t${def}.dds`] = `t${def}`;
+    wanted.push([def, `u${def}.s3o`]);
+  }
+  const run = load(files, wanted, { concurrency: 3 });
+  await run.loader.settled();
+  assert.equal(run.state.most, 3);
+  assert.equal(run.loader.stats.models, 6);
+  assert.equal(run.loader.stats.textures, 6);
   assert.equal(run.loader.idle, true);
 });
 
@@ -160,7 +263,7 @@ test("a normal map is looked for next to the colour texture, by BAR's names", ()
   assert.deepEqual(normalTextureNames(""), []);
 });
 
-test("with normals on, a model's material has its normal map; none is not a failure", async () => {
+test("with normals on, a model's material gets its normal map; none is not a failure", async () => {
   const files = {
     ...ARM,
     "unittextures/arm_normal.dds": "",
@@ -182,16 +285,16 @@ test("with normals on, a model's material has its normal map; none is not a fail
 
 test("with a budget the loader takes files only as frames pay for them", async () => {
   const { assets, fetched } = fakeAssets(ARM);
-  const budget = new LoadBudget(10); // bytes a frame: each file here is 10 to 30 bytes
+  const budget = new LoadBudget(10); // bytes a frame: each file here is 9 to 27 bytes
   const loader = new ModelLoader(assets, fakeSink().sink, () => {}, budget);
   loader.want(5, "units/armpw.s3o");
   const idle = () => new Promise((resolve) => setImmediate(resolve));
-  await idle();
+  for (let i = 0; i < 3; i++) await idle();
   const first = fetched.length;
   assert.ok(first >= 1 && first < 3, `${first} files before any frame`);
-  for (let i = 0; i < 20 && !loader.idle; i++) {
+  for (let i = 0; i < 40 && !loader.idle; i++) {
     budget.frame();
-    await idle();
+    for (let j = 0; j < 3; j++) await idle();
   }
   assert.equal(loader.idle, true);
   assert.equal(fetched.length, 3);

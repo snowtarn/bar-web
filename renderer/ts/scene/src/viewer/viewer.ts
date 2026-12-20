@@ -532,15 +532,17 @@ export class Viewer {
   // of every feature definition that has features), with these readers, and
   // draws those units and features as their models.
   // With normals, each model's normal map is loaded too (for the normalMaps effect).
-  // `loadBytesPerFrame`: bytes of files let in per drawn frame (0: no limit).
+  // `loadBytesPerFrame`: bytes of files let in per drawn frame (0: no limit); `concurrency`:
+  // files fetched at a time (one for the engine's asset channel).
   enableModels(
     assets: ModelAssets,
     {
       normals = false,
       loadBytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME,
-    }: { normals?: boolean; loadBytesPerFrame?: number } = {},
+      concurrency = 1,
+    }: { normals?: boolean; loadBytesPerFrame?: number; concurrency?: number } = {},
   ): void {
-    this.loading.enableModels(assets, normals, loadBytesPerFrame);
+    this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, concurrency });
   }
 
   // Draws far units as their icons, read through `assets` as units of each

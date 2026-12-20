@@ -1,10 +1,15 @@
-// Loads the model of each unit definition in use, and its two textures, one file
-// at a time (the render interface's asset channel answers one request at a
-// time), in the order the definitions were first asked for. Files are found as
-// the engine finds them, parsed by the functions it is given (the page wires
-// renderer/ts/assets' readers) and handed to the GPU side. A definition whose
-// model cannot be found or read is remembered as failed, with the reason; one
-// whose texture fails gets the engine's stand-in texture.
+// Loads the model of each unit definition in use and its two textures, in the
+// order the definitions were first asked for. A model is drawn as soon as its
+// own file is in: with the engine's stand-in textures (a full team colour mask)
+// until its textures arrive, which then replace them. A texture with a preview
+// (a smaller copy of it, ModelAssets.preview) is drawn with that first and
+// fetched whole after every model and preview asked for so far. `concurrency`
+// files are in flight at a time (one by default: the engine's asset channel
+// answers one request at a time). Files are found as the engine finds them,
+// parsed by the functions it is given (the page wires renderer/ts/assets'
+// readers) and handed to the GPU side. A definition whose model cannot be found
+// or read is remembered as failed, with the reason; one whose texture fails
+// keeps the stand-in.
 
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { LoadBudget } from "../viewer/load-budget.ts";
@@ -18,6 +23,11 @@ export interface ParsedModel extends ModelSource {
 export interface ModelAssets {
   /** The file's bytes, or null if the engine's file system has no such file. */
   fetch(path: string): Promise<Uint8Array | null>;
+  /**
+   * The texture file's preview, a smaller copy drawn until the file itself is in; null when
+   * it has none (then nothing is asked for). Absent: no texture has one.
+   */
+  preview?(path: string): Promise<Uint8Array | null>;
   /** Throws on a file it cannot read. */
   parseModel(bytes: Uint8Array): ParsedModel;
   /** Throws on a file it cannot read. */
@@ -35,14 +45,15 @@ export interface ModelStats {
 
 /** The GPU side (UnitModels; the WebGL2 backend's ModelsGl). */
 export interface ModelSink {
-  hasTexture(key: string): boolean;
-  addTexture(key: string, texture: TextureData): void;
+  /** The texture named `key` from now on, in every material that names it (made before too). */
+  setTexture(key: string, texture: TextureData): void;
   material(
     tex1: string | null,
     tex2: string | null,
     normals?: string | null,
     surface?: Surface,
   ): number;
+  /** The definition's mesh (the first call's; later calls keep it) and its material. */
   setModel(def: number, mesh: ModelMesh, material: number): void;
 }
 
@@ -56,7 +67,8 @@ export interface LoaderStats {
   wanted: number;
   models: number;
   failed: Failure[];
-  textures: number;
+  textures: number; // loaded whole
+  previews: number; // drawn before their texture was loaded whole
   textureFailures: Failure[];
   files: number; // fetched, including misses
   bytes: number;
@@ -97,12 +109,25 @@ export function normalTextureNames(tex1: string): string[] {
 
 const now = () => performance.now();
 
+// The loader's work: first the models and what draws them first, then the rest.
+const NOW = 0;
+const LATER = 1;
+type Task = () => Promise<void>;
+
+interface Shown {
+  def: number;
+  mesh: ModelMesh;
+  textures: [string | null, string | null];
+  surface: Surface;
+}
+
 export class ModelLoader {
   readonly stats: LoaderStats = {
     wanted: 0,
     models: 0,
     failed: [],
     textures: 0,
+    previews: 0,
     textureFailures: [],
     files: 0,
     bytes: 0,
@@ -112,17 +137,20 @@ export class ModelLoader {
     firstWantedAt: null,
     lastLoadedAt: null,
   };
+  /** Also load each model's normal map (normalTextureNames), when there is one. */
+  normals = false;
   private readonly assets: ModelAssets;
   private readonly sink: ModelSink;
   private readonly loaded: (def: number, mesh: ModelMesh) => void;
-  private readonly asked = new Set<number>();
-  private readonly queue: { def: number; name: string; surface: Surface }[] = [];
-  private readonly badTextures = new Set<string>();
-  private readonly normalsOf = new Map<string, string | null>(); // by tex1
-  private running: Promise<void> | null = null;
   private readonly budget: LoadBudget | null;
-  /** Also load each model's normal map (normalTextureNames), when there is one. */
-  normals = false;
+  private readonly concurrency: number;
+  private readonly asked = new Set<number>();
+  private readonly texturesAsked = new Set<string>(); // by key
+  private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
+  private readonly tasks: [Task[], Task[]] = [[], []]; // NOW, LATER
+  private workers = 0;
+  private busySince = 0;
+  private waiting: (() => void)[] = [];
 
   // loaded: called for each definition whose model is on the GPU.
   constructor(
@@ -130,11 +158,13 @@ export class ModelLoader {
     sink: ModelSink,
     loaded: (def: number, mesh: ModelMesh) => void,
     budget: LoadBudget | null = null,
+    { concurrency = 1 }: { concurrency?: number } = {},
   ) {
-    this.budget = budget;
     this.assets = assets;
     this.sink = sink;
     this.loaded = loaded;
+    this.budget = budget;
+    this.concurrency = Math.max(1, concurrency);
   }
 
   /** Asks for a definition's model (once; later calls are ignored), drawn with `surface`. */
@@ -143,115 +173,183 @@ export class ModelLoader {
     this.asked.add(def);
     this.stats.wanted++;
     this.stats.firstWantedAt ??= now();
-    this.queue.push({ def, name: modelName, surface });
-    this.running ??= this.drain();
+    this.push(NOW, () =>
+      this.loadModel(def, modelName, surface).catch((error: unknown) => {
+        this.stats.failed.push({ def, file: modelName, reason: String(error) });
+      }),
+    );
   }
 
   get idle(): boolean {
-    return this.running === null;
+    return this.workers === 0;
   }
 
-  /** Resolves when everything asked for so far is loaded or failed. */
-  async settled(): Promise<void> {
-    while (this.running) await this.running;
+  /** Resolves when everything asked for so far is loaded or failed (textures whole). */
+  settled(): Promise<void> {
+    if (this.idle) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push(resolve));
   }
 
-  private async drain(): Promise<void> {
-    const started = now();
-    for (let next = this.queue.shift(); next; next = this.queue.shift()) {
-      await this.load(next.def, next.name, next.surface).catch((error: unknown) => {
-        this.stats.failed.push({ def: next.def, file: next.name, reason: String(error) });
-      });
-    }
-    this.stats.busyMs += now() - started;
-    this.running = null;
+  private push(priority: number, task: Task): void {
+    (this.tasks[priority] as Task[]).push(task);
+    while (this.workers < this.concurrency && this.hasTasks()) this.startWorker();
   }
 
-  private async load(def: number, name: string, surface: Surface): Promise<void> {
+  private hasTasks(): boolean {
+    return this.tasks.some((queue) => queue.length > 0);
+  }
+
+  private startWorker(): void {
+    if (this.workers++ === 0) this.busySince = now();
+    void this.work();
+  }
+
+  private async work(): Promise<void> {
+    for (let task = this.next(); task; task = this.next()) await task();
+    if (--this.workers > 0) return;
+    this.stats.busyMs += now() - this.busySince;
+    for (const resolve of this.waiting.splice(0)) resolve();
+  }
+
+  private next(): Task | undefined {
+    return this.tasks.find((queue) => queue.length > 0)?.shift();
+  }
+
+  private async loadModel(def: number, name: string, surface: Surface): Promise<void> {
     if (name === "") throw new Error("the definition names no model");
     const found = await this.find(modelPaths(name));
     if (!found) throw new Error("not found");
     const started = now();
     const model = this.assets.parseModel(found.bytes);
     const mesh = bakeMesh(model);
+    const textures: Shown["textures"] = [
+      this.texture(def, model.textures[0]),
+      this.texture(def, model.textures[1]),
+    ];
+    const shown = { def, mesh, textures, surface };
+    this.show(shown, null);
     this.stats.parseMs += now() - started;
-    // One after the other: the asset channel answers one request at a time.
-    const tex1 = await this.texture(def, model.textures[0]);
-    const tex2 = await this.texture(def, model.textures[1]);
-    const normals = this.normals ? await this.normalTexture(model.textures[0]) : null;
-    const at = now();
-    this.sink.setModel(def, mesh, this.sink.material(tex1, tex2, normals, surface));
-    this.stats.parseMs += now() - at;
     this.stats.models++;
     this.stats.lastLoadedAt = now();
     this.loaded(def, mesh);
+    if (this.normals && textures[0])
+      this.push(LATER, () => this.withNormals(shown, model.textures[0]));
   }
 
-  // The key of a texture on the GPU, loading it first if needed; null if it fails.
-  private async texture(def: number, name: string): Promise<string | null> {
+  private show({ def, mesh, textures, surface }: Shown, normals: string | null): void {
+    this.sink.setModel(def, mesh, this.sink.material(...textures, normals, surface));
+  }
+
+  // The key of a texture on the GPU, its loading asked for (once); null without one. Until it
+  // is loaded, materials that name it draw with the stand-in.
+  private texture(def: number, name: string): string | null {
     const key = name.toLowerCase();
-    if (key === "" || this.badTextures.has(key)) return null;
-    if (this.sink.hasTexture(key)) return key;
+    if (key === "") return null;
+    if (!this.texturesAsked.has(key)) {
+      this.texturesAsked.add(key);
+      this.push(NOW, () => this.loadTexture(def, name, key));
+    }
+    return key;
+  }
+
+  // Its preview now and the file later, or the file now.
+  private async loadTexture(def: number, name: string, key: string): Promise<void> {
+    const preview = await this.findPreview(texturePaths(name));
+    if (preview && (await this.upload(key, preview).catch(() => false))) {
+      this.stats.previews++;
+      this.push(LATER, () => this.loadWhole(def, name, key));
+      return;
+    }
+    await this.loadWhole(def, name, key);
+  }
+
+  private async loadWhole(def: number, name: string, key: string): Promise<void> {
     try {
       const found = await this.find(texturePaths(name));
       if (!found) throw new Error("not found");
-      return await this.upload(key, found);
+      await this.upload(key, found);
+      this.stats.textures++;
     } catch (error) {
-      this.badTextures.add(key);
       this.stats.textureFailures.push({ def, file: name, reason: String(error) });
-      return null;
     }
   }
 
-  private async upload(key: string, found: { path: string; bytes: Uint8Array }): Promise<string> {
+  private async upload(key: string, found: { path: string; bytes: Uint8Array }): Promise<true> {
     const started = now();
-    this.sink.addTexture(key, await this.assets.parseTexture(found.bytes, found.path));
+    this.sink.setTexture(key, await this.assets.parseTexture(found.bytes, found.path));
     this.stats.parseMs += now() - started;
-    this.stats.textures++;
-    return key;
+    return true;
+  }
+
+  // The model drawn with its normal map too, once that is loaded (none: as it is).
+  private async withNormals(shown: Shown, tex1: string): Promise<void> {
+    const key = tex1.toLowerCase();
+    let normals = this.normalsOf.get(key);
+    if (!normals) {
+      normals = this.normalMap(tex1);
+      this.normalsOf.set(key, normals);
+    }
+    const found = await normals;
+    if (found) this.show(shown, found);
   }
 
   // The key of the normal map that goes with this colour texture, or
   // null if there is none (not a failure: the model is drawn without).
-  private async normalTexture(tex1: string): Promise<string | null> {
-    const known = this.normalsOf.get(tex1.toLowerCase());
-    if (known !== undefined) return known;
-    let key: string | null = null;
+  private async normalMap(tex1: string): Promise<string | null> {
     for (const name of normalTextureNames(tex1)) {
-      key = await this.optionalTexture(name);
-      if (key) break;
+      const found = await this.find(texturePaths(name));
+      if (!found) continue;
+      const key = name.toLowerCase();
+      return this.upload(key, found).then(
+        () => {
+          this.stats.textures++;
+          return key;
+        },
+        (error: unknown) => {
+          this.stats.textureFailures.push({ def: -1, file: name, reason: String(error) });
+          return null;
+        },
+      );
     }
-    this.normalsOf.set(tex1.toLowerCase(), key);
-    return key;
+    return null;
   }
 
-  // A texture that may not exist: its key, or null (a missing one is not a
-  // failure; one that cannot be read is, and the model is drawn without it).
-  private async optionalTexture(name: string): Promise<string | null> {
-    const key = name.toLowerCase();
-    if (this.sink.hasTexture(key)) return key;
-    const found = await this.find(texturePaths(name));
-    if (!found) return null;
-    return this.upload(key, found).catch((error: unknown) => {
-      this.stats.textureFailures.push({ def: -1, file: name, reason: String(error) });
-      return null;
-    });
+  // The preview of the first of the paths that has one.
+  private async findPreview(paths: string[]): Promise<{ path: string; bytes: Uint8Array } | null> {
+    const preview = this.assets.preview?.bind(this.assets);
+    if (!preview) return null;
+    for (const path of paths) {
+      const found = await this.fetched(path, preview, false);
+      if (found) return found;
+    }
+    return null;
   }
 
   // The first of the paths the engine's file system has.
   private async find(paths: string[]): Promise<{ path: string; bytes: Uint8Array } | null> {
+    const fetch = this.assets.fetch.bind(this.assets);
     for (const path of paths) {
-      await this.budget?.ready(); // the frames' share of files to decode
-      const started = now();
-      const bytes = await this.assets.fetch(path);
-      this.stats.fetchMs += now() - started;
-      this.stats.files++;
-      if (bytes) {
-        this.budget?.spend(bytes.length);
-        this.stats.bytes += bytes.length;
-        return { path, bytes };
-      }
+      const found = await this.fetched(path, fetch);
+      if (found) return found;
     }
     return null;
+  }
+
+  // `read`'s file at `path`; `misses`: a miss counts as a file (as the engine's file system
+  // answers it), else only a file found does (a missing preview is no request).
+  private async fetched(
+    path: string,
+    read: (path: string) => Promise<Uint8Array | null>,
+    misses = true,
+  ): Promise<{ path: string; bytes: Uint8Array } | null> {
+    await this.budget?.ready(); // the frames' share of files to decode
+    const started = now();
+    const bytes = await read(path);
+    this.stats.fetchMs += now() - started;
+    if (bytes || misses) this.stats.files++;
+    if (!bytes) return null;
+    this.budget?.spend(bytes.length);
+    this.stats.bytes += bytes.length;
+    return { path, bytes };
   }
 }

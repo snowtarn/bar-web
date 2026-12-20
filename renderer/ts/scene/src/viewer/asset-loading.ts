@@ -48,9 +48,8 @@ export const DEFAULT_LOAD_BYTES_PER_FRAME = 2 << 20;
  */
 export function modelsUntil(models: ModelSink, disposed: () => boolean): ModelSink {
   return {
-    hasTexture: (key) => disposed() || models.hasTexture(key),
-    addTexture: (key, texture) => {
-      if (!disposed()) models.addTexture(key, texture);
+    setTexture: (key, texture) => {
+      if (!disposed()) models.setTexture(key, texture);
     },
     material: (tex1, tex2, normals, surface) =>
       disposed() ? 0 : models.material(tex1, tex2, normals, surface),
@@ -90,10 +89,11 @@ export class AssetLoading implements FrameListener {
   // with features, of every feature definition that has features) with these
   // readers. With normals, each model's normal map is loaded too.
   // A frame lets `bytesPerFrame` bytes of files in (0: no limit): see load-budget.ts.
+  // `concurrency` files are fetched at a time (model-loader.ts).
   enableModels(
     assets: ModelAssets,
     normals: boolean,
-    bytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME,
+    { bytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME, concurrency = 1 } = {},
   ): void {
     this.budget = bytesPerFrame > 0 ? new LoadBudget(bytesPerFrame) : null;
     this.loader ??= new ModelLoader(
@@ -101,6 +101,7 @@ export class AssetLoading implements FrameListener {
       this.sinks.models,
       (key, mesh) => this.builder.addModel(key, mesh),
       this.budget,
+      { concurrency },
     );
     this.loader.normals = normals;
     this.askForModels(); // the units already seen (a dumped frame has no next one)

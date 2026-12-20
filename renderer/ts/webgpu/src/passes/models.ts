@@ -1,5 +1,5 @@
 // The unit models on the GPU: one vertex and one index buffer per unit
-// definition, textures shared by name, and a material (bind group) per
+// definition, textures shared by name (set again: replaced), and a material (bind group) per
 // distinct textures and surface (feature-surface.ts: read from tex2, or BAR's
 // fixed feature surface, a uniform the shader takes in tex2's place). Draws the model instances of a frame, one instanced draw per
 // definition. Counts what it uploaded.
@@ -52,7 +52,7 @@ export class UnitModels {
   private readonly layout: GPUBindGroupLayout;
   private sampler: GPUSampler;
   private readonly byDef: (GpuModel | undefined)[] = [];
-  private readonly textures = new Map<string, GPUTexture>();
+  private readonly textures = new Map<string, { texture: GPUTexture; bytes: number }>();
   private readonly materials: GPUBindGroup[] = [];
   private readonly materialKeys: MaterialKey[] = [];
   private readonly materialIds = new Map<string, number>();
@@ -82,19 +82,25 @@ export class UnitModels {
     ];
   }
 
-  hasTexture(key: string): boolean {
-    return this.textures.has(key);
+  // A texture set again (the file after its preview) replaces the one before in every
+  // material that names it.
+  setTexture(key: string, texture: TextureData): void {
+    const old = this.textures.get(key);
+    const bytes = textureBytes(texture);
+    this.textures.set(key, { texture: uploadTexture(this.device, texture), bytes });
+    this.stats.textureBytes += bytes - (old?.bytes ?? 0);
+    if (!old) {
+      this.stats.textures++;
+      return;
+    }
+    this.materialKeys.forEach((material, i) => {
+      if (material.textures.includes(key)) this.materials[i] = this.materialGroup(material);
+    });
+    old.texture.destroy(); // once the work submitted with it is done
   }
 
-  addTexture(key: string, texture: TextureData): void {
-    if (this.textures.has(key)) return;
-    this.textures.set(key, uploadTexture(this.device, texture));
-    this.stats.textures++;
-    this.stats.textureBytes += textureBytes(texture);
-  }
-
-  // The material of textures added before (by key; null or unknown: the
-  // engine's stand-in) and a surface; one per distinct set.
+  // The material of textures by key (null, or not set yet: the engine's stand-in until
+  // it is) and a surface; one per distinct set.
   material(
     tex1: string | null,
     tex2: string | null,
@@ -123,7 +129,9 @@ export class UnitModels {
   // tex1, tex2 and the normal map by key (the stand-in for each one missing), and the surface.
   private materialGroup({ textures, surface }: MaterialKey): GPUBindGroup {
     const view = (i: number) =>
-      (this.textures.get(textures[i] ?? "") ?? (this.missing[i] as GPUTexture)).createView();
+      (
+        this.textures.get(textures[i] ?? "")?.texture ?? (this.missing[i] as GPUTexture)
+      ).createView();
     return this.device.createBindGroup({
       layout: this.layout,
       entries: [
@@ -137,7 +145,11 @@ export class UnitModels {
   }
 
   setModel(def: number, mesh: ModelMesh, material: number): void {
-    if (this.byDef[def]) return;
+    const known = this.byDef[def];
+    if (known) {
+      known.material = material;
+      return;
+    }
     const sixteen = mesh.indices instanceof Uint16Array;
     this.byDef[def] = {
       vertices: this.buffer(mesh.vertices, GPUBufferUsage.VERTEX),
