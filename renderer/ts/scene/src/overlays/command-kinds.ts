@@ -47,6 +47,7 @@ export const OrderKind = {
   Unload: 12,
   Build: 13,
   SetTarget: 14,
+  ManualFire: 15, // drawn as an attack, with a picture of its own
 } as const;
 export type OrderKind = (typeof OrderKind)[keyof typeof OrderKind];
 
@@ -56,7 +57,7 @@ const KIND_BY_ID = new Map<number, OrderKind>([
   [Cmd.Fight, OrderKind.Fight],
   [Cmd.Attack, OrderKind.Attack],
   [Cmd.AreaAttack, OrderKind.Attack],
-  [Cmd.ManualFire, OrderKind.Attack],
+  [Cmd.ManualFire, OrderKind.ManualFire],
   [Cmd.AreaAttackGround, OrderKind.Attack],
   [Cmd.Guard, OrderKind.Guard],
   [Cmd.Repair, OrderKind.Repair],
@@ -96,6 +97,7 @@ const COLOUR_ROWS: readonly (readonly [number, number, number, number])[] = [
   [1.0, 0.8, 0.0, 0.5], // unload
   [0.0, 1.0, 0.0, 0.5], // build
   [1.0, 0.75, 0.0, 0.5], // set target (BAR draws it at 0.3)
+  [1.0, 0.2, 0.2, 0.5], // manual fire
 ];
 
 /** BAR's colour of each kind: r, g, b, a (4 floats per kind, by OrderKind). */

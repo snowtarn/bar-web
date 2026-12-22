@@ -56,8 +56,10 @@ export const BAR_FLOATS = 8;
 
 /** Vertices per bar: frame, fill and three glyph quads of six. */
 export const BAR_VERTICES = 30;
-/** Floats per icon: x y z team, half size, alpha, cell, selected (1: drawn highlighted). */
+/** Floats per icon: x y z team, half size, alpha, cell, selected (1: drawn highlighted) or UNTINTED. */
 export const ICON_FLOATS = 8;
+/** In place of `selected`: a picture in its own colours, not its team's. */
+export const UNTINTED = 2;
 
 /**
  * The model's diameter on screen, in multiples of the marker size, from which a

@@ -358,7 +358,7 @@ export class GlBackend implements Backend {
       this.features.write(frame.features);
       this.wreckPlates.upload(frame.wreckPlates);
     }
-    this.icons.upload(units, frame.marks);
+    this.icons.upload(units, frame.marks, frame.orders.pictures);
     this.discs.upload(frame.rings, frame.shadowShapes);
     this.shadowMap.fit(frame.shadowMapSize);
     this.craters.upload(frame.craters);
@@ -581,7 +581,10 @@ export class GlBackend implements Backend {
     if (this.drawn("clouds")) this.clouds.draw(this.terrain.heights);
     if (this.drawn("snow")) this.snow.draw();
     if (this.drawn("builds")) this.builds.draw(teams);
-    if (this.drawn("orders")) this.orders.draw();
+    if (this.drawn("orders")) {
+      this.orders.draw();
+      if (frame.uniforms.mode !== Mode.Classes) this.icons.drawPictures(teams, this.samplers);
+    }
     if (this.drawn("icons")) this.icons.draw(teams, this.samplers);
     if (this.drawn("bars")) this.bars.draw();
     if (frame.uniforms.mode === Mode.Classes || !this.drawn("minimap")) return;

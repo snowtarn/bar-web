@@ -9,6 +9,7 @@ import {
   cellLevels,
   cellOrigin,
   ICON_FLOATS,
+  type OrderPictures,
   type UnitBatches,
   type UnitMarks,
 } from "../../../scene/dist/index.js";
@@ -29,6 +30,7 @@ export class IconGpu {
   private readonly atlas: GPUTexture;
   private readonly pass: InstancedPass;
   private readonly marks: InstancedPass; // the small pictures over units (unit-marks.ts)
+  private readonly pictures: InstancedPass; // the orders' (order-pictures.ts)
 
   constructor(
     device: GPUDevice,
@@ -52,6 +54,7 @@ export class IconGpu {
     };
     this.pass = new InstancedPass(device, pipeline, spec);
     this.marks = new InstancedPass(device, pipeline, spec);
+    this.pictures = new InstancedPass(device, pipeline, spec);
   }
 
   /** Writes one icon's pixels (CELL × CELL RGBA8) into its cell of the atlas, every mip level. */
@@ -69,12 +72,17 @@ export class IconGpu {
   }
 
   get bytes(): number {
-    return this.pass.bytes + this.marks.bytes;
+    return this.pass.bytes + this.marks.bytes + this.pictures.bytes;
   }
 
-  upload(batches: UnitBatches, marks: UnitMarks): void {
+  upload(batches: UnitBatches, marks: UnitMarks, pictures: OrderPictures): void {
     this.pass.upload(batches.icons, batches.iconCount);
     this.marks.upload(marks.data, marks.count);
+    this.pictures.upload(pictures.data, pictures.count);
+  }
+
+  drawPictures(pass: GPURenderPassEncoder): void {
+    this.pictures.draw(pass);
   }
 
   draw(pass: GPURenderPassEncoder): void {

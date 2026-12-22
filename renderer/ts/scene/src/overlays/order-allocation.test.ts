@@ -13,6 +13,7 @@ import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
 import { InterfaceReader } from "../reader/interface-reader.ts";
 import { Header, OrdersAnswer, OrdersEntry, OrdersStatus } from "../reader/layout.ts";
 import { bytesPerCall, FRAME_CALLS } from "../testing/alloc-meter.ts";
+import { OrderKind } from "./command-kinds.ts";
 
 const FIXTURES = new URL("../../../../../tests/fixtures/conformance/", import.meta.url);
 const SIZE: ViewSize = { width: 640, height: 360, pixelRatio: 1 };
@@ -89,6 +90,7 @@ test("with several selected units' orders drawn, a drawn frame allocates no more
   b.build(1000, camera, SIZE);
   const ids = Object.keys(fixture.units).map(Number);
   b.selection.set(ids);
+  for (const kind of Object.values(OrderKind)) b.frame.orders.pictures.setCell(kind, kind);
   const respond = responder(new Uint32Array(buffer), answerWords(fixture, ids));
   let now = 1000;
   for (let i = 0; i < 20; i++) {
@@ -102,5 +104,6 @@ test("with several selected units' orders drawn, a drawn frame allocates no more
     b.build(now, camera, SIZE);
   }, FRAME_CALLS);
   assert.ok(b.frame.orders.count > 0, "no order drawn");
+  assert.ok(b.frame.orders.pictures.count > 0, "no picture drawn");
   assert.ok(allocated < BUDGET, `${allocated} bytes per frame, budget ${BUDGET}`);
 });

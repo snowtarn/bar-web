@@ -1,12 +1,13 @@
 // The selected units' orders as line segments the backends draw: from
 // each unit's middle through each target of its queue in order, each segment
 // in the colour of the order it leads to (as BAR's queue drawing), with a mark
-// at each target: a small ring at a place or a target, a circle around an area,
-// the building's footprint for a build. Written every drawn frame (the unit and
+// at each target: the order's picture (order-pictures.ts; a small ring until it is
+// loaded), a circle around an area, the building's footprint for a build. Written every drawn frame (the unit and
 // targets that are units move between simulation frames) into an array
 // allocated once. With many units each queue is cut shorter (thinned), so the
 // segments stay within the capacity.
 import { ORDER_COLOURS } from "./command-kinds.ts";
+import { OrderPictures } from "./order-pictures.ts";
 import type { OrderQueue } from "./order-queue.ts";
 import { Target } from "./order-queue.ts";
 
@@ -33,6 +34,8 @@ export interface OrderWorld {
   footprint(def: number, out: Float32Array): void;
   /** The radius in world units of `pixels` on the screen at point p (x, y, z), into p[3]. */
   markRadius(p: Float32Array, pixels: number): void;
+  /** Moves point p (x, y, z) down and to the right on the screen, p[3] pixels each. */
+  moveOnScreen(p: Float32Array): void;
 }
 
 export interface QueueSource {
@@ -44,6 +47,8 @@ export interface QueueSource {
 export class OrderLines {
   readonly data = new Float32Array(ORDER_SEGMENTS * SEGMENT_FLOATS);
   count = 0;
+  /** The orders' pictures, drawn over the lines. */
+  readonly pictures = new OrderPictures();
   /** Pixels per CSS pixel (the lines' widths are in CSS pixels). */
   pixelRatio = 1;
   private readonly from = new Float32Array(3);
@@ -54,7 +59,7 @@ export class OrderLines {
 
   /** This frame's segments for the units of `units` with a queue. */
   build(units: QueueSource, world: OrderWorld): void {
-    this.count = 0;
+    this.clear();
     const perUnit = Math.max(
       MIN_PER_UNIT,
       Math.floor(ORDER_SEGMENTS / 64 / Math.max(1, units.size)),
@@ -64,6 +69,12 @@ export class OrderLines {
       const queue = units.queueOf(id);
       if (queue && world.ownerAt(id, this.from)) this.addQueue(queue, perUnit, world);
     }
+  }
+
+  /** Nothing is drawn. */
+  clear(): void {
+    this.count = 0;
+    this.pictures.clear(this.pixelRatio);
   }
 
   private addQueue(queue: OrderQueue, limit: number, world: OrderWorld): void {
@@ -99,9 +110,14 @@ export class OrderLines {
       this.footprint(queue, k, kind, world);
       return;
     }
-    if (target === Target.Area) c[3] = queue.place[k * 4 + 3] as number;
-    else world.markRadius(c, MARK_PIXELS);
-    this.circle(kind, target === Target.Area ? CIRCLE_SEGMENTS : RING_SEGMENTS);
+    if (target === Target.Area) {
+      c[3] = queue.place[k * 4 + 3] as number;
+      this.circle(kind, CIRCLE_SEGMENTS);
+    }
+    if (this.pictures.add(kind, c, world.moveOnScreen)) return;
+    if (target === Target.Area) return;
+    world.markRadius(c, MARK_PIXELS);
+    this.circle(kind, RING_SEGMENTS);
   }
 
   private footprint(queue: OrderQueue, k: number, kind: number, world: OrderWorld): void {

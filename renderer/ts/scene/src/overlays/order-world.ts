@@ -5,6 +5,7 @@
 // radar position), as the engine's CommandDrawer does for the owner's ally
 // team; without a view every selected unit's orders and every live target.
 
+import { type Mat4, mat4 } from "../math/mat4.ts";
 import type { DefShapes } from "../units/unit-batches.ts";
 import type { UnitMirror } from "../units/unit-mirror.ts";
 import { Seen, type TeamView } from "../units/unit-visibility.ts";
@@ -19,6 +20,8 @@ export class FrameOrderWorld implements OrderWorld {
   /** Screen pixels per world unit at distance 1, and the eye. */
   pixelsPerUnit = 1;
   readonly eye = new Float32Array(3);
+  /** The frame's, column-major. */
+  viewProjection: Mat4 = mat4();
   /** Half footprints by unit definition: x, z (2 floats each). */
   footprints = new Float32Array(2);
   private readonly mirror: UnitMirror;
@@ -68,6 +71,20 @@ export class FrameOrderWorld implements OrderWorld {
     const dz = (p[2] as number) - (this.eye[2] as number);
     p[3] = (pixels * Math.sqrt(dx * dx + dy * dy + dz * dz)) / this.pixelsPerUnit;
   }
+
+  // Along the camera's right and down (the directions of the matrix's first two rows), which
+  // leaves the point's depth (its fourth row) as it is.
+  readonly moveOnScreen = (p: Float32Array): void => {
+    const m = this.viewProjection;
+    const depth =
+      m[3] * (p[0] as number) + m[7] * (p[1] as number) + m[11] * (p[2] as number) + m[15];
+    const units = ((p[3] as number) * depth) / this.pixelsPerUnit;
+    const right = units / Math.sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+    const up = -units / Math.sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
+    p[0] = (p[0] as number) + right * m[0] + up * m[1];
+    p[1] = (p[1] as number) + right * m[4] + up * m[5];
+    p[2] = (p[2] as number) + right * m[8] + up * m[9];
+  };
 
   // The unit's middle at the drawn time.
   private middle(id: number, out: Float32Array): void {

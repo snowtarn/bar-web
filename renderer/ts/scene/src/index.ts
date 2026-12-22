@@ -102,6 +102,7 @@ export {
   ShapeKind,
 } from "./overlays/minimap-shapes.ts";
 export { ORDER_SEGMENTS, type OrderLines, SEGMENT_FLOATS } from "./overlays/order-lines.ts";
+export type { OrderPictures } from "./overlays/order-pictures.ts";
 export { RANGE_RING, RANGE_RING_FLOATS, RangeRings } from "./overlays/range-rings.ts";
 export { SHADOW_SHAPE_CELLS, SHADOW_SHAPE_FLOATS } from "./overlays/shadow-shapes.ts";
 export type { UnitMark, UnitMarks } from "./overlays/unit-marks.ts";

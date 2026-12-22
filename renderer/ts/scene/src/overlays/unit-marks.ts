@@ -7,7 +7,7 @@
 import { clipW, type Mat4 } from "../math/mat4.ts";
 import { put } from "../math/put.ts";
 import type { UnitDefInfo } from "../reader/records.ts";
-import { BAR_ABOVE, type DefShapes, ICON_FLOATS } from "../units/unit-batches.ts";
+import { BAR_ABOVE, type DefShapes, ICON_FLOATS, UNTINTED } from "../units/unit-batches.ts";
 import type { UnitMirror } from "../units/unit-mirror.ts";
 import { Discs } from "./discs.ts";
 
@@ -69,7 +69,6 @@ const LEAST = 11;
 const MOST = 26;
 const GAP = 5; // CSS pixels between a unit's first bar and its marks
 const ALPHA = 0.85; // BAR's
-const UNTINTED = 2; // an icon's last float: not in its team's colour
 // The count, at the picture's lower right: its middle and its size, in the mark's.
 const COUNT = { right: 0.45, up: -0.2, size: 0.8 };
 const FLOATS_AT = 8; // what UnitMirror.interpolate writes

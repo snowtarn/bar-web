@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ICON_FLOATS } from "../units/unit-batches.ts";
 import { Cmd, ORDER_COLOURS, OrderKind } from "./command-kinds.ts";
 import { OrderLines, type OrderWorld, type QueueSource, SEGMENT_FLOATS } from "./order-lines.ts";
+import { PICTURE_PIXELS } from "./order-pictures.ts";
 import { OrderQueue } from "./order-queue.ts";
 
 // A queue of commands [id, params...].
@@ -41,10 +43,16 @@ const world: OrderWorld = {
   markRadius: (p, pixels) => {
     p[3] = pixels;
   },
+  moveOnScreen: (p) => {
+    p[0] = (p[0] as number) + (p[3] as number);
+    p[2] = (p[2] as number) + (p[3] as number);
+  },
 };
 
-function build(queues: Record<number, OrderQueue>): OrderLines {
+// `pictured`: the kinds whose picture is loaded, each in the cell of its number.
+function build(queues: Record<number, OrderQueue>, pictured: number[] = []): OrderLines {
   const lines = new OrderLines();
+  for (const kind of pictured) lines.pictures.setCell(kind, kind);
   lines.build(units(queues), world);
   return lines;
 }
@@ -89,6 +97,50 @@ test("an area is marked by a circle of its radius", () => {
   const lines = build({ 1: queueOf([Cmd.Reclaim, 0, 0, 0, 50]) });
   assert.equal(lines.count, 1 + 24);
   assert.ok(Math.abs((segment(lines, 1)[0] as number) - 50) < 1e-4);
+});
+
+const pictures = (lines: OrderLines) =>
+  Array.from({ length: lines.pictures.count }, (_, i) => {
+    const at = i * ICON_FLOATS;
+    const [x, , z, , half, , cell] = lines.pictures.data.subarray(at, at + ICON_FLOATS);
+    return { x, z, half, cell };
+  });
+
+test("an order with its picture loaded is marked by it in place of the ring", () => {
+  const lines = build({ 1: queueOf([Cmd.Guard, 3]) }, [OrderKind.Guard]);
+  assert.equal(lines.count, 1);
+  const half = Math.fround(PICTURE_PIXELS / 2);
+  assert.deepEqual(pictures(lines), [{ x: 300, z: 0, half, cell: OrderKind.Guard }]);
+});
+
+test("an arrow's tip is at the place, its middle to the right and below", () => {
+  const lines = build({ 1: queueOf([Cmd.Move, 500, 0, 100]) }, [OrderKind.Move]);
+  const [arrow] = pictures(lines);
+  assert.equal(arrow?.x, Math.fround(500 + PICTURE_PIXELS / 2));
+  assert.equal(arrow?.z, Math.fround(100 + PICTURE_PIXELS / 2));
+});
+
+test("an area keeps its circle, with the picture in its middle", () => {
+  const lines = build({ 1: queueOf([Cmd.Reclaim, 0, 0, 0, 50]) }, [OrderKind.Reclaim]);
+  assert.equal(lines.count, 1 + 24);
+  assert.equal(pictures(lines).length, 1);
+});
+
+test("units given the same order share its picture", () => {
+  const guard = queueOf([Cmd.Guard, 3]);
+  assert.equal(pictures(build({ 1: guard, 4: guard }, [OrderKind.Guard])).length, 1);
+});
+
+test("the image of each kind drawn is asked for once", () => {
+  const lines = build({ 1: queueOf([Cmd.Guard, 3]) });
+  assert.equal(lines.pictures.takeWanted(), OrderKind.Guard);
+  lines.build(units({ 1: queueOf([Cmd.Guard, 3]) }), world);
+  assert.equal(lines.pictures.takeWanted(), undefined);
+});
+
+test("a build asks for no image", () => {
+  const lines = build({ 1: queueOf([-162, 200, 0, 300, 1]) });
+  assert.equal(lines.pictures.takeWanted(), undefined);
 });
 
 test("units whose orders are not shown draw nothing", () => {

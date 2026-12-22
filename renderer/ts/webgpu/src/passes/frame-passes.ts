@@ -347,7 +347,7 @@ export class FramePasses {
       this.features?.upload(frame.features);
       this.wreckPlates.upload(frame.wreckPlates.data, frame.wreckPlates.count);
     }
-    this.icons.upload(units, frame.marks);
+    this.icons.upload(units, frame.marks, frame.orders.pictures);
     this.selection.upload(frame.rings.data, frame.rings.count);
     this.ranges.upload(frame.ranges.data, frame.ranges.count);
     this.shadowShapes.upload(frame.shadowShapes.data, frame.shadowShapes.count);
@@ -495,6 +495,7 @@ export class FramePasses {
     this.snow.draw(pass);
     this.builds.draw(pass);
     this.orders.draw(pass);
+    if (frame.uniforms.mode !== Mode.Classes) this.icons.drawPictures(pass);
     this.icons.draw(pass);
     if (units.barCount > 0) {
       pass.setPipeline(this.barPipeline);

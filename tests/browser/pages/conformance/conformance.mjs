@@ -175,6 +175,12 @@ async function frames(n) {
   for (let i = 0; i < n; i++) await nextFrame();
 }
 
+// The orders' pictures are asked for once their orders are drawn.
+async function picturesDrawn(viewer) {
+  await viewer.iconsSettled();
+  await frames(3);
+}
+
 async function drawPath(viewer, reader, goldens, update, pictures, orderUnits, plainGround) {
   const views = [];
   for (const view of CAMERA_PATH) {
@@ -183,6 +189,7 @@ async function drawPath(viewer, reader, goldens, update, pictures, orderUnits, p
     viewer.setSelection(orders ? (orderUnits ?? []) : []);
     look(viewer, view, reader);
     await frames(orders ? 30 : 3); // the selected units' orders, asked and answered
+    if (orders) await picturesDrawn(viewer);
     const image = await viewer.readCanvas();
     const icons = viewer.drawn.icons;
     if (update) {

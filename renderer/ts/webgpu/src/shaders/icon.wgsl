@@ -3,7 +3,8 @@
 // colour (BAR's icons are white shapes), with the icon's alpha (the engine's
 // alpha test at 0.05); drawn over everything, like the engine's icons as UI. A selected
 // unit's icon is drawn nearly white, as its dot on the minimap; the marks over units
-// (unit-marks.ts) have 2 for `selected` and keep their own colours.
+// (unit-marks.ts) and the orders' pictures (order-pictures.ts) have 2 for `selected` and keep
+// their own colours.
 #include "include/frame.wgsl"
 
 @group(0) @binding(1) var<storage, read> icons: array<vec4f>; // x y z team, half size, alpha, cell, selected

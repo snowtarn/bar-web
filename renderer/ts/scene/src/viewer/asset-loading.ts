@@ -21,6 +21,7 @@ import {
   type PlateTable,
   plateRects,
 } from "../overlays/ground-plates.ts";
+import { OrderPictures } from "../overlays/order-pictures.ts";
 import { digitPicture, pictureOf, type UnitMark } from "../overlays/unit-marks.ts";
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { IconImage } from "../units/icon-atlas.ts";
@@ -177,6 +178,27 @@ export class AssetLoading implements FrameListener {
   /** A frame was drawn: the loader may take its share of files. */
   frameDrawn(): void {
     this.budget?.frame();
+    this.askForOrderPictures();
+  }
+
+  // The pictures of the kinds of order drawn for the first time. A recording's files may
+  // lack them: then the orders keep their rings.
+  private askForOrderPictures(): void {
+    const { iconAssets: assets } = this;
+    if (!assets) return;
+    const { pictures } = this.builder.frame.orders;
+    let kind = pictures.takeWanted();
+    for (; kind !== undefined; kind = pictures.takeWanted())
+      this.askForOrderPicture(assets, pictures, kind);
+  }
+
+  private askForOrderPicture(assets: IconAssets, pictures: OrderPictures, kind: number): void {
+    const path = OrderPictures.path(kind);
+    const load = this.loadIcon(assets, path).then(
+      () => pictures.setCell(kind, this.builder.icons.cellOf(path)),
+      () => {},
+    );
+    this.iconLoads = Promise.all([this.iconLoads, load]).then(() => undefined);
   }
 
   frameRead(): void {

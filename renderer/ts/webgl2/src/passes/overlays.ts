@@ -10,6 +10,7 @@ import {
   cellLevels,
   cellOrigin,
   ICON_FLOATS,
+  type OrderPictures,
   type UnitBatches,
   type UnitMarks,
 } from "../../../scene/dist/index.js";
@@ -61,6 +62,7 @@ export class IconsGl {
   private readonly atlas: WebGLTexture;
   private readonly pass: InstancedPass;
   private readonly marks: InstancedPass; // the small pictures over units (unit-marks.ts)
+  private readonly pictures: InstancedPass; // the orders' (order-pictures.ts)
 
   constructor(gl: WebGL2RenderingContext, program: Program) {
     this.gl = gl;
@@ -75,6 +77,7 @@ export class IconsGl {
     };
     this.pass = new InstancedPass(gl, program, spec);
     this.marks = new InstancedPass(gl, program, spec);
+    this.pictures = new InstancedPass(gl, program, spec);
   }
 
   /** Writes one icon's pixels (CELL × CELL RGBA8) into its cell of the atlas, every mip level. */
@@ -99,16 +102,24 @@ export class IconsGl {
   }
 
   get instanceBytes(): number {
-    return this.pass.bytes + this.marks.bytes;
+    return this.pass.bytes + this.marks.bytes + this.pictures.bytes;
   }
 
-  upload(units: UnitBatches, marks: UnitMarks): void {
+  upload(units: UnitBatches, marks: UnitMarks, pictures: OrderPictures): void {
     this.pass.upload(units.icons, units.iconCount);
     this.marks.upload(marks.data, marks.count);
+    this.pictures.upload(pictures.data, pictures.count);
   }
 
   draw(teams: WebGLTexture, samplers: GlSamplers): void {
-    for (const pass of [this.pass, this.marks])
-      pass.bind("teams", teams).bind("atlas", this.atlas, samplers.icon).draw();
+    for (const pass of [this.pass, this.marks]) this.drawPass(pass, teams, samplers);
+  }
+
+  drawPictures(teams: WebGLTexture, samplers: GlSamplers): void {
+    this.drawPass(this.pictures, teams, samplers);
+  }
+
+  private drawPass(pass: InstancedPass, teams: WebGLTexture, samplers: GlSamplers): void {
+    pass.bind("teams", teams).bind("atlas", this.atlas, samplers.icon).draw();
   }
 }

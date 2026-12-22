@@ -591,6 +591,7 @@ export class FrameBuilder {
     this.edgeView.choose(this.lod.viewProjection);
     this.orderWorld.pixelsPerUnit = this.lod.pixelsPerUnit;
     this.orderWorld.eye.set(camera.eye);
+    this.orderWorld.viewProjection.set(this.lod.viewProjection);
     this.frame.orders.pixelRatio = pixelRatio;
     this.markView.pixelsPerUnit = this.lod.pixelsPerUnit;
     this.markView.pixelRatio = pixelRatio;
@@ -689,7 +690,7 @@ export class FrameBuilder {
     this.orders.update(this.selection);
     const lines = this.frame.orders;
     if (!this.showOrders || !this.showUnits) {
-      lines.count = 0;
+      lines.clear();
       return;
     }
     this.orderWorld.alpha = alpha;
