@@ -62,6 +62,7 @@ import {
 import { FEATURE_RECORD_WORDS, FeatureWord, GridBits, NO_ALLY_TEAM } from "../reader/layout.ts";
 import type {
   FeatureDefInfo,
+  GroundRecord,
   IconTypeInfo,
   MapInfoRecord,
   TeamInfo,
@@ -72,10 +73,13 @@ import { EventCopy, ProjectileCopy } from "../reader/shot-copies.ts";
 import { type TableWatches, tableWatches } from "../reader/table-watch.ts";
 import { ViewCopy } from "../reader/view-copy.ts";
 import { EdgeView } from "../terrain/edge-view.ts";
+import { heightAt } from "../terrain/heights.ts";
 import { surroundings } from "../terrain/map-surroundings.ts";
+import { bc1Brightness, luma, mapTone } from "../terrain/map-tone.ts";
 import type { TerrainCopy, TerrainRect } from "../terrain/terrain-copy.ts";
 import { TerrainLod } from "../terrain/terrain-lod.ts";
 import { TerrainTiles } from "../terrain/terrain-tiles.ts";
+import type { TextureData } from "../terrain/texture-data.ts";
 import { UnseenTerrain } from "../terrain/unseen-terrain.ts";
 import { type MapTerms, type WaterLook, waterLook } from "../terrain/water-look.ts";
 import { BuildStreams, type StreamUnits } from "../units/build-streams.ts";
@@ -95,7 +99,7 @@ import { WreckBars, type WreckSource } from "../units/wreck-bars.ts";
 import { DEFAULT_PRESET, Look, preset, type Quality, type ShadowKind } from "../viewer/quality.ts";
 import { oneColourPerAllyTeam } from "./ally-colours.ts";
 import { Frame } from "./frame.ts";
-import { FrameUniforms, type Heightmap } from "./frame-uniforms.ts";
+import { FrameUniforms, type Heightmap, U } from "./frame-uniforms.ts";
 import { MIN_SLOTS } from "./growth.ts";
 import { LightView } from "./light-view.ts";
 import { frameEpoch, PlaybackClock } from "./playback-clock.ts";
@@ -130,6 +134,12 @@ export interface FrameListener {
 }
 
 const NO_COLOUR = [1, 1, 1]; // of a team that is not known
+
+/** The look with better shadows (looks.wgsl): a finer shadow map, and a shade around each unit. */
+const LOOK_SHADOWS = 128;
+const FINE_SHADOW_MAP = 4096;
+/** The engine's SMF_INTENSITY_MULT. */
+const GROUND_INTENSITY = 0.82;
 
 export class FrameBuilder {
   readonly frame: Frame;
@@ -218,6 +228,7 @@ export class FrameBuilder {
   fogStrength = 1;
   simFramesSeen = 0;
   private featuresShown = true;
+  private betterShadows = false;
   private shadows: ShadowKind = preset(DEFAULT_PRESET).shadows;
   private shadowMapSize = preset(DEFAULT_PRESET).shadowMapSize;
   private readonly shadowView = new ShadowView();
@@ -234,6 +245,10 @@ export class FrameBuilder {
   private readonly streams: BuildStreams;
   private readonly streamUnits: StreamUnits;
   private readonly minimapUnits: MinimapUnits;
+  private groundLight: Pick<GroundRecord, "ambient" | "diffuse"> = {
+    ambient: [0.5, 0.5, 0.5],
+    diffuse: [0.5, 0.5, 0.5],
+  };
   private readonly jetUnits: JetUnits;
   private readonly orbUnits: OrbUnits;
   private readonly splashes: Splashes;
@@ -275,7 +290,10 @@ export class FrameBuilder {
     this.uniforms.setSurroundings(around);
     this.uniforms.setLighting(reader.lighting());
     const ground = reader.ground();
-    if (ground) this.uniforms.setGroundSun(ground.diffuse);
+    if (ground) {
+      this.uniforms.setGroundSun(ground.diffuse);
+      this.groundLight = ground;
+    }
     this.projectiles = new ProjectileCopy(slots);
     this.events = new EventCopy(EFFECT_CAPACITY);
     this.features = new FeatureCopy(slots);
@@ -399,13 +417,31 @@ export class FrameBuilder {
     this.uniforms.setWater(this.map.hasWater, waterLook(this.map.waterSurfaceColour, terms));
   }
 
+  /**
+   * The map's tone (Quality.look's experiment), from its minimap: the land's mean colour, lit
+   * by the ground's ambient light and the sun on flat ground.
+   */
+  setMapTone({ format, levels }: TextureData): void {
+    const level = levels.find(({ width }) => width === 64);
+    if (!level || !format.startsWith("bc1")) return;
+    const { heightmap, uniforms } = this;
+    const side = [heightmap.width, heightmap.height].map((n) => (n - 1) * heightmap.squareSize);
+    const land = (u: number, v: number) =>
+      heightAt(heightmap, u * (side[0] as number), v * (side[1] as number)) > 0;
+    const { ambient, diffuse } = this.groundLight;
+    const light = luma(...ambient) + luma(...diffuse) * (uniforms.data[U.sun + 1] as number);
+    const { mean, spread } = bc1Brightness(level.data, 16, land);
+    if (mean > 0) uniforms.setMapTone(mapTone(mean * light * GROUND_INTENSITY, spread / mean));
+  }
+
   /** The quality settings' parts that are frame data: shader effects, shadows, trails. */
   setQuality(quality: Quality): void {
     this.uniforms.setQuality(quality);
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
     this.shadows = quality.shadows;
-    this.shadowMapSize = quality.shadowMapSize;
+    this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
+    this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
     this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
     this.lightMapSize = quality.lightMapSize;
     this.featureBatches.dirty = true; // which are drawn for their shadow
@@ -651,7 +687,7 @@ export class FrameBuilder {
     this.wreckBars.write(this.wrecksSeen, this.lod, this.units);
     this.poses.catchUp(mirror, this.units.fresh, this.units.freshCount);
     frame.shadowShapes.count =
-      this.shadows === "shapes"
+      this.shadows === "shapes" || this.betterShadows
         ? writeShadowShapes(this.units, this.shapes, frame.shadowShapes.data)
         : 0;
     frame.groundPlates.write(this.units);

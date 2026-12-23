@@ -171,7 +171,7 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
   let slope = length(surface.xz) / max(surface.y, 0.05);
   let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
-  let seen = hazed(colour, vec3f(in.world.x, height, in.world.y));
+  let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
   return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }
 
@@ -197,7 +197,7 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
   if (ground.flags.x == 0u) {
     // The minimap alone: it has the map's own lighting baked in; add only a little relief.
     let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-    return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+    return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, f32(height < 0.0))) + lightsAt(place, surface, minimap);
   }
   let cliff = cliffAt(surface);
   let at = Place(place, vec3f(dpdx(in.world.x), dpdx(height), dpdx(in.world.y)), vec3f(dpdy(in.world.x), dpdy(height), dpdy(in.world.y)));
@@ -228,8 +228,8 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
   if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
   let form = formLight(in.world);
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-  let shade = (ground.ambient.rgb * form.x * sky + ground.diffuse.rgb * light * form.y) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
+  let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;
+  return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 
 // The sun's highlight on the ground, on the detail normals, as the engine's

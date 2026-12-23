@@ -27,6 +27,7 @@ const CANDIDATES = {
   lights: (q) => ({ ...q, lightMapSize: 512 }),
   lights1024: (q) => ({ ...q, lightMapSize: 1024 }),
   noGroundShade: (q) => ({ ...q, groundShade: false }),
+  classes: (q) => q, // the picture of what each pixel is and whose (dump-view.mjs tryCandidates)
   noLights: (q) => ({ ...q, lightMapSize: 0 }),
 };
 

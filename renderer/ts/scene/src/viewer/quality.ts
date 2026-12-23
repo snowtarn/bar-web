@@ -122,6 +122,10 @@ export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground
   cliffs: 8, // steep ground with its detail seen from the side
+  light: 16, // warm sun, cool shade
+  tone: 32, // the picture's brightness and colour by the map's own
+  units: 64, // units stand out from the ground
+  shadows: 128, // finer shadow map, edges softer with distance, shade where things stand
   beyond: 256, // the land beyond the map calm and dim
   water: 1024, // depth colour, foam at the shore, livelier light
   blasts: 4096, // explosions as fire, smoke and sparks

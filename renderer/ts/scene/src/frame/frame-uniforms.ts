@@ -6,6 +6,7 @@
 import { DEFAULT_SELECTION_ALPHA } from "../overlays/discs.ts";
 import type { ViewCopy } from "../reader/view-copy.ts";
 import type { Surroundings } from "../terrain/map-surroundings.ts";
+import type { MapTone } from "../terrain/map-tone.ts";
 import type { WaterLook } from "../terrain/water-look.ts";
 import { effectBits, type Quality } from "../viewer/quality.ts";
 import { type Direction, type ShadowView, shadowSun } from "./shadow-view.ts";
@@ -196,6 +197,11 @@ export class FrameUniforms {
   // How far the pieces are from their previous towards their current pose (0..1).
   setPieceAlpha(alpha: number): void {
     this.data[U.pieces] = alpha;
+  }
+
+  /** The map's tone, for the looks being tried out (map-tone.ts). */
+  setMapTone({ lift, middle, contrast }: MapTone): void {
+    this.data.set([lift, middle, contrast], U.pieces + 1);
   }
 
   // The simulation time drawn (in frames, fractional), for the shots.

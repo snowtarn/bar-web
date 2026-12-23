@@ -535,6 +535,7 @@ export class Viewer {
 
   setMapTexture(texture: TextureData): void {
     this.backend.setMapTexture(texture);
+    this.builder.setMapTone(texture);
     this.builder.uniforms.setTextured(true);
   }
 

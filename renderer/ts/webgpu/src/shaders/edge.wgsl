@@ -135,7 +135,7 @@ fn edgeNormal(world: vec2f) -> vec3f {
   let dimmed = minimap - (luma - min(1.0, luma * f32(SCENE_EDGE_BRIGHTNESS)));
   let lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3f(0.0), vec3f(1.0));
   let p = vec3f(in.world.x, in.height, in.world.y);
-  let seen = hazed(lit, p);
+  let seen = hazed(groundTone(lit), p);
   return vec4f(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
 }
 

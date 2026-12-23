@@ -93,7 +93,48 @@ const ENV_ZENITH = vec3f(0.70, 0.66, 0.58);
 const ENV_HORIZON = vec3f(0.62, 0.58, 0.50);
 const ENV_GROUND = vec3f(0.30, 0.27, 0.22);
 
+// A brighter sky over a darker ground, for units that stand out: metal shows its shape.
+const BRIGHT_ZENITH = vec3f(1.10, 1.14, 1.22);
+const BRIGHT_HORIZON = vec3f(0.74, 0.72, 0.68);
+const BRIGHT_GROUND = vec3f(0.16, 0.14, 0.12);
+fn brightEnvironment(r: vec3f, roughness: f32) -> vec3f {
+  let sky = mix(BRIGHT_HORIZON, BRIGHT_ZENITH, smoothstep(0.0, 0.7, r.y));
+  let sharp = select(mix(BRIGHT_HORIZON, BRIGHT_GROUND, smoothstep(0.0, 0.3, -r.y)), sky, r.y >= 0.0);
+  return mix(sharp, (BRIGHT_ZENITH + BRIGHT_HORIZON + BRIGHT_GROUND) / 3.0, roughness);
+}
+
+// What a unit's top shows brighter than its sides, the sky's light along its outline, and its
+// team's colour glowing a little; bright places roll off below white.
+const RIM = 0.35;
+const TEAM_GLOW = 0.14;
+fn standingOut(colour: vec3f, team: vec3f, mask: f32, n: vec3f, v: vec3f) -> vec3f {
+  if (FEATURES || !look(LOOK_UNITS)) { return colour; }
+  let up = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+  let shaped = colour * mix(0.62, 1.22, up * up) + team * mask * mask * TEAM_GLOW;
+  let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * up * RIM * vec3f(0.80, 0.95, 1.15);
+  return shoulder(shaped + rim);
+}
+
+// Models have a tone curve of their own: they take half the map's.
+fn hazedModel(colour: vec3f, p: vec3f) -> vec3f {
+  return mix(mix(colour, toned(colour), 0.5), HAZE_COLOUR, hazeAt(p));
+}
+
+// As it is up to 0.7, then slower towards 1, in its own hue: an orange stays an orange.
+fn shoulder(c: vec3f) -> vec3f {
+  let peak = max(c.r, max(c.g, c.b));
+  if (peak <= 0.7) { return c; }
+  let over = peak - 0.7;
+  return c * (0.7 + 0.3 * over / (over + 0.3)) / peak;
+}
+
+// Units take half of the light's tints: their teams' colours stay what they are.
+fn unitTint(tint: vec3f) -> vec3f {
+  return select(mix(vec3f(1.0), tint, 0.5), tint, FEATURES);
+}
+
 fn environment(r: vec3f, roughness: f32) -> vec3f {
+  if (!FEATURES && look(LOOK_UNITS)) { return brightEnvironment(r, roughness); }
   let sharp = select(mix(ENV_HORIZON, ENV_GROUND, smoothstep(0.0, 0.4, -r.y)), mix(ENV_HORIZON, ENV_ZENITH, smoothstep(0.0, 0.8, r.y)), r.y >= 0.0);
   return mix(sharp, (ENV_ZENITH + ENV_HORIZON + ENV_GROUND) / 3.0, roughness);
 }
@@ -137,13 +178,13 @@ fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight
   let distribution = r4 / (d * d);
   let diffuseSun = frame.modelDiffuse.rgb;
   let specularSun = frame.modelSpecular.rgb;
-  let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA));
+  let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA)) * unitTint(sunTint(sunlight));
   let highlight = fresnel * visibility * distribution * sun * nDotL * shadow * compensation;
   let direct = sun * ((1.0 - fresnel) * (1.0 - metal) * albedo) * nDotL * shadow + highlight;
   // ambient and the environment
   let fresnelAmbient = f0 + (max(f90 - vec3f(roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
   let kD = (1.0 - fresnelAmbient) * (1.0 - metal);
-  let ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n);
+  let ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n) * unitTint(ambientTint());
   let rv = mix(reflect(-v, n), n, r4);
   let reflection = environment(rv, roughness) * (1.0 - roughness);
   let specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0, 1.0);
@@ -307,24 +348,25 @@ struct ShadowOut {
   let v = normalize(frame.eye.xyz - in.world);
   let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
   var lit = barShading(albedo, material, n, v, in.ao, sunlightAt(in.world, facing));
+  lit = standingOut(lit, teams[in.team].rgb, mask, n, v);
   if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
   if (GHOST && in.built > CLOAKED) {
     let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);
-    return vec4f(hazed(look.rgb, in.world), look.a);
+    return vec4f(hazedModel(look.rgb, in.world), look.a);
   }
   if (GHOST) {
     var tint = select(GHOST_FREE, GHOST_BLOCKED, in.built > 0.5);
     tint = select(tint, GHOST_QUEUED, in.built > 1.5);
-    return vec4f(hazed(lit, in.world) * tint.rgb, tint.a);
+    return vec4f(hazedModel(lit, in.world) * tint.rgb, tint.a);
   }
   if (building) {
     let h = clamp(in.model.y / in.drawHeight, 0.0, 1.0);
     let line = gridLine(in.world, perPixel);
     let built = nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL, in.model, line);
-    return vec4f(hazed(built, in.world), 1.0);
+    return vec4f(hazedModel(built, in.world), 1.0);
   }
   if (!FEATURES && in.built > 1.0) {
-    return vec4f(hazed(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
+    return vec4f(hazedModel(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
   }
-  return vec4f(hazed(lit, in.world), 1.0);
+  return vec4f(hazedModel(lit, in.world), 1.0);
 }

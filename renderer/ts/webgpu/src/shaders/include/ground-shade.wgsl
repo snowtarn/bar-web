@@ -5,5 +5,6 @@ const SHADE_EDGE = 6.0; // elmos below the shade's top over which the sunlight g
 fn sunOverHills(world: vec3f) -> f32 {
   let size = vec2f(textureDimensions(groundShade)); // a point on each of the map's edges
   let uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
-  return 1.0 - smoothstep(0.0, SHADE_EDGE, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
+  let edge = select(SHADE_EDGE, 4.0 * SHADE_EDGE, look(LOOK_SHADOWS));
+  return 1.0 - smoothstep(0.0, edge, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
 }

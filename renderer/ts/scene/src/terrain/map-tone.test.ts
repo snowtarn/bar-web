@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { bc1Brightness, mapTone } from "./map-tone.ts";
+
+const EVEN = 0.1;
+const everywhere = () => true;
+
+// A BC1 level of one block per colour pair (RGB565).
+function level(...pairs: [number, number][]): Uint8Array {
+  const view = new DataView(new ArrayBuffer(pairs.length * 8));
+  pairs.forEach(([a, b], i) => {
+    view.setUint16(i * 8, a, true);
+    view.setUint16(i * 8 + 2, b, true);
+  });
+  return new Uint8Array(view.buffer);
+}
+
+test("a dark map is lifted, a bright one stays", () => {
+  assert.ok(mapTone(0.2, EVEN).lift > 1.3);
+  assert.equal(mapTone(0.7, EVEN).lift, 1);
+});
+
+test("an even map gets more contrast than a varied one", () => {
+  assert.ok(mapTone(0.3, 0.1).contrast > mapTone(0.3, 0.45).contrast);
+});
+
+test("the brightness is the mean of the blocks that count", () => {
+  const data = level([0xffff, 0xffff], [0, 0], [0, 0], [0, 0]);
+  assert.ok(Math.abs(bc1Brightness(data, 2, everywhere).mean - 0.25) < 1e-6);
+  const corner = bc1Brightness(data, 2, (u, v) => u < 0.5 && v < 0.5);
+  assert.ok(Math.abs(corner.mean - 1) < 1e-6);
+  assert.ok(corner.spread < 1e-3);
+});
+
+test("a map with nothing that counts has no brightness", () => {
+  assert.deepEqual(
+    bc1Brightness(level([0xffff, 0]), 1, () => false),
+    { mean: 0, spread: 0 },
+  );
+});
