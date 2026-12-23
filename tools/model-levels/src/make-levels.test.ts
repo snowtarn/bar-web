@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LEVEL_VERTEX_WORDS, type LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
 import { makeLevels, piecesOf, ready } from "./make-levels.ts";
-import { elmosPerUv, seamVertices } from "./surface.ts";
+import { elmosPerUv } from "./surface.ts";
 
 const RADIUS = 10;
 const STEPS = 32;
@@ -76,37 +76,4 @@ test("a picture laid once over a surface covers its size", () => {
   const [piece] = piecesOf(domes(1));
   const scale = elmosPerUv(piece as never);
   assert.ok(scale > RADIUS && scale < RADIUS * 1.2, `${scale}`);
-});
-
-test("vertices in one place with other texture coordinates are on a seam", () => {
-  const attributes = Float32Array.of(
-    0,
-    1,
-    0,
-    0.1,
-    0.1,
-    0,
-    1,
-    0,
-    0.9,
-    0.1,
-    1,
-    0,
-    0,
-    0.5,
-    0.5,
-    0,
-    1,
-    0,
-    0.5,
-    0.5,
-  );
-  const positions = Float32Array.of(0, 0, 0, 0, 0, 0, 5, 0, 0, 5, 0, 0);
-  const seams = seamVertices({
-    positions,
-    attributes,
-    indices: new Uint32Array(),
-    source: new Uint32Array(),
-  });
-  assert.deepEqual([...seams], [2, 2, 0, 0]);
 });

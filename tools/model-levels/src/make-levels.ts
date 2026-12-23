@@ -4,7 +4,7 @@ import { MeshoptEncoder } from "meshoptimizer/encoder";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import type { LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
 import { LEVEL_VERTEX_WORDS } from "../../../renderer/ts/assets/src/level-file.ts";
-import { elmosPerUv, seamVertices } from "./surface.ts";
+import { elmosPerUv } from "./surface.ts";
 
 export interface MadeLevel extends LevelMesh {
   /** How far it is off the full model at most, elmos. */
@@ -16,8 +16,9 @@ export const LEVEL_ERRORS = [0, 0.04, 0.12, 0.4, 1.4, 4] as const;
 /** A level has at most this part of the triangles of the one before, or it is left out. */
 const WORTH_IT = 0.7;
 // What a wrong normal or texture coordinate counts for, in elmos the surface is off: a normal by its
-// difference, a texture coordinate by how far it moves the picture on the surface.
-const NORMAL_WEIGHT = 0.3;
+// difference (a flat plate next to a merged bevel would else be shaded as if it were round), a
+// texture coordinate by how far it moves the picture on the surface.
+const NORMAL_WEIGHT = 2;
 const TEXTURE_WEIGHT = 0.3;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
@@ -105,10 +106,10 @@ function simplified(piece: Piece, error: number): Uint32Array {
     attributes,
     5,
     [normal, normal, normal, texture, texture],
-    seamVertices(piece),
+    null,
     0,
     error / scale,
-    ["Prune", "Permissive"],
+    ["Prune"],
   );
   return left.map((i) => source[i] as number);
 }
