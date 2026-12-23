@@ -50,12 +50,14 @@ struct Ground {
 @group(0) @binding(19) var lightPlaces: texture_2d<f32>;
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
+@group(0) @binding(22) var groundForm: texture_2d<f32>; // ground-form.ts
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
 #include "include/fog-shade.wgsl"
 #include "include/water-over.wgsl"
 #include "include/sea-floor.wgsl"
+#include "include/ground-look.wgsl"
 
 const TILE_FADE = vec2f(2.5, 3.5); // tile mip levels over which far ground turns to the minimap
 
@@ -194,22 +196,36 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
     return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
   }
+  let cliff = cliffAt(surface);
+  let at = Place(place, vec3f(dpdx(in.world.x), dpdx(height), dpdx(in.world.y)), vec3f(dpdy(in.world.x), dpdy(height), dpdy(in.world.y)));
   let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
-  let diffuse = mix(minimap, tile, near);
+  var diffuse = mix(minimap, tile, near);
+  if (cliff > 0.0) { diffuse = mix(diffuse, mix(minimap, softTile(in.world), near), cliff); }
+  if (look(LOOK_VARIETY)) { diffuse *= variety(in.uv, in.world); }
   var normal = surface;
   if (ground.flags.z == 1u) {
     normal = normalize(mix(normal, stn(surface, blend.xyz * 2.0 - 1.0), blend.a));
   }
   var detail = 0.0;
+  var sky = 1.0;
   if (ground.flags.y == 1u) {
     let strength = min(1.0, dot(cofac, vec4f(1.0)));
     var splat = n0 * cofac.r + n1 * cofac.g + n2 * cofac.b + n3 * cofac.a;
+    if (look(LOOK_RELIEF)) { splat = vec4f(splat.xy * 1.8, splat.zw * vec2f(1.0, 1.5)); }
     splat.y = max(splat.y, 0.01);
     if (ground.flags.w == 1u) { detail = clamp(splat.a, -1.0, 1.0); }
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
+    if (cliff > 0.0) {
+      let side = cliffDetail(at, surface, cofac);
+      normal = normalize(mix(normal, side.xyz, cliff));
+      sky = cliffSky(side.xyz, surface, cliff);
+      if (ground.flags.w == 1u) { detail = mix(detail, side.w, cliff); }
+    }
   }
+  if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
+  let form = formLight(in.world);
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-  let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
+  let shade = (ground.ambient.rgb * form.x * sky + ground.diffuse.rgb * light * form.y) * SMF_INTENSITY_MULT;
   return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 

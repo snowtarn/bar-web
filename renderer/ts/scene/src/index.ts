@@ -145,6 +145,7 @@ export {
   type TileArray,
   tileShape,
 } from "./terrain/ground-data.ts";
+export { type GroundForm, groundForm } from "./terrain/ground-form.ts";
 export { groundLevelSetting, steppedDown } from "./terrain/ground-level.ts";
 export { groundNormals, groundNormalsIn } from "./terrain/ground-normals.ts";
 export { GroundShade } from "./terrain/ground-shade.ts";

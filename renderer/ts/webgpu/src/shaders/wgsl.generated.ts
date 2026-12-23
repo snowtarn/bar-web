@@ -1460,6 +1460,122 @@ return coverageShade(colour, fogLevels(world));
 }
 `;
 
+/** include/ground-look.wgsl */
+export const GROUND_LOOK_WGSL = `const LOOK_FORM = 1u;
+const LOOK_RELIEF = 2u;
+const LOOK_VARIETY = 4u;
+const LOOK_CLIFFS = 8u;
+const CLIFF = vec2f(0.5, 0.8);
+fn formLight(world: vec2f) -> vec2f {
+if (!look(LOOK_FORM)) { return vec2f(1.0); }
+let size = vec2f(textureDimensions(groundForm));
+let uv = (world / mapSize() * (size - 1.0) + 0.5) / size;
+let form = textureSampleLevel(groundForm, lightSampler, uv, 0.0).xy;
+let sky = mix(0.55, 1.0, pow(form.x, 2.0));
+let above = form.y * 2.0 - 1.0;
+let ridge = 1.05 + select(0.3, 0.18, above > 0.0) * above;
+return vec2f(sky, mix(1.0, sky, 0.6)) * ridge;
+}
+fn tileHeight(world: vec2f, lod: f32) -> f32 {
+let p = world / ground.pages.z;
+let page = clamp(floor(p), vec2f(0.0), ground.pages.xy - 1.0);
+return dot(textureSampleLevel(tiles, mapSampler, p - page, i32(page.y * ground.pages.x + page.x), lod).rgb, LUMA);
+}
+fn mapHeight(world: vec2f, lod: f32) -> f32 {
+return dot(textureSampleLevel(mapTexture, mapSampler, world / mapSize(), lod).rgb, LUMA);
+}
+fn slopeOf(h: vec4f) -> vec2f {
+return (h.xz - h.yw) / (0.25 * dot(h, vec4f(1.0)) + 0.04);
+}
+fn tileSlope(world: vec2f, reach: f32, lod: f32) -> vec2f {
+let x = vec2f(reach, 0.0);
+return slopeOf(vec4f(tileHeight(world + x, lod), tileHeight(world - x, lod), tileHeight(world + x.yx, lod), tileHeight(world - x.yx, lod)));
+}
+fn mapSlope(world: vec2f, reach: f32, lod: f32) -> vec2f {
+let x = vec2f(reach, 0.0);
+return slopeOf(vec4f(mapHeight(world + x, lod), mapHeight(world - x, lod), mapHeight(world + x.yx, lod), mapHeight(world - x.yx, lod)));
+}
+fn relief(normal: vec3f, world: vec2f, footprint: f32) -> vec3f {
+let shown = 1.0 - smoothstep(vec2f(1.5, 5.0), vec2f(4.0, 12.0), vec2f(footprint));
+let slope = 0.9 * shown.x * tileSlope(world, 5.0, 2.0) + 1.35 * shown.y * tileSlope(world, 16.0, 3.0) + 0.6 * mapSlope(world, 48.0, 1.5);
+let bounded = 0.75 * slope / (1.0 + length(slope));
+return normalize(normal - vec3f(bounded.x, 0.0, bounded.y));
+}
+fn hash(p: vec2f) -> f32 {
+let q = vec2u(vec2i(p) + 32768);
+var h = q.x * 374761393u + q.y * 668265263u;
+h = (h ^ (h >> 13u)) * 1274126177u;
+return f32((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
+}
+fn softNoise(p: vec2f) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y) * 2.0 - 1.0;
+}
+fn variety(uv: vec2f, world: vec2f) -> vec3f {
+let near = textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
+let around = textureSampleLevel(mapTexture, mapSampler, uv, 5.0).rgb;
+let own = pow(clamp((dot(near, LUMA) + 0.04) / (dot(around, LUMA) + 0.04), 0.6, 1.25), 0.6);
+let turned = vec2f(world.x * 0.8 - world.y * 0.6, world.x * 0.6 + world.y * 0.8);
+let large = softNoise(turned / 900.0) * 0.6 + softNoise(turned / 370.0) * 0.4;
+let small = softNoise(world / 140.0) * 0.6 + softNoise(turned / 55.0) * 0.4;
+let warm = softNoise(world / 620.0 + 40.0);
+return own * (1.0 + 0.16 * large + 0.12 * small) * (1.0 + 0.05 * warm * vec3f(1.0, 0.1, -1.0));
+}
+struct Place {
+at: vec3f,
+dx: vec3f,
+dy: vec3f,
+}
+fn cliffAt(surface: vec3f) -> f32 {
+if (!look(LOOK_CLIFFS) || ground.flags.y == 0u) { return 0.0; }
+return 1.0 - smoothstep(CLIFF.x, CLIFF.y, surface.y);
+}
+fn sideShares(surface: vec3f) -> vec2f {
+let w = pow(abs(surface.xz), vec2f(4.0));
+return w / max(w.x + w.y, 1e-6);
+}
+const SLABS = 0.27;
+fn sideSplat(uv: vec2f, dx: vec2f, dy: vec2f, cofac: vec4f) -> vec4f {
+var sum = vec4f(0.0);
+for (var i = 0; i < 4; i++) {
+let k = ground.splatScales[i];
+if (cofac[i] > 0.02) {
+let small = textureSampleGrad(splatNormals, repeatSampler, uv * k, i, dx * k, dy * k) * 2.0 - 1.0;
+let l = k * SLABS;
+let large = textureSampleGrad(splatNormals, repeatSampler, uv * l, i, dx * l, dy * l) * 2.0 - 1.0;
+sum += cofac[i] * (0.35 * small + 0.65 * large) * vec4f(2.4, 2.4, 1.0, 1.0);
+}
+}
+return sum;
+}
+fn cliffDetail(p: Place, surface: vec3f, cofac: vec4f) -> vec4f {
+let share = sideShares(surface);
+var bend = vec3f(0.0);
+var bright = 0.0;
+if (share.x > 0.03) {
+let s = sideSplat(p.at.zy, p.dx.zy, p.dy.zy, cofac);
+bend += share.x * vec3f(0.0, s.y, s.x) / max(s.z, 0.2);
+bright += share.x * s.w;
+}
+if (share.y > 0.03) {
+let s = sideSplat(p.at.xy, p.dx.xy, p.dy.xy, cofac);
+bend += share.y * vec3f(s.x, s.y, 0.0) / max(s.z, 0.2);
+bright += share.y * s.w;
+}
+return vec4f(normalize(surface + bend * min(1.0, dot(cofac, vec4f(1.0)))), clamp(bright, -1.0, 1.0));
+}
+fn cliffSky(normal: vec3f, surface: vec3f, cliff: f32) -> f32 {
+return mix(1.0, clamp((0.45 + normal.y) / (0.45 + surface.y), 0.45, 1.7), cliff);
+}
+fn softTile(world: vec2f) -> vec3f {
+let p = world / ground.pages.z;
+let page = clamp(floor(p), vec2f(0.0), ground.pages.xy - 1.0);
+return textureSampleLevel(tiles, mapSampler, p - page, i32(page.y * ground.pages.x + page.x), 3.0).rgb;
+}
+`;
+
 /** include/ground-shade.wgsl */
 export const GROUND_SHADE_WGSL = `const SHADE_EDGE = 6.0;
 fn sunOverHills(world: vec3f) -> f32 {
@@ -2833,12 +2949,14 @@ specularTex: vec4u,
 @group(0) @binding(19) var lightPlaces: texture_2d<f32>;
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
+@group(0) @binding(22) var groundForm: texture_2d<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
 ${FOG_SHADE_WGSL}
 ${WATER_OVER_WGSL}
 ${SEA_FLOOR_WGSL}
+${GROUND_LOOK_WGSL}
 const TILE_FADE = vec2f(2.5, 3.5);
 struct Out {
 @builtin(position) position: vec4f,
@@ -2947,22 +3065,36 @@ if (ground.flags.x == 0u) {
 let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
 return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
 }
+let cliff = cliffAt(surface);
+let at = Place(place, vec3f(dpdx(in.world.x), dpdx(height), dpdx(in.world.y)), vec3f(dpdy(in.world.x), dpdy(height), dpdy(in.world.y)));
 let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
-let diffuse = mix(minimap, tile, near);
+var diffuse = mix(minimap, tile, near);
+if (cliff > 0.0) { diffuse = mix(diffuse, mix(minimap, softTile(in.world), near), cliff); }
+if (look(LOOK_VARIETY)) { diffuse *= variety(in.uv, in.world); }
 var normal = surface;
 if (ground.flags.z == 1u) {
 normal = normalize(mix(normal, stn(surface, blend.xyz * 2.0 - 1.0), blend.a));
 }
 var detail = 0.0;
+var sky = 1.0;
 if (ground.flags.y == 1u) {
 let strength = min(1.0, dot(cofac, vec4f(1.0)));
 var splat = n0 * cofac.r + n1 * cofac.g + n2 * cofac.b + n3 * cofac.a;
+if (look(LOOK_RELIEF)) { splat = vec4f(splat.xy * 1.8, splat.zw * vec2f(1.0, 1.5)); }
 splat.y = max(splat.y, 0.01);
 if (ground.flags.w == 1u) { detail = clamp(splat.a, -1.0, 1.0); }
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
+if (cliff > 0.0) {
+let side = cliffDetail(at, surface, cofac);
+normal = normalize(mix(normal, side.xyz, cliff));
+sky = cliffSky(side.xyz, surface, cliff);
+if (ground.flags.w == 1u) { detail = mix(detail, side.w, cliff); }
 }
+}
+if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
+let form = formLight(in.world);
 let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
+let shade = (ground.ambient.rgb * form.x * sky + ground.diffuse.rgb * light * form.y) * SMF_INTENSITY_MULT;
 return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 fn groundSpecular(in: Out, height: f32, normal: vec3f, spec: vec4f) -> vec3f {
