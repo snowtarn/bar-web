@@ -12,6 +12,7 @@ import {
   overlayAlpha,
 } from "./icon-rule.ts";
 import { type InstanceRanges, makeRanges } from "./instance-ranges.ts";
+import { LEVEL_SLOTS, LevelChoice } from "./level-choice.ts";
 import { ellipsoidSpan, PickRay } from "./pick-ray.ts";
 import { ShadowRanges } from "./shadow-ranges.ts";
 import { Bar, type BarSource, MOST_REPORTED, NO_BARS } from "./unit-bars.ts";
@@ -46,6 +47,9 @@ import { teamAndWear, type WearRule, wearOf } from "./unit-wear.ts";
 // A paralysed or cloaked unit (unit-states.ts) in sight is drawn so, as BAR draws it: its state
 // takes the build progress's place in the instance. Cloaked units have ranges of their own, as
 // they are blended over the picture and cast no shadow.
+//
+// Where models have levels of detail (level-choice.ts; `detail` says whether they are used), the
+// instances are grouped by definition and level, each in use a draw of its own.
 //
 // A damaged unit in sight is drawn worn (unit-wear.ts), packed above the team in its model instance.
 
@@ -240,9 +244,12 @@ export class UnitBatches implements Growable {
   reported: BarSource = NO_BARS;
   /** Off: no health bars (for comparisons). */
   showBars = true;
-  /** (definition, first instance, instance count) per drawn definition. */
+  /** (definition, first instance, instance count) per drawn definition (and level). */
   readonly ranges: Uint32Array;
+  readonly levels: Uint8Array;
   rangeCount = 0;
+  /** The level of detail each unit's model is drawn at. */
+  readonly detail: LevelChoice;
   /** The same of the cloaked units, whose instances follow the others'. */
   readonly cloaked: InstanceRanges;
   /** Those of the ranges that are drawn into the shadow map. */
@@ -268,8 +275,11 @@ export class UnitBatches implements Growable {
   private iconAlpha: Float32Array; // 0: no icon
   private iconHalf: Float32Array; // pixels
   private radarCell: Int32Array; // the icon cell of a radar contact
-  private readonly perDef: Uint32Array;
-  private readonly cloakedPerDef: Uint32Array;
+  private scale: Float32Array; // pixels per elmo at the unit's nearest point
+  private levelOf: Uint8Array;
+  private levelsPerDef = 1;
+  private perDef: Uint32Array; // levelsPerDef counts per definition
+  private cloakedPerDef: Uint32Array;
   private readonly planes = new Float32Array(24);
 
   constructor(slots: number, maxDefs: number) {
@@ -280,9 +290,17 @@ export class UnitBatches implements Growable {
     this.iconAlpha = new Float32Array(slots);
     this.iconHalf = new Float32Array(slots);
     this.radarCell = new Int32Array(slots);
-    this.ranges = new Uint32Array(maxDefs * 3);
-    this.cloaked = { ranges: new Uint32Array(maxDefs * 3), rangeCount: 0 };
-    this.casting = new ShadowRanges(maxDefs);
+    this.ranges = new Uint32Array(maxDefs * LEVEL_SLOTS * 3);
+    this.levels = new Uint8Array(maxDefs * LEVEL_SLOTS);
+    this.cloaked = {
+      ranges: new Uint32Array(maxDefs * LEVEL_SLOTS * 3),
+      rangeCount: 0,
+      levels: new Uint8Array(maxDefs * LEVEL_SLOTS),
+    };
+    this.detail = new LevelChoice(maxDefs);
+    this.casting = new ShadowRanges(maxDefs, this.detail);
+    this.scale = new Float32Array(slots);
+    this.levelOf = new Uint8Array(slots);
     this.kind = new Uint8Array(slots);
     this.seen = new Uint8Array(slots);
     this.fresh = new Uint32Array(slots);
@@ -309,11 +327,25 @@ export class UnitBatches implements Growable {
     this.fade = grown(this.fade, slots);
     this.place = grown(this.place, slots, PLACE);
     this.diameter = grown(this.diameter, slots);
+    this.scale = grown(this.scale, slots);
+    this.levelOf = grown(this.levelOf, slots);
+  }
+
+  /** Draws models that have levels of detail with an error of `pixels` at most (0: all as their own model). */
+  setDetail(pixels: number): void {
+    const levels = pixels > 0 ? LEVEL_SLOTS : 1;
+    if (pixels > 0) this.detail.tolerance = pixels;
+    if (levels === this.levelsPerDef) return;
+    const defs = this.perDef.length / this.levelsPerDef;
+    this.levelsPerDef = levels;
+    this.perDef = new Uint32Array(defs * levels);
+    this.cloakedPerDef = new Uint32Array(defs * levels);
   }
 
   /** Makes room for unit ids below `slots`. */
   reserveIds(slots: number): void {
     this.modelAt = grown(this.modelAt, slots);
+    this.detail.reserveIds(slots);
   }
 
   build(
@@ -329,6 +361,7 @@ export class UnitBatches implements Growable {
     this.perDef.fill(0);
     this.cloakedPerDef.fill(0);
     this.casting.begin();
+    this.detail.begin();
     this.culled = 0;
     this.freshCount = 0;
     const build = ++this.builds;
@@ -352,15 +385,17 @@ export class UnitBatches implements Growable {
         kind = this.classifyIcon(i, kind, def, shapes, view, icons);
       this.kind[i] = kind;
       if (drawsModel(kind)) {
-        this.countsFor(i, id)[def]++;
+        this.levelOf[i] = this.levelAt(i, id, def);
+        this.countsFor(i, id)[this.countAt(i, def)]++;
         this.casting.add(def, (this.diameter[i] as number) * markerPixelsOf(view));
         this.stampModel(units.ids[i] as number, build);
       }
       if (drawsOther(kind)) others++;
       if (kind === SKIP) this.culled++;
     }
-    const opaque = makeRanges(this, this.perDef, 0);
-    this.modelCount = makeRanges(this.cloaked, this.cloakedPerDef, 0, opaque);
+    const levels = this.levelsPerDef;
+    const opaque = makeRanges(this, this.perDef, 0, 0, levels);
+    this.modelCount = makeRanges(this.cloaked, this.cloakedPerDef, 0, opaque, levels);
     this.casting.take(this, view.casters?.stretch ?? 1);
     this.otherCount = others;
     this.write(units, poses, shapes);
@@ -380,6 +415,15 @@ export class UnitBatches implements Growable {
   // The counts per definition that unit `id` (slot i) is counted in when drawn as a model.
   private countsFor(i: number, id: number): Uint32Array {
     return this.cloakAt(i, id) > 0 ? this.cloakedPerDef : this.perDef;
+  }
+
+  private levelAt(i: number, id: number, def: number): number {
+    return this.levelsPerDef === 1 ? 0 : this.detail.choose(id, def, this.scale[i] as number);
+  }
+
+  // Where the instances of slot i's definition and level are counted.
+  private countAt(i: number, def: number): number {
+    return def * this.levelsPerDef + (this.levelOf[i] as number);
   }
 
   /** Whether the last build drew unit `id` as a model (UnitPoses poses only those). */
@@ -514,6 +558,7 @@ export class UnitBatches implements Growable {
     this.fade[i] = 1;
     const diameter = (2 * radius * view.pixelsPerUnit) / Math.max(w, 1e-3) / markerPixelsOf(view);
     this.diameter[i] = diameter;
+    this.scale[i] = view.pixelsPerUnit / Math.max(Math.abs(w) - radius, radius);
     if (view.markerPixels <= 0 || iconsOff(view.icons)) return MODEL; // no icon-like marker
     const fade = (diameter - LOD_START) / (LOD_END - LOD_START);
     this.fade[i] = Math.min(1, Math.max(0, fade));
@@ -534,8 +579,7 @@ export class UnitBatches implements Growable {
       const built = builtOf(units, id);
       if (drawsModel(kind)) {
         const next = this.countsFor(i, id);
-        const at = (next[def] as number) * INSTANCE_FLOATS;
-        next[def]++;
+        const at = (next[this.countAt(i, def)]++ as number) * INSTANCE_FLOATS;
         this.copyPlace(i, this.wornTeam(i, units, shapes), this.models, at);
         put(
           this.models,

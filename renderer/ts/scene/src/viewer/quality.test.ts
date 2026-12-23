@@ -65,10 +65,10 @@ test("shots light the ground in medium and high, not in low", () => {
   assert.ok(PRESETS.medium.lightMapSize > 0 && PRESETS.high.lightMapSize > 0);
 });
 
-test("ultra is high with the looks being tried out, which no other preset has", () => {
-  const { look, ...rest } = preset("ultra");
+test("ultra is high with the looks being tried out, and detailed models, which no other preset has", () => {
+  const { look, levelErrorPixels, ...rest } = preset("ultra");
   assert.deepEqual(rest, preset("high"));
-  assert.ok(look);
+  assert.ok(look && levelErrorPixels);
   for (const name of ["low", "medium", "high"] as const)
-    assert.equal(PRESETS[name].look, undefined);
+    assert.deepEqual([PRESETS[name].look, PRESETS[name].levelErrorPixels], [undefined, undefined]);
 });

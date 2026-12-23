@@ -27,6 +27,11 @@ export const Look = { blasts: 4096, shots: 8192, glow: 16384, smoke: 32768 } as 
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
+  /**
+   * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
+   * many pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   */
+  levelErrorPixels?: number;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;
@@ -198,10 +203,10 @@ const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
   },
 };
 
-/** Ultra is high with the looks being tried out; nothing chooses it by itself. */
+/** Ultra is high with the looks being tried out and the detailed models; nothing chooses it by itself. */
 export const PRESETS: Record<PresetName, Quality> = {
   ...LADDER,
-  ultra: { ...LADDER.high, look: ULTRA_BITS },
+  ultra: { ...LADDER.high, look: ULTRA_BITS, levelErrorPixels: 1 },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";

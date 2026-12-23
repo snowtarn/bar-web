@@ -8,11 +8,13 @@ import { atlasRects, DECAL_ATLAS, DECAL_ATLAS_TABLE, DECAL_NORMALS } from "../ef
 import { PROJECTILE_FLOATS, ProjectileFloat } from "../effects/shot-instances.ts";
 import type { FrameBuilder, FrameListener } from "../frame/frame-builder.ts";
 import { featureSurface, Surface } from "../models/feature-surface.ts";
+import { LevelLoader, type LevelSink, type LevelStats } from "../models/level-loader.ts";
 import {
   type LoaderStats,
   type ModelAssets,
   ModelLoader,
   type ModelSink,
+  modelPaths,
 } from "../models/model-loader.ts";
 import { digitImage } from "../overlays/digit-image.ts";
 import {
@@ -42,6 +44,8 @@ export interface CraterAssets {
 /** Where loaded assets go on the backend. */
 export interface AssetSinks {
   models: ModelSink;
+  /** The models' levels of detail (null: the backend draws none). */
+  levels: LevelSink | null;
   /** Writes one icon's pixels into its cell of the atlas. */
   setIconCell(cell: number, pixels: Uint8Array): void;
   /** The ground plates' atlas (ground-plates.ts). */
@@ -70,6 +74,18 @@ export function modelsUntil(models: ModelSink, disposed: () => boolean): ModelSi
   };
 }
 
+/** `levels` until `disposed()`, as modelsUntil. */
+export function levelsUntil(levels: LevelSink, disposed: () => boolean): LevelSink {
+  return {
+    setLevel: (def, level, mesh, material) => {
+      if (!disposed()) levels.setLevel(def, level, mesh, material);
+    },
+    dropLevel: (def, level) => {
+      if (!disposed()) levels.dropLevel(def, level);
+    },
+  };
+}
+
 export class AssetLoading implements FrameListener {
   iconsFailed = 0;
   definitionsSeen = 0; // definitions with a unit seen so far
@@ -77,6 +93,7 @@ export class AssetLoading implements FrameListener {
   private readonly sinks: AssetSinks;
   private disposed = false;
   private loader: ModelLoader | null = null;
+  private levels: LevelLoader | null = null;
   private budget: LoadBudget | null = null;
   private readonly defsSeen: Uint8Array;
   private readonly featureDefsSeen: Uint8Array;
@@ -86,7 +103,12 @@ export class AssetLoading implements FrameListener {
 
   constructor(builder: FrameBuilder, sinks: AssetSinks) {
     this.builder = builder;
-    this.sinks = { ...sinks, models: modelsUntil(sinks.models, () => this.disposed) };
+    const disposed = () => this.disposed;
+    this.sinks = {
+      ...sinks,
+      models: modelsUntil(sinks.models, disposed),
+      levels: sinks.levels && levelsUntil(sinks.levels, disposed),
+    };
     this.defsSeen = new Uint8Array(builder.shapes.count);
     this.featureDefsSeen = new Uint8Array(builder.featureShapes.count);
   }
@@ -110,14 +132,31 @@ export class AssetLoading implements FrameListener {
     this.loader ??= new ModelLoader(
       assets,
       this.sinks.models,
-      (key, mesh) => this.builder.addModel(key, mesh),
+      (key, mesh) => {
+        this.builder.addModel(key, mesh);
+        this.addLevels(key);
+      },
       this.budget,
       { concurrency },
     );
     this.loader.normals = normals;
+    this.levels ??= this.levelLoader(assets, this.loader);
     this.askForModels(); // the units already seen (a dumped frame has no next one)
     this.askForProjectileModels(true);
     this.askForLiveFeatureModels();
+  }
+
+  private levelLoader(assets: ModelAssets, loader: ModelLoader): LevelLoader | null {
+    const { levels: sink } = this.sinks;
+    if (!assets.levels || !sink) return null;
+    const dress = loader.dressed.bind(loader);
+    return new LevelLoader(assets.levels, sink, this.builder.units.detail, dress);
+  }
+
+  // A unit definition whose own model was loaded is drawn at its levels of detail, if it has some.
+  private addLevels(key: number): void {
+    const def = this.builder.unitDefs[key]; // features and projectiles have keys beyond them
+    if (def) this.levels?.add(key, modelPaths(def.model)[0] as string);
   }
 
   // Loads the icon of each unit definition drawn, through `assets`.
@@ -138,6 +177,15 @@ export class AssetLoading implements FrameListener {
   // Whether every model asked for so far is loaded (or failed).
   async modelsSettled(): Promise<void> {
     await this.loader?.settled();
+  }
+
+  /** Resolves once a frame lacks no level of detail (at once when none can be loaded). */
+  async levelsSettled(): Promise<void> {
+    await this.levels?.settled();
+  }
+
+  get levelStats(): LevelStats | null {
+    return this.levels?.stats ?? null;
   }
 
   // Whether every icon image asked for so far is loaded (or failed).
@@ -178,6 +226,7 @@ export class AssetLoading implements FrameListener {
   /** A frame was drawn: the loader may take its share of files. */
   frameDrawn(): void {
     this.budget?.frame();
+    this.levels?.frameDrawn(performance.now());
     this.askForOrderPictures();
   }
 

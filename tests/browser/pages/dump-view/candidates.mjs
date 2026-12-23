@@ -33,8 +33,15 @@ const CANDIDATES = {
 
 // "look5": the looks being tried out whose bits are 1 and 4 (Quality.look).
 const LOOK = /^look(\d+)$/;
-const candidate = (name) =>
-  CANDIDATES[name] ?? ((q) => ({ ...q, look: Number(LOOK.exec(name)[1]) }));
+// "levels2": models with levels of detail off by at most 2 pixels ("levels0": as their own model).
+const LEVELS = /^levels(\d+(\.\d+)?)$/;
+const known = (name) => Object.hasOwn(CANDIDATES, name) || LOOK.test(name) || LEVELS.test(name);
+
+function candidate(name) {
+  const levels = LEVELS.exec(name);
+  if (levels) return (q) => ({ ...q, levelErrorPixels: Number(levels[1]) });
+  return CANDIDATES[name] ?? ((q) => ({ ...q, look: Number(LOOK.exec(name)[1]) }));
+}
 
 // "none,haze,skyLight+haze" -> [[], ["haze"], ["skyLight", "haze"]] ("none": a baseline)
 export function parseCandidates(text) {
@@ -42,9 +49,7 @@ export function parseCandidates(text) {
   return text.split(",").map((item) => {
     if (item === "none") return [];
     const names = item.split("+");
-    for (const name of names)
-      if (!Object.hasOwn(CANDIDATES, name) && !LOOK.test(name))
-        throw new Error(`try: no candidate named ${name}`);
+    for (const name of names) if (!known(name)) throw new Error(`try: no candidate named ${name}`);
     return names;
   });
 }

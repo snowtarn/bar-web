@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { LevelChoice } from "./level-choice.ts";
 import { MIN_SHADOW_PIXELS, ShadowRanges } from "./shadow-ranges.ts";
 
 const SMALL = MIN_SHADOW_PIXELS / 2;
@@ -24,4 +25,19 @@ test("a model casts if its largest instance is large enough on screen", () => {
 test("under a low sun a smaller model casts", () => {
   assert.deepEqual(casting(SMALL, [0, 0]), []);
   assert.deepEqual(casting(SMALL, [0, 0], 2), [10, 0, 1]);
+});
+
+test("a model's shadow is drawn a level of detail coarser", () => {
+  const detail = new LevelChoice(1);
+  detail.set(0, [0, 1, 4]);
+  for (const level of [1, 2, 3]) detail.setLoaded(0, level, true);
+  const s = new ShadowRanges(1, detail);
+  s.add(0, 50);
+  const drawn = {
+    ranges: Uint32Array.of(0, 0, 1, 0, 1, 2),
+    rangeCount: 2,
+    levels: Uint8Array.of(1, 3),
+  };
+  s.take(drawn, 1);
+  assert.deepEqual([...(s.levels as Uint8Array).subarray(0, s.rangeCount)], [2, 3]);
 });

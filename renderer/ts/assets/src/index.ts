@@ -2,6 +2,7 @@ export { bcDecoder, decodeBc1 } from "./bc.ts";
 export { ddsBytesUpTo, ddsUpTo, readDds } from "./dds.ts";
 export { AssetError } from "./errors.ts";
 export { isKtx2, readKtx2, writeKtx2 } from "./ktx2.ts";
+export { LEVEL_VERTEX_WORDS, type LevelMesh, readLevel, writeLevel } from "./level-file.ts";
 export {
   type AssetEntry,
   type AssetList,

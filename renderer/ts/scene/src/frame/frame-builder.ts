@@ -439,6 +439,7 @@ export class FrameBuilder {
     this.uniforms.setQuality(quality);
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
+    this.units.setDetail(quality.levelErrorPixels ?? 0);
     this.shadows = quality.shadows;
     this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
     this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;

@@ -35,11 +35,15 @@ export interface Bounds {
   radius: number;
 }
 
-export interface ModelMesh {
+/** What is drawn of a model or of one of its levels of detail. */
+export interface LevelMesh {
   /** MESH_VERTEX_FLOATS words per vertex (read the piece index through a Uint32Array). */
   vertices: Float32Array;
   /** 16-bit when every index fits, else 32-bit. */
   indices: Uint16Array | Uint32Array;
+}
+
+export interface ModelMesh extends LevelMesh {
   /** In the rest pose. */
   bounds: Bounds;
   /** Each piece's parent (-1 for the root); parents come first. */
@@ -124,6 +128,6 @@ export function boundsOf(vertices: Float32Array, indices: Uint32Array, stride: n
 }
 
 /** Bytes the mesh takes on the GPU (vertex and index buffers, before padding). */
-export function meshBytes(mesh: ModelMesh): number {
+export function meshBytes(mesh: LevelMesh): number {
   return mesh.vertices.byteLength + mesh.indices.byteLength;
 }

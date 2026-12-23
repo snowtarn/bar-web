@@ -12,6 +12,8 @@
 //   specular=0               the ground without its specular texture
 //   width=W, height=H        the canvas in CSS pixels (default 1200 x 640)
 //   shot=...                 the cameras (shots.mjs), repeatable
+//   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
+//                            with try=levels1 (off by a pixel at most)
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
 //   iconscale=S              the icon size setting's scale (0: icons off)
@@ -87,7 +89,7 @@ import {
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
-import { withOverlay } from "../overlay.mjs";
+import { overlayLevels, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
 import { parseShots } from "./shots.mjs";
@@ -135,6 +137,26 @@ function drawnCounts(viewer) {
   };
 }
 
+// A few frames after the levels of detail that the view needs are there.
+async function drawnWhole(viewer) {
+  await frames(2);
+  await viewer.levelsSettled();
+  await frames(5);
+}
+
+// The triangles of all models in a frame, their shadows' too, and what is loaded of them.
+async function modelCosts(viewer) {
+  const { gpu } = viewer.models ?? {};
+  if (gpu?.triangles === undefined) return {};
+  const [triangles, drawn] = [gpu.triangles, viewer.framesDrawn];
+  await frames(4);
+  return {
+    triangles: Math.round((gpu.triangles - triangles) / (viewer.framesDrawn - drawn)),
+    modelBytes: gpu.modelBytes,
+    levels: viewer.levelStats && { ...viewer.levelStats },
+  };
+}
+
 // The shot's bench again with each switch in `without` off in turn.
 async function benchWithout(viewer, without, bench) {
   const results = [];
@@ -154,11 +176,12 @@ async function tryCandidates(viewer, tries, bench, pictureWidth) {
   for (const names of tries)
     results.push(
       await withCandidatesOn(viewer, names, async () => {
-        await frames(5);
+        await drawnWhole(viewer);
         const image = await viewer.readCanvas({ classes: names.includes("classes") });
         return {
           on: names.join("+") || "none",
           ...drawnCounts(viewer),
+          ...(await modelCosts(viewer)),
           bench: bench ? await bench() : null,
           png: await pngDataUrl(image, pictureWidth ?? image.width),
         };
@@ -169,9 +192,9 @@ async function tryCandidates(viewer, tries, bench, pictureWidth) {
 
 async function takeShot(viewer, shot, { bench, without, tries, pictureWidth }) {
   if (!look(viewer, shot)) return { name: shot.name, error: `no unit ${shot.unit} in the frame` };
-  await frames(5);
+  await drawnWhole(viewer);
   const image = await viewer.readCanvas();
-  const drawn = drawnCounts(viewer);
+  const drawn = { ...drawnCounts(viewer), ...(await modelCosts(viewer)) };
   const benchResult = bench ? await bench() : null;
   const benchWithoutResult =
     bench && without.length > 0 ? await benchWithout(viewer, without, bench) : null;
@@ -255,6 +278,7 @@ export async function runDumpView(canvas, params) {
     ? await withOverlay(params.get("overlay"), sources.read)
     : null;
   const read = overlay?.read ?? sources.read;
+  const levels = overlay ? await overlayLevels(params.get("overlay")) : undefined;
   const ground = await dumpGround(viewer, map, {
     ground: params.get("ground") !== "0",
     phoneTiles: sources.phoneTiles,
@@ -262,7 +286,7 @@ export async function runDumpView(canvas, params) {
   }).catch((e) => ({ error: `${e}` }));
   const normals = params.get("normals") === "1" || viewer.quality.effects.normalMaps;
   if (params.get("models") !== "0")
-    viewer.enableModels(modelAssets(read, { bc: viewer.supportsBc }), { normals });
+    viewer.enableModels({ ...modelAssets(read, { bc: viewer.supportsBc }), levels }, { normals });
   if (viewer.showIcons) viewer.enableIcons(iconAssets(read));
   if (params.get("craters") !== "0")
     await viewer.enableCraters(decalAssets(read, { bc: viewer.supportsBc }));

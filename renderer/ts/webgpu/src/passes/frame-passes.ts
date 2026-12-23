@@ -439,7 +439,7 @@ export class FramePasses {
   /** Draws what casts shadows, into the shadow map. */
   drawShadows(pass: GPURenderPassEncoder, frame: Frame): void {
     const { casting } = frame.units;
-    this.modelInstances.drawShadows(pass, this.models, casting.ranges, casting.rangeCount);
+    this.modelInstances.drawShadows(pass, this.models, casting);
     this.features?.drawShadows(pass, frame.features, this.models);
   }
 
@@ -461,9 +461,9 @@ export class FramePasses {
     this.selection.draw(pass);
     this.ranges.draw(pass);
     this.shadowShapes.draw(pass);
-    this.modelInstances.draw(pass, this.models, units.ranges, units.rangeCount);
+    this.modelInstances.draw(pass, this.models, units);
     const shells = frame.projectileModels; // drawn as their weapon's model
-    this.projectileModelInstances.draw(pass, this.models, shells.ranges, shells.rangeCount);
+    this.projectileModelInstances.draw(pass, this.models, shells);
     if (units.otherCount > 0) {
       pass.setPipeline(this.unitPipeline);
       pass.setBindGroup(0, this.unitBindGroup);
@@ -471,7 +471,7 @@ export class FramePasses {
     }
     this.shards.draw(pass);
     const { cloaked } = units;
-    this.modelInstances.drawBlended(pass, this.models, cloaked.ranges, cloaked.rangeCount);
+    this.modelInstances.drawBlended(pass, this.models, cloaked);
   }
 
   /** The water and what is drawn over it. */
@@ -486,7 +486,7 @@ export class FramePasses {
     // Buildings being placed, over the water (a ghost on a shallow place is not refracted); not
     // in the classes pass, which picks what is there.
     if (frame.uniforms.mode !== Mode.Classes)
-      this.ghostInstances.draw(pass, this.models, frame.ghosts.ranges, frame.ghosts.rangeCount);
+      this.ghostInstances.draw(pass, this.models, frame.ghosts);
     this.orbs.draw(pass);
     this.wreckBeams.draw(pass);
     this.jets.draw(pass);
@@ -675,7 +675,7 @@ class FeatureGpu {
   }
 
   draw(pass: GPURenderPassEncoder, features: FeatureBatches, models: UnitModels): void {
-    this.modelInstances.draw(pass, models, features.ranges, features.rangeCount);
+    this.modelInstances.draw(pass, models, features);
     if (features.otherCount > 0) {
       pass.setPipeline(this.shapePipeline);
       pass.setBindGroup(0, this.shapeGroup);
@@ -684,7 +684,7 @@ class FeatureGpu {
   }
 
   drawShadows(pass: GPURenderPassEncoder, { casting }: FeatureBatches, models: UnitModels): void {
-    this.modelInstances.drawShadows(pass, models, casting.ranges, casting.rangeCount);
+    this.modelInstances.drawShadows(pass, models, casting);
   }
 
   private makeShapeGroup(): GPUBindGroup {

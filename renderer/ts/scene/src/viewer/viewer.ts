@@ -22,6 +22,7 @@ import type { Backend, BackendFactory, Lost } from "../frame/backend.ts";
 import { type Colour, type Frame, SKY_COLOUR } from "../frame/frame.ts";
 import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
 import { type Lighting, Mode } from "../frame/frame-uniforms.ts";
+import type { LevelStats } from "../models/level-loader.ts";
 import type { LoaderStats, ModelAssets, ModelStats } from "../models/model-loader.ts";
 import type { Ghost } from "../overlays/ghosts.ts";
 import type { PlateTable } from "../overlays/ground-plates.ts";
@@ -136,6 +137,7 @@ export class Viewer {
     });
     this.loading = new AssetLoading(this.builder, {
       models: this.backend.models,
+      levels: this.backend.levels ?? null,
       setIconCell: (cell, pixels) => this.backend.setIconCell(cell, pixels),
       setPlateAtlas: (atlas) => this.backend.setPlateAtlas(atlas),
       setCraterAtlas: (colour, normals) => this.backend.setCraterAtlas(colour, normals),
@@ -569,6 +571,16 @@ export class Viewer {
     }: { normals?: boolean; loadBytesPerFrame?: number; concurrency?: number } = {},
   ): void {
     this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, concurrency });
+  }
+
+  /** Resolves once a drawn frame lacks no level of detail of a model. */
+  levelsSettled(): Promise<void> {
+    return this.loading.levelsSettled();
+  }
+
+  /** What was loaded of the models' levels of detail (null: there are none). */
+  get levelStats(): LevelStats | null {
+    return this.loading.levelStats;
   }
 
   // Draws far units as their icons, read through `assets` as units of each

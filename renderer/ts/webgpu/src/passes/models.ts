@@ -2,13 +2,17 @@
 // definition, textures shared by name (set again: replaced), and a material (bind group) per
 // distinct textures and surface (feature-surface.ts: read from tex2, or BAR's
 // fixed feature surface, a uniform the shader takes in tex2's place). Draws the model instances of a frame, one instanced draw per
-// definition. Counts what it uploaded.
+// definition and level of detail. Counts what it uploaded.
 import {
+  type InstanceRanges,
+  type LevelMesh,
+  type LevelSink,
   MATTE_SURFACE,
   MESH_VERTEX_FLOATS,
   type ModelMesh,
   type ModelStats,
   meshBytes,
+  OWN_MODEL,
   Surface,
   solidTexture,
   type TextureData,
@@ -139,20 +143,23 @@ interface GpuModel {
   indexFormat: GPUIndexFormat;
   indexCount: number;
   material: number;
+  bytes: number;
 }
 
-export class UnitModels {
+export class UnitModels implements LevelSink {
   private readonly device: GPUDevice;
   private readonly layout: GPUBindGroupLayout;
   private sampler: GPUSampler;
   private readonly byDef: (GpuModel | undefined)[] = [];
+  private readonly levels: (GpuModel | undefined)[][] = []; // by definition and level (from 1)
   private readonly textures = new Map<string, { texture: GPUTexture; bytes: number }>();
   private readonly materials: GPUBindGroup[] = [];
   private readonly materialKeys: MaterialKey[] = [];
   private readonly materialIds = new Map<string, number>();
   private readonly missing: [GPUTexture, GPUTexture, GPUTexture];
   private readonly surfaces: GPUBuffer[]; // by Surface: (emission, metalness, roughness, 1 if used)
-  readonly stats: ModelStats = {
+  readonly stats: ModelStats & { triangles: number } = {
+    triangles: 0,
     models: 0,
     textures: 0,
     materials: 0,
@@ -241,27 +248,48 @@ export class UnitModels {
       known.material = material;
       return;
     }
+    this.byDef[def] = this.upload(mesh, material);
+    this.stats.models++;
+  }
+
+  setLevel(def: number, level: number, mesh: LevelMesh, material: number): void {
+    this.dropLevel(def, level);
+    this.levels[def] ??= [];
+    (this.levels[def] as GpuModel[])[level] = this.upload(mesh, material);
+  }
+
+  dropLevel(def: number, level: number): void {
+    const known = this.levels[def]?.[level];
+    if (!known) return;
+    known.vertices.destroy(); // once the work submitted with them is done
+    known.indices.destroy();
+    this.stats.modelBytes -= known.bytes;
+    (this.levels[def] as (GpuModel | undefined)[])[level] = undefined;
+  }
+
+  private upload(mesh: LevelMesh, material: number): GpuModel {
     const sixteen = mesh.indices instanceof Uint16Array;
-    this.byDef[def] = {
+    const bytes = meshBytes(mesh);
+    this.stats.modelBytes += bytes;
+    return {
       vertices: this.buffer(mesh.vertices, GPUBufferUsage.VERTEX),
       indices: this.buffer(mesh.indices, GPUBufferUsage.INDEX),
       indexFormat: sixteen ? "uint16" : "uint32",
       indexCount: mesh.indices.length,
       material,
+      bytes,
     };
-    this.stats.models++;
-    this.stats.modelBytes += meshBytes(mesh);
   }
 
   has(def: number): boolean {
     return this.byDef[def] !== undefined;
   }
 
-  // ranges: (definition, first instance, count) triples; the pipeline and group 0 are set.
-  draw(pass: GPURenderPassEncoder, ranges: Uint32Array, rangeCount: number): void {
+  // The pipeline and group 0 are set.
+  draw(pass: GPURenderPassEncoder, { ranges, rangeCount, levels }: InstanceRanges): void {
     let material = -1;
     for (let r = 0; r < rangeCount; r++) {
-      const model = this.byDef[ranges[r * 3] as number];
+      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
       if (!model || model.indexCount === 0) continue;
       if (model.material !== material) {
         material = model.material;
@@ -269,8 +297,14 @@ export class UnitModels {
       }
       pass.setVertexBuffer(0, model.vertices);
       pass.setIndexBuffer(model.indices, model.indexFormat);
-      pass.drawIndexed(model.indexCount, ranges[r * 3 + 2], 0, 0, ranges[r * 3 + 1]);
+      const count = ranges[r * 3 + 2] as number;
+      pass.drawIndexed(model.indexCount, count, 0, 0, ranges[r * 3 + 1]);
+      this.stats.triangles += (count * model.indexCount) / 3;
     }
+  }
+
+  private modelAt(def: number, level: number): GpuModel | undefined {
+    return level === OWN_MODEL ? this.byDef[def] : this.levels[def]?.[level];
   }
 
   // A buffer with the data, its size padded to 4 bytes as writeBuffer needs.
