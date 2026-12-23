@@ -128,7 +128,7 @@ Where the selected units are headed: each selected unit's queue is drawn in the 
 
 ## Toasts
 
-`ui/toast-model.mjs`. Short messages stacked above the bar, told apart by colour: information goes after 4 s, a warning after 12 s or a tap, an error stays until dismissed. A message with a `once` key is never shown again on that device once acknowledged; the same text is not repeated while shown; at most 3 at once, the oldest non-error going first. Loading steps, the restart notice and the connection words are not toasts: they stay as long as their state.
+`ui/toast-model.mjs`. Short messages stacked above the bar, told apart by colour: information goes after 4 s, a warning after 12 s or a tap, an error stays until dismissed. The same text is not repeated while shown; at most 3 at once, the oldest non-error going first. Loading steps, the restart notice and the connection words are not toasts: they stay as long as their state.
 
 ## Sound controls
 
@@ -146,7 +146,7 @@ The address keeps the recording and adds the time (`t=`, `m:ss`, `h:mm:ss` or se
 
 - **The rule** (`shared/settings-store.mjs`): a setting comes from the address first, then this device's choice (`localStorage`, keys `bar-web.<name>`), then the automatic value. Where storage is unavailable (a private window), a choice lasts for the page's life.
 - **Advanced**, at the end of the gear menu and collapsed by default (`player/ui/advanced.mjs`):
-  - **Renderer:** automatic, WebGPU or WebGL2; one the device cannot use is disabled with the reason. A change reloads the page at the current share link (a renderer cannot be swapped under a running page). On the engine viewer the reload starts the engine again and simulates up to that moment, as a backward seek does.
+  - **Renderer:** automatic, WebGPU or WebGL2; one the device cannot use is disabled with the reason. When automatic falls back to WebGL2, the section's note and "Device and replay" say why, and no message interrupts the first picture. A change reloads the page at the current share link (a renderer cannot be swapped under a running page). On the engine viewer the reload starts the engine again and simulates up to that moment, as a backward seek does.
   - **Quality:** automatic (from the device profile), low, medium, high ([renderer.md](renderer.md)).
   - **Resolution:** the render scale, automatic or a fixed ratio; the engine viewer and the watch page build it from the same module (`player/ui/render-resolution.mjs`), and `scale=` in the address sets it first.
   - **Ground specular** (`player/ui/settings.mjs`; `specular=` in the address): automatic, on or off. Automatic is off on a low device profile and on otherwise. Off means the texture is neither fetched nor used: the ground takes the highlight's colour and exponent from the lighting record, as for a map without a specular texture. The texture is fetched after the first picture, with the rest of the ground, so a change reloads the page at the current share link (as the renderer's does). The value in force and why are in the section's note, in "Device and replay" (Renderer) and in the debug log. The engine viewer has no such setting: it always loads the texture.

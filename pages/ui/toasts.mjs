@@ -1,6 +1,6 @@
 // The page's toasts: one component for every notice, warning and error shown over the game
 // (rules: toast-model.mjs). They stack above the playback bar and never cover it.
-//   const toasts = mountToasts(root);  toasts.show({kind, text, once})
+//   const toasts = mountToasts(root);  toasts.show({kind, text})
 
 import { element, tagEvent } from "./dom.mjs";
 import { icon } from "./icons.mjs";
@@ -32,8 +32,8 @@ function toastElement(toast, onClose) {
   return view;
 }
 
-export function mountToasts(root, { storage, now = () => performance.now() } = {}) {
-  const list = new ToastList(storage);
+export function mountToasts(root, { now = () => performance.now() } = {}) {
+  const list = new ToastList();
   const box = element("div", { id: "toasts", className: "ui" });
   root.append(box);
   let timer = null;

@@ -99,14 +99,10 @@ test("a change reloads at the share link's moment, without the changed parameter
   assert.equal(reloadAddress(link), "https://x.test/watch/?rec=%2Fr%2F&t=120&cam=1%2C2%2C3");
 });
 
-test("the renderer's toast: none when WebGPU works, a note once for a fall-back", () => {
+test("the renderer's toast: none for an automatic choice, a note for a chosen one", () => {
   const message = "This browser has WebGPU but offers it no graphics adapter.";
   assert.equal(rendererNotice({ ...WEBGPU, message: null }, "auto"), null);
-  assert.deepEqual(rendererNotice({ ...FALLBACK, message }, "auto"), {
-    kind: "info",
-    text: "Drawing with WebGL2 because this browser offers WebGPU no graphics adapter here. The gear menu's Advanced section has the renderer.",
-    once: "renderer-fallback.no-adapter",
-  });
+  assert.equal(rendererNotice({ ...FALLBACK, message }, "auto"), null);
   assert.deepEqual(rendererNotice({ ...FALLBACK, message }, "webgl2"), {
     kind: "info",
     text: message,

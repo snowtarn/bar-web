@@ -17,14 +17,6 @@ const WHY_NOT_WEBGPU = {
   "adapter-failed": "failed to start",
 };
 
-// After "Drawing with WebGL2 because".
-const FALLBACK_BECAUSE = {
-  "insecure-context": "WebGPU needs an HTTPS page",
-  "no-webgpu": "this browser has no WebGPU",
-  "no-adapter": "this browser offers WebGPU no graphics adapter here",
-  "adapter-failed": "WebGPU did not start",
-};
-
 const GROUND_WORDS = { full: "Full", reduced: "Reduced", none: "None: the map's own picture only" };
 const GROUND_LEVELS = ["none", "reduced", "full"]; // lowest first
 
@@ -260,17 +252,12 @@ export function rendererWhy(choice, setting) {
     : `${name}, fallen back (WebGPU ${WHY_NOT_WEBGPU[choice.webgpu]})`;
 }
 
-// A fall-back to WebGL2 is told once per device and reason; no renderer at all is a warning.
+// A renderer the viewer chose is confirmed; no renderer at all is a warning. An automatic
+// fall-back to WebGL2 is left to the gear menu's Advanced section and its "Device and replay" (rendererWhy).
 export function rendererNotice(choice, setting) {
   if (!choice.message) return null;
   if (setting !== "auto") return { kind: "info", text: choice.message };
-  const because = FALLBACK_BECAUSE[choice.webgpu];
-  if (choice.renderer !== "webgl2" || !because) return { kind: "warning", text: choice.message };
-  return {
-    kind: "info",
-    text: `Drawing with WebGL2 because ${because}. The gear menu's Advanced section has the renderer.`,
-    once: `renderer-fallback.${choice.webgpu}`,
-  };
+  return choice.renderer ? null : { kind: "warning", text: choice.message };
 }
 
 export function qualitySetting({ params, presets, profileQuality, apply, storage }) {

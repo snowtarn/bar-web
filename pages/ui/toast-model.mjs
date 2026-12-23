@@ -2,12 +2,8 @@
 //   info      goes by itself after INFO_MS;
 //   warning   goes after WARNING_MS, or at a tap;
 //   error     stays until dismissed, and can always be dismissed;
-//   once      a key: a toast acknowledged on this device (dismissed, or gone by
-//             itself) is not shown again on a later load (settings-store.mjs);
 //   the same text while it shows is not repeated (its time starts again);
 //   at most MAX_SHOWN at once: the oldest that is not an error goes first.
-
-import { remember, stored } from "../shared/settings-store.mjs";
 
 export const INFO_MS = 4000;
 export const WARNING_MS = 12000;
@@ -15,25 +11,21 @@ export const MAX_SHOWN = 3;
 
 const LIFETIME = { info: INFO_MS, warning: WARNING_MS, error: Number.POSITIVE_INFINITY };
 
-const onceKey = (key) => `toast.${key}`;
-
 export class ToastList {
-  constructor(storage) {
-    this.storage = storage; // undefined: the browser's
-    this.shown = []; // {id, kind, text, once, until}, oldest first
+  constructor() {
+    this.shown = []; // {id, kind, text, until}, oldest first
     this.nextId = 1;
   }
 
-  show({ kind = "info", text, once = null }, now) {
+  show({ kind = "info", text }, now) {
     if (!(kind in LIFETIME)) throw new Error(`toast: no kind ${kind}`);
-    if (once !== null && stored(onceKey(once), this.storage) !== null) return null;
     const until = now + LIFETIME[kind];
     const same = this.shown.find((t) => t.text === text && t.kind === kind);
     if (same) {
       same.until = until;
       return same;
     }
-    const toast = { id: this.nextId++, kind, text, once, until };
+    const toast = { id: this.nextId++, kind, text, until };
     this.shown.push(toast);
     this.trim();
     return toast;
@@ -59,12 +51,11 @@ export class ToastList {
     while (this.shown.length > MAX_SHOWN) {
       const oldest = this.shown.find((t) => t.kind !== "error");
       if (!oldest) return;
-      this.close(oldest, false); // pushed out unseen: not acknowledged
+      this.close(oldest);
     }
   }
 
-  close(toast, acknowledged = true) {
+  close(toast) {
     this.shown = this.shown.filter((t) => t !== toast);
-    if (acknowledged && toast.once !== null) remember(onceKey(toast.once), "seen", this.storage);
   }
 }
