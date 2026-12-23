@@ -4,6 +4,7 @@
 
 import { element } from "../../ui/dom.mjs";
 import { buildingAt } from "../barui/build-menu.mjs";
+import { focusClear } from "../viewer/clear-view.mjs";
 import { canvasPoint, groundUnder, isClick } from "./ground.mjs";
 import { feature } from "./manifest.mjs";
 import { createScreenLayer } from "./screen-layer.mjs";
@@ -27,6 +28,7 @@ const LEFT_BUTTON = 0;
 const RING_STEP = 256; // elmos between the points of a box's outline
 const VIEW_MARGIN = 1.5; // the camera shows the box with a margin
 const HINT_MS = 2500;
+const TURN_HINT = "Turn your phone sideways for more room";
 const START_RADIUS = 13; // CSS pixels of the placed commander's mark
 const START_EDGE = 3;
 const WHITE = "255, 255, 255";
@@ -93,11 +95,13 @@ function panelOf(onReady, touch) {
   const title = element("h2");
   const help = element("p");
   const where = element("p", { className: "start-where" }); // in the help's stead on a phone
+  // shown on a phone held upright (skirmish.css)
+  const turn = element("p", { className: "start-turn", textContent: TURN_HINT });
   const hint = element("p", { className: "start-hint" });
   const button = element("button", { type: "button", className: "button primary" });
   button.addEventListener("click", onReady);
   const root = element("section", { className: "problem-card start-panel", hidden: true }, [
-    element("div", {}, [title, help, where, hint]),
+    element("div", {}, [title, help, where, turn, hint]),
     element("div", { className: "actions" }, [button]),
   ]);
   root.setAttribute("aria-label", "Place your commander");
@@ -170,7 +174,7 @@ function create({ viewer, canvas, root, gameData, host }) {
     if (focused || !box) return;
     focused = true;
     const { x, z, half } = boxView(box);
-    viewer.focus(x, viewer.groundHeight(x, z), z, half * VIEW_MARGIN);
+    focusClear(viewer, [x, viewer.groundHeight(x, z), z], half * VIEW_MARGIN);
   }
 
   function frame() {

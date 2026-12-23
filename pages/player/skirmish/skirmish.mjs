@@ -33,6 +33,7 @@ import { spectatorNames } from "../ui/engine-chat.mjs";
 import { mountLoadRoom, reportingLoad } from "../ui/load-room.mjs";
 import { mountLoadScreen } from "../ui/load-screen.mjs";
 import { MENU_BUTTONS, phoneBarSettings, phonePanels, startPreset } from "../ui/phone-defaults.mjs";
+import { focusClear } from "../viewer/clear-view.mjs";
 import { createViewer, startRendering } from "../viewer/create-viewer.mjs";
 import { deadline } from "../viewer/deadline.mjs";
 import { markFirstPicture } from "../viewer/first-picture.mjs";
@@ -148,8 +149,7 @@ async function drawGame(page, reader, engine, run, allyTeam) {
 async function lookAtCommander(viewer, team) {
   const own = () => viewer.units.ids().find((id) => viewer.units.team(id) === team);
   await until(() => own() !== undefined);
-  const [x, y, z] = viewer.units.position(own());
-  viewer.focus(x, y, z, COMMANDER_VIEW);
+  focusClear(viewer, viewer.units.position(own()), COMMANDER_VIEW);
 }
 
 function gameOutcome(viewer, team) {

@@ -128,7 +128,8 @@ canvas {
 .start-panel .actions {
   margin: 0;
 }
-.start-panel .start-where {
+.start-panel .start-where,
+.start-panel .start-turn {
   display: none;
 }
 /* A hint stands in for the help while it shows, so the panel keeps its height. */
@@ -187,6 +188,9 @@ canvas {
     width: auto;
     max-width: none;
     transform: none;
+  }
+  .start-panel .start-turn {
+    display: block;
   }
 }
 
