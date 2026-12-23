@@ -2,12 +2,14 @@
 
 import { storeFetch } from "../replay/store-fetch.mjs";
 import { gameFiles } from "../viewer/package-files.mjs";
-import { scenarioOf, scenarioPath } from "./scenario.mjs";
+import { scenarioOf, scenarioPath, switchedOff } from "./scenario.mjs";
 
+// Null for one that BAR has switched off.
 export async function loadScenario(files, id) {
   const bytes = await files(scenarioPath(id));
   if (!bytes) throw new Error(`the game has no scenario ${id}`);
-  return scenarioOf(new TextDecoder().decode(bytes));
+  const text = new TextDecoder().decode(bytes);
+  return switchedOff(text) ? null : scenarioOf(text);
 }
 
 // Unreadable scenarios are left out and told to `onProblem`, the free skirmish still plays.

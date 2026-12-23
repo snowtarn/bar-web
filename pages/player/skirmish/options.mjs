@@ -18,11 +18,12 @@
 //   autoready=1     start at once where BAR's spawn gadget guesses, as the checks do
 //   uicheck=1       drive the grid menu, order menu, top bar, info panel and a tooltip
 //   keycheck=1      time keys, a right click and a pointer move to their effect
+//   barbcheck=1     play frames=N and expect every opponent to be BARb and to have built
 //   chatcheck=1     say a line and expect it back in the log and on screen
 //   stop=checked    with any check: report once the checks are done, not at the game's end
 //   deadline=S      report after S seconds
 //   frames=N        report after N frames, fail if not started 3 minutes after the first picture.
-//                   A check asked for runs instead.
+//                   A check asked for runs instead (barbcheck=1 plays the N frames itself).
 // With start=1 a check also passes autoready=1. The checks live in
 // tests/browser/pages/skirmish-checks/ and give units with the engine's cheats.
 
@@ -53,6 +54,7 @@ export function skirmishOptions(params, storage) {
     uiCheck: params.get("uicheck") === "1",
     keyCheck: params.get("keycheck") === "1",
     chatCheck: params.get("chatcheck") === "1",
+    barbCheck: params.get("barbcheck") === "1",
     placeCheck: params.get("placecheck") === "1",
     uiStats: params.get("uistats") === "1",
     uiProfile: params.get("uiprofile") === "1",
@@ -75,4 +77,5 @@ export const runsCheck = (o) =>
   o.uiCheck ||
   o.keyCheck ||
   o.chatCheck ||
+  o.barbCheck ||
   o.placeCheck;

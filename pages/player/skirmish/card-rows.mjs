@@ -39,7 +39,7 @@ export function optionRow(
     note,
     show,
     reveal(value) {
-      buttons.find((b) => b.value === value)?.button.scrollIntoView({ block: "nearest" });
+      buttons.find((b) => b.value === value)?.button.scrollIntoView({ block: "center" });
     },
     refresh() {
       const reasons = new Set();
@@ -85,7 +85,7 @@ export function presetRow(fill) {
   const buttons = TEAM_PRESETS.map(({ key, label }) => {
     const button = element("button", {
       type: "button",
-      className: "button choice",
+      className: "button choice quiet",
       textContent: label,
     });
     button.addEventListener("click", () => fill(key));

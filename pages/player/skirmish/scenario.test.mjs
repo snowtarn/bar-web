@@ -8,6 +8,8 @@ import {
   scenarioOptions,
   scenarioPath,
   scenarioScript,
+  sideMissing,
+  switchedOff,
 } from "./scenario.mjs";
 import { SCENARIO_FILE } from "./scenario-fixture.mjs";
 
@@ -21,6 +23,14 @@ const decodedOptions = () => JSON.parse(atob(scenarioOptions(data, defaultDiffic
 
 test("a scenario's file is at its number in the game", () => {
   assert.equal(scenarioPath("002"), "singleplayer/scenarios/scenario002.lua");
+});
+
+test("a scenario whose file returns nil is switched off", () => {
+  assert.equal(switchedOff(SCENARIO_FILE), false);
+  assert.equal(
+    switchedOff(SCENARIO_FILE.replace("return scenariodata", "return nil -- scenariodata")),
+    true,
+  );
 });
 
 test("a file without the fields the script needs is refused by name", () => {
@@ -94,4 +104,12 @@ test("the script turns BAR's draft spawn order off, so that the player's start i
     playerName: "Ann",
   });
   assert.match(script, /\[modoptions\]\s*\{\s*draft_mode = disabled;/);
+});
+
+test("a faction a scenario does not have says so, before one is picked all are open", () => {
+  const data = { allowedsides: ["Armada"] };
+  assert.equal(sideMissing(data, "cortex"), "Not in this scenario.");
+  assert.equal(sideMissing(data, "armada"), null);
+  assert.equal(sideMissing(data, "random"), null);
+  assert.equal(sideMissing(undefined, "cortex"), null);
 });

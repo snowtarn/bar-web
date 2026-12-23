@@ -41,6 +41,7 @@ test("any check makes a run a check run", () => {
   assert.equal(runsCheck(options("")), false);
   assert.equal(runsCheck(options("uicheck=1")), true);
   assert.equal(runsCheck(options("chatcheck=1")), true);
+  assert.equal(runsCheck(options("barbcheck=1")), true);
   assert.equal(runsCheck(options("coveragecheck=1")), true);
   assert.equal(runsCheck(options("keycheck=1")), true);
 });

@@ -37,6 +37,11 @@ export class PageAudio {
     return this.context?.state ?? "none";
   }
 
+  // What everything heard connects to; there while the context is.
+  get output() {
+    return this.engine?.output ?? null;
+  }
+
   // Call it in a gesture.
   start(volumes) {
     if (!this.context) this.make(volumes);

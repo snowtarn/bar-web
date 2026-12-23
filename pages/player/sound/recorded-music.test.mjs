@@ -16,7 +16,7 @@ const TRACKS = {
 
 // Recorded music over a game whose meter, end and start the test sets; `streams`: what the
 // player was asked to play.
-function setup({ begun = false } = {}) {
+function setup({ begun = false, volume } = {}) {
   const game = { meter: 0, ended: false, begun };
   const streams = [];
   const music = new RecordedMusic({
@@ -25,11 +25,18 @@ function setup({ begun = false } = {}) {
     meterAt: () => game.meter,
     ended: () => game.ended,
     begun: () => game.begun,
+    volume,
   });
   const last = () => streams.at(-1);
   const play = (played, total = 200) => music.heard(`music ${last().serial} ${played} ${total}`);
   return { game, music, last, play };
 }
+
+test("the music plays at BAR's music volume", () => {
+  const { music, last } = setup({ volume: () => 0.5 });
+  music.tick(0.1);
+  assert.equal(last().volume, 0.5);
+});
 
 test("before the game begins, the first track starts at full volume", () => {
   const { music, last } = setup();

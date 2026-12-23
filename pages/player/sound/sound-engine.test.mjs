@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NEW_PER_FRAME, oneUnitInView, SILENT_SPEED, SoundEngine } from "./sound-engine.mjs";
+import {
+  EQUAL_PER_FRAME,
+  NEW_PER_FRAME,
+  oneUnitInView,
+  SILENT_SPEED,
+  SoundEngine,
+} from "./sound-engine.mjs";
 import { buffer, fakeContext, item, play } from "./tests/testing.mjs";
 
 // An engine with every sound decoded, the listener at the origin on the ground.
@@ -40,14 +46,31 @@ test("a sound beyond its maxDist, or one for units in view that is not, is not p
   assert.deepEqual([engine.stats.tooFar, engine.stats.outOfView], [1, 1]);
 });
 
+const manySounds = (count) => Array.from({ length: count }, () => item());
+
 test("per drawn frame only the loudest few start", () => {
-  const { engine, context } = engineOf();
+  const { engine, context } = engineOf(manySounds(NEW_PER_FRAME + 4));
   const plays = Array.from({ length: NEW_PER_FRAME + 4 }, (_, i) =>
-    play({ position: [i * 500, 0, 0] }),
+    play({ sound: i, position: [i * 500, 0, 0] }),
   );
   engine.play(plays);
   assert.equal(context.started.length, NEW_PER_FRAME);
   assert.equal(engine.stats.dropped, 4);
+});
+
+test("of one sound many times in a frame a few start, and leave places to the others", () => {
+  const { engine, context } = engineOf([null, item(), item()]);
+  const far = play({ sound: 2, position: [3000, 0, 0] });
+  engine.play([...Array.from({ length: 20 }, () => play()), far]);
+  assert.equal(context.started.length, EQUAL_PER_FRAME + 1);
+  assert.equal(engine.stats.dropped, 20 - EQUAL_PER_FRAME);
+});
+
+test("a sound that plays as often as it may leaves its place to a weaker one", () => {
+  const { engine, context } = engineOf([null, item({ maxConcurrent: 1 }), item()]);
+  engine.play([play()]);
+  engine.play([play(), play({ sound: 2, position: [3000, 0, 0] })]);
+  assert.equal(context.started.length, 2);
 });
 
 test("a sound not decoded yet is skipped, not played late", () => {
@@ -64,6 +87,16 @@ test("with every voice busy a louder sound takes the quietest voice", () => {
   engine.play([play({ position: [10, 0, 0] })]);
   assert.equal(context.started.length, 2);
   assert.equal(context.started[0].stopped, true);
+});
+
+test("a voice cut off fades out before it stops, so it does not click", () => {
+  const { engine, context } = engineOf();
+  engine.play([play()]);
+  const [voice] = engine.limiter.voices;
+  engine.stop(voice);
+  assert.equal(context.gains.at(-1).gain.value, 0);
+  assert.ok(context.started[0].stoppedAt > context.currentTime);
+  assert.equal(engine.limiter.count, 0);
 });
 
 test("of the unit replies in a frame only one unit's are heard; battle sounds all", () => {
@@ -83,6 +116,14 @@ test("the listener is written only when the camera moved", () => {
   assert.equal(context.listener.positionX.value, 7);
   engine.setListener({ ...camera, eye: [5, 100, 0] });
   assert.equal(context.listener.positionX.value, 5);
+});
+
+test("zooming out lets the sounds already playing carry further, and turns the battle down", () => {
+  const { engine, context } = engineOf();
+  engine.play([play()]);
+  engine.setListener({ eye: [0, 1200, 0], target: [0, 0, 0], distance: 5000, height: 1200 });
+  assert.equal(context.panners[0].rolloffFactor, 2.5);
+  assert.equal(engine.battleZoom.gain.value, 0.5);
 });
 
 test("each channel has its own volume, a factor of the effects volume", () => {

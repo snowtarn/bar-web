@@ -1,6 +1,7 @@
 // The Play card before a game, with a Skirmish tab shown as a room of one and a Scenarios tab.
 // Picking who can join beyond "me" opens a room by link with these choices at once.
 
+import { browserStorage } from "../../shared/storage.mjs";
 import { element } from "../../ui/dom.mjs";
 import { trackUiReady } from "../../usage/track.mjs";
 import { checkName } from "../spectate/name-check.mjs";
@@ -9,8 +10,8 @@ import { startAdvice } from "../spectate/room-model.mjs";
 import { mountSoloRoom } from "../spectate/room-panel.mjs";
 import { field, presetRow, WHO_OPTIONS } from "./card-rows.mjs";
 import { NO_SCENARIO } from "./choices.mjs";
-import { playableSides } from "./scenario.mjs";
-import { scenarioInfo } from "./scenario-catalog.mjs";
+import { sideMissing } from "./scenario.mjs";
+import { listedScenarios, scenarioInfo } from "./scenario-catalog.mjs";
 import { choicesOfRoom, roomOfChoices, SOLO_NAME, soloLobby } from "./solo-lobby.mjs";
 import { DEFAULT_TEAMS, FACTION_CHOICES, factionLabel, OPPONENTS } from "./teams.mjs";
 
@@ -18,9 +19,9 @@ const FACTION_OPTIONS = FACTION_CHOICES.map((value) => ({ value, label: factionL
 const SKIRMISH = "skirmish";
 const SCENARIOS_TAB = "scenarios";
 
-function scenarioOptions(scenarios) {
-  return Object.entries(scenarios).map(([id, data]) => {
-    const info = scenarioInfo(data);
+function scenarioOptions(scenarios, linked) {
+  return listedScenarios(scenarios, linked).map((id) => {
+    const info = scenarioInfo(scenarios[id]);
     return { value: id, label: info.title, note: info.facts };
   });
 }
@@ -72,17 +73,14 @@ export function askSetup(
     });
     const summary = element("p", { className: "scenario-summary" });
     const hint = element("p", { className: "fit-hint" });
-    const sideAllowed = (value) =>
-      !scenario() ||
-      value === "random" ||
-      playableSides(scenario()).some((side) => side.toLowerCase() === value);
-    const you = field("You play", FACTION_OPTIONS, choices, "faction", { allow: sideAllowed });
+    const missing = (value) => sideMissing(scenario(), value);
+    const you = field("You play", FACTION_OPTIONS, choices, "faction", { unavailable: missing });
     const join = { who: "me" };
     const whoPick = field("Who can join", WHO_OPTIONS, join, "who", {}, (who) => {
       if (who !== "me") openRoom(chosen(), who === "anyone");
     });
     const roomPanel = element("div", { id: "room-chat", className: "card-room" });
-    const storage = globalThis.localStorage;
+    const storage = browserStorage();
     const lobby = soloLobby(roomOfChoices(choices, keptName(storage) ?? SOLO_NAME), {
       ais: offeredAis(barb),
       checkName: (name) => checkName(name, location.href),
@@ -92,12 +90,12 @@ export function askSetup(
         refresh();
       },
     });
-    const room = mountSoloRoom(roomPanel, lobby, { thumbs });
+    const presets = presetRow((key) => lobby.fill(key));
+    const room = mountSoloRoom(roomPanel, lobby, { thumbs, underMap: [presets] });
     const scenarioPick = element("div", { className: "scenario-pick" });
     let mode = choices.scenario === NO_SCENARIO ? SKIRMISH : SCENARIOS_TAB;
     const skirmishPane = element("div", { className: "pane skirmish-pane" }, [
       roomPanel,
-      presetRow((key) => lobby.fill(key)),
       whoPick.element,
     ]);
     const scenarioPane = element("div", { className: "pane scenario-pane" }, [
@@ -115,7 +113,7 @@ export function askSetup(
       hint.classList.toggle("changed", ready && hint.textContent !== ""); // the map moved
     }
     const refresh = () => {
-      if (!sideAllowed(choices.faction)) {
+      if (missing(choices.faction)) {
         choices.faction = "random";
         you.show("random");
       }
@@ -144,9 +142,11 @@ export function askSetup(
     Promise.resolve(scenarios).then((all) => {
       loaded = all;
       tab.bar.hidden = Object.keys(all).length === 0;
-      const picked = field("Scenario", scenarioOptions(all), choices, "scenario", {}, refresh);
+      const options = scenarioOptions(all, choices.scenario);
+      const picked = field("Scenario", options, choices, "scenario", {}, refresh);
       scenarioPick.replaceChildren(picked.element);
       refresh();
+      picked.reveal(choices.scenario); // a direct link's may be far down
     });
     const card = element("section", { className: "problem-card over setup-card" }, [
       element("header", {}, [element("h2", { textContent: "Play" }), tab.bar]),

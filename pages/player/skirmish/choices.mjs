@@ -21,7 +21,7 @@ import {
 } from "./teams.mjs";
 
 // Each a Web Worker. 2 is BARb's own floor, and its jobs took about 0.17 ms of CPU a frame on the
-// VM, which two threads carry easily.
+// development machine, which two threads carry easily.
 export const BARB_JOB_THREADS = 2;
 
 export const SCENARIOS = SCENARIO_IDS;

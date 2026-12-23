@@ -10,7 +10,9 @@ const ASK_MS = 400; // how long another tab has to answer
 const ENDS = {
   won: (time) => `Victory at ${time} game time.`,
   lost: (time) => `Defeat at ${time} game time.`,
-  ended: (time) => `Quit at ${time} game time.`,
+  quit: (time) => `Quit at ${time} game time.`,
+  closed: (time) => `The game ended at ${time} because the page was closed or reloaded.`,
+  crash: (time) => `Stopped at ${time} game time.`,
 };
 
 // `record` is null for a game not kept on this device.
@@ -29,8 +31,9 @@ export function pastGameText(record, { running, date }) {
 }
 
 function endLine({ result, frame }) {
-  if (result) return ENDS[result](clock(frame));
-  return frame > 0 ? `Left at ${clock(frame)} game time.` : "Left before it began.";
+  if (frame === 0) return "Left before it began.";
+  const end = ENDS[result] ?? ((time) => `Left at ${time} game time.`);
+  return end(clock(frame));
 }
 
 function button(text, onClick, primary) {
@@ -60,9 +63,18 @@ export function showPastGame(root, { title, lines, again: offered }, { again, fr
   return card;
 }
 
+// None where the browser has none, or refuses it with blocked site data.
+function openChannel(Channel) {
+  try {
+    return new Channel(CHANNEL);
+  } catch {
+    return null;
+  }
+}
+
 export function answerRunning(id, Channel = globalThis.BroadcastChannel) {
-  if (!Channel) return () => {};
-  const channel = new Channel(CHANNEL);
+  const channel = openChannel(Channel);
+  if (!channel) return () => {};
   channel.onmessage = ({ data }) => {
     if (data?.ask === id) channel.postMessage({ running: id });
   };
@@ -70,8 +82,8 @@ export function answerRunning(id, Channel = globalThis.BroadcastChannel) {
 }
 
 export function runsElsewhere(id, Channel = globalThis.BroadcastChannel, waitMs = ASK_MS) {
-  if (!Channel) return Promise.resolve(false);
-  const channel = new Channel(CHANNEL);
+  const channel = openChannel(Channel);
+  if (!channel) return Promise.resolve(false);
   return new Promise((resolve) => {
     const done = (running) => {
       clearTimeout(timer);

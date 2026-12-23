@@ -24,6 +24,8 @@ Spring = {
   GetBuildFacing = function() return facing end,
   GetBuildSpacing = function() return spacing end,
   GetGroundHeight = function() return 5 end,
+  GetSelectedUnits = function() return {} end,
+  GetUnitDefID = function() end,
 }
 VFS = { DirList = function() return {} end }
 local function call(name) return function(...)
@@ -114,6 +116,40 @@ test("Alt and Ctrl give the rectangle's edge only", () => {
     run("keys.shift, keys.alt, keys.ctrl = true, true, true", "placement 7 0 0 70 40"),
     [edge.replaceAll(/(\d+,\d+)/g, "$1,0,3")],
   );
+});
+
+// Building 9 (4 x 4 squares) stands as unit 50 at (320, 320), and one is queued at (640, 320);
+// building 3 has the same size.
+const NEIGHBOURS = `
+keys.shift, keys.ctrl = true, true
+UnitDefs[9], UnitDefs[3] = { xsize = 4, zsize = 4 }, { xsize = 4, zsize = 4 }
+queue = { { id = -9, params = { 640, 5, 320, 0 } }, { id = 10, params = { 0, 0, 0 } } }
+Spring.GetSelectedUnits = function() return { 1 } end
+Spring.GetUnitCommands = function() return queue end
+Spring.GetUnitDefID = function(id) return id == 50 and 9 or nil end
+Spring.GetUnitPosition = function() return 320, 5, 320 end
+Spring.GetUnitBuildFacing = function() return 0 end
+`;
+
+const placesIn = ([text]) => text.split(" ").length;
+
+test("Shift and Ctrl over a unit build a ring around it, each side facing its own way", () => {
+  const [ring] = run(NEIGHBOURS, "placement 3 320 320 320 320 50");
+  const facings = ring.split(" ").map((place) => place.split(",")[2]);
+  assert.deepEqual(facings, ["3", "3", "2", "2", "1", "1", "0", "0"]);
+});
+
+test("Shift and Ctrl over a queued building build a ring around that", () => {
+  assert.equal(placesIn(run(NEIGHBOURS, "placement 3 650 330 650 330")), 8);
+});
+
+test("a ring leaves out the places that would cancel a queued building", () => {
+  const queued = `${NEIGHBOURS} queue[1].params[1] = 352`; // against the unit's east side
+  assert.equal(placesIn(run(queued, "placement 3 320 320 320 320 50")), 7);
+});
+
+test("a unit that is not seen has no ring", () => {
+  assert.equal(placesIn(run(NEIGHBOURS, "placement 3 320 320 320 320 51")), 1);
 });
 
 test("the inverted queue key queues without Shift", () => {

@@ -29,6 +29,12 @@ test("the bar goes under the lowest label of BAR's buttons, nowhere without them
   assert.equal(bottomOfLabels(labels.slice(2), "gui_top_bar_buttons.lua"), null);
 });
 
+test("the question after Quit does not push the bar down the screen", () => {
+  const button = { panel: "top", at: [1409, 14], size: 14 };
+  const question = { panel: "top", at: [550, 382], size: 14 };
+  assert.equal(bottomOfLabels([button, question], "top"), 28);
+});
+
 // A stand-in for the few DOM calls the bar makes.
 class FakeElement {
   constructor(tag) {
@@ -59,12 +65,13 @@ function mounted(playback, frameInfo = null) {
   const root = Object.assign(new FakeElement("body"), { ownerDocument: doc });
   const asked = [];
   const viewer = { playback, setPlayback: (request) => asked.push(request) };
-  const win = { requestAnimationFrame: () => 0, setInterval: () => 0 };
+  let frame = () => {};
+  const win = { requestAnimationFrame: (next) => (frame = next), setInterval: () => 0 };
   mountSpeedControl({ root, viewer, win, frameInfo });
   const bar = root.children[0];
   const byLabel = (label) => bar.children.find((c) => c.attributes["aria-label"] === label);
   const click = (label) => byLabel(label).listeners.click();
-  return { asked, bar, byLabel, click };
+  return { asked, bar, byLabel, click, drawFrame: () => frame() };
 }
 
 test("Pause asks for the game paused at its speed, Resume for it running", () => {
@@ -92,6 +99,18 @@ test("the bar shows the speed, and Faster is off at the fastest", () => {
   assert.ok(bar.children.some((c) => c.textContent === "×5"));
   assert.equal(byLabel("Faster").disabled, true);
   assert.equal(byLabel("Slower").disabled, false);
+});
+
+test("the bar is written again only when the playback changed", () => {
+  const playback = { paused: false, wantedSpeed: 1 };
+  const { byLabel, drawFrame } = mounted(playback);
+  const pause = byLabel("Pause or resume");
+  pause.textContent = "untouched";
+  drawFrame();
+  assert.equal(pause.textContent, "untouched");
+  playback.paused = true;
+  drawFrame();
+  assert.equal(pause.textContent, "Resume");
 });
 
 test("FPS switches the frame rate window and shows whether it is on", () => {

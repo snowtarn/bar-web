@@ -28,8 +28,6 @@ function mouseEvent(type, button, at, canvas, keys) {
   });
 }
 
-const inside = ([x0, y0, x1, y1], [x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-
 // `idle()`: no command or building is chosen. `make` lets tests build their own events.
 export function createPlaySink({
   host,
@@ -99,8 +97,4 @@ export function createPlaySink({
     },
     stop: forgetWaiting,
   };
-}
-
-export function overPictures(pictures, at) {
-  return pictures.some(({ rect }) => inside(rect, at));
 }

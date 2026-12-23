@@ -4,6 +4,7 @@
 // fine; this is the test that fails then.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { RenderInterface as RI, Seen } from "../../../renderer/ts/scene/dist/index.js";
 import { mountSound } from "./mount-sound.mjs";
 import { eventCopy, fakeContext, item } from "./tests/testing.mjs";
 
@@ -24,6 +25,8 @@ afterEach(() => {
 
 function fakeViewer() {
   return {
+    units: { team: () => 1 },
+    sight: { seen: () => Seen.Visible },
     camera: { eye: [0, 300, 0], target: [0, 0, 0], distance: 300 },
     viewProjection: IDENTITY,
     playback: { paused: false, speedFactor: 1 },
@@ -47,8 +50,8 @@ async function startedSound() {
 }
 
 // A frame read with one Sound event at the camera's target, in epoch 1.
-const read = (viewer, frame) =>
-  viewer.onEvents(eventCopy([{ frame, epoch: 1, position: [0, 0, 0] }]), 1);
+const read = (viewer, frame, epoch = 1) =>
+  viewer.onEvents(eventCopy([{ frame, epoch, position: [0, 0, 0] }]), epoch);
 
 test("a Sound event of a frame read starts a source once its sound is decoded", async () => {
   const { viewer, context, sound } = await startedSound();
@@ -58,6 +61,16 @@ test("a Sound event of a frame read starts a source once its sound is decoded", 
   read(viewer, 11);
   assert.equal(context.started.length, 1, "no source started for a Sound event in view");
   assert.equal(sound.problem, null);
+});
+
+test("a seek stops the sounds of the moment it leaves", async () => {
+  const { viewer, context, sound } = await startedSound();
+  read(viewer, 10);
+  await tick();
+  read(viewer, 11);
+  read(viewer, 500, 2); // the seek's state frame
+  assert.equal(context.started[0].stopped, true);
+  assert.equal(sound.stats().voices, 0);
 });
 
 test("while muted, a Sound event starts nothing and no audio is made", async () => {
@@ -86,4 +99,18 @@ test("with the sound effects switched off, no Sound event is played", async () =
   read(viewer, 11);
   assert.equal(context.started.length, 0);
   assert.equal(sound.problem, null, "effects off is not a sound problem");
+});
+
+test("a unit's own sound is played while the shown team sees the unit", async () => {
+  const { viewer, context } = await startedSound();
+  const flags = RI.SoundEventFlags.Positioned | RI.SoundEventFlags.InView;
+  const unitSound = (frame) => viewer.onEvents(eventCopy([{ frame, epoch: 1, unit: 3, flags }]), 1);
+  read(viewer, 10);
+  await tick();
+  viewer.sight.seen = () => Seen.Hidden;
+  unitSound(11);
+  assert.equal(context.started.length, 0);
+  viewer.sight.seen = () => Seen.Visible;
+  unitSound(12);
+  assert.equal(context.started.length, 1);
 });

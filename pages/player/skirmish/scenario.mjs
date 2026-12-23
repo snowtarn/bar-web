@@ -15,6 +15,16 @@ export function scenarioOf(text) {
   return data;
 }
 
+// BAR switches a scenario off by letting its file return nil, and its lobby leaves it out.
+export const switchedOff = (text) => /^return\s+nil\b/m.test(text);
+
+// Why a scenario cannot be played as `choice`, null when it can or none is picked yet.
+export function sideMissing(data, choice) {
+  if (!data || choice === "random") return null;
+  const sides = playableSides(data).map((side) => side.toLowerCase());
+  return sides.includes(choice) ? null : "Not in this scenario.";
+}
+
 // "Random" is left out, the page draws from the others.
 export function playableSides(data) {
   return data.allowedsides.filter((side) => side !== "Random");

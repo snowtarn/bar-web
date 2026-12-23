@@ -1,7 +1,7 @@
 // BAR's music in the page: LuaUI's music widget asks for streams (barui/lua/music.lua) and the
 // page plays the one asked for through an audio element, which the browser decodes as it plays
 // (a track decoded whole would be 60 to 100 MB of samples). The element goes through the page's
-// audio context, so the master volume and the gesture rule are the sound's own.
+// audio context, so the master volume, the limiter and the gesture rule are the sound's own.
 // The widget hears progress as "music <serial> <played> <total>" (Spring.GetSoundStreamTime);
 // while the sound is off nothing is read or timed and the stream waits where it is.
 
@@ -62,7 +62,7 @@ export class MusicPlayer {
     element.onerror = () => this.failed(this.serial, element.error?.message ?? "not playable");
     const gain = context.createGain();
     context.createMediaElementSource(element).connect(gain);
-    gain.connect(context.destination);
+    gain.connect(this.audio.output);
     this.graph = { context, element, gain };
   }
 
@@ -75,7 +75,7 @@ export class MusicPlayer {
       this.stats.bytes += bytes.byteLength;
       this.url = URL.createObjectURL(new Blob([bytes], { type: MIME }));
       this.graph.element.src = this.url;
-      if (!this.stream.paused) await this.graph.element.play();
+      if (!this.stream.paused) await this.play();
     } catch (error) {
       this.failed(serial, error?.message ?? error);
     }
@@ -87,7 +87,17 @@ export class MusicPlayer {
     gain.gain.value = this.volume() * volume;
     if (paused === element.paused || !element.src) return;
     if (paused) element.pause();
-    else element.play().catch((e) => this.failed(this.serial, e?.message ?? e));
+    else this.play();
+  }
+
+  // Some browsers throw from play(), or return no promise.
+  async play() {
+    const serial = this.serial;
+    try {
+      await this.graph.element.play();
+    } catch (error) {
+      this.failed(serial, error?.message ?? error);
+    }
   }
 
   // Only once the browser knows the track's length.

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { backToRoom, netGameFrom, netHeading, roomHostFrom, sideOfPlayer } from "./net-game.mjs";
+import {
+  backToRoom,
+  endRoomGame,
+  leaveNetGame,
+  netGameFrom,
+  netHeading,
+  onceBegun,
+  roomHostFrom,
+  sideOfPlayer,
+  wayOut,
+} from "./net-game.mjs";
 
 const params = (query) => new URLSearchParams(query);
 
@@ -107,9 +117,78 @@ test("a room's host goes back to its room page's frame's way back", () => {
   assert.equal(backs, 1);
 });
 
+test("a game has begun with its first frame, told once", () => {
+  let frame = 0;
+  let told = 0;
+  const timers = new Set();
+  const every = (run) => {
+    timers.add(run);
+    return run;
+  };
+  const tick = () => {
+    for (const run of [...timers]) run();
+  };
+  onceBegun(
+    () => frame,
+    () => told++,
+    { every, stop: (run) => timers.delete(run) },
+  );
+  tick();
+  assert.equal(told, 0);
+  frame = 1;
+  tick();
+  tick();
+  assert.equal(told, 1);
+});
+
+test("a hosted game's end is told to its room's lobby", () => {
+  let told = 0;
+  const host = { setup: {}, socket: "wss://site/rooms/r/host-game" };
+  const lobby = { gameOver: () => told++ };
+  const win = { parent: { barRoom: { host }, barOnline: { lobby } } };
+  roomHostFrom(new URLSearchParams("room=host"), win).gameOver();
+  assert.equal(told, 1);
+});
+
 test("back to the room: the engine quits, then the frame closes; nothing leaves the room", async () => {
   const done = [];
   const channel = { action: (lines) => done.push(...lines) };
   await backToRoom(() => done.push("back"), { channel, engineDone: Promise.resolve() });
   assert.deepEqual(done, ["quitforce", "back"]);
+});
+
+test("quitting a game on BAR's server leaves the game, not its room", async () => {
+  const done = [];
+  const channel = { action: (lines) => done.push(...lines) };
+  const lobby = { leaveGame: async () => done.push("leave-game") };
+  const net = { online: { lobby, back: () => done.push("back") } };
+  await leaveNetGame(net, { channel, engineDone: Promise.resolve() });
+  assert.deepEqual(done, ["quitforce", "leave-game", "back"]);
+});
+
+test("a failed game leads back to its room, on BAR's server by leaving the game", async () => {
+  const done = [];
+  const lobby = { leaveGame: async () => done.push("leave-game"), ended: () => done.push("ended") };
+  const frame = (game) => ({
+    parent: { barOnline: { game, lobby, back: () => done.push("back") } },
+  });
+  const room = wayOut(new URLSearchParams("room=host"), frame(null));
+  assert.equal(room.label, "Back to the room");
+  assert.equal(wayOut(new URLSearchParams("play=1"), frame({ byLink: true })).label, room.label);
+  const quick = { parent: { barOnline: { lobby, backLabel: "Back to Open games" } } };
+  assert.equal(wayOut(new URLSearchParams("room=host"), quick).label, "Back to Open games");
+  const lobbyGame = wayOut(new URLSearchParams("play=1"), frame({}));
+  assert.equal(lobbyGame.label, "Leave game");
+  await lobbyGame.run();
+  assert.deepEqual(done, ["leave-game", "back"]);
+  assert.equal(wayOut(new URLSearchParams("map=x"), frame(null)), null);
+});
+
+test("only the host's failure ends the room's game", () => {
+  let ends = 0;
+  const win = { parent: { barOnline: { game: null, lobby: { ended: () => ends++ } } } };
+  endRoomGame(new URLSearchParams("play=1"), win);
+  assert.equal(ends, 0);
+  endRoomGame(new URLSearchParams("room=host"), win);
+  assert.equal(ends, 1);
 });

@@ -10,13 +10,17 @@ import {
   rolloffOf,
   varied,
 } from "./attenuation.mjs";
+import { outputLimiter } from "./output-limiter.mjs";
 import { CHANNEL_VOLUMES } from "./sound-settings.mjs";
 import { strongest, VoiceLimiter } from "./voices.mjs";
 
 export const NEW_PER_FRAME = 6; // new voices started per drawn frame, the strongest first
+export const EQUAL_PER_FRAME = 2; // of them, voices of one sound: more at one instant are only louder
 export const SILENT_SPEED = 8; // at this speed or faster nothing plays (a fast-forward)
 const QUIET = 0.002; // a sound quieter than this at the listener takes no voice
 const BATTLE_CHANNEL = 1; // SoundChannel.Battle
+const CUT_FADE = 0.004; // seconds: a voice cut off falls by 1/e in this, as a hard stop clicks
+const CUT_SECONDS = 0.025; // and stops, inaudible, after this
 const FAR = 1e7; // the panner's maximum distance (the engine has none)
 
 export class SoundEngine {
@@ -31,14 +35,18 @@ export class SoundEngine {
     this.master = context.createGain();
     this.effects = context.createGain();
     this.effects.connect(this.master);
+    this.battleZoom = context.createGain(); // BAR's volume of the battle channel by zoom
+    this.battleZoom.gain.value = battleZoomScale(this.listener.distance);
+    this.battleZoom.connect(this.effects);
     this.channels = new Map(
       Object.keys(CHANNEL_VOLUMES).map((channel) => {
         const gain = context.createGain();
-        gain.connect(this.effects);
+        gain.connect(Number(channel) === BATTLE_CHANNEL ? this.battleZoom : this.effects);
         return [Number(channel), gain];
       }),
     );
-    this.master.connect(context.destination);
+    this.output = outputLimiter(context); // the music's too
+    this.master.connect(this.output);
     this.stats = {
       events: 0,
       played: 0,
@@ -62,17 +70,21 @@ export class SoundEngine {
     for (const [channel, name] of Object.entries(CHANNEL_VOLUMES))
       this.channels.get(Number(channel)).gain.value = channels[name] ?? 1;
     this.muted = muted;
-    if (muted) for (const v of [...this.limiter.voices]) this.stop(v);
+    if (muted) this.stopAll();
   }
 
-  // Web Audio's listener is written only when the camera moved.
+  // Web Audio's listener is written only when the camera moved. Zooming changes the sounds already
+  // playing too, as in the engine: their rolloff by the camera's height, BAR's battle volume.
   setListener({ eye, target, distance, height }) {
     if (sameCamera(this.listener, eye, target)) return;
     this.listener = { position: [eye[0], eye[1], eye[2]], target: [...target], height, distance };
     placeListener(this.context.listener, eye, target);
+    this.battleZoom.gain.value = battleZoomScale(distance);
+    for (const { panner, itemRolloff } of this.limiter.voices)
+      if (panner) panner.rolloffFactor = rolloffOf(itemRolloff, height);
   }
 
-  // inView(position) answers for plays flagged InView.
+  // inView(play) answers for plays flagged InView.
   play(plays, options) {
     if (plays.length === 0) return; // no garbage for a frame without sound
     const { inView = () => true, speed = 1 } = options ?? {};
@@ -85,14 +97,28 @@ export class SoundEngine {
       if (c) candidates.push(c);
     }
     const paced = oneUnitInView(candidates);
-    for (const c of strongest(paced, NEW_PER_FRAME)) this.start(c);
-    this.stats.dropped += candidates.length - Math.min(paced.length, NEW_PER_FRAME);
+    this.stats.dropped += candidates.length - this.startStrongest(paced);
+  }
+
+  // The number started or still to be loaded. A sound that may not play leaves its place to the next.
+  startStrongest(candidates) {
+    const equal = new Map(); // sound -> voices started, or EQUAL_PER_FRAME
+    let started = 0;
+    for (const c of strongest(candidates)) {
+      if (started === NEW_PER_FRAME) break;
+      const same = equal.get(c.sound) ?? 0;
+      if (same === EQUAL_PER_FRAME) continue;
+      const plays = this.start(c);
+      equal.set(c.sound, plays ? same + 1 : EQUAL_PER_FRAME); // refused: so are its weaker equals
+      if (plays) started++;
+    }
+    return started;
   }
 
   candidate(p, inView) {
     const item = this.items[p.sound];
     if (!item?.present) return null;
-    if (p.inView && !inView(p.position)) {
+    if (p.inView && !inView(p)) {
       this.stats.outOfView++;
       return null;
     }
@@ -104,9 +130,9 @@ export class SoundEngine {
     }
     const rolloff = rolloffOf(item.rolloff, this.listener.height);
     const attenuation = placed ? distanceGain(distance, rolloff) : 1;
-    const channel = p.channel === BATTLE_CHANNEL ? battleZoomScale(this.listener.distance) : 1;
-    const source = p.volume * item.gain * channel;
-    const loudness = Math.min(1, source * attenuation);
+    const zoom = p.channel === BATTLE_CHANNEL ? battleZoomScale(this.listener.distance) : 1;
+    const source = p.volume * item.gain;
+    const loudness = Math.min(1, source * attenuation) * zoom;
     if (loudness < QUIET) return null;
     return {
       p,
@@ -121,20 +147,19 @@ export class SoundEngine {
     };
   }
 
+  // False if no voice may play it.
   start(c) {
     const buffer = this.bank.get(c.item.file);
     if (!buffer) {
       this.stats.notLoaded++;
-      return;
+      return true;
     }
     const { play, steal } = this.limiter.admit(c, c.item.maxConcurrent);
-    if (!play) {
-      this.stats.dropped++;
-      return;
-    }
+    if (!play) return false;
     if (steal) this.stop(steal);
     this.limiter.add(this.voice(c, buffer));
     this.stats.played++;
+    return true;
   }
 
   voice(c, buffer) {
@@ -153,6 +178,8 @@ export class SoundEngine {
       sound: c.sound,
       priority: c.priority,
       loudness: c.loudness,
+      panner,
+      itemRolloff: c.item.rolloff,
       endsAt: ctx.currentTime + buffer.duration / node.playbackRate.value,
       nodes: [node, gain, panner].filter(Boolean),
     };
@@ -172,13 +199,17 @@ export class SoundEngine {
     return panner;
   }
 
+  // Its place is free at once; its nodes go when it ends.
   stop(voice) {
-    try {
-      voice.nodes[0].stop();
-    } catch {
-      // already stopped
-    }
-    this.end(voice);
+    const [source, gain] = voice.nodes;
+    const now = this.context.currentTime;
+    gain.gain.setTargetAtTime(0, now, CUT_FADE);
+    source.stop(now + CUT_SECONDS);
+    this.limiter.remove(voice);
+  }
+
+  stopAll() {
+    for (const voice of this.limiter.voices) this.stop(voice);
   }
 
   end(voice) {

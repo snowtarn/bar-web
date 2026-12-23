@@ -1,8 +1,10 @@
-// The phone's general menu: large setting switches, BAR's key help, the minimap and quitting.
-// It replaces BAR's own Keys, Settings and Quit buttons, which are about 14 px.
+// The phone's general menu: large setting switches, the minimap and quitting.
+// It replaces BAR's own Settings and Quit buttons, which are about 14 px. BAR's page of keys is
+// left out: a phone has none.
 
 import { element } from "../../ui/dom.mjs";
 import { RANGE_TOGGLES } from "../features/range-settings.mjs";
+import { fullscreenLook } from "../ui/screen.mjs";
 
 export const PHONE_SWITCHES = [
   "attackrange",
@@ -23,13 +25,14 @@ export function settingRows(ranges) {
   return [...switches, { id: "bar-settings", label: "All of BAR's settings" }];
 }
 
-export function menuRows({ minimapOn, frameOn = false }) {
+// `fullscreen` is null where the browser has none for a page (iPhone) or the page is an app.
+export function menuRows({ minimapOn, frameOn = false, fullscreen = null }) {
   return [
     { id: "pause", label: "Pause or resume" }, // a phone has no Pause key
     { id: "settings", label: "Settings" },
-    { id: "keys", label: "Keys" },
     { id: "minimap", label: minimapOn ? "Hide the minimap" : "Show the minimap" },
     { id: "frame", label: frameOn ? "Hide the frame rate" : "Show the frame rate" },
+    ...(fullscreen ? [{ id: "fullscreen", label: fullscreenLook(fullscreen.on).says }] : []),
     { id: "quit", label: "Quit the game" },
   ];
 }
@@ -41,13 +44,14 @@ export function createMenuActions({
   minimap,
   frameInfo = null,
   ranges = null,
+  fullscreen = null,
 }) {
   const actions = {
     "bar-settings": () => send("toggle options"),
-    keys: () => send("toggle keybinds"),
     pause: () => act("pause"), // toggles
     minimap: () => minimap?.show(!minimap.visible),
     frame: () => frameInfo?.toggle(),
+    fullscreen: () => fullscreen?.toggle(),
   };
   return (id) => {
     if (id.startsWith("switch:")) {
@@ -82,17 +86,20 @@ export function mountMenu(root, { rows, act, leave, settings = () => [], sliders
   const list = element("div", { className: "phone-list" });
   const panel = sheet([list]);
   panel.hidden = true;
+  let onRows = false; // the menu's own rows are shown, not a question or the settings
   const close = () => {
     panel.hidden = true;
   };
   const ask = () => {
+    onRows = false;
     list.replaceChildren(
       element("p", { className: "phone-ask", textContent: "Leave the game?" }),
       button("Leave", leave, "danger"),
-      button("Stay", () => show(), ""),
+      button("Stay", close, ""),
     );
   };
   const showSettings = () => {
+    onRows = false;
     list.replaceChildren(
       ...settings().map((row) =>
         "on" in row
@@ -110,6 +117,7 @@ export function mountMenu(root, { rows, act, leave, settings = () => [], sliders
     );
   };
   const show = () => {
+    onRows = true;
     list.replaceChildren(
       ...rows().map((row) =>
         button(row.label, () => {
@@ -130,6 +138,10 @@ export function mountMenu(root, { rows, act, leave, settings = () => [], sliders
       panel.hidden = false;
     },
     close,
+    // The rows' labels follow what changed outside the menu.
+    refresh() {
+      if (onRows && !panel.hidden) show();
+    },
     stop: () => panel.remove(),
   };
 }

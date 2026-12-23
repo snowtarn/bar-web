@@ -2,10 +2,11 @@
 // and give the orders that BAR's world-space widgets and the engine's GUI handle in BAR, with the
 // engine's and BAR's own logic, so the page keeps no copy of game rules:
 //
-//   placement <def> <x1> <z1> <x2> <z2>
-//       where building <def> would go for a press at (x1, z1) and the pointer at (x2, z2): the
-//       engine GUI's places (CGuiHandler::GetBuildPositions: one, or with the queue key a line, a
-//       filled or hollow rectangle with Alt and Alt+Ctrl, a straight line with Ctrl), each on the
+//   placement <def> <x1> <z1> <x2> <z2> [<unit>]
+//       where building <def> would go for a press at (x1, z1) and the pointer at (x2, z2), over
+//       <unit> if any: the engine GUI's places (CGuiHandler::GetBuildPositions: one, or with the
+//       queue key a line, a filled or hollow rectangle with Alt and Alt+Ctrl, a straight line with
+//       Ctrl, or with Ctrl a ring around the unit or queued building under the pointer), each on the
 //       engine's build grid (Spring.Pos2BuildPos) and tested (Spring.TestBuildOrder: 0 blocked,
 //       1 mobile units in the way, 2 a feature to reclaim, 3 free), with the GUI's facing. An
 //       extractor snaps to the nearest free resource spot as BAR's cmd_extractor_snap.lua snaps it
@@ -21,7 +22,7 @@
 //       its picture-in-picture window), which assigns the selected units their places and gives
 //       the orders.
 //
-// The page gives a line's places itself, one click each through the engine's GUI path (as the
+// The page gives a line's places itself, one order each through the engine's GUI path (as the
 // GUI gives a line: LuaUI's CommandNotify first, where BAR's build widgets take theirs): a user
 // widget such as this one has no CommandNotify of BAR's handler.
 //
@@ -43,11 +44,70 @@ local function snapped(defID, x, z, facing)
   return { bx, by, bz, facing }
 end
 
-local function fillRow(places, defID, facing, x, z, xstep, zstep, n)
+-- The buildings the selected units have queued: {def, x, z, facing} each.
+local function queuedBuildings()
+  local queued = {}
+  for _, id in ipairs(Spring.GetSelectedUnits()) do
+    for _, cmd in ipairs(Spring.GetUnitCommands(id, -1) or {}) do
+      local p = cmd.params
+      if cmd.id < 0 and #p == 4 then queued[#queued + 1] = { -cmd.id, p[1], p[3], p[4] } end
+    end
+  end
+  return queued
+end
+
+-- Whether queueing the place would cancel a queued building (CCommandAI::GetCancelQueued).
+local function cancelsQueued(queued, defID, place)
+  local xs, zs = footprintOf(UnitDefs[defID], place[4])
+  for _, q in ipairs(queued) do
+    local qxs, qzs = footprintOf(UnitDefs[q[1]], q[4])
+    if math.abs(place[1] - q[2]) * 2 <= math.max(xs, qxs) * SQUARE
+      and math.abs(place[3] - q[3]) * 2 <= math.max(zs, qzs) * SQUARE then return true end
+  end
+  return false
+end
+
+-- A row of places; with queued those that would cancel one of these buildings are left out.
+local function fillRow(places, defID, facing, x, z, xstep, zstep, n, queued)
   for _ = 1, n do
-    places[#places + 1] = snapped(defID, x, z, facing)
+    local place = snapped(defID, x, z, facing)
+    if not (queued and cancelsQueued(queued, defID, place)) then places[#places + 1] = place end
     x, z = x + xstep, z + zstep
   end
+end
+
+-- The queued building at the point, or nil (CGameHelper::GetBuildCommand, of the selected units).
+local function queuedAt(queued, x, z)
+  for _, q in ipairs(queued) do
+    local xs, zs = footprintOf(UnitDefs[q[1]], q[4])
+    if math.abs(x - q[2]) < xs * SQUARE / 2 and math.abs(z - q[3]) < zs * SQUARE / 2 then return q end
+  end
+end
+
+-- The seen unit as a building to build around: {def, x, z, facing}, or nil.
+local function buildingOf(unit)
+  local defID = unit and Spring.GetUnitDefID(unit)
+  if not defID then return nil end
+  local x, _, z = Spring.GetUnitPosition(unit)
+  return { defID, x, z, Spring.GetUnitBuildFacing(unit) or 0 }
+end
+
+-- A ring of places around another building, each side's facing turned (GetBuildPositions).
+local function around(places, defID, facing, other, queued)
+  local xs, zs = footprintOf(UnitDefs[defID], facing)
+  local oxs, ozs = footprintOf(UnitDefs[other[1]], other[4])
+  local xsize, zsize, oxsize, ozsize = xs * SQUARE, zs * SQUARE, oxs * SQUARE, ozs * SQUARE
+  local centre = snapped(other[1], other[2], other[3], other[4])
+  local left, right = centre[1] - oxsize / 2, centre[1] + oxsize / 2
+  local top, bottom = centre[3] - ozsize / 2, centre[3] + ozsize / 2
+  local across, down = 1 + math.floor(oxsize / xsize), 1 + math.floor(ozsize / xsize)
+  local function side(turn, x, z, xstep, zstep, n)
+    fillRow(places, defID, (facing + turn) % 4, x, z, xstep, zstep, n, queued)
+  end
+  side(3, right + zsize / 2, top + xsize / 2, 0, xsize, down)
+  side(2, right - xsize / 2, bottom + zsize / 2, -xsize, 0, across)
+  side(1, left - zsize / 2, bottom - xsize / 2, 0, -xsize, down)
+  side(0, left + xsize / 2, top - zsize / 2, xsize, 0, across)
 end
 
 -- The steps and counts of a drag from start to finish (CGuiHandler::GetBuildPositions).
@@ -102,31 +162,40 @@ local function line(places, defID, facing, start, s, straight)
   fillRow(places, defID, facing, start[1], start[3], xstep, zstep, alongX and s.xnum or s.znum)
 end
 
--- The places of a drag from (x1, z1) to (x2, z2) with the keys held, as the GUI makes them.
-local function placesOf(defID, x1, z1, x2, z2)
+-- The places of a drag from (x1, z1) to (x2, z2), over unit if any, with the keys held, as
+-- the GUI makes them.
+local function placesOf(defID, x1, z1, x2, z2, unit)
   local def = UnitDefs[defID]
   local facing = Spring.GetBuildFacing()
   local alt, ctrl, _, shift = Spring.GetModKeyState()
   if Spring.GetInvertQueueKey() then shift = not shift end
   local finish = snapped(defID, x2, z2, facing)
   if not shift then return { finish }, facing end
+  local places = {}
+  local queued = ctrl and queuedBuildings()
+  local other = ctrl and (buildingOf(unit) or queuedAt(queued, x2, z2))
+  if other then
+    around(places, defID, facing, other, queued)
+    return places, facing
+  end
   local start = snapped(defID, x1, z1, facing)
-  local places, s = {}, stepsOf(def, facing, start, finish)
+  local s = stepsOf(def, facing, start, finish)
   if alt and ctrl then hollow(places, defID, facing, start, s)
   elseif alt then filled(places, defID, facing, start, s)
   else line(places, defID, facing, start, s, ctrl) end
   return places, facing
 end
 
-local function numbers(argument, count)
+-- The argument's numbers, from count to most of them (most is count when not given), or nil.
+local function numbers(argument, count, most)
   local values = {}
   for word in argument:gmatch("%S+") do values[#values + 1] = tonumber(word) end
-  if #values ~= count then return nil end
+  if #values < count or #values > (most or count) then return nil end
   return values
 end
 
 local function dragOf(argument)
-  local v = numbers(argument, 5)
+  local v = numbers(argument, 5, 6)
   if not v or not UnitDefs[v[1]] then return nil end
   return v
 end

@@ -3,8 +3,21 @@
 
 import { element } from "../../ui/dom.mjs";
 import { icon } from "../../ui/icons.mjs";
+import { barEnd } from "./phone-bar-model.mjs";
 
-export function mountPhoneBar(root, { open, players, chat }) {
+const FIT_MS = 250;
+
+// Follows the build menu, which comes and goes with the selection. Returns its stop.
+function keepClear(bar, pictures) {
+  const fit = () => {
+    const end = barEnd(pictures(), bar.getBoundingClientRect());
+    bar.style.bottom = end === null ? "" : `calc(100% - ${end}px)`;
+  };
+  const timer = setInterval(fit, FIT_MS);
+  return () => clearInterval(timer);
+}
+
+export function mountPhoneBar(root, { open, players, chat, pictures }) {
   const button = element(
     "button",
     { type: "button", className: "phone-menu-button", ariaLabel: "Menu", onclick: open },
@@ -24,12 +37,14 @@ export function mountPhoneBar(root, { open, players, chat }) {
   const top = element("div", { className: "phone-top" }, [talk, who, button]);
   const bar = element("div", { className: "phone-bar" }, [top, body]);
   root.append(bar);
+  const stopFitting = keepClear(bar, pictures);
   return {
     body,
     unread(on) {
       talk.classList.toggle("unread", on);
     },
     stop() {
+      stopFitting();
       bar.remove();
     },
   };

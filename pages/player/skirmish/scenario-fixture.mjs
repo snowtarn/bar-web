@@ -22,4 +22,4 @@ export const SCENARIO_FILE = `local scenariodata = {
 }
 	]],
 }
-return nil`;
+return scenariodata`;

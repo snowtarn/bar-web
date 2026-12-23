@@ -6,6 +6,7 @@
 
 import { debugHandle } from "../debug/active.mjs";
 import { soundCostSetting } from "../ui/settings.mjs";
+import { seesUnit } from "../viewer/seen.mjs";
 import { MusicPlayer } from "./music-player.mjs";
 import { PageAudio } from "./page-audio.mjs";
 import { EpochGate, freshPlays, soundEvents } from "./sound-events.mjs";
@@ -97,7 +98,8 @@ function followCamera(viewer, audio) {
   requestAnimationFrame(tick);
 }
 
-// Nothing played for a seek's state frame or while seeking.
+// A seek ends what is playing: a sound can last half a minute, and it belongs to the moment left.
+// Nothing is played for its state frame or while seeking.
 function listenToEvents(viewer, audio, settings, health, seeking) {
   let items = null;
   const gate = new EpochGate();
@@ -109,13 +111,15 @@ function listenToEvents(viewer, audio, settings, health, seeking) {
     countPlayTime(viewer, health);
     const started = performance.now();
     items ??= viewer.soundItems();
-    if (!gate.accept(epoch) || !items || seeking()) return;
     const engine = audio.engine;
+    if (!gate.accept(epoch) || seeking()) return engine.stopAll();
+    if (!items) return;
     engine.setItems(items);
     const plays = freshPlays(soundEvents(events, epoch));
     if (plays.length > 0)
       engine.play(plays, {
-        inView: (p) => inFrustum(viewer.viewProjection, p),
+        // BAR plays an enemy unit's own sounds only while the player's team sees it
+        inView: (p) => inFrustum(viewer.viewProjection, p.position) && seesUnit(viewer, p.unit),
         speed: viewer.playback.paused ? 0 : viewer.playback.speedFactor,
       });
     engine.stats.ms += performance.now() - started; // the page's time for sound, per read

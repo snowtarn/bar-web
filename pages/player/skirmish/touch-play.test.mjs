@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createPlaySink, overPictures } from "./touch-play.mjs";
+import { createPlaySink } from "./touch-play.mjs";
 
 // A sink on a fake host that lists the presses it gets as "type button x,y"; `page` sets what it
 // asks of the page. Timers are the test's own: `fire()` runs the waiting one.
@@ -105,13 +105,6 @@ test("a cancelled press is cancelled for the host; with none in progress nothing
   sink.leftDown([5, 5]);
   sink.cancel();
   assert.deepEqual(heard.slice(1), ["cancel cancel"]);
-});
-
-test("a point is on a panel when it is inside a picture's rectangle", () => {
-  const pictures = [{ rect: [0, 0, 100, 50] }, { rect: [200, 100, 300, 160] }];
-  assert.equal(overPictures(pictures, [50, 25]), true);
-  assert.equal(overPictures(pictures, [250, 130]), true);
-  assert.equal(overPictures(pictures, [150, 80]), false);
 });
 
 test("a tap waits for a double tap while an area command is chosen, though nothing is selected", () => {

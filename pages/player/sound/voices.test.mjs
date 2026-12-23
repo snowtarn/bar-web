@@ -39,10 +39,10 @@ test("ended voices free their place", () => {
 });
 
 test("the strongest candidates start first", () => {
-  const picked = strongest([voice(1, 0, 0.2), voice(2, 1, 0.1), voice(3, 0, 0.9)], 2);
+  const picked = strongest([voice(1, 0, 0.2), voice(2, 1, 0.1), voice(3, 0, 0.9)]);
   assert.deepEqual(
     picked.map((v) => v.sound),
-    [2, 3],
+    [2, 3, 1],
   );
 });
 

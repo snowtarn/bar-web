@@ -7,8 +7,8 @@ export function stronger(a, b) {
   return b.priority - a.priority || b.loudness - a.loudness;
 }
 
-export function strongest(candidates, count) {
-  return [...candidates].sort(stronger).slice(0, count);
+export function strongest(candidates) {
+  return [...candidates].sort(stronger);
 }
 
 export class VoiceLimiter {

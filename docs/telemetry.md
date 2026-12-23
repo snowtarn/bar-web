@@ -60,6 +60,11 @@ while this file is out of date: regenerate the tables with
   zone's request log has the same id (`rayName`), so a stored batch can be matched with its
   request's log row (see Matching with the request log). Off with the switch in the settings (remembered in the browser); the
   browser's Do Not Track and Global Privacy Control do not turn them off.
+- **Old browsers.** A browser too old for the pages' bundles cannot run the sender. The script that
+  tells its visitor so (`pages/ui/old-browser.mjs`) sends the one event `old_browser` itself
+  (`pages/usage/old-browser-visit.mjs`), once and without retries, with a session id and no visitor
+  id, and not when the switch is off. A browser that only lacks a library function may run the sender too:
+  its ordinary events then come under a session of their own.
 - **Pages.** The landing page, the watch page and the engine pages. The skirmish page and BAR
   online send as page `engine` (the Worker names three pages and holds no list of events; their
   events have their own names, below), and say which they are with `page_kind`: a local skirmish,
@@ -125,17 +130,20 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | --- | --- | --- |
 | `start` | orientation (portrait | landscape), width (compact | medium | expanded) | the page is ready and usage statistics are on: the viewport's orientation by its aspect, and its width's class (compact below 600 CSS pixels, medium below 840, expanded) |
 | `turn` | to (portrait | landscape), width (compact | medium | expanded), state (loading | shown) | the viewport turned between portrait and landscape (a phone rotated, a window resized across square): the new orientation, its width's class, and whether the page was still loading |
-| `entry` | nav (navigate | reload | back_forward | prerender), from (word) | the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word) |
+| `load_stalled` | step (word), seconds (int) | an engine page's load had no news for a minute (no new step, byte, engine line or frame) and said so, though it goes on: the load's step and seconds since it began; once per load |
+| `entry` | nav (navigate | reload | back_forward | prerender), from (word), browser_major (int?) | the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word), and the browser's major version (nothing else of its user agent is sent) |
+| `old_browser` | browser_major (int?) | the page told a browser older than the site needs so (its major version; the only event of such a visit, sent at once: the sender may not run there) |
 | `page_kind` | kind (skirmish | room_game | online_game | replay | live | online), room (word?) | the engine pages (one name in the statistics) say which they are: a local skirmish, a game in a room by link (room: the room's tag, the same for everyone in it), a game on BAR's server, an engine replay, a battle watched live, the BAR online page |
 | `open` | length (int) | a replay's recording is opened |
 | `first_picture` | ms (int), mbit (number?) | the first picture is drawn (milliseconds since the page opened; the link's measured speed then, left out before it was measured) |
 | `ui_ready` | ms (int) | the page first takes input, once per page load (milliseconds since navigation start): a replay's controls, timeline and camera mounted; the Play page's Start usable; the landing page's first replay cards listed |
-| `watch` | seconds (number), video (number?), position (int), speed (number), seeks (int), sound (on | off | none), hidden (bool), mbit (number?), kb (int?) | every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the link's measured speed and the kilobytes downloaded since the last |
+| `watch` | seconds (number), video (number?), position (int), speed (number), seeks (int), sound (on | off | none), hidden (bool), mbit (number?), kb (int?) | every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the seeks begun (also one that another seek replaced before it was shown, which has no seek event), the link's measured speed and the kilobytes downloaded since the last |
 | `perf` | frames (int), frame_ms (int), frame_p95 (int), scale (number?), dpr (number?), speed (number?), actual (number?) | every minute something was drawn while visible: frames drawn, their median and 95th-percentile time (ms), the render scale and pixel ratio, the speed asked for and the speed played or simulated at |
 | `leave` | why (hidden | unload | bfcache), seconds (number), video (number?), position (int?), since (int), step (word?) | the page was hidden (another tab, the app left, the screen locked) or unloaded (closed, navigated away; bfcache: kept to come back to): seconds watched in all (wall-clock), video seconds played in all (missing in older events), the play head, seconds since the page opened, and before the first picture the load's step |
 | `back` | away (int) | the page was shown again after being hidden (seconds away) |
 | `view` | none | the replay has played for ten seconds (once per page load) |
-| `stall` | kind (network | retrying | offline | main-thread), ms (int), position (int), hidden (bool), shifts (int) | playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted |
+| `stall` | kind (network | retrying | offline | held-frame | late-frame), ms (int), held (int?), position (int), hidden (bool), shifts (int) | playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden): held-frame if tasks held the main thread for most of it, else late-frame (waiting for the GPU or the browser, or a covered window); older events call both main-thread. held: how long a long frame's tasks held the main thread (ms, less 50 for each task). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted |
+| `converted_open` | waited_s (int), estimate_s (int) | a replay converted on demand became ready while its page waited for it, and opens: the seconds since it was asked for, and how many it was told to take |
 | `slow_link` | mbit (number), need_mbit (number), position (int) | the link is slower than the stream needs |
 | `error` | kind (error | rejection | resource | device-lost | load | worker | engine), class (class?), message (text), stack (stack?), cause (text?), sig (sig), log (log?), state (loading | shown), step (word?), position (int?), since (int), arch (word?), build (word?), tag (word?), path (path?), worker (word?) | an error, a refused promise, a resource that failed, a lost graphics device, a worker's error, or a failed load (a skirmish's engine that stopped with an error is one): its class, whole message, stack frames, causes and signature; the engine's last log lines for a load or engine failure; the page's state (loading, shown), the play head and seconds since the page opened, the engine build. Only the first of a signature and at most 10 a page load (3 a minute) are sent so; the rest are counted (error_repeat) |
 | `blocked` | what (web_analytics) | a script of another site the page adds did not load, most likely refused by a blocker (Cloudflare Web Analytics' beacon: its visit counts leave this visitor out); once per page load |
@@ -152,15 +160,15 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `speed` | speed (number) | the playback speed changed |
 | `sound` | state (on | off) | the sound was turned on or off |
 | `volume` | channel (master | effects), level (int) | a volume slider was set |
-| `share` | via (bar | menu | card) | a link to a replay or moment was shared or copied |
+| `share` | via (bar | menu | card | waiting) | a link to a replay or moment was shared or copied |
 | `fullscreen` | on (bool) | fullscreen was entered or left |
-| `panel` | item (menu | minimap | players | unit | chat | info | connection | advanced | feedback | filters), open (bool) | a panel, menu or dialogue was opened or closed |
+| `panel` | item (menu | minimap | players | unit | chat | info | connection | advanced | feedback | filters | share | submit), open (bool) | a panel, menu or dialogue was opened or closed |
 | `follow` | slot (int) | a player's camera was followed, or the camera was freed (slot -1) |
 | `fog` | team (int) | the fog of war changed: -1 off, else the team seen (counted from 0) |
 | `player_row` | slot (int) | a player's row in the overview was opened |
 | `select` | count (int) | units were selected (how many; none: cleared) |
 | `graph` | metric (word) | the graph's measure was changed |
-| `setting` | item (spoilers | rotate | orders | cursors | cursor_names | team_colours | frame_rate | overlay | renderer | quality | resolution | specular | voices | sound_rate | icon_size), value (word) | a setting was changed (which, and to what) |
+| `setting` | item (spoilers | rotate | orders | cursors | cursor_names | team_colours | keep_bar | frame_rate | overlay | renderer | quality | resolution | specular | voices | sound_rate | icon_size), value (word) | a setting was changed (which, and to what) |
 | `chat` | action (line | sender | audience | search | now), length (int?) | the chat view was used (a line chosen, a player's or an audience's lines, a search: its length, jump to now) |
 | `feedback` | step (open | send | close), kind (bug | request | none) | the feedback form was opened, sent or closed |
 | `link` | item (word) | a link of the page was followed |
@@ -173,7 +181,8 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `search` | length (int) | a search was entered (its length; the text is never sent) |
 | `order` | order (word) | the list's order was chosen |
 | `filter` | item (tag | size | length | since | engine | clear), value (word?), on (bool?) | a filter was chosen (a tag's name is not sent; a switch says on or off; clear: all cleared) |
-| `replay_open` | replay (replay), via (card | play | link) | a replay was opened from the list |
+| `replay_open` | replay (replay), via (card | play | link | next) | a replay was opened from the list, or as the next one from the end of another (via next) |
+| `convert` | result (accepted | ready | tried | paused | unknown_replay | engine_version | too_short | too_long | queue_full | rate_limited | bar_unanswered | unavailable | failed) | a replay was submitted to be converted, and what the site answered: accepted (also when it was on its way already), ready, tried (it was tried before and cannot be converted), paused (the job takes no requests), or why not |
 | `players_more` | none | a card's hidden players were shown |
 
 ## Skirmish
@@ -194,5 +203,6 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `login` | ok (bool), kept (bool) | a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used) |
 | `ping` | link (lobby | room | game), via (relay | own_relay | room), median_ms (int), p95_ms (int), max_ms (int), samples (int) | once a minute while a connection is open, its round trips in that minute: the lobby on BAR's server (PING to PONG), a room by link's socket (ping to pong), and an online game, a room game or a battle watched live (the engine's own ping of this client). via: the hosted relay, a relay of one's own, or the room's socket |
 | `battle` | action (watch | join | spectate | play | rejoin), result (ready | failed | left), seconds (int) | a battle was entered (watching, joining a room as a player or spectator, a game against an AI, a rejoin): how it ended and how long it took |
+| `quick_match` | shape (1v1), result (joined | merged | met | skirmish | cancelled | failed), waited_s (int) | a press of Quick match on the Open games page ended: a game started with someone (joined: in their waiting room, merged: our waiting room gave way to theirs, met: they came to ours), the skirmish link was followed, it was cancelled (also by leaving the page), or it failed; the seconds since the press |
 | `disconnect` | kind (lobby | game) | the lobby's connection ended without a logout, or an online game's engine stopped |
 | `sync_error` | position (int) | the game server said our engine went out of sync in an online game (the game time of that frame, seconds); once per page load |

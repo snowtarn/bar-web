@@ -90,10 +90,20 @@ canvas {
   outline-color: var(--ui-text);
 }
 
-.scenario-summary {
-  margin: 8px 0 0;
-  max-width: 620px;
+/* Stays in sight under the list, which is longer than the card. */
+.setup-card .scenario-summary {
+  position: sticky;
+  bottom: -20px; /* over the list's padding */
+  margin: 8px 0 -20px;
+  padding: 8px 0 20px; /* the card's foot fades over it */
+  background: var(--ui-surface);
   color: var(--ui-dim);
+}
+/* the page scrolls instead of the list */
+@media (max-height: 500px) {
+  .setup-card .scenario-summary {
+    bottom: 0;
+  }
 }
 
 /* Placing the start. */
@@ -105,50 +115,58 @@ canvas {
   width: min(420px, calc(100vw - 32px));
   margin: 0;
   transform: translateX(-50%);
-  border-left-width: 3px;
+  padding: 10px 12px;
 }
-.start-panel[hidden] {
+.start-panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
+  align-items: center;
+}
+.start-panel h2,
+.start-panel p,
+.start-panel .actions {
+  margin: 0;
+}
+.start-panel .start-where {
   display: none;
 }
+/* A hint stands in for the help while it shows, so the panel keeps its height. */
 .start-panel .start-hint {
-  min-height: 1.45em;
-  margin: 0 0 8px;
+  min-height: 2.9em; /* the help's two lines */
   color: var(--ui-accent-hi);
+}
+.start-panel .start-hint:empty {
+  display: none;
+}
+/* a rule of its own: a browser without :has() drops the whole rule it is in */
+.start-panel p:has(~ .start-hint:not(:empty)) {
+  display: none;
 }
 .start-panel .button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-/* A phone either way round: one slim line, so the start boxes stay in view. */
+/* A phone either way round: a slim card with only where to tap, so the start boxes stay in view. */
 @media (max-height: 500px), (orientation: portrait) and (pointer: coarse) {
   .start-panel:not([hidden]) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 2px 12px;
     width: max-content;
     max-width: min(460px, calc(100vw - 32px));
     padding: 6px 8px 6px 12px;
   }
   .start-panel h2 {
-    margin: 0;
     font-size: 14px;
   }
-  .start-panel p:not(.start-hint) {
+  .start-panel p {
     display: none;
+    font-size: 13px;
   }
   .start-panel .start-hint {
-    order: 3;
-    flex-basis: 100%;
     min-height: 0;
-    margin: 0;
-    font-size: 12px;
   }
-  .start-panel .start-hint:empty {
-    display: none;
-  }
-  .start-panel .actions {
-    margin: 0;
+  .start-panel .start-hint:not(:empty),
+  .start-panel .start-where:not(:empty) {
+    display: block;
   }
 }
 
@@ -162,11 +180,12 @@ canvas {
 
 /* Held upright, at the top clear of the phone's bar: BAR's panels fill the bottom. */
 @media (orientation: portrait) and (pointer: coarse) {
-  .start-panel {
+  .start-panel:not([hidden]) {
     top: 56px;
     left: 8px;
     right: calc(124px + env(safe-area-inset-right, 0px));
     width: auto;
+    max-width: none;
     transform: none;
   }
 }
@@ -376,6 +395,22 @@ canvas {
 }
 .phone-res-net.losing {
   color: var(--ui-accent-hi);
+}
+/* upright there is room for two short lines: the stock over the income, without the storage */
+@media (orientation: portrait) {
+  .phone-res-cell {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 2px;
+    font-size: 14px;
+  }
+  .phone-res-max {
+    display: none;
+  }
+  .phone-res-net {
+    font-size: 12px;
+  }
 }
 .phone-slider {
   display: grid;
@@ -654,7 +689,7 @@ canvas {
   [data-nav] .site-nav {
     position: static;
   }
-  [data-nav] canvas {
+  [data-nav] body > canvas {
     display: none;
   }
 }

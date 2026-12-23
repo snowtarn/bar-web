@@ -51,15 +51,13 @@ export async function missingFiles(files: MapFile[], isPresent = present): Promi
   return files.filter((_, n) => !found[n]);
 }
 
-// Every map file the skirmish page needs from the data host `data`; the scenarios that cannot
-// be read count as problems.
+// Every map file the skirmish page needs from the data host `data`. A scenario that cannot be
+// read is a problem, one that the game has switched off is not (loadScenarios leaves both out).
 async function neededFiles(data: string, problems: string[]): Promise<MapFile[]> {
   const source = { kind: "http", base: new URL("content", data).href };
   const tables = await loadScenarios(source, FIXED_SETUP.game, SCENARIO_IDS, (problem: string) =>
     problems.push(problem),
   );
-  if (Object.keys(tables).length !== SCENARIO_IDS.length)
-    problems.push(`read ${Object.keys(tables).length} of ${SCENARIO_IDS.length} scenarios`);
   return [...listFiles(data), ...scenarioFiles(data, tables)];
 }
 

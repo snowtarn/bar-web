@@ -32,7 +32,7 @@ function fakeContext() {
 
 // A player with a fake page audio; `bytes(file)` answers the reads.
 function setup({ bytes = () => new Uint8Array(4), master = 0.5 } = {}) {
-  const audio = { audible: true, context: fakeContext() };
+  const audio = { audible: true, context: fakeContext(), output: {} };
   const music = { on: true };
   const sent = [];
   const reads = [];
@@ -155,13 +155,44 @@ test("the end of a track tells LuaUI there is none, once", async () => {
   assert.equal(elements[0].src, "");
 });
 
-test("a track the game does not have is a stream that ended", async () => {
-  const { player, sent } = setup({ bytes: () => null });
+async function quietly(run) {
   const warn = console.warn;
   console.warn = () => {};
-  player.set(stream());
+  await run();
   await settle();
   console.warn = warn;
+}
+
+// A player whose track was paused, in a browser with this play().
+async function pausedWith(play) {
+  const made = setup();
+  made.player.set(stream());
+  await settle();
+  made.player.set(stream({ paused: true }));
+  made.elements[0].play = play;
+  return made;
+}
+
+test("a play() that returns no promise goes on playing", async () => {
+  const { player, sent } = await pausedWith(() => undefined);
+  await quietly(() => player.set(stream()));
+  assert.deepEqual(sent, []);
+  assert.equal(player.stats.failed, 0);
+  player.unload();
+});
+
+test("a play() that throws is a stream that ended", async () => {
+  const { player, sent } = await pausedWith(() => {
+    throw new Error("not allowed");
+  });
+  await quietly(() => player.set(stream()));
+  assert.deepEqual(sent, ["music 1 0 0"]);
+  assert.equal(player.stats.failed, 1);
+});
+
+test("a track the game does not have is a stream that ended", async () => {
+  const { player, sent } = setup({ bytes: () => null });
+  await quietly(() => player.set(stream()));
   assert.deepEqual(sent, ["music 1 0 0"]);
   assert.equal(player.stats.failed, 1);
 });

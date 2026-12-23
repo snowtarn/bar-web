@@ -1,5 +1,6 @@
 // BAR's music in a recorded replay, which runs no LuaUI: plays what BAR's music widget would
 // (music-director.mjs), with BAR's fades in real time. After the game-over track nothing plays.
+// volume() is BAR's music volume (snd_volmusic), which its widget multiplies the fades by.
 // heard(line) takes the player's "music <serial> <played> <total>".
 
 const FADE_PER_SECOND = 10; // BAR: 0.33 per frame and game speed, 30 frames a game second
@@ -8,8 +9,8 @@ const END_FADE_SECONDS = 12;
 const FADES = { in: 1, end: -1, giveWay: -2, gameOver: -5 };
 
 export class RecordedMusic {
-  constructor({ player, director, meterAt, ended, begun }) {
-    Object.assign(this, { player, director, meterAt, ended, begun });
+  constructor({ player, director, meterAt, ended, begun, volume = () => 1 }) {
+    Object.assign(this, { player, director, meterAt, ended, begun, volume });
     this.serial = 0;
     this.track = null;
     this.level = 100; // 0..100
@@ -63,7 +64,8 @@ export class RecordedMusic {
 
   show() {
     const file = this.track?.file ?? "";
-    this.player.set({ serial: this.serial, file, volume: this.level / 100, paused: false });
+    const volume = this.volume() * (this.level / 100);
+    this.player.set({ serial: this.serial, file, volume, paused: false });
   }
 
   heard(line) {

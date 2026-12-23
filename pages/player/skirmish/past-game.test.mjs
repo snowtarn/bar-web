@@ -27,6 +27,21 @@ test("a game left says when", () => {
   assert.equal(early.lines.at(-1), "Left before it began.");
 });
 
+test("a game quit or stopped says which", () => {
+  const last = (result) =>
+    pastGameText(record({ result, frame: 30 * 65 }), { running: false, date }).lines.at(-1);
+  assert.equal(last("quit"), "Quit at 1:05 game time.");
+  assert.equal(last("crash"), "Stopped at 1:05 game time.");
+});
+
+test("a game that a reload ended says so", () => {
+  const { lines } = pastGameText(record({ result: "closed", frame: 30 * 15 }), {
+    running: false,
+    date,
+  });
+  assert.equal(lines.at(-1), "The game ended at 0:15 because the page was closed or reloaded.");
+});
+
 test("a game another tab plays is said to run there, with no play again", () => {
   const text = pastGameText(record({}), { running: true, date });
   assert.equal(text.title, "This game is running in another tab");
@@ -47,4 +62,14 @@ test("a tab playing a game answers another tab asking for it, not for another ga
   } finally {
     stop();
   }
+});
+
+test("a browser that refuses the channel has no other tab playing", async () => {
+  class Refused {
+    constructor() {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    }
+  }
+  answerRunning("a1", Refused)();
+  assert.equal(await runsElsewhere("a1", Refused), false);
 });

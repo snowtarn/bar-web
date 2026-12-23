@@ -8,9 +8,16 @@ import { PageProblem } from "../ui/page-problem.mjs";
 const OUT_OF_MEMORY =
   /out of memory|could not allocate|cannot enlarge memory|aborted\(oom\)|array buffer allocation failed/i;
 
+export const CONNECTION_LOST = "the connection to the game was lost";
+export const GPU_LOST = "the graphics device was lost";
+
 const noPicture = (result) => result.firstPictureMs === null || result.firstPictureMs === undefined;
 
-export function gameFailure(result) {
+// `hosting`: our page served the game to a room, so a reload would not bring it back.
+export function gameFailure(result, { hosting = false } = {}) {
+  if (result.error === GPU_LOST) return new PageProblem(hosting ? "hostGpuLost" : "gpuLost");
+  if (result.error === CONNECTION_LOST) return new PageProblem("gameLost");
+  if (result.cannotDraw) return new PageProblem("cannotDraw", { cause: result.cannotDraw });
   if (noPicture(result)) return new Error(result.error);
   const kind = OUT_OF_MEMORY.test(result.error) ? "outOfMemory" : "gameStopped";
   return new PageProblem(kind, { cause: result.error });

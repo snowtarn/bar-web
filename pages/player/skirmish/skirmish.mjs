@@ -20,6 +20,8 @@ import { inputSettings } from "../features/input-settings.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { minimapSettings as minimapSettingsOf } from "../features/minimap-size-model.mjs";
 import { sharedRangeSettings } from "../features/range-settings.mjs";
+import { gameClock, keepGame } from "../history/game-log.mjs";
+import { gameStore } from "../history/game-store.mjs";
 import { installCensus } from "../memory/census.mjs";
 import { watchMemory } from "../memory/memory-watch.mjs";
 import { errorText } from "../replay/error-text.mjs";
@@ -39,24 +41,36 @@ import { endLoadScreen } from "../viewer/load-end.mjs";
 import { loadTimeline, markOnce } from "../viewer/load-timeline.mjs";
 import { showMapBackdrop } from "../viewer/map-backdrop.mjs";
 import { loadMapTexture } from "../viewer/map-texture.mjs";
-import { craterAssets, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
+import { enableDecals, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
 import { viewerSettings } from "../viewer/options.mjs";
-import { rendererMissing } from "../viewer/renderer-missing.mjs";
+import { rendererMissing, stopUndrawn } from "../viewer/renderer-missing.mjs";
 import { checkOrder } from "../viewer/skirmish-check.mjs";
 import { sleepSwitch } from "../viewer/sleep-switch.mjs";
 import { openInterface, pageReads, watchWorker } from "../viewer/viewer.mjs";
 import { until } from "../viewer/waits.mjs";
 import { profileAndScale } from "../watch/device.mjs";
 import { watchCatchUp } from "./catch-up.mjs";
+import { pauseAtEnd } from "./end-pause.mjs";
 import { showEndScreen, standingLines } from "./end-screen.mjs";
 import { mountFrameInfo } from "./frame-info.mjs";
+import { CONNECTION_LOST } from "./game-failure.mjs";
 import { outcome, standings } from "./game-result.mjs";
+import { graphicsLost } from "./graphics-lost.mjs";
+import { afterLastBlast } from "./last-blast.mjs";
+import { gameAtStake, guardLeaving } from "./leave-guard.mjs";
 import { headingOfRoom, headingOfSetup } from "./load-heading.mjs";
 import { loadingPicture } from "./maps.mjs";
-import { backToRoom, leaveNetGame, netHeading, sideOfPlayer } from "./net-game.mjs";
+import {
+  backLabel,
+  backToRoom,
+  leaveNetGame,
+  netHeading,
+  onceBegun,
+  sideOfPlayer,
+} from "./net-game.mjs";
 import { runsCheck } from "./options.mjs";
 import { startPlay } from "./play.mjs";
-import { hostEnded } from "./room-end.mjs";
+import { hostEnded, playedOut } from "./room-end.mjs";
 import { battleOutlines, PLAYER_ALLY_TEAM, PLAYER_TEAM, startOutlines } from "./setup.mjs";
 import { bottomOfLabels, mountSpeedControl } from "./speed-control.mjs";
 import { isDuel, teamNames } from "./team-names.mjs";
@@ -114,6 +128,7 @@ async function drawGame(page, reader, engine, run, allyTeam) {
   const { viewer, gpu } = await createViewer(page.canvas, reader, {
     samples: preset(presetNow()).samples,
     started: run.rendering,
+    onLost: run.onGpuLost,
   });
   viewer.setQuality(preset(presetNow()));
   // the quality preset stays BAR's graphics setting's, see barConfig
@@ -122,7 +137,7 @@ async function drawGame(page, reader, engine, run, allyTeam) {
   const reads = pageReads(viewer, engine.gameFiles);
   viewer.enableModels(modelAssets(reads.read, { bc: viewer.supportsBc }), { normals: true });
   viewer.enableIcons(iconAssets(reads.read));
-  viewer.enableCraters(craterAssets(reads.read, { bc: viewer.supportsBc }));
+  enableDecals(viewer, reads.read, { bc: true });
   const metal = createMapMetal();
   loadMapTexture(viewer, { bc: true, metal }).catch((e) =>
     console.warn(`[skirmish] map texture: ${e}`),
@@ -155,38 +170,68 @@ function standingsOf({ viewer, setup }) {
 
 // A network game goes back to its room, which keeps us after the game.
 function endChoices(run) {
-  if (roomBack(run)) return { playAgain: () => quitToRoom(run), againLabel: "Back to the room" };
+  if (roomBack(run)) return { playAgain: () => quitToRoom(run), againLabel: backLabel() };
   return {
     playAgain: () => location.assign(run.record?.again ?? location.href),
     newGame: run.record && (() => location.assign(run.record.fresh)),
   };
 }
 
-// A room's game offers no way back to Play, its page shows the room again.
+// A room's host starts again from the room, since its friends' games ended with its own.
 function failedWays(game) {
   const again = { label: "Try again", run: () => location.reload() };
-  if (game.net || game.backToRoom) return [again];
+  if (game.wayOut) return game.net ? [again, game.wayOut] : [game.wayOut];
   return [again, { label: "Back to Play", run: () => location.assign(location.pathname) }];
 }
 
+// The engine's frame, not the drawn one: a hidden tab draws nothing while its game goes on.
+const frameOf = (run) => run.gameFrame?.() ?? 0;
+
+const runAtStake = (run) =>
+  gameAtStake({ frame: frameOf(run), finished: run.finished, leaving: run.leaving });
+
+const PLAYED_OUT = new Set(["won", "lost"]); // the others show no last blast
+
 function ended(run, result) {
-  const frame = run.viewer?.units.frame ?? 0;
+  const frame = frameOf(run);
   run.finished = true;
   trackEnd(result, frame);
-  run.record?.end(result, frame);
-  showEndScreen(document.body, {
+  run.record?.end(keptAs(result, run.net));
+  const card = {
     result,
     lines: standingsOf(run),
     time: clock(frame),
     ...endChoices(run),
     replaysHref: run.home,
-  });
+  };
+  const show = () => {
+    pauseAtEnd(run);
+    showEndScreen(document.body, card);
+  };
+  if (PLAYED_OUT.has(result)) afterLastBlast(show);
+  else show();
   return { outcome: result, frame };
 }
 
-function noteLeaving(run) {
-  if (!run.record) return;
-  addEventListener("pagehide", () => run.record.end(null, run.viewer?.units.frame ?? 0));
+// The end screen's result in the words of the game's record. Our own engine ends by BAR's Quit.
+function keptAs(result, net) {
+  if (result === "host-ended") return "host-left";
+  return result === "ended" && !net ? "quit" : result;
+}
+
+function keepRecord(run, { facts, onEnd = () => {}, ...addresses }, engine) {
+  const now = () => ({
+    frame: frameOf(run),
+    desync: Boolean(run.sync?.error()),
+  });
+  const kept = keepGame(gameStore(), { ...facts, engine }, now);
+  run.logListeners ??= [];
+  run.logListeners.push(kept.lines);
+  const end = (result) => {
+    onEnd();
+    return kept.end(result);
+  };
+  return { ...addresses, end };
 }
 
 function roomBack(run) {
@@ -194,18 +239,17 @@ function roomBack(run) {
 }
 
 function quitToRoom(run) {
-  return backToRoom(roomBack(run), { channel: run.channel, engineDone: run.engineDone });
+  run.leaving = true;
+  const engine = { channel: run.channel, engineDone: run.engineDone };
+  if (run.net && !run.net.byLink) return leaveNetGame(run.net, engine);
+  return backToRoom(roomBack(run), engine);
 }
 
-// A game on BAR's server runs on without us.
 function quitGame(run) {
-  if (run.net && !run.net.byLink && !run.backToRoom) return leaveGame(run);
+  run.leaving = true;
+  run.record?.end("quit");
   if (roomBack(run)) return quitToRoom(run);
   return location.assign(run.home ?? location.pathname);
-}
-
-function leaveGame(run) {
-  return leaveNetGame(run.net, { channel: run.channel, engineDone: run.engineDone });
 }
 
 // Loaded only when the address asks for a check.
@@ -225,6 +269,8 @@ async function play(run, page, worker, options) {
   );
   askSpeed(run, reader, options.speed);
   run.memory = engine.memory;
+  run.published = () => reader.publishCount;
+  run.gameFrame = gameClock(reader);
   if (run.net)
     run.catchUp = watchCatchUp(
       sleepSwitch(engine.memory, engine.sleepControl),
@@ -325,7 +371,7 @@ async function play(run, page, worker, options) {
     phases: run.phases,
     log: run.log,
     team: run.team,
-    leave: run.net ? () => leaveGame(run) : null,
+    leave: run.net ? () => quitGame(run) : null,
     quit: () => quitGame(run),
     checkOrder: run.net
       ? () => checkOrder({ viewer, hud: run.hud, skirmish: run.play.skirmish, team: run.team })
@@ -389,6 +435,7 @@ function resultOf(run, end) {
     actions: run.actions ?? null,
     data: run.data ?? null,
     chat: run.chatCheck ?? null,
+    barb: run.barb ?? null,
     place: run.place ?? null,
     coverage: run.coverage ?? null,
     ui: run.ui ?? null,
@@ -425,7 +472,7 @@ function chatOf(run) {
 function watchNetSync(run) {
   run.sync = watchSync(document.body, {
     name: nameOfGame(run.net.request.handover),
-    leave: () => leaveGame(run),
+    leave: () => quitGame(run),
   });
   run.onLog = reportConnect(run.net.online, run.sync.lines);
 }
@@ -453,6 +500,15 @@ function engineStopped(run, done) {
   return done?.error ? { error: done.error } : ended(run, "ended");
 }
 
+async function connectionLost(run) {
+  await new Promise((resolve) => {
+    run.onSocketClosed = resolve;
+  });
+  await playedOut(() => run.published?.());
+  if (run.finished) return new Promise(() => {}); // the race is settled
+  return { error: CONNECTION_LOST };
+}
+
 function hostGone(run) {
   if (run.finished) return new Promise(() => {}); // the race is settled
   return ended(run, "host-ended");
@@ -476,7 +532,7 @@ function watchRunMemory(run) {
 // The reporter's heartbeat, once a minute.
 function sampleProgress(run) {
   return sampling(() => {
-    const frame = run.viewer?.units.frame ?? 0;
+    const frame = frameOf(run);
     if (frame > 0 && !run.finished)
       trackProgress(frame, run.sync?.error() != null, run.memory?.buffer.byteLength);
   });
@@ -499,16 +555,16 @@ export async function startSkirmish(manifestUrl, page, options, game) {
     net: game.net ?? null,
     backToRoom: game.backToRoom ?? null,
     arch: game.arch ?? null,
-    record: game.record ?? null,
+    record: null,
     loadScreen: mountLoadScreen(
       document.body,
       game.net ? netHeading(game.net) : headingOfSetup(game.setup),
-      { ways: failedWays(game) },
+      { ways: failedWays(game), filesKept: game.filesKept },
     ),
   };
   // a room's game shows its people and chat while loading, and reports load progress to the room
   const lobby = run.net || run.backToRoom ? framedLobby() : null;
-  if (lobby) mountLoadRoom(run.loadScreen.slot, lobby);
+  if (lobby) mountLoadRoom(run.loadScreen.slot, lobby, { onProgress: () => run.loadMoved?.() });
   if (lobby && run.net?.byLink) {
     roomHeading(run.loadScreen, lobby.room());
     run.friendRoom = () => lobby.room();
@@ -524,25 +580,37 @@ export async function startSkirmish(manifestUrl, page, options, game) {
     globalThis.pageMemory = (from) => run.memoryWatch.report(from);
   }
   trackStart(game, manifestUrl);
-  noteLeaving(run);
+  if (game.record) run.record = keepRecord(run, game.record, game.version);
   const stopSamples = sampleProgress(run);
+  const stopBegun = game.onBegun ? onceBegun(() => frameOf(run), game.onBegun) : () => {};
+  const stopGuard = runsCheck(options) ? () => {} : guardLeaving(() => runAtStake(run));
   const watched = watchWorker(worker, run);
   run.engineDone = watched.done;
   const loading = showLoading(page.status, run);
   // Started with the engine, so that a browser that cannot draw is told before the load.
-  run.rendering = startRendering(options.renderer);
+  run.rendering = startRendering(page.canvas, options.renderer, preset(presetNow()).samples);
   worker.postMessage(workerRequest(manifestUrl, options, game, run.barStart));
+  const gpuLost = graphicsLost(run, () => worker.terminate());
+  const cannotDraw = rendererMissing(run.rendering, stopUndrawn(worker, run));
   const stopped = watched.done.then((done) => engineStopped(run, done));
   const end = await Promise.race([
-    play(run, page, watched, options).catch((e) => ({ error: `skirmish: ${errorText(e)}` })),
-    rendererMissing(run.rendering).then((why) => ({ error: `skirmish: ${why}` })),
+    play(run, page, watched, options).catch((e) => {
+      run.loadFailed(errorText(e));
+      return { error: `skirmish: ${errorText(e)}` };
+    }),
+    cannotDraw.then((why) => ({ error: `skirmish: ${why}`, cannotDraw: why })),
     stopped,
+    gpuLost,
     deadline(options.deadlineSeconds, run),
+    ...(run.net ? [connectionLost(run)] : []),
     ...(run.friendRoom ? [hostEnded(run.friendRoom).then(() => hostGone(run))] : []),
   ]);
+  if (end.error) run.record?.end(end.error === CONNECTION_LOST ? "disconnected" : "crash");
   clearInterval(loading);
   clearInterval(run.catchUp);
   stopSamples();
+  stopBegun();
+  stopGuard();
   stopPing();
   run.memoryWatch?.stop();
   return resultOf(run, end);

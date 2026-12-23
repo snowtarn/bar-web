@@ -9,8 +9,8 @@
 // Requests: "units" (every unit definition), "spots" (the map's metal spots), "startboxes" (the
 // ally teams' start boxes, the teams' start positions, whether this player is placing and ready,
 // and in a start draft whether the player may place yet: luaui-draft.mjs),
-// "shields" (the plasma shields: size, charge, on or off), "reclaim" (the wrecks' metal and energy gathered into fields, luaui-reclaim.mjs), "place <x> <z>" and "ready" (this player's start position and Ready, in the pre-game), "marks <n>"
-// (the points drawn on the map since the n-th: LuaUI's MapDrawCmd, kept here), "ping <x> <z>" (draws a
+// "shields" (the plasma shields: size, charge, on or off), "states" (the units paralysed, cloaked or being captured, and what their other bars show: luaui-unit-bars.mjs, and the wrecks' bars: luaui-wreck-bars.mjs), "unitmarks" (the units that are idle, wait, repeat, hold their fire or destroy themselves, luaui-unit-marks.mjs), "reclaim" (the wrecks' metal and energy gathered into fields, luaui-reclaim.mjs), "place <x> <z>" and "ready" (this player's start position and Ready, in the pre-game), "marks <n>"
+// (the points, lines and erasures drawn on the map since the n-th: LuaUI's MapDrawCmd, kept here), "ping <x> <z>" (draws a
 // point on the map as a player does; it comes back through "marks") and the orders' "placement" and
 // "formation" (luaui-orders.mjs). An answer is JSON; a failure is `nil, message`
 // (the engine logs it and the page's request fails).
@@ -23,6 +23,9 @@ import { DRAFT_LUA } from "./luaui-draft.mjs";
 import { ORDERS_LUA } from "./luaui-orders.mjs";
 import { PHONE_LUA } from "./luaui-phone.mjs";
 import { RECLAIM_LUA } from "./luaui-reclaim.mjs";
+import { UNIT_BARS_LUA } from "./luaui-unit-bars.mjs";
+import { UNIT_MARKS_LUA } from "./luaui-unit-marks.mjs";
+import { WRECK_BARS_LUA } from "./luaui-wreck-bars.mjs";
 
 export const DATA_SOURCE_FILE = "web_data_source.lua";
 
@@ -140,6 +143,40 @@ local function colourOfAllyTeam(allyTeam)
   return { r, g, b }
 end
 
+local BOXES_FILE = "luarules/gadgets/include/startbox_utilities.lua"
+
+-- The file's parser: older games' file is the parser itself. Under pcall the file would run without
+-- the widget's environment, which has the Json it reads.
+local function boxParser()
+  local env = setmetatable({ Json = Json }, { __index = getfenv(1) })
+  local ok, file = pcall(VFS.Include, BOXES_FILE, env)
+  if not ok then return nil end
+  return type(file) == "table" and file.ParseBoxes or file
+end
+
+-- The outlines of the boxes that are not rectangles, by ally team, as the game itself reads them
+-- (none when the lobby sent none: the engine's rectangles then count).
+local function readOutlines()
+  local parsed, config, _, explicit = pcall(boxParser())
+  if not parsed or not explicit then return {} end
+  local outlines = {}
+  for allyTeam, entry in pairs(config) do
+    local corners = entry.boxes[1]
+    if corners and #corners > 4 then outlines[allyTeam] = corners end
+  end
+  return outlines
+end
+
+local outlines
+local function outlineOf(allyTeam)
+  outlines = outlines or readOutlines()
+  local corners = outlines[allyTeam]
+  if not corners then return nil end
+  local points = {}
+  for i, corner in ipairs(corners) do points[i] = { corner[1], corner[2] } end
+  return points
+end
+
 local function boxesOf()
   local boxes = {}
   for _, allyTeam in ipairs(Spring.GetAllyTeamList()) do
@@ -147,7 +184,7 @@ local function boxesOf()
     local whole = xmin and xmin <= 0 and zmin <= 0 and xmax >= Game.mapSizeX and zmax >= Game.mapSizeZ
     if xmin and not whole then
       boxes[#boxes + 1] = { allyTeam = allyTeam, xmin = xmin, zmin = zmin, xmax = xmax, zmax = zmax,
-        color = colourOfAllyTeam(allyTeam) }
+        color = colourOfAllyTeam(allyTeam), outline = outlineOf(allyTeam) }
     end
   end
   return boxes
@@ -234,27 +271,40 @@ local function ready()
   return { ok = true, placed = placed }
 end
 
--- The points drawn on the map, the latest MARKS_KEPT of them, numbered from 1.
-local MARKS_KEPT = 64
+-- What was drawn on the map (points, lines and erasures), the latest MARKS_KEPT, numbered from 1.
+local MARKS_KEPT = 1024
 local marks = {}
 local markCount = 0
+local COLOUR_CODE = string.char(255) .. "..." -- the engine's, inside a text
 
-local function markOf(team, x, z)
+-- As the engine draws them, a spectator's marks are white; they are of no ally team.
+local function authorOf(playerID)
+  local _, _, spectator, team, allyTeam = Spring.GetPlayerInfo(playerID, false)
+  if spectator then return { 1, 1, 1 } end
+  if not team then return nil end
   local r, g, b = Spring.GetTeamColor(team)
-  return { n = markCount, x = x, z = z, frame = Spring.GetGameFrame(), color = { r, g, b } }
+  return { r, g, b }, allyTeam
 end
 
--- Whether a mark by this player is shown here: the player's ally's, or any one when spectating.
-local function shown(team)
-  return Spring.GetSpectatingState() or Spring.AreTeamsAllied(Spring.GetMyTeamID(), team)
+local function markOf(kind, x, z)
+  return { n = markCount, type = kind, x = x, z = z, frame = Spring.GetGameFrame() }
 end
 
-function widget:MapDrawCmd(playerID, cmdType, x, _, z)
-  if cmdType ~= "point" then return end
-  local _, _, _, team = Spring.GetPlayerInfo(playerID, false)
-  if not team or not shown(team) then return end
+-- What is given: the player's label, or a line's other end.
+local function addDetails(mark, given, z2)
+  if mark.type == "line" then mark.x2, mark.z2 = given, z2 end
+  if mark.type == "point" and given and given ~= "" then mark.label = given:gsub(COLOUR_CODE, "") end
+end
+
+-- The engine tells only what this player may see: its allies' marks, or every one when spectating.
+function widget:MapDrawCmd(playerID, kind, x, _, z, given, _, z2)
+  local color, allyTeam = authorOf(playerID)
+  if not color then return end
   markCount = markCount + 1
-  marks[markCount] = markOf(team, x, z)
+  local mark = markOf(kind, x, z)
+  mark.color, mark.allyTeam = color, allyTeam
+  addDetails(mark, given, z2)
+  marks[markCount] = mark
   marks[markCount - MARKS_KEPT] = nil
 end
 
@@ -304,13 +354,47 @@ local function shields()
   return { frame = Spring.GetGameFrame(), shields = list }
 end
 
+-- The units that are paralysed (paralyse damage in percent of the maximum health, stunned from
+-- 100), those being captured (percent) and those that are cloaked, as LuaUI may know them. They
+-- can be thousands, so each list is one text of numbers: "id percent id percent ..." and
+-- "id id ...". With them what the units' other bars show.
+-- A percentage is rounded up, but never to 100 for a unit that is not yet stunned.
+local function paralysisOf(most, paralysis)
+  if not paralysis or paralysis <= 0 or most <= 0 then return nil end
+  local percent = math.ceil(100 * paralysis / most)
+  if paralysis < most then return math.min(percent, 99) end
+  return percent
+end
+
+${UNIT_BARS_LUA}
+${WRECK_BARS_LUA}
+
+local function states()
+  local paralysed, cloaked, captures = {}, {}, {}
+  for _, id in ipairs(Spring.GetAllUnits()) do
+    local _, most, paralysis, capture = Spring.GetUnitHealth(id)
+    local percent = paralysisOf(most, paralysis)
+    if percent then paralysed[#paralysed + 1] = id .. " " .. percent end
+    if capture and capture > 0 then captures[#captures + 1] = id .. " " .. math.ceil(100 * capture) end
+    if Spring.GetUnitIsCloaked(id) then cloaked[#cloaked + 1] = id end
+  end
+  local answer = unitBars()
+  answer.paralysed = table.concat(paralysed, " ")
+  answer.captures = table.concat(captures, " ")
+  answer.cloaked = table.concat(cloaked, " ")
+  wreckBars(answer)
+  return answer
+end
+
+${UNIT_MARKS_LUA}
 ${ORDERS_LUA}
 ${RECLAIM_LUA}
 ${PHONE_LUA}
 local REQUESTS = {
   units = units, spots = spots, startboxes = startboxes, marks = markAnswer, ping = ping,
-  place = place, ready = ready, shields = shields,
+  place = place, ready = ready, shields = shields, states = states,
 }
+for name, request in pairs(MARK_REQUESTS) do REQUESTS[name] = request end
 for name, request in pairs(ORDER_REQUESTS) do REQUESTS[name] = request end
 for name, request in pairs(RECLAIM_REQUESTS) do REQUESTS[name] = request end
 for name, request in pairs(PHONE_REQUESTS) do REQUESTS[name] = request end

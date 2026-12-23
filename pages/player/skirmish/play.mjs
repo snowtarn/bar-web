@@ -2,9 +2,12 @@
 // scrolling, and no browser menu on a right click. Also used by the engine viewer's skirmish=1.
 
 import { CameraTouch, optionsOf, PLAY_CAMERA_KEYS } from "../../../renderer/ts/scene/dist/index.js";
+import { browserStorage } from "../../shared/storage.mjs";
+import { track } from "../../usage/track.mjs";
 import { barui } from "../barui/barui.mjs";
 import { areaOrders } from "../features/area-orders.mjs";
 import { buildPreview } from "../features/build-preview.mjs";
+import { commanderHurt } from "../features/commander-hurt.mjs";
 import { blockContextMenu } from "../features/context-menu.mjs";
 import { coverageView } from "../features/coverage-view.mjs";
 import { createDataSource } from "../features/data-source.mjs";
@@ -18,6 +21,7 @@ import { metalSpots } from "../features/metal-spots.mjs";
 import { minimapSize } from "../features/minimap-size.mjs";
 import { AREA_TYPES, orders } from "../features/orders.mjs";
 import { overlayContext } from "../features/overlays.mjs";
+import { pickHintFeature } from "../features/pick-hint.mjs";
 import { rangeRings } from "../features/range-rings.mjs";
 import { sharedRangeSettings } from "../features/range-settings.mjs";
 import { reclaimFields } from "../features/reclaim-fields.mjs";
@@ -26,9 +30,19 @@ import { sensorCoverage } from "../features/sensor-coverage.mjs";
 import { shields } from "../features/shields.mjs";
 import { startBoxes } from "../features/start-boxes.mjs";
 import { startPlacing } from "../features/start-placing.mjs";
+import { unitMarks } from "../features/unit-marks.mjs";
+import { unitStates } from "../features/unit-states.mjs";
 import { inWords, NOTICE_STRINGS } from "../ui/bar-notice.mjs";
 import { chatLineOf } from "../ui/engine-chat.mjs";
 import { iconSizeSlider } from "../ui/icon-size.mjs";
+import {
+  fullscreenSupported,
+  installedApp,
+  isFullscreen,
+  offersFullscreen,
+  onFullscreenChange,
+  toggleFullscreen,
+} from "../ui/screen.mjs";
 import { mountShiftMenuHint } from "../ui/shift-menu-hint.mjs";
 import { wireTouchCamera } from "../ui/touch-camera.mjs";
 import { readGameJson } from "../viewer/game-json.mjs";
@@ -40,7 +54,7 @@ import { mountPlayers } from "./phone-players.mjs";
 import { mountPhoneResources } from "./phone-resources.mjs";
 import { PLAYER_TEAM } from "./setup.mjs";
 import { createOrderPad } from "./touch-orders.mjs";
-import { createPlaySink, overPictures } from "./touch-play.mjs";
+import { createPlaySink } from "./touch-play.mjs";
 
 export const SKIRMISH_FEATURES = [
   barui,
@@ -49,12 +63,16 @@ export const SKIRMISH_FEATURES = [
   buildPreview,
   formation,
   selection,
+  pickHintFeature,
   engineKeys,
   rangeRings,
   metalSpots,
   sensorCoverage,
   coverageView,
   shields,
+  unitStates,
+  commanderHurt,
+  unitMarks,
   reclaimFields,
   minimapSize,
   startBoxes,
@@ -88,6 +106,7 @@ function mountTouch({
   touch.bounds = viewer.mapSize();
   const pad = createOrderPad({ orders: host.part("orders"), channel, optionsOf });
   const coarse = globalThis.matchMedia?.("(pointer: coarse)").matches === true;
+  const pictures = () => host.part("barui")?.pictures() ?? [];
   const phone = coarse
     ? mountPhoneUi({
         root,
@@ -101,6 +120,7 @@ function mountTouch({
         viewer,
         pad,
         orders: host.part("orders"),
+        pictures,
       })
     : { stop() {} }; // BAR's order menu serves a computer
   const sink = createPlaySink({
@@ -111,7 +131,7 @@ function mountTouch({
     selected: () => viewer.selection.length > 0,
     areaChosen: () => areaChosen(host.part("orders")),
     dragIsLeft: () => viewer.selection.length === 0 || areaChosen(host.part("orders")),
-    overPanel: (at) => overPictures(host.part("barui")?.pictures() ?? [], at),
+    overPanel: (at) => host.part("barui")?.covers(at) ?? false,
   });
   const wired = wireTouchCamera(canvas, { viewer, touch, play: sink });
   return () => {
@@ -143,6 +163,19 @@ function mountChatOf(root, chat, channel, bar, read) {
   };
 }
 
+// The menu's full screen, or null where the browser has none for a page (iPhone) or no bars to
+// hide (an installed app, which full screen itself also looks like).
+function phoneFullscreen() {
+  const installed = !isFullscreen() && installedApp();
+  if (!offersFullscreen({ supported: fullscreenSupported(), installed })) return null;
+  return {
+    get on() {
+      return isFullscreen();
+    },
+    toggle: async () => track("fullscreen", { on: await toggleFullscreen() }),
+  };
+}
+
 function mountPhoneUi({
   root,
   channel,
@@ -155,8 +188,10 @@ function mountPhoneUi({
   orders,
   chat,
   read,
+  pictures,
 }) {
   const ranges = sharedRangeSettings();
+  const fullscreen = phoneFullscreen();
   const send = (line) => channel.uiInput([line]);
   const act = createMenuActions({
     send,
@@ -164,17 +199,29 @@ function mountPhoneUi({
     minimap,
     frameInfo,
     ranges,
+    fullscreen,
   });
   const menu = mountMenu(root, {
     settings: () => settingRows(ranges),
-    sliders: () => iconSizeSlider(viewer, globalThis.localStorage),
-    rows: () => menuRows({ minimapOn: minimap?.visible ?? false, frameOn: frameInfo?.on ?? false }),
+    sliders: () => iconSizeSlider(viewer, browserStorage()),
+    rows: () =>
+      menuRows({
+        minimapOn: minimap?.visible ?? false,
+        frameOn: frameInfo?.on ?? false,
+        fullscreen,
+      }),
     act,
     leave: onQuit,
   });
+  const unwatch = onFullscreenChange(menu.refresh);
   const players = mountPlayers(root, { source });
   const talk = mountChatOf(root, chat, channel, () => bar, read);
-  const bar = mountPhoneBar(root, { open: menu.open, players: players.open, chat: talk.open });
+  const bar = mountPhoneBar(root, {
+    open: menu.open,
+    players: players.open,
+    chat: talk.open,
+    pictures,
+  });
   const content = mountPhoneOrders(bar.body, {
     root,
     source,
@@ -187,6 +234,7 @@ function mountPhoneUi({
   const resources = mountPhoneResources(root, { source, minimap });
   return {
     stop() {
+      unwatch();
       resources.stop();
       content.stop();
       players.stop();
@@ -244,6 +292,7 @@ export function startPlay({
     startOutlines,
   };
   const host = createHost(SKIRMISH_FEATURES, liveWith(ui), context);
+  viewer.edgePanels = (at) => host.part("barui")?.covers(at) ?? false;
   const detach = attachHost(host, canvas);
   const stopTouch = touch
     ? mountTouch({

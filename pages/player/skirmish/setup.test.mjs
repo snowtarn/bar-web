@@ -27,7 +27,7 @@ function entries(script, name) {
 test("the fixed setup's script names its game and map and starts at once", () => {
   const top = entries(startScriptOf(FIXED_SETUP));
   for (const entry of [
-    "gametype=Beyond All Reason test-32159-bd98fc0",
+    "gametype=Beyond All Reason test-32334-bd9d324",
     "mapname=Pinewood_Derby_V1",
     "GameStartDelay=0",
     "ishost=1",

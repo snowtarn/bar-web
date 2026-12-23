@@ -58,7 +58,12 @@ export function play(values = {}) {
   };
 }
 
-const param = (value = 0) => ({ value });
+const param = (value = 0) => ({
+  value,
+  setTargetAtTime(target) {
+    this.value = target;
+  },
+});
 const node = (extra = {}) => ({ connect() {}, disconnect() {}, ...extra });
 
 // An AudioContext stand-in: `started` lists the buffer sources started; it
@@ -91,7 +96,20 @@ export function fakeContext(state = "running") {
       upY: param(),
       upZ: param(),
     },
-    createGain: () => node({ gain: param(1) }),
+    gains: [],
+    createGain() {
+      const gain = node({ gain: param(1) });
+      ctx.gains.push(gain);
+      return gain;
+    },
+    createDynamicsCompressor: () =>
+      node({
+        threshold: param(),
+        knee: param(),
+        ratio: param(),
+        attack: param(),
+        release: param(),
+      }),
     createPanner() {
       const p = node({ positionX: param(), positionY: param(), positionZ: param() });
       ctx.panners.push(p);
@@ -103,8 +121,9 @@ export function fakeContext(state = "running") {
         start() {
           ctx.started.push(source);
         },
-        stop() {
+        stop(at = 0) {
           source.stopped = true;
+          source.stoppedAt = at;
         },
       });
       return source;

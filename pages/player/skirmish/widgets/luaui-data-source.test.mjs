@@ -32,8 +32,8 @@ end }
 
 WeaponDefs = {
   [1] = { range = 300, type = "Cannon", canAttackGround = true, waterWeapon = false, manualFire = false },
-  [2] = { range = 900, type = "MissileLauncher", canAttackGround = false, waterWeapon = false, manualFire = false },
-  [3] = { range = 350, type = "Shield", isShield = true, shieldRadius = 350, interceptor = 0, coverageRange = 0 },
+  [2] = { range = 900, type = "MissileLauncher", canAttackGround = false, waterWeapon = false, manualFire = false, reload = 8 },
+  [3] = { range = 350, type = "Shield", isShield = true, shieldPower = 1000, shieldRadius = 350, interceptor = 0, coverageRange = 0 },
   [4] = { range = 72000, type = "StarburstLauncher", interceptor = 1, coverageRange = 2000 },
 }
 UnitDefs = {
@@ -42,7 +42,7 @@ UnitDefs = {
   [2] = { name = "corlight", buildpicname = "CORLIGHT.DDS", xsize = 4, zsize = 4, canMove = true,
     radarDistance = 1200, sightDistance = 400, airLosRadius = 600,
     weapons = { [1] = { weaponDef = 1, onlyTargets = {} }, [2] = { weaponDef = 2, onlyTargets = { vtol = true } } } },
-  [3] = { name = "armgate", customParams = { shield_radius = "550", shield_power = "1000", shield_emit_height = "40" }, xsize = 6, zsize = 6, isBuilding = true, isBuilder = true, isFactory = true, buildDistance = 400,
+  [3] = { name = "armgate", customParams = { shield_radius = "550", shield_power = "1000", shield_emit_height = "40" }, shieldWeaponDef = 3, canStockpile = true, xsize = 6, zsize = 6, isBuilding = true, isBuilder = true, isFactory = true, buildDistance = 400,
     onOffable = true, sonarDistanceJam = 300, seismicDistance = 1500, kamikazeDistance = 80,
     weapons = { [1] = { weaponDef = 3, onlyTargets = {} }, [2] = { weaponDef = 4, onlyTargets = {} } } },
 }
@@ -70,7 +70,7 @@ Spring = {
   GetTeamStartPosition = function(team) return unpack(starts[team]) end,
   GetTeamColor = function(team) return team * 0.5, 0.25, 1, 1 end,
   GetTeamInfo = function(team) return team, 0, false, false, "arm", team end,
-  GetPlayerInfo = function(player) return "p", true, false, player end,
+  GetPlayerInfo = function(player) return "p", true, player == 9, player, player end,
   GetMyTeamID = function() return 0 end,
   GetMyAllyTeamID = function() return 0 end,
   GetMyPlayerID = function() return 0 end,
@@ -78,12 +78,16 @@ Spring = {
   GetGameRulesParam = function() return readyState end,
   RequestStartPosition = function(x, y, z, ready) requested[#requested + 1] = table.concat({ x, y, z, tostring(ready) }, ",") end,
   SendCommands = function(command) commands[#commands + 1] = command end,
-  AreTeamsAllied = function(a, b) return a == b end,
   GetSpectatingState = function() return spectating end,
   GetGameFrame = function() return frame end,
   GetAllUnits = function() return { 10, 11, 12 } end,
   GetUnitDefID = function(id) return id == 12 and 3 or (id == 11 and 3 or 1) end,
   GetUnitShieldState = function(id) if id == 12 then return true, 250 end if id == 11 then return false, 2000 end end,
+  GetUnitHealth = function(id) return unpack(healthOf[id] or {}) end,
+  GetUnitIsCloaked = function(id) return cloakedUnits[id] end,
+  GetTeamUnitsByDefs = function(team, ids) return unitsByDef[team] and unitsByDef[team][ids[1]] end,
+  GetUnitStockpile = function(id) return unpack(stockOf[id] or {}) end,
+  GetUnitWeaponState = function(_, weapon, key) return weapon == 2 and ({ reloadFrame = ready, reloadTime = 8 })[key] end,
   GetGroundHeight = function() return 12 end,
   GetAllFeatures = function() return { 1, 2, 3, 4, 5 } end,
   GetFeatureResources = function(id) return unpack(wrecksOf[id]) end,
@@ -93,6 +97,7 @@ Spring = {
 -- Five wrecks: 1 and 2 close together (one field of 60 metal), 3 far away (200), 4 a tree (energy
 -- only), 5 too little metal to count. Resources are metal, metal left, energy, energy left.
 wrecksOf = { { 40, 40, 0, 0 }, { 20, 20, 0, 0 }, { 200, 200, 0, 0 }, { 0, 0, 300, 300 }, { 2, 2, 0, 0 } }
+healthOf, cloakedUnits, stockOf, unitsByDef, ready = {}, {}, {}, {}, 0
 wreckAt = { { 1000, 1000 }, { 1100, 1000 }, { 5000, 5000 }, { 3000, 3000 }, { 1050, 1050 } }
 widget = {}
 `;
@@ -188,14 +193,41 @@ test("the start boxes leave out a box that is the whole map, and Gaia's start", 
   assert.deepEqual(answer.starts[1]?.color, [0.5, 0.25, 1]);
 });
 
-const draw = (player, type, x, z) => `!widget:MapDrawCmd(${player}, "${type}", ${x}, 0, ${z}, "")`;
+// The game's parser of the lobby's boxes: ally team 0's has five corners, ally team 1's four.
+const lobbyBoxes = (explicit, wrap = "{ ParseBoxes = parse }") => `!VFS.Include = function()
+  local function parse()
+    local five = { { 0, 0, 1 }, { 1000, 0 }, { 1000, 1500 }, { 500, 2000 }, { 0, 2000 } }
+    local four = { { 0, 0 }, { 9, 0 }, { 9, 9 }, { 0, 9 } }
+    return { [0] = { boxes = { five } }, [1] = { boxes = { four } } }, "source", ${explicit}
+  end
+  return ${wrap}
+end`;
 
-test("a point an ally draws is a mark with its frame and colour", () => {
+const boxesAfter = (...steps) => JSON.parse(ask(...steps, "startboxes")[0] ?? "").boxes;
+
+test("a box that is no rectangle has the outline the lobby gave the game", () => {
+  assert.deepEqual(boxesAfter(lobbyBoxes(true))[0].outline, [
+    [0, 0],
+    [1000, 0],
+    [1000, 1500],
+    [500, 2000],
+    [0, 2000],
+  ]);
+  assert.equal(boxesAfter(lobbyBoxes(true, "parse"))[0].outline.length, 5);
+  assert.equal("outline" in boxesAfter(lobbyBoxes(false))[0], false);
+});
+
+const draw = (player, type, x, z, details = '""') =>
+  `!widget:MapDrawCmd(${player}, "${type}", ${x}, 0, ${z}, ${details})`;
+
+const marksAfter = (...steps) => JSON.parse(ask(...steps, "marks 0")[0] ?? "").marks;
+
+test("a point is a mark with its frame, its drawer's colour and side", () => {
   const [answer] = ask(draw(0, "point", 100, 200), "marks 0").slice(0, 1);
   assert.deepEqual(JSON.parse(answer ?? ""), {
     frame: 40,
     last: 1,
-    marks: [{ color: [0, 0.25, 1], frame: 40, n: 1, x: 100, z: 200 }],
+    marks: [{ allyTeam: 0, color: [0, 0.25, 1], frame: 40, n: 1, type: "point", x: 100, z: 200 }],
   });
 });
 
@@ -210,24 +242,104 @@ test("a shield is the unit's size and charge, as a fraction of its capacity", ()
   });
 });
 
-test("a line, or a point of an enemy, is not a mark", () => {
-  const [answer] = ask(draw(0, "line", 1, 2), draw(1, "point", 3, 4), "marks 0");
-  assert.deepEqual(JSON.parse(answer ?? "").marks, []);
+const statesAfter = (...steps) => JSON.parse(ask(...steps, "states")[0] ?? "");
+
+test("the states name the paralysed units, with their percentage, and the cloaked ones", () => {
+  const health =
+    "!healthOf = { [10] = { 9, 100, 0 }, [11] = { 9, 100, 25 }, [12] = { 9, 200, 260 } }";
+  const answer = statesAfter(health, "!cloakedUnits = { [10] = true, [12] = true }");
+  assert.deepEqual([answer.paralysed, answer.cloaked], ["11 25 12 130", "10 12"]);
 });
 
-test("a spectator sees every player's points", () => {
-  const [answer] = ask("!spectating = true", draw(1, "point", 3, 4), "marks 0");
-  assert.equal(JSON.parse(answer ?? "").marks.length, 1);
+test("a unit just short of stunned is not named as stunned", () => {
+  const health = "!healthOf = { [11] = { 9, 100, 99.5 }, [12] = { 9, 100, 100 } }";
+  assert.equal(statesAfter(health).paralysed, "11 99 12 100");
+});
+
+test("a unit whose health LuaUI may not know is in no state", () => {
+  const none = {
+    shields: "",
+    stockpiles: "",
+    reloads: "",
+    captures: "",
+    reclaimed: "",
+    resurrected: "",
+  };
+  assert.deepEqual(statesAfter(), { ...none, paralysed: "", cloaked: "" });
+});
+
+test("a unit being captured has its share", () => {
+  assert.equal(statesAfter("!healthOf = { [10] = { 9, 100, 0, 0.305 } }").captures, "10 31");
+});
+
+test("a shield's charge is in percent, and 0 while it is off", () => {
+  assert.equal(statesAfter("!unitsByDef = { [0] = { [3] = { 11, 12 } } }").shields, "11 0 12 25");
+});
+
+test("a stockpile is what is ready and the progress of the next, where the engine tells it", () => {
+  const stock = "!unitsByDef, stockOf = { [0] = { [3] = { 12, 13 } } }, { [12] = { 2, 5, 0.5 } }";
+  assert.equal(
+    statesAfter("!Spring.GetUnitDefID = function() return 3 end", stock).stockpiles,
+    "12 2.50",
+  );
+});
+
+const RELOADING = "!Spring.GetUnitDefID = function() return 2 end";
+const reloadsOf = (team, ...steps) =>
+  statesAfter(RELOADING, `!unitsByDef = { [${team}] = { [2] = { 20 } } }`, ...steps).reloads;
+
+test("a slow weapon reloads between two frames, and is left out once it is ready", () => {
+  assert.equal(reloadsOf(0, "!ready = 200"), "20 -40 200");
+  assert.equal(reloadsOf(0, "!ready = 40"), "");
+});
+
+test("another team's reload is only a spectator's to see", () => {
+  assert.equal(reloadsOf(1, "!ready = 200"), "");
+  const spectator = "!Spring.GetSpectatingState = function() return true, true end";
+  assert.equal(reloadsOf(1, "!ready = 200", spectator), "20 -40 200");
+});
+
+const WRECKS = `!wrecksOf[1] = { 40, 40, 0, 0, 0.755 } wrecksOf[2] = { 20, 20, 0, 0, 1 }
+Spring.GetFeatureHealth = function(id) return 9, 9, id == 2 and 0.3 or 0 end`.replaceAll("\n", " ");
+const workOn = (id) => `!widget:FeatureReclaimStartedHealthbars(${id}, -1)`;
+
+test("a wreck someone works on has what is left of it, or how far it is resurrected", () => {
+  assert.equal(statesAfter(WRECKS).reclaimed, "");
+  const answer = statesAfter(WRECKS, workOn(1), workOn(2));
+  assert.deepEqual([answer.reclaimed, answer.resurrected], ["1 75", "2 30"]);
+});
+
+test("a wreck that is gone is forgotten", () => {
+  const gone = "!widget:FeatureDestroyed(1)";
+  assert.equal(statesAfter(WRECKS, workOn(1), gone).reclaimed, "");
+});
+
+test("a point's label comes without the engine's colour codes", () => {
+  const [mark] = marksAfter(draw(0, "point", 1, 2, 'string.char(255, 1, 2, 3) .. "con pls"'));
+  assert.equal(mark.label, "con pls");
+});
+
+test("a line has its two ends, an erasure its place", () => {
+  const [line, erase] = marksAfter(draw(0, "line", 1, 2, "3, 0, 4"), draw(0, "erase", 5, 6, "100"));
+  assert.deepEqual([line.type, line.x, line.z, line.x2, line.z2], ["line", 1, 2, 3, 4]);
+  assert.deepEqual([erase.type, erase.x, erase.z], ["erase", 5, 6]);
+  assert.equal("label" in erase, false);
+});
+
+test("a spectator's mark is white and of no side", () => {
+  const [mark] = marksAfter(draw(9, "point", 3, 4));
+  assert.deepEqual(mark.color, [1, 1, 1]);
+  assert.equal("allyTeam" in mark, false);
 });
 
 test("marks come from the one asked after, and only the latest are kept", () => {
-  const points = Array.from({ length: 70 }, (_, i) => draw(0, "point", i, i));
-  const [from69, all] = ask(...points, "marks 69", "marks 0");
+  const points = Array.from({ length: 1030 }, (_, i) => draw(0, "point", i, i));
+  const [latest, all] = ask(...points, "marks 1029", "marks 0");
   assert.deepEqual(
-    JSON.parse(from69 ?? "").marks.map((m) => m.n),
-    [70],
+    JSON.parse(latest ?? "").marks.map((m) => m.n),
+    [1030],
   );
-  assert.equal(JSON.parse(all ?? "").marks.length, 64);
+  assert.equal(JSON.parse(all ?? "").marks.length, 1024);
 });
 
 test("a ping draws a point at the ground's height, on the network", () => {

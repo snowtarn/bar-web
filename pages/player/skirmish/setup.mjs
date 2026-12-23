@@ -14,6 +14,7 @@
 //          and the player watches. A scenario brings its own script, so ais, playerAi and
 //          startDelay go unused.
 
+import { PINNED_GAME } from "../data/pinned-game.mjs";
 import {
   arrangementOf,
   hasBoxesFor,
@@ -42,7 +43,7 @@ export const MAX_ALLY_TEAMS = 8;
 export const HOST_PORT = 28452;
 
 export const FIXED_SETUP = Object.freeze({
-  game: "Beyond All Reason test-32159-bd98fc0",
+  game: PINNED_GAME,
   map: Object.freeze({ name: "Pinewood_Derby_V1", fileName: "pinewood_derby_v1" }),
   faction: "Armada",
   ais: Object.freeze([Object.freeze({ ai: "SimpleAI", faction: "Cortex", allyTeam: 1 })]),

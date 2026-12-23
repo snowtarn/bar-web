@@ -14,11 +14,14 @@ export function stepSpeed(current, step) {
 
 export const speedText = (speed) => `×${Number(speed.toFixed(2))}`;
 
-// In CSS pixels, null while BAR's buttons are not drawn.
+// Of the panel's top line, since BAR draws the question after Quit with the same panel. In CSS
+// pixels, null while BAR's buttons are not drawn.
 export function bottomOfLabels(labels, panel) {
   const own = labels.filter((label) => label.panel === panel);
   if (own.length === 0) return null;
-  return Math.max(...own.map((label) => label.at[1] + label.size));
+  const top = Math.min(...own.map((label) => label.at[1]));
+  const line = own.filter((label) => label.at[1] < top + label.size);
+  return Math.max(...line.map((label) => label.at[1] + label.size));
 }
 
 function button(doc, text, label, onClick) {
@@ -56,7 +59,12 @@ function buildBar(doc, viewer, ask, frameInfo) {
   );
   const fps = frameButton(doc, frameInfo);
   bar.append(pause, slower, shown, faster, ...(fps ? [fps] : []));
+  let last = null;
+  // Written only when it changes: the browser lays out and paints again after every write.
   const show = () => {
+    const now = [state().paused, speed(), frameInfo?.on].join();
+    if (now === last) return;
+    last = now;
     fps?.setAttribute("aria-pressed", frameInfo.on ? "true" : "false");
     pause.textContent = state().paused ? "Resume" : "Pause";
     shown.textContent = speedText(speed());
