@@ -473,8 +473,10 @@ export function mountPlaybackBar(
     writer.text(ui.time, live ? live.text() : time);
     if (live) ui.time.title = live.title();
     const speedNow = speed();
-    if (writer.text(ui.speed, `×${speedNow}`))
+    if (writer.text(ui.speed, `×${speedNow}`)) {
       ui.speed.title = `Speed ×${speedNow} (tap: ×${nextSpeed(speedNow)})`;
+      ui.gear.dataset.speed = `×${speedNow}`;
+    }
     if (playing !== state.playing) {
       state.playing = playing;
       showPlaying(ui.play, playing);

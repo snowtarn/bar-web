@@ -415,8 +415,8 @@
   white-space: nowrap;
 }
 /* upright, the line spans the bar over the buttons; the time takes the room between play and
-   sound and the buttons at the right; speed and sharing are left to the gear menu; the graph's
-   label sits over the graph's left end */
+   sound and the buttons at the right; speed and sharing are left to the gear menu, whose button
+   says a speed other than ×1; the graph's label sits over the graph's left end */
 @media (orientation: portrait) {
   :root[data-layout="phone"] #bar .row {
     flex-wrap: wrap;
@@ -434,6 +434,10 @@
   :root[data-layout="phone"] #bar .row > button.share,
   :root[data-layout="phone"] #bar .row > button.share-more {
     display: none;
+  }
+  :root[data-layout="phone"] #bar .row > .gear[data-speed]:not([data-speed="×1"])::after {
+    content: attr(data-speed);
+    font-weight: 600;
   }
   :root[data-layout="phone"] #bar .graph-label {
     width: auto !important;
@@ -1030,6 +1034,11 @@
   overscroll-behavior: contain;
   touch-action: pan-y;
   padding: 0 4px 4px;
+  /* a glow at the lower edge while more players lie below: the first picture scrolls with the
+     list and covers it at its end */
+  background:
+    linear-gradient(#14161a, #14161a) bottom / 100% 24px no-repeat local,
+    linear-gradient(transparent, rgb(255 255 255 / 28%)) bottom / 100% 20px no-repeat scroll;
 }
 :root:not([data-players-open]) #players .body,
 :root:not([data-players-open]) #players .head > :not(.handle) {
