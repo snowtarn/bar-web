@@ -2,7 +2,8 @@
 // (or its shadow) is large enough on screen to need it, the nearest unit's model first and of one
 // model the coarser level first, one file at a time. Until it is here something else stands in for
 // it (level-choice.ts). What nothing has needed for a while is dropped again. A model's levels
-// have textures of their own, so none is fetched before those can be drawn.
+// have textures of their own, so none is fetched before those can be drawn: first their previews,
+// and the whole files once a unit is so near that it shows.
 
 import { type LevelChoice, levelBit } from "../units/level-choice.ts";
 import type { LevelEntry, LevelIndex, LevelledModel } from "./level-index.ts";
@@ -22,8 +23,15 @@ export interface LevelSink {
   dropLevel(def: number, level: number): void;
 }
 
-/** The material of a model's textures once they can be drawn; null when one cannot be read. */
-export type Dress = (def: number, textures: LevelledModel["textures"]) => Promise<number | null>;
+/** A model's textures on the GPU. */
+export interface Dressed {
+  material: number;
+  /** Loads whole those of which there is only a preview. */
+  sharpen(): void;
+}
+
+/** A model's textures once they can be drawn; null when one cannot be read. */
+export type Dress = (def: number, textures: LevelledModel["textures"]) => Promise<Dressed | null>;
 
 export interface LevelStats {
   loaded: number; // on the GPU now
@@ -38,7 +46,7 @@ export const KEEP_MS = 60_000;
 interface Known {
   def: number;
   model: LevelledModel;
-  material: number | null; // null: its textures are not asked for or not here yet
+  dressed: Dressed | null; // null: its textures are not asked for or not here yet
   loaded: number; // levels, as bits
   failed: number;
   neededAt: number[]; // by level: when something last needed it
@@ -70,7 +78,7 @@ export class LevelLoader {
     this.known.push({
       def,
       model,
-      material: null,
+      dressed: null,
       loaded: 0,
       failed: 0,
       neededAt: model.levels.map(() => 0),
@@ -79,7 +87,10 @@ export class LevelLoader {
 
   /** After a frame, at time `now` (ms): fetches what it lacked, drops what is needed no more. */
   frameDrawn(now: number): void {
-    for (const known of this.known) this.keep(known, now);
+    for (const known of this.known) {
+      this.keep(known, now);
+      this.sharpenIfNear(known);
+    }
     if (this.busy > 0) return;
     const next = this.nearestLacking();
     if (next) void this.advance(next);
@@ -97,6 +108,10 @@ export class LevelLoader {
       if (wanted & levelBit(level)) known.neededAt[level - 1] = now;
       else if (known.loaded & levelBit(level)) this.dropIfOld(known, level, now);
     }
+  }
+
+  private sharpenIfNear({ def, model, dressed }: Known): void {
+    if ((this.choice.nearness[def] as number) > model.previewUntil) dressed?.sharpen();
   }
 
   private dropIfOld(known: Known, level: number, now: number): void {
@@ -127,14 +142,14 @@ export class LevelLoader {
   // One step for a model that lacks a level: its textures, then the coarsest one it lacks.
   private async advance(known: Known): Promise<void> {
     this.busy++;
-    if (known.material === null) await this.dressUp(known);
-    else await this.load(known, coarsestOf(this.lacking(known)), known.material);
+    if (known.dressed === null) await this.dressUp(known);
+    else await this.load(known, coarsestOf(this.lacking(known)), known.dressed.material);
     this.busy--;
   }
 
   private async dressUp(known: Known): Promise<void> {
-    known.material = await this.dress(known.def, known.model.textures);
-    if (known.material !== null) return;
+    known.dressed = await this.dress(known.def, known.model.textures);
+    if (known.dressed !== null) return;
     known.failed = -1; // all of its levels: it stays its own model
     this.stats.failed.push(...known.model.textures);
   }

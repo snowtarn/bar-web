@@ -7,13 +7,15 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { writeLevel } from "../../../renderer/ts/assets/src/level-file.ts";
+import { PREVIEW_SIZE } from "../../../renderer/ts/assets/src/previews.ts";
 import { readS3o } from "../../../renderer/ts/assets/src/s3o.ts";
 import type {
   LevelIndex,
   LevelledModel,
 } from "../../../renderer/ts/scene/src/models/level-index.ts";
 import { bakeMesh } from "../../../renderer/ts/scene/src/models/model-mesh.ts";
-import { type MadeLevel, makeLevels, ready } from "./make-levels.ts";
+import { type MadeLevel, makeLevels, pieceOf, ready } from "./make-levels.ts";
+import { elmosPerUv } from "./surface.ts";
 
 const brotli = (bytes: Uint8Array) =>
   brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
@@ -39,9 +41,14 @@ function writeLevels(
 function levelsOf(path: string, out: string): LevelledModel {
   const model = readS3o(readFileSync(path));
   const started = performance.now();
-  const levels = makeLevels(bakeMesh(model));
+  const mesh = bakeMesh(model);
+  const levels = makeLevels(mesh);
   console.log(`${path}: ${Math.round(performance.now() - started)} ms`);
-  return { textures: model.textures, levels: writeLevels(levels, basename(path, ".s3o"), out) };
+  return {
+    textures: model.textures,
+    previewUntil: PREVIEW_SIZE / elmosPerUv(pieceOf(mesh.vertices, mesh.indices)),
+    levels: writeLevels(levels, basename(path, ".s3o"), out),
+  };
 }
 
 const modelsIn = (folder: string) =>

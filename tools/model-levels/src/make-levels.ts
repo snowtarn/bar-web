@@ -59,9 +59,10 @@ export function piecesOf({ vertices, indices }: LevelMesh): Piece[] {
   return [...byPiece.values()].map((list) => pieceOf(vertices, list));
 }
 
-function pieceOf(vertices: Float32Array, used: readonly number[]): Piece {
+/** The triangles `used` as a mesh of their own vertices. */
+export function pieceOf(vertices: Float32Array, used: ArrayLike<number>): Piece {
   const own = new Map<number, number>();
-  const indices = Uint32Array.from(used, (vertex) => {
+  const indices = Uint32Array.from(used, (vertex: number) => {
     const known = own.get(vertex) ?? own.size;
     own.set(vertex, known);
     return known;

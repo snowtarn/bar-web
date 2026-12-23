@@ -11,12 +11,14 @@ const MESH: LevelMesh = { vertices: new Float32Array(9), indices: new Uint16Arra
 const entry = (file: string, error: number) => ({ file, error, triangles: 1, bytes: 10 });
 const model = (name: string) => ({
   textures: [`${name}.dds`, ""] as const,
+  previewUntil: 2,
   levels: [entry(`${name}.fine`, 0), entry(`${name}.middle`, 1), entry(`${name}.coarse`, 4)],
 });
 
 // Two definitions with levels, and what was fetched and put on (or taken off) the GPU, in order.
 function loading({ broken = "", dressed = true } = {}) {
   const log: string[] = [];
+  const state = { sharpened: 0 };
   const choice = new LevelChoice(4);
   choice.reserveIds(4);
   const loader = new LevelLoader(
@@ -34,7 +36,7 @@ function loading({ broken = "", dressed = true } = {}) {
       dropLevel: (def, level) => log.push(`drop ${def} ${level}`),
     },
     choice,
-    async () => (dressed ? 0 : null),
+    async () => (dressed ? { material: 0, sharpen: () => state.sharpened++ } : null),
   );
   loader.add(NEAR, "Near");
   loader.add(FAR, "far");
@@ -48,7 +50,7 @@ function loading({ broken = "", dressed = true } = {}) {
       await new Promise((resolve) => setImmediate(resolve));
     }
   };
-  return { loader, choice, log, draw };
+  return { loader, choice, log, draw, state };
 }
 
 test("only the level a unit needs is fetched, once", async () => {
@@ -85,4 +87,12 @@ test("a model whose textures cannot be read stays as its own file has it", async
   const { log, draw } = loading({ dressed: false });
   await draw({ [NEAR]: 3 });
   assert.deepEqual(log, []);
+});
+
+test("the textures are loaded whole once a unit is so near that it shows", async () => {
+  const { state, draw } = loading();
+  await draw({ [NEAR]: 1.9 });
+  assert.equal(state.sharpened, 0);
+  await draw({ [NEAR]: 2.1 });
+  assert.ok(state.sharpened > 0);
 });

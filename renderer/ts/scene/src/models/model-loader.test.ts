@@ -316,3 +316,24 @@ test("with a budget the loader takes files only as frames pay for them", async (
   assert.equal(loader.idle, true);
   assert.equal(fetched.length, 3);
 });
+
+test("a level's textures are previews, its normal map too, until sharpened", async () => {
+  const files = { ...COR, "unittextures/cor_normal.dds": "cor normal" };
+  const previews = { ...PREVIEWS, "unittextures/cor_normal.dds": "small cor normal" };
+  const run = load(files, [], { previews });
+  run.loader.normals = true;
+  const dressed = await run.loader.dressed(5, ["cor_color.dds", "cor_other.dds"]);
+  await run.loader.settled();
+  assert.deepEqual(
+    [...run.textures.values()],
+    ["small cor colour", "cor other", "small cor normal"],
+  );
+  dressed?.sharpen();
+  await run.loader.settled();
+  assert.deepEqual([...run.textures.values()], ["cor colour", "cor other", "cor normal"]);
+});
+
+test("textures one of which cannot be read dress no level", async () => {
+  const { loader } = load(COR, []);
+  assert.equal(await loader.dressed(5, ["cor_color.dds", "gone.dds"]), null);
+});

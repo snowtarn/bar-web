@@ -8,6 +8,8 @@ export interface LevelIndex {
 export interface LevelledModel {
   /** Texture file names as a model file has them. */
   textures: readonly [string, string];
+  /** Up to how many pixels per elmo its textures' previews are as sharp as the screen. */
+  previewUntil: number;
   /** Finest first. */
   levels: readonly LevelEntry[];
 }

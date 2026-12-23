@@ -649,3 +649,21 @@ test("without, a definition is one range, as its own model", () => {
   ]);
   assert.deepEqual([b.rangeCount, b.levels[0]], [1, 0]);
 });
+
+test("a unit that changes its level is drawn at both for a moment, one where the other is not", () => {
+  const b = new UnitBatches(16, 3);
+  b.reserveIds(16);
+  b.setDetail(1);
+  b.detail.set(1, [0, 0.12]);
+  for (const level of [1, 2]) b.detail.setLoaded(1, level, true);
+  const buildAt = (z: number, now: number) =>
+    b.build(source([{ def: 1, z }]), 1, shapes(), { ...view(), markerPixels: 0, now });
+  buildAt(-18, 1000);
+  assert.equal(b.modelCount, 1);
+  buildAt(-5, 1100);
+  buildAt(-5, 1175);
+  assert.deepEqual([...b.levels.subarray(0, b.rangeCount)], [1, 2]);
+  assert.deepEqual([fadeOfModel(b, 0), fadeOfModel(b, 1)], [0.25, 1.25]);
+  buildAt(-5, 1100 + 300);
+  assert.deepEqual([b.modelCount, b.levels[0], fadeOfModel(b, 0)], [1, 1, 1]);
+});

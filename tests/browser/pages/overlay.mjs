@@ -3,7 +3,7 @@
 // overlay's folder levels/ (tools/model-levels) holds levels of detail of the game's models.
 
 import { firstFound, mapFiles } from "../../../pages/player/viewer/map-files.mjs";
-import { readLevel } from "../../../renderer/ts/assets/dist/index.js";
+import { ddsBytesUpTo, PREVIEW_SIZE, readLevel } from "../../../renderer/ts/assets/dist/index.js";
 
 export async function withOverlay(base, read, fetchFn = fetch) {
   const overlay = await mapFiles(base, fetchFn);
@@ -14,6 +14,15 @@ export async function withOverlay(base, read, fetchFn = fetch) {
     return bytes;
   };
   return { read: firstFound(replacement, read), used };
+}
+
+// The previews of the overlay's textures, as the publisher makes them, for ModelAssets.preview.
+export function overlayPreviews(read, used) {
+  return async (path) => {
+    if (!path.toLowerCase().endsWith(".dds")) return null;
+    const bytes = await read(path);
+    return bytes && used.has(path.toLowerCase()) ? ddsBytesUpTo(bytes, PREVIEW_SIZE) : null;
+  };
 }
 
 // The levels of detail in the overlay, for ModelAssets.levels (undefined: it has none).

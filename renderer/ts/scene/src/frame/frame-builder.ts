@@ -489,6 +489,7 @@ export class FrameBuilder {
 
   /** Reads what is new, places the camera and builds this frame (at time `now`, ms). */
   build(now: number, camera: OrbitCamera, size: ViewSize): Frame {
+    this.lod.now = now;
     this.read(now);
     this.place(camera, size);
     const visibility = this.showUnits ? this.teamView : NO_UNITS;

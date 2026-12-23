@@ -14,6 +14,7 @@
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
 //                            with try=levels1 (off by a pixel at most)
+//   previews=1               the overlay's textures as previews until something needs them whole
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
 //   iconscale=S              the icon size setting's scale (0: icons off)
@@ -89,7 +90,7 @@ import {
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
-import { overlayLevels, withOverlay } from "../overlay.mjs";
+import { overlayLevels, overlayPreviews, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
 import { parseShots } from "./shots.mjs";
@@ -141,7 +142,7 @@ function drawnCounts(viewer) {
 async function drawnWhole(viewer) {
   await frames(2);
   await viewer.levelsSettled();
-  await frames(5);
+  await frames(25); // until one is blended into the other
 }
 
 // The triangles of all models in a frame, their shadows' too, and what is loaded of them.
@@ -278,6 +279,8 @@ export async function runDumpView(canvas, params) {
     ? await withOverlay(params.get("overlay"), sources.read)
     : null;
   const read = overlay?.read ?? sources.read;
+  const preview =
+    overlay && params.get("previews") === "1" ? overlayPreviews(read, overlay.used) : undefined;
   const levels = overlay ? await overlayLevels(params.get("overlay")) : undefined;
   const ground = await dumpGround(viewer, map, {
     ground: params.get("ground") !== "0",
@@ -286,7 +289,10 @@ export async function runDumpView(canvas, params) {
   }).catch((e) => ({ error: `${e}` }));
   const normals = params.get("normals") === "1" || viewer.quality.effects.normalMaps;
   if (params.get("models") !== "0")
-    viewer.enableModels({ ...modelAssets(read, { bc: viewer.supportsBc }), levels }, { normals });
+    viewer.enableModels(
+      { ...modelAssets(read, { bc: viewer.supportsBc, preview }), levels },
+      { normals },
+    );
   if (viewer.showIcons) viewer.enableIcons(iconAssets(read));
   if (params.get("craters") !== "0")
     await viewer.enableCraters(decalAssets(read, { bc: viewer.supportsBc }));
