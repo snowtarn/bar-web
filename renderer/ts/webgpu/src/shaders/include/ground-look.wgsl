@@ -77,7 +77,9 @@ fn variety(uv: vec2f, world: vec2f) -> vec3f {
   let large = softNoise(turned / 900.0) * 0.6 + softNoise(turned / 370.0) * 0.4;
   let small = softNoise(world / 140.0) * 0.6 + softNoise(turned / 55.0) * 0.4;
   let warm = softNoise(world / 620.0 + 40.0);
-  return own * (1.0 + 0.16 * large + 0.12 * small) * (1.0 + 0.05 * warm * vec3f(1.0, 0.1, -1.0));
+  let gain = own * (1.0 + 0.16 * large + 0.12 * small) * (1.0 + 0.05 * warm * vec3f(1.0, 0.1, -1.0));
+  let room = 1.0 - smoothstep(0.3, 0.55, dot(around, LUMA)); // bright ground gets no brighter
+  return min(gain, mix(vec3f(1.0), gain, room));
 }
 
 // A place on the ground with its screen derivatives, for samples that are taken only on cliffs.

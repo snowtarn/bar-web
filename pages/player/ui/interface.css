@@ -1928,6 +1928,11 @@
   padding-left: 8px;
   border-left: var(--ui-rule) solid var(--ui-line);
 }
+#bar-menu .advanced small {
+  font-size: 8px;
+  opacity: 0.7;
+}
+
 #bar-menu .advanced[hidden] {
   display: none;
 }

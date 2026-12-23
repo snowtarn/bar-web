@@ -39,7 +39,7 @@ test("a preset is copied, so changing it leaves the preset as it is", () => {
 
 test("knows the preset names", () => {
   assert.equal(isPreset("medium"), true);
-  assert.equal(isPreset("ultra"), false);
+  assert.equal(isPreset("best"), false);
   assert.equal(isPreset("toString"), false);
 });
 
@@ -63,4 +63,12 @@ test("hills throw shadows in medium and high, not in low", () => {
 test("shots light the ground in medium and high, not in low", () => {
   assert.equal(PRESETS.low.lightMapSize, 0);
   assert.ok(PRESETS.medium.lightMapSize > 0 && PRESETS.high.lightMapSize > 0);
+});
+
+test("ultra is high with the looks being tried out, which no other preset has", () => {
+  const { look, ...rest } = preset("ultra");
+  assert.deepEqual(rest, preset("high"));
+  assert.ok(look);
+  for (const name of ["low", "medium", "high"] as const)
+    assert.equal(PRESETS[name].look, undefined);
 });

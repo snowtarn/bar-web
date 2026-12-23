@@ -25,7 +25,7 @@ export type EffectName = keyof typeof Effect;
 export const Look = { blasts: 4096, shots: 8192, glow: 16384, smoke: 32768 } as const;
 
 export interface Quality {
-  /** Looks being tried out, as bits the shaders read with look() (none: 0). */
+  /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
@@ -70,7 +70,7 @@ export interface Quality {
  */
 export type ShadowKind = "none" | "shapes" | "map";
 
-export type PresetName = "low" | "medium" | "high";
+export type PresetName = "low" | "medium" | "high" | "ultra";
 
 /**
  * From how many pixels across a projectile is drawn as its weapon's model:
@@ -117,6 +117,21 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   unitStateNoise: true, // costs only the pixels of units in these states
 };
 
+/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
+export const ULTRA_LOOKS = {
+  relief: 2, // the ground's own picture read as height
+  variety: 4, // larger and softer patches on the ground
+  cliffs: 8, // steep ground with its detail seen from the side
+  beyond: 256, // the land beyond the map calm and dim
+  water: 1024, // depth colour, foam at the shore, livelier light
+  blasts: 4096, // explosions as fire, smoke and sparks
+  shots: 8192, // shots that glow, larger muzzle flashes, flames
+  glow: 16384, // shots and explosions light more around them
+  smoke: 32768, // trails and smoke with body, lit by the sun
+} as const;
+
+const ULTRA_BITS = Object.values(ULTRA_LOOKS).reduce((bits, bit) => bits | bit, 0);
+
 /**
  * What each preset turns on. Low is the plain picture: no effects but the
  * water's sky, no shadows;
@@ -124,7 +139,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
  * memory (multisampling, the normal maps' textures), the haze and the water's
  * refraction.
  */
-export const PRESETS: Record<PresetName, Quality> = {
+const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
   low: {
     effects: { ...LOW_EFFECTS },
     tileAnisotropy: 1,
@@ -177,6 +192,12 @@ export const PRESETS: Record<PresetName, Quality> = {
     samples: 4,
     terrainCells: TERRAIN_CELLS,
   },
+};
+
+/** Ultra is high with the looks being tried out; nothing chooses it by itself. */
+export const PRESETS: Record<PresetName, Quality> = {
+  ...LADDER,
+  ultra: { ...LADDER.high, look: ULTRA_BITS },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";

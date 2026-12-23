@@ -26,10 +26,14 @@ export function rendererOption(setting, choice) {
 export const rendererLabel = (choice, adapter) =>
   `${choice.renderer === "webgpu" ? "WebGPU" : "WebGL2"} · ${adapter}`;
 
+// Ultra's looks exist in WebGPU's shaders only.
+export const qualityNames = (renderer) =>
+  Object.keys(PRESETS).filter((name) => name !== "ultra" || renderer === "webgpu");
+
 export function viewerQuality(viewer, params, profileQuality) {
   return qualitySetting({
     params,
-    presets: Object.keys(PRESETS),
+    presets: qualityNames(viewer.caps.name),
     profileQuality,
     apply: (name) => viewer.setQuality(preset(name)),
   });

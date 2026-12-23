@@ -60,6 +60,7 @@ export const SETTINGS = {
       label: (value, q) => autoLabel(value, q.profileQuality()),
       hint: (value) =>
         value === "auto" ? "The device profile's preset" : `Draw with the ${value} preset`,
+      small: (value) => (value === "ultra" ? "experimental" : null),
     },
   },
   scale: {

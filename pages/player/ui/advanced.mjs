@@ -20,6 +20,7 @@ function settingRow(ctx, { choice, section }, { values, row }) {
       chooseIn(ctx, row, setting, value),
     );
     b.dataset[row.key] = String(value);
+    b.append(...smallPrint(row, value));
     if (row.disabled) b.disabled = row.disabled(value, setting);
     return row.item ? tagEvent(b, "setting", { item: row.item, value }) : b;
   });
@@ -35,12 +36,21 @@ function chooseIn(ctx, row, setting, value) {
   } else if (value !== setting.setting) setting.choose(value, ctx.linkNow());
 }
 
+// What a choice says in very small type after its name.
+function smallPrint(row, value) {
+  const text = row.small?.(value);
+  return text ? [element("small", { textContent: ` ${text}` })] : [];
+}
+
+function relabel(button, text) {
+  if (button.firstChild.textContent !== text) button.firstChild.textContent = text;
+}
+
 function markRow(ctx, { row, setting, values, buttons, line }) {
   const chosen = String(setting.setting);
   buttons.forEach((b, i) => {
     b.classList.toggle("on", b.dataset[row.key] === chosen);
-    const text = row.label(values[i], setting, ctx);
-    if (b.textContent !== text) b.textContent = text;
+    relabel(b, row.label(values[i], setting, ctx));
   });
   if (line) line.textContent = row.note(setting);
 }
