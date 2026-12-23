@@ -35,12 +35,16 @@ namespace Recorder {
 constexpr std::uint32_t RAW_MAGIC = 0x57525242; // "BRRW"
 constexpr std::uint32_t RAW_VERSION = 2;
 constexpr std::uint32_t RAW_HEADER_BYTES = 32;
+// What the block carries beside what its layout version always had, so that a reader can tell
+// "no" from "not recorded". 1: units stunned and cloaked, weapons' damage and paralysers,
+// explosions seen by all, the wind.
+constexpr std::uint32_t RAW_ADDITIONS = 1;
 constexpr std::uint32_t FRAME_HEADER_BYTES = 16;
 constexpr std::uint32_t PATCH_HEADER_BYTES = 8;
 constexpr std::uint32_t TRACK_HEADER_BYTES = 12;
 
 // The raw file's header: magic, raw version, the block's interface version,
-// its size, then reserved words (0).
+// its size, RAW_ADDITIONS, then reserved words (0).
 std::vector<std::uint8_t> RawFileHeader(std::span<const std::byte> block);
 
 // One frame's record being written: a 16-byte header (the record's bytes

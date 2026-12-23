@@ -2,9 +2,14 @@
 
 #include "SpringGame.h"
 
+#include "Game/Game.h"
+#include "Game/GameSetup.h"
+#include "Game/UI/GuiHandler.h"
 #include "Lua/LuaParser.h"
 #include "Sim/Misc/GlobalConstants.h"
 #include "Sim/Misc/GlobalSynced.h"
+#include "System/Config/ConfigHandler.h"
+#include "System/FileSystem/FileHandler.h"
 #include "System/FileSystem/VFSModes.h"
 #include "System/Log/ILog.h"
 
@@ -49,6 +54,34 @@ std::vector<IconType> ReadIconTypes()
 int GetGameFrame()
 {
 	return gs->frameNum;
+}
+
+GameSpeed GetGameSpeed()
+{
+	return {gs->wantedSpeedFactor, gs->speedFactor, gs->paused || (game != nullptr && game->paused),
+		gameSetup != nullptr ? gameSetup->maxSpeed : 0.0f};
+}
+
+void SendCommands(const std::vector<std::string>& commands)
+{
+	if (guihandler == nullptr)
+		return;
+	std::vector<std::string> actions;
+	for (const std::string& command: commands)
+		actions.push_back("@@" + command); // as Lua's: no key modifiers
+	guihandler->RunCustomCommands(actions, false);
+}
+
+int GetConfigInt(const char* name)
+{
+	return configHandler->GetInt(name);
+}
+
+bool LoadFile(const std::string& path, std::vector<std::uint8_t>& into)
+{
+	CFileHandler file(path, SPRING_VFS_ZIP);
+	into = std::move(file.GetBuffer());
+	return file.LoadCode() == 1;
 }
 
 void Echo(const char* format, ...)

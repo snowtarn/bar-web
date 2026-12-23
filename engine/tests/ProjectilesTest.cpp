@@ -36,6 +36,12 @@ Spring::ProjectileState Shell(std::uint32_t owner)
 	return {true, false, false, 0, owner, 1, 1, {0.0f, 10.0f, 0.0f}, {1.0f, 0.0f, 0.0f}, -0.12f};
 }
 
+const EventRecord& EventAt(const Block& block, std::uint32_t index)
+{
+	const auto* ring = reinterpret_cast<const std::byte*>(&block.EventHeader());
+	return reinterpret_cast<const EventRecord*>(ring + block.EventHeader().recordsOffset)[index];
+}
+
 } // namespace
 
 TEST("a cannon shell's first keyframe falls by its gravity")
@@ -130,8 +136,35 @@ TEST("an explosion without a weapon is debris")
 	Weapons();
 	Block block(Dims());
 	Projectiles projectiles(block);
-	projectiles.Exploded({-1, {1, 2, 3}, 40.0f, false, std::nullopt, 0}, 0);
+	projectiles.Exploded({-1, {1, 2, 3}, 40.0f, false, std::nullopt, 0, false}, 0);
 	CHECK_EQ(projectiles.Publish(0).events, 1u);
+}
+
+TEST("an explosion that every player sees is flagged")
+{
+	StandIn::Reset();
+	Weapons();
+	Block block(Dims());
+	Projectiles projectiles(block);
+	projectiles.Exploded({0, {1, 2, 3}, 40.0f, false, std::nullopt, 0, true}, 0);
+	projectiles.Exploded({0, {1, 2, 3}, 40.0f, false, std::nullopt, 0, false}, 0);
+	projectiles.Publish(0);
+	CHECK_EQ(EventAt(block, 0).flags, EXPLOSION_EVENT_SEEN_BY_ALL);
+	CHECK_EQ(EventAt(block, 1).flags, 0);
+}
+
+TEST("a weapon carries its highest damage and whether it paralyses")
+{
+	StandIn::Reset();
+	Weapons();
+	StandIn::Get().weaponDefs[1].damages = {10.0f, 250.0f, 3.0f};
+	StandIn::Get().weaponDefs[1].paralyzer = true;
+	WeaponDefRecord records[2]{};
+	FillWeaponDefs(records);
+	CHECK_EQ(records[1].damage, 250.0f);
+	CHECK(records[1].flags & WEAPON_PARALYSER);
+	CHECK_EQ(records[0].damage, 0.0f);
+	CHECK(!(records[0].flags & WEAPON_PARALYSER));
 }
 
 TEST("a harmless weapon is flagged")

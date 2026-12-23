@@ -1,8 +1,8 @@
 // The headless engine sleeps after every simulation frame (CGame::SimFrame, #ifdef HEADLESS: half
 // of the frame's spare time), which keeps a late spectator at about x1.7 however long its backlog
 // is. This wraps the libc call that sleep reaches (the link has --wrap=nanosleep, see
-// RecoilModule.cmake) so that the page can switch the sleep off while the engine is behind a live
-// game. No engine source is touched, and simulation does not depend on wall time, so a skipped
+// RecoilModule.cmake) so that the page, or the recorder of a build for Node (BarRecordCatchUp), can
+// switch the sleep off while the engine is behind a live game. No engine source is touched, and simulation does not depend on wall time, so a skipped
 // sleep changes how fast frames come, not what they hold.
 //
 // The page writes `skip` through the engine's shared memory (the address comes from

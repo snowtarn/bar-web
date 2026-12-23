@@ -46,6 +46,11 @@ bool Harmless(std::span<const float> damages)
 	return std::all_of(damages.begin(), damages.end(), [](float d) { return d == 0.0f; });
 }
 
+float HighestDamage(std::span<const float> damages)
+{
+	return damages.empty() ? 0.0f : *std::max_element(damages.begin(), damages.end());
+}
+
 SlotAllocator::SlotAllocator(std::uint32_t capacity)
 	: words((capacity + WORD_BITS - 1) / WORD_BITS, 0)
 	, capacity(capacity)

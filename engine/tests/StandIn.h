@@ -85,14 +85,19 @@ struct World {
 	std::map<int, Spring::WeaponDefSounds> weaponSounds;
 	Spring::SoundItemDefs soundItems;
 	std::set<std::string> files;
+	std::map<std::string, std::vector<std::uint8_t>> archiveFiles; // what VFS.LoadFile finds
 	std::map<int, Spring::UnitSoundEffects> unitSoundEffects;
 	int frame = 0;
+	Spring::GameSpeed speed{1.0f, 1.0f, false, 20.0f};
+	std::map<std::string, int> config; // the engine's settings
+	std::vector<std::string> commands; // Spring.SendCommands' commands
 	std::vector<float> cornerHeights = std::vector<float>(9, 0.0f); // 3 by 3
 	std::map<int, Spring::FeatureState> features; // in Spring.GetAllFeatures' order
 	std::vector<Spring::IconType> iconTypes;
 	Spring::GroundExtremes groundExtremes{};
 	Spring::MapInfo mapInfo{};
 	Spring::WaterRendering water{};
+	Spring::Float3 wind{};
 	std::vector<std::string> echoes; // Spring.Echo's lines
 	std::map<int, Unit> units;
 	int maxUnits = 64;

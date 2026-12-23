@@ -34,9 +34,16 @@ if(NOT EMSCRIPTEN OR RECOIL_WASM_ENV STREQUAL "node")
 	bar_add_module_sources("${BAR_RECOIL_DIR}/recorder")
 endif()
 
-# The wasm engine's sleep after each simulation frame can be switched off by the page while it
-# catches up (recoil/wasm/SleepSkip.cpp wraps the libc call), and its clocks are read without BigInts
-# (recoil/wasm/ClockNow.cpp: Safari grows without bound on them).
+# The wasm engine's sleep after each simulation frame can be switched off while it catches up
+# (recoil/wasm/SleepSkip.cpp wraps the libc call), by the page or, in a build for Node, by the
+# recorder (BarRecordCatchUp).
+if(EMSCRIPTEN AND RECOIL_WASM_ENV STREQUAL "node")
+	target_sources(engine-headless PRIVATE "${BAR_RECOIL_DIR}/wasm/SleepSkip.cpp")
+	target_link_options(engine-headless PRIVATE -Wl,--wrap=nanosleep)
+endif()
+
+# A page's build also reads its clocks without BigInts (recoil/wasm/ClockNow.cpp: Safari grows
+# without bound on them).
 if(EMSCRIPTEN AND RECOIL_WASM_ENV STREQUAL "web")
 	bar_add_module_sources("${BAR_RECOIL_DIR}/wasm")
 	target_link_options(engine-headless PRIVATE -Wl,--wrap=nanosleep)

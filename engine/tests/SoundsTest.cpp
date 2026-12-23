@@ -45,7 +45,7 @@ struct Fixture {
 
 Spring::Explosion Hit(bool wet)
 {
-	return {0, {1, 2, 3}, 8.0f, wet, std::nullopt, 0};
+	return {0, {1, 2, 3}, 8.0f, wet, std::nullopt, 0, false};
 }
 
 } // namespace

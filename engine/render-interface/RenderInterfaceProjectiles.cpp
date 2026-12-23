@@ -52,6 +52,9 @@ WeaponDefRecord RecordOf(int id)
 	record.range = def.range;
 	if (Harmless(def.damages))
 		record.flags |= WEAPON_HARMLESS;
+	record.damage = HighestDamage(def.damages);
+	if (def.paralyzer)
+		record.flags |= WEAPON_PARALYSER;
 	if (IsNuclear(id))
 		record.flags |= WEAPON_NUCLEAR;
 	bool whole = CopyString(record.name, def.name);
@@ -183,6 +186,7 @@ void Projectiles::Exploded(const Spring::Explosion& explosion, std::int32_t fram
 	Copy3(event.position, explosion.position);
 	event.radius = explosion.damageAreaOfEffect;
 	event.unitId = explosion.ownerID ? static_cast<std::uint32_t>(*explosion.ownerID) : NO_UNIT;
+	event.flags = explosion.seenByAll ? EXPLOSION_EVENT_SEEN_BY_ALL : 0;
 	event.team = explosion.ownerID ? TeamOf(explosion.ownerTeam) : NO_TEAM;
 	events.push_back(event);
 	stats.explosions++;

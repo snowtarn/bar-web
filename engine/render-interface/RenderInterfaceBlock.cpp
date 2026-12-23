@@ -360,7 +360,7 @@ bool Block::AssetReleased(std::uint32_t sequence) const
 
 // ---- team states and players ----
 
-bool Block::PublishTeamStates(std::int32_t frame, std::span<const TeamStateRecord> states)
+bool Block::PublishTeamStates(std::int32_t frame, std::span<const TeamStateRecord> states, std::array<float, 3> wind)
 {
 	TeamStateHeader& table = record<TeamStateHeader>(header().teamStatesOffset);
 	auto* records = reinterpret_cast<TeamStateRecord*>(at(header().teamStatesOffset + table.recordsOffset));
@@ -369,6 +369,7 @@ bool Block::PublishTeamStates(std::int32_t frame, std::span<const TeamStateRecor
 		return false;
 	BeginWrite(table.sequence);
 	std::memcpy(records, states.data(), count * sizeof(TeamStateRecord));
+	std::copy(wind.begin(), wind.end(), table.wind);
 	StoreRelaxed(table.frame, frame);
 	EndWrite(table.sequence);
 	return true;

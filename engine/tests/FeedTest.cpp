@@ -101,6 +101,50 @@ TEST("a deleted unit's last record comes after the live ones, flagged destroyed"
 	CHECK(RecordAt(*slot, 1).flags & FLAG_DESTROYED);
 }
 
+TEST("a paralysed unit is stunned, one carried by a transport is not")
+{
+	World();
+	AddUnit(3, 0);
+	AddUnit(4, 0);
+	StandIn::Get().units[3].health.paralyzeDamage = 100.5f; // of a maximum of 100
+	StandIn::Get().units[4].health.paralyzeDamage = 100.0f;
+	StandIn::Get().units[4].stunned = {true, true, false}; // the engine's own, of a carried unit
+	Feed feed;
+	feed.Allocate();
+	Frame(feed, 1);
+	CHECK_EQ(RecordAt(*SlotOf(feed, 1), 0).flags, FLAG_STUNNED);
+	CHECK_EQ(RecordAt(*SlotOf(feed, 1), 1).flags, 0);
+}
+
+TEST("a unit's record says from frame to frame whether it is cloaked")
+{
+	World();
+	AddUnit(3, 0);
+	StandIn::Get().units[3].cloaked = true;
+	Feed feed;
+	feed.Allocate();
+	Frame(feed, 1);
+	CHECK_EQ(RecordAt(*SlotOf(feed, 1), 0).flags, FLAG_CLOAKED);
+	StandIn::Get().units[3].cloaked = false;
+	Frame(feed, 2);
+	CHECK_EQ(RecordAt(*SlotOf(feed, 2), 0).flags, 0);
+}
+
+TEST("the team states carry the wind of their frame")
+{
+	World();
+	StandIn::Get().wind = {3.0f, 0.0f, -4.0f};
+	Feed feed;
+	feed.Allocate();
+	Frame(feed, 1);
+	const std::byte* bytes = feed.GetBlock().Bytes().data();
+	const auto& header = *reinterpret_cast<const Header*>(bytes);
+	const auto& states = *reinterpret_cast<const TeamStateHeader*>(bytes + header.teamStatesOffset);
+	CHECK_EQ(states.frame, 1);
+	CHECK_EQ(states.wind[0], 3.0f);
+	CHECK_EQ(states.wind[2], -4.0f);
+}
+
 TEST("a unit being built carries its progress")
 {
 	World();

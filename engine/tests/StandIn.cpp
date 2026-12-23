@@ -191,6 +191,11 @@ WaterRendering GetWaterRendering()
 	return Get().water;
 }
 
+Float3 GetWind()
+{
+	return Get().wind;
+}
+
 std::vector<int> GetAllUnits()
 {
 	std::vector<int> ids;
@@ -378,6 +383,30 @@ std::size_t GetUnitPiecesUnsupported(int unitID)
 int GetGameFrame()
 {
 	return Get().frame;
+}
+
+GameSpeed GetGameSpeed()
+{
+	return Get().speed;
+}
+
+void SendCommands(const std::vector<std::string>& commands)
+{
+	Get().commands.insert(Get().commands.end(), commands.begin(), commands.end());
+}
+
+int GetConfigInt(const char* name)
+{
+	return Get().config.at(name);
+}
+
+bool LoadFile(const std::string& path, std::vector<std::uint8_t>& into)
+{
+	const auto file = Get().archiveFiles.find(path);
+	if (file == Get().archiveFiles.end())
+		return false;
+	into = file->second;
+	return true;
 }
 
 Float3 GetUnitPosition(int unitID)

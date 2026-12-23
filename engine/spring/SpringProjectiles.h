@@ -50,6 +50,7 @@ struct Explosion {
 	bool wet;
 	std::optional<int> ownerID;
 	int ownerTeam; // the owner's
+	bool seenByAll; // no Lua counterpart: the weapon or an effect of the explosion is alwaysVisible
 };
 
 } // namespace Spring

@@ -54,9 +54,9 @@ BARB_WASM_BUILD_DIR=<barb dir> scripts/package-engine.sh --barb --wasm32 <barb d
 
 A package carries both architectures: the wasm64 build, and the wasm32 build of the same engine (its script and wasm under `wasm32/`, the manifest's `wasm32`) for browsers without 64-bit WebAssembly memory, such as Safari; the engine's data files are shared ([engine-port.md](engine-port.md), "The 32-bit build").
 
-The site's packages are built with link-time optimization (`WASM_LTO=1`, the engine's `RECOIL_WASM_LTO`): on the benchmark replay the simulation runs about 12 % faster for wasm64 and 15 % for wasm32, for about three more minutes of linking each. The headless GL and SDL stubs stay out of it (the comment in `rts/build/cmake/Wasm/RecoilWasm.cmake` says why). `build-wasm.sh` leaves it off unless asked, for quick local builds; `build-site-engine.sh` turns it on unless `WASM_LTO=0`, which is only for local iteration (`WASM_LTO=0 scripts/build-local-engine.sh`), never for a package that is published.
+The site's packages are built with link-time optimization (`WASM_LTO=1`, the engine's `RECOIL_WASM_LTO`): measured on an earlier recording of the `standard` benchmark battle, the simulation ran about 12 % faster for wasm64 and 15 % for wasm32, for a link of about 80 seconds each. To compare two builds, use the benchmark of [testing.md](testing.md), "The simulation's speed". The headless GL and SDL stubs stay out of it (the comment in `rts/build/cmake/Wasm/RecoilWasm.cmake` says why). `build-wasm.sh` leaves it off unless asked, for quick local builds; `build-site-engine.sh` turns it on unless `WASM_LTO=0`, which is only for local iteration (`WASM_LTO=0 scripts/build-local-engine.sh`), never for a package that is published.
 
-The wasm builds share one compiler cache, `cache/ccache/wasm` (up to 15 GiB). `build-site-engine.sh` copies `engine/` into its work folder beside the engine source and the builds, so a build in the same work folder from another checkout compiles from the cache. The compiler sees each folder of the building machine renamed (`-ffile-prefix-map`: the engine source as `/recoil`, the module as `/module`, the build as `/build`, the dependencies as `/deps`, emsdk as `/emsdk`), so `__FILE__`, the debug info and the names of lambdas carry no path of the machine, and the install prefix, which is only the engine's built-in data folder, is `/opt/recoil`. `build-site-engine.sh` fails a build whose wasm, stripped as the package carries it, still names its work folder, the checkout or the workspace.
+The wasm builds share one compiler cache, `cache/ccache/wasm` (up to 15 GiB). `build-site-engine.sh` copies `engine/` into its work folder beside the engine source and the builds, so a build in the same work folder from another checkout compiles from the cache. The compiler sees each folder of the building machine renamed (`-ffile-prefix-map`: the engine source as `/recoil`, the module as `/module`, the build as `/build`, the dependencies as `/deps`, emsdk as `/emsdk`), so `__FILE__` and the names of lambdas carry no path of the machine, and the install prefix, which is only the engine's built-in data folder, is `/opt/recoil`. `build-site-engine.sh` fails a build whose wasm, stripped as the package carries it, still names its work folder, the checkout or the workspace.
 
 The submodules must be at the commits the tag pins (`--recurse-submodules` does that). `scripts/build-site-engine.sh --work <dir> --out <dir>` runs these steps (both architectures) for the site's engine in one kept folder, cloning from the local clone (`ENGINE_MIRROR`, default `repos/recoil`) instead of upstream; `scripts/engine-key.sh` names its inputs, so a deploy builds a new package only when the key changes. `scripts/build-native.sh` builds the same patched checkout natively.
 
@@ -72,7 +72,16 @@ WASM_ARCH=wasm64 WASM_ENV=web WASM_AIS=nullai RECOIL_DIR=<export> WASM_BUILD_DIR
 
 ## The sync test
 
-Upstream's sync test (`test/synctest/` in the engine tree, its game and map pinned in upstream's `synctest.yml`) plays 2,000 frames and writes a digest over every frame's checksum; the reference digest for the 2026.09.03 engine is `45HHaDi2M2muWmK++fnFOA==`. `scripts/wasm-headless.sh` runs the wasm engine wherever a `spring-headless` is expected. An engine run uses about 5 GB of memory: run one at a time and check `free -g` first.
+Upstream's sync test (`test/synctest/` in the engine tree, its game and map pinned in upstream's `synctest.yml`) plays 2,000 frames and writes a digest over every frame's checksum; the reference digest for the 2026.09.03 engine is `45HHaDi2M2muWmK++fnFOA==`. `scripts/run-synctest.sh <spring-headless> <engine source> <out-dir>` runs it and prints the digest, with `scripts/wasm-headless.sh` as the `spring-headless` for the wasm engine. An engine run uses about 5 GB of memory: run one at a time and check `free -g` first.
+
+## Try a new engine release
+
+```sh
+node pages/drift/engine-cli.mjs           # the releases we do not follow, and whether our patches apply to the newest
+scripts/engine-rehearsal.sh 2026.11.12    # whether the port works on one
+```
+
+`engine-rehearsal.sh` works in a folder of its own under `runs/`, changes nothing of the repository or the kept builds and publishes nothing. It prints a line per step and stops at the first that fails: the patches, the wasm64 build for Node, the sync test against upstream's own build of the release (`scripts/fetch-native-engine.sh`, `scripts/run-synctest.sh`), and a short battle that upstream's build records and ours plays with the recorder on, compared frame by frame. It needs 20 GB of free disk and 8 GB of memory, and takes a build's time and about five minutes. It leaves out what only a page has: the page build, wasm32 and the engine with BARb. Where all steps pass, copying the series to a folder for the new release ("The engine patch series") is what supports it.
 
 ## Run the checks
 
@@ -80,4 +89,4 @@ Upstream's sync test (`test/synctest/` in the engine tree, its game and map pinn
 scripts/check.sh
 ```
 
-It never builds the engine; [testing.md](testing.md) lists what it runs and the other suites.
+It builds the engine only after a change to what an engine package is made from; [testing.md](testing.md) lists what it runs and the other suites.

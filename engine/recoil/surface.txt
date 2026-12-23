@@ -47,6 +47,7 @@ rts/Sim/Misc/NanoPieceCache.h
 rts/Sim/Misc/Team.h
 rts/Sim/Misc/TeamHandler.h
 rts/Sim/Misc/TeamStatistics.h
+rts/Sim/Misc/Wind.h
 rts/Sim/Objects/WorldObject.h
 rts/Sim/Projectiles/ExplosionGenerator.h
 rts/Sim/Projectiles/Projectile.h
@@ -70,7 +71,6 @@ rts/System/Config/ConfigHandler.h
 rts/System/EventClient.h
 rts/System/EventHandler.h
 rts/System/FileSystem/FileHandler.h
-rts/System/FileSystem/VFSHandler.h
 rts/System/FileSystem/VFSModes.h
 rts/System/Input/KeyInput.h
 rts/System/Log/ILog.h
@@ -78,7 +78,6 @@ rts/System/Net/RawPacket.h
 rts/System/Platform/Threading.h
 rts/System/Sound/ISoundChannels.h
 rts/System/Sound/Null/NullAudioChannel.h
-rts/System/StringUtil.h
 rts/System/Sync/SyncChecker.h
 rts/System/Threading/ThreadPool.h
 rts/System/Transform.hpp
@@ -107,6 +106,7 @@ rts/Game/Game.h
   global game: CGame *
   method CGame::ActionPressed: bool (const Action &, bool)
   method CGame::GetLastActionList: const ActionList &()
+  type LuaParser
 
 rts/Game/GameController.h
   global activeController: CGameController *
@@ -115,9 +115,11 @@ rts/Game/GameController.h
 
 rts/Game/GameHelper.h
   field CExplosionParams::damageAreaOfEffect: float
+  field CExplosionParams::hitObject: ExplosionHitObject
   field CExplosionParams::owner: CUnit *
   field CExplosionParams::pos: const float3
   field CExplosionParams::weaponDef: const WeaponDef *
+  function ExplosionHitObject::HasStored: bool () const
   method CGameHelper::Pos2BuildPos: float3 (const BuildInfo &, bool)
   method CGameHelper::TestUnitBuildSquare: BuildSquareStatus (const BuildInfo &, CFeature *&, int, bool, std::vector<uint8_t> *, const std::vector<Command> *, int)
   type CGameHelper
@@ -178,7 +180,6 @@ rts/Game/UI/GuiHandler.h
   field CGuiHandler::commands: std::vector<SCommandDescription>
   field CGuiHandler::inCommand: int
   global guihandler: CGuiHandler *
-  method CGuiHandler::DisableLuaUI: bool (bool)
   method CGuiHandler::LayoutIcons: void (bool)
   method CGuiHandler::RunCustomCommands: void (const std::vector<std::string> &, bool)
   method CGuiHandler::SetActiveCommand: bool (const Action &, const CKeySet &, int)
@@ -476,6 +477,10 @@ rts/Sim/Misc/TeamStatistics.h
   static member TeamStatistics::statsPeriod: const int
   type TeamStatistics
 
+rts/Sim/Misc/Wind.h
+  global envResHandler: EnvResourceHandler
+  method EnvResourceHandler::GetCurrentWindVec: const float3 &() const
+
 rts/Sim/Objects/SolidObject.h
   field CSolidObject::allyteam: int
   field CSolidObject::frontdir: SyncedFloat3
@@ -507,9 +512,15 @@ rts/Sim/Objects/WorldObject.h
   type CWorldObject
 
 rts/Sim/Projectiles/ExplosionGenerator.h
+  enum constant CCustomExplosionGenerator::(unnamed)::CEG_SPWF_ALWAYS_VISIBLE
+  enum constant CCustomExplosionGenerator::(unnamed)::CEG_SPWF_NO_UNIT
   enum constant CCustomExplosionGenerator::(unnamed)::CEG_SPWF_UNDERWATER
+  enum constant CCustomExplosionGenerator::(unnamed)::CEG_SPWF_UNIT
   enum constant CCustomExplosionGenerator::(unnamed)::CEG_SPWF_WATER
+  global explGenHandler: CExplosionGeneratorHandler
+  method CCustomExplosionGenerator::CommonVisibleFlags: unsigned int (unsigned int) const
   method CCustomExplosionGenerator::GetFlagsFromHeight: unsigned int (float, float)
+  method CExplosionGeneratorHandler::GetGenerator: IExplosionGenerator *(unsigned int)
   type CCustomExplosionGenerator
 
 rts/Sim/Projectiles/Projectile.h
@@ -681,6 +692,7 @@ rts/Sim/Weapons/Weapon.h
   method CWeapon::HaveTarget: bool () const
 
 rts/Sim/Weapons/WeaponDef.h
+  field WeaponDef::Visuals::alwaysVisible: bool
   field WeaponDef::Visuals::color: float3
   field WeaponDef::Visuals::modelName: std::string
   field WeaponDef::Visuals::thickness: float
@@ -690,7 +702,9 @@ rts/Sim/Weapons/WeaponDef.h
   field WeaponDef::gravityAffected: bool
   field WeaponDef::hitSound: GuiSoundSet
   field WeaponDef::id: int
+  field WeaponDef::impactExplosionGeneratorID: unsigned int
   field WeaponDef::name: std::string
+  field WeaponDef::paralyzer: bool
   field WeaponDef::range: float
   field WeaponDef::size: float
   field WeaponDef::type: std::string
@@ -741,17 +755,11 @@ rts/System/EventHandler.h
   method CEventHandler::CommandNotify: bool (const Command &)
 
 rts/System/FileSystem/FileHandler.h
+  constructor CFileHandler::CFileHandler: void (const std::string &, const std::string &)
   method CFileHandler::FileExists: bool (const std::string &, const std::string &)
+  method CFileHandler::GetBuffer: std::vector<std::uint8_t> &()
+  method CFileHandler::LoadCode: int () const
   type CFileHandler
-
-rts/System/FileSystem/VFSHandler.h
-  enum CVFSHandler::Section
-  enum constant CVFSHandler::Section::Error
-  macro vfsHandler
-  method CVFSHandler::GetGlobalInstance: CVFSHandler *()
-  method CVFSHandler::GetModeSection: Section (char)
-  method CVFSHandler::LoadFile: int (const std::string &, std::vector<std::uint8_t> &, Section)
-  type CVFSHandler
 
 rts/System/FileSystem/VFSModes.h
   macro SPRING_VFS_MOD_BASE
@@ -806,9 +814,6 @@ rts/System/SpringHashSet.hpp
   method emilib::HashSet::begin: const_iterator () const
   method emilib::HashSet::empty: bool () const
   method emilib::HashSet::end: const_iterator () const
-
-rts/System/StringUtil.h
-  function StringToLower: std::string (std::string)
 
 rts/System/Sync/SyncChecker.h
   method CSyncChecker::GetPrevChecksum: unsigned int ()

@@ -9,6 +9,7 @@
 #include "RenderInterfaceCommandInbox.h"
 #include "RenderInterfaceControl.h"
 #include "RenderInterfaceFeed.h"
+#include "RenderInterfacePace.h"
 #include "RenderInterfaceUi.h"
 
 #include "System/EventClient.h"
@@ -46,7 +47,7 @@ public:
 
 private:
 	void Allocate();
-	void PaceWhilePaused();
+	void PaceUpdate();
 	void PollPlayback();
 	void PollCommands();
 	void LogCommands(std::size_t count, std::uint32_t lastSequence, std::uint32_t refused, std::size_t selected);
@@ -59,13 +60,12 @@ private:
 	CommandInbox commands;                  // the command ring beside the block (live play)
 	AnswerOutbox answers;                   // the answer ring beside the block (live play)
 	UiBridge ui;                            // the UI channel beside the block (live play)
-	bool skipLobbySettled = false;          // the RenderInterfaceSkipLobby setting has been applied
-	bool luaUISettled = false;              // the RenderInterfaceLuaUI setting has been applied
+	bool settingsApplied = false;           // ApplySettings has run
 	QuitAfterGameOver quit;                 // with LuaUI off, the engine's end after the game's
 	std::uint32_t playbackApplied = 0;      // the last PlaybackRequest's sequence
 	float maxSpeed = 0.0f;                  // the replay's speed cap, as raised (0: not read yet)
 	PlaybackStatus playback{};              // as last published
-	double pausedTickAt = 0.0;              // WallSeconds of the last update while paused (PaceWhilePaused)
+	UpdatePace pace;                        // how often Update comes round (PaceUpdate)
 	std::vector<std::uint8_t> asset;        // the bytes of the last asset asked for, until the renderer releases them
 	std::uint32_t assetSequence = 0;        // the request they answer
 	// The commands applied since the last commands line (PollCommands): a line every tick with a

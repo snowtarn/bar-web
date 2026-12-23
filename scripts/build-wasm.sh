@@ -13,7 +13,7 @@
 #                        BARb's series engine/barb/<version> applied: the engine a game against BARb
 #                        loads). Explicit cmake flags given after it win.
 #   WASM_LTO=0           1: link-time optimization (the engine's RECOIL_WASM_LTO), about 12 %
-#                        faster simulation for about three more minutes of linking; the site's
+#                        faster simulation for a link of over a minute; the site's
 #                        packages have it (build-site-engine.sh), local iteration need not
 #   RECOIL_DIR=...       patched engine checkout (default $BAR_WEB_ROOT/repos/recoil)
 #   WASM_BUILD_DIR=...   build directory (default $RECOIL_DIR/build-$WASM_ARCH,
@@ -21,6 +21,9 @@
 #   EMSDK_VERSION=7.0.1  installed emsdk to use (see install-emsdk.sh)
 #   NINJA_FLAGS=...      extra ninja flags, e.g. "-k 0" to see every failure
 #   WASM_MODULE_DIR=...  our engine module (default this checkout's engine/)
+#
+# For a debugger that shows source lines, give the build -g:
+#   scripts/build-wasm.sh "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O3 -g -DNDEBUG"
 #
 # Needs scripts/install-emsdk.sh and scripts/build-wasm-deps.sh first. The
 # compile flags and the wasm platform come with the patch series (the engine's
@@ -49,8 +52,11 @@ WASM_LTO=${WASM_LTO:-0}
 ENGINE_OPTIONS=(
   -DCMAKE_BUILD_TYPE=RELWITHDEBINFO
   -DCMAKE_INSTALL_PREFIX=/opt/recoil
+  -DCMAKE_EXE_LINKER_FLAGS=--profiling-funcs
 )
-ENGINE_FLAGS="-O3 -g -DNDEBUG"
+# No -g: debug information makes the link twice as large in memory and keeps Binaryen from some
+# of its passes. --profiling-funcs keeps the functions' names, for stack traces and profiles.
+ENGINE_FLAGS="-O3 -DNDEBUG"
 
 # The skirmish AIs of each WASM_AIS: NullAI is the C AI interface's; BARb's upstream (CircuitAI)
 # and the C++ wrapper's test AI are never built.
@@ -135,8 +141,8 @@ compiler_cache() {
 }
 
 # The compile flags, with each folder of this machine the compiler sees renamed
-# (engine $1, build $2, deps $3; the module and emsdk): __FILE__, the debug info
-# and the names of lambdas then name no folder of the building machine.
+# (engine $1, build $2, deps $3; the module and emsdk): __FILE__ and the
+# names of lambdas then name no folder of the building machine.
 compile_flags() {
   local engine=$1 build=$2 deps=$3 emsdk
   emsdk="$(bar_web_root)/cache/emsdk/$EMSDK_VERSION"

@@ -33,6 +33,12 @@ export const frames: Item[] = [
     ["Created", 1, "first record of this unit"],
     ["Destroyed", 2, "last record (the unit is gone from the next frame)"],
     ["BeingBuilt", 4, "the unit is under construction (the engine's `beingBuilt`)"],
+    [
+      "Stunned",
+      8,
+      "paralysed: its paralysis damage is above its maximum health (not a unit that is only carried by a transport, which the engine stuns too)",
+    ],
+    ["Cloaked", 16, "the unit is cloaked (the engine's `isCloaked`)"],
   ]),
   record(
     "Header",

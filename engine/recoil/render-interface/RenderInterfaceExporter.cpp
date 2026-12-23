@@ -11,7 +11,6 @@
 #include "Sim/Projectiles/Projectile.h"
 #include "Sim/Units/Unit.h"
 #include "Sim/Weapons/WeaponDef.h"
-#include "System/Config/ConfigHandler.h"
 #include "System/EventHandler.h"
 #include "System/Log/ILog.h"
 
@@ -65,6 +64,24 @@ bool Wet(const float3& pos)
 	return (flags & (CCustomExplosionGenerator::CEG_SPWF_WATER | CCustomExplosionGenerator::CEG_SPWF_UNDERWATER)) != 0;
 }
 
+// As CExplosionGeneratorHandler::PredictExplosionVisible finds an explosion that is visible
+// whoever looks and wherever it is (that function itself says yes to every spectator).
+bool SeenByAll(const CExplosionParams& params)
+{
+	if (params.weaponDef == nullptr)
+		return false;
+	if (params.weaponDef->visuals.alwaysVisible)
+		return true;
+	const auto* generator = dynamic_cast<const CCustomExplosionGenerator*>(
+		explGenHandler.GetGenerator(params.weaponDef->impactExplosionGeneratorID));
+	if (generator == nullptr)
+		return false;
+	using Generator = CCustomExplosionGenerator;
+	const unsigned hit = params.hitObject.HasStored<CUnit>() ? Generator::CEG_SPWF_UNIT : Generator::CEG_SPWF_NO_UNIT;
+	const unsigned place = Generator::GetFlagsFromHeight(params.pos.y, CGround::GetHeightReal(params.pos));
+	return (generator->CommonVisibleFlags(place | hit) & Generator::CEG_SPWF_ALWAYS_VISIBLE) != 0;
+}
+
 // The call-in's explosion as plain values.
 Spring::Explosion ExplosionOf(const CExplosionParams& params)
 {
@@ -73,6 +90,7 @@ Spring::Explosion ExplosionOf(const CExplosionParams& params)
 	explosion.position = {params.pos.x, params.pos.y, params.pos.z};
 	explosion.damageAreaOfEffect = params.damageAreaOfEffect;
 	explosion.wet = Wet(params.pos);
+	explosion.seenByAll = SeenByAll(params);
 	if (params.owner != nullptr) {
 		explosion.ownerID = params.owner->id;
 		explosion.ownerTeam = params.owner->team;
@@ -170,15 +188,14 @@ void Exporter::GameFramePost(int frame)
 void Exporter::GameOver(const std::vector<unsigned char>&)
 {
 	feed.GameOver();
-	quit.GameOver(!configHandler->GetBool("RenderInterfaceLuaUI"), WallSeconds());
+	quit.GameOver(WallSeconds());
 }
 
 void Exporter::Update()
 {
-	if (!luaUISettled)
-		luaUISettled = ApplyLuaUISetting();
-	if (!skipLobbySettled)
-		skipLobbySettled = ApplySkipLobbySetting();
+	if (!settingsApplied)
+		ApplySettings();
+	settingsApplied = true;
 	quit.Update(WallSeconds());
 	if (!feed.Allocated() && PlacingStart())
 		Allocate(); // a page shows the map and takes the player's start before the first frame
@@ -191,7 +208,7 @@ void Exporter::Update()
 	ui.SetActiveCommand(ActiveGuiCommand());
 	ReleaseAsset();
 	PollAsset();
-	PaceWhilePaused();
+	PaceUpdate();
 }
 
 // The feed's block, and the addresses of it and of the channels beside it for the page.
@@ -207,22 +224,14 @@ void Exporter::Allocate()
 		reinterpret_cast<std::uintptr_t>(block.Bytes().data()), std::memory_order_release);
 }
 
-// While the game is paused the headless engine's main loop has no simulation frame to sleep after
-// (CGame::SimFrame's sleep), so it would run its updates back to back and keep a core busy for
-// nothing. Paused, an update comes at most every PAUSED_TICK_SECONDS: enough for the page's
-// camera, selection and commands, which the next update applies.
-void Exporter::PaceWhilePaused()
+// Sleeps until the update may end (RenderInterfacePace.h). The sleep after a simulation frame
+// (CGame::SimFrame's) is the engine's own and stays.
+void Exporter::PaceUpdate()
 {
-	constexpr double PAUSED_TICK_SECONDS = 1.0 / 60.0;
-	const double now = WallSeconds();
-	if (playback.paused == 0) {
-		pausedTickAt = now;
-		return;
-	}
-	const double wait = pausedTickAt + PAUSED_TICK_SECONDS - now;
+	const double wait = pace.SecondsToWait(WallSeconds(), playback.paused != 0);
 	if (wait > 0.0)
 		std::this_thread::sleep_for(std::chrono::duration<double>(wait));
-	pausedTickAt = WallSeconds();
+	pace.Updated(WallSeconds());
 }
 
 // Applies the command ring's new messages and publishes the engine's selection

@@ -85,7 +85,7 @@ WeaponDef GetWeaponDef(int weaponDefID)
 		damages[i] = def.damages.Get(static_cast<int>(i));
 	const float3& c = def.visuals.color;
 	return {def.name, def.type, def.size, def.range, def.damages.damageAreaOfEffect, std::move(damages),
-		def.gravityAffected, {c.x, c.y, c.z}, def.visuals.thickness, def.visuals.modelName};
+		def.gravityAffected, {c.x, c.y, c.z}, def.visuals.thickness, def.visuals.modelName, def.paralyzer};
 }
 
 std::string GetWeaponDefCustomParam(int weaponDefID, const char* key)

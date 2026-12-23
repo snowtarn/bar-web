@@ -7,6 +7,7 @@
 #include "generated/RenderInterfaceLayout.h"
 #include "generated/RenderInterfaceRegions.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -81,8 +82,8 @@ public:
 	std::uint32_t PublishBuilders(std::int32_t frame, std::span<const BuilderRecord> builders);
 
 	// The team states of a frame: written (and true returned) only if a
-	// record differs from the one published.
-	bool PublishTeamStates(std::int32_t frame, std::span<const TeamStateRecord> states);
+	// record differs from the one published, with the frame's wind.
+	bool PublishTeamStates(std::int32_t frame, std::span<const TeamStateRecord> states, std::array<float, 3> wind = {});
 	// The players: written only if a record differs; true if written.
 	bool PublishPlayers(std::span<const PlayerRecord> players);
 

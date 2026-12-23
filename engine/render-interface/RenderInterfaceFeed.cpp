@@ -55,6 +55,14 @@ float HealthFraction(const Spring::UnitHealth& health)
 	return health.maxHealth > 0.0f ? health.health / health.maxHealth : 0.0f;
 }
 
+// What a unit's record says of its state beside its creation and end.
+std::uint8_t StateFlags(int unit, bool beingBuilt, const Spring::UnitHealth& health)
+{
+	const bool stunned = health.maxHealth > 0.0f && health.paralyzeDamage > health.maxHealth;
+	return static_cast<std::uint8_t>((beingBuilt ? FLAG_BEING_BUILT : 0) | (stunned ? FLAG_STUNNED : 0) |
+		(Spring::GetUnitIsCloaked(unit) ? FLAG_CLOAKED : 0));
+}
+
 // The engine's linear memory in MiB (wasm); 0 natively.
 double HeapMiB()
 {
@@ -201,18 +209,19 @@ void Feed::FeatureMoved(int feature)
 UnitRecord Feed::RecordOf(int unit, std::uint8_t flags)
 {
 	const Spring::UnitIsBeingBuilt built = Spring::GetUnitIsBeingBuilt(unit);
+	const Spring::UnitHealth health = Spring::GetUnitHealth(unit);
 	const Spring::Float3 position = Spring::GetUnitPosition(unit);
 	UnitRecord record{};
 	record.id = static_cast<std::uint32_t>(unit);
 	record.unitDefId = static_cast<std::uint16_t>(Spring::GetUnitDefID(unit));
 	record.team = static_cast<std::uint8_t>(Spring::GetUnitTeam(unit));
-	record.flags = static_cast<std::uint8_t>(flags | (built.beingBuilt ? FLAG_BEING_BUILT : 0));
+	record.flags = static_cast<std::uint8_t>(flags | StateFlags(unit, built.beingBuilt, health));
 	record.x = position.x;
 	record.y = position.y;
 	record.z = position.z;
 	const PackedOrientation q = orientations->Get(record.id, DirectionsOf(Spring::GetUnitVectors(unit)));
 	std::copy(q.begin(), q.end(), record.orientation);
-	record.health = PackFraction(HealthFraction(Spring::GetUnitHealth(unit)));
+	record.health = PackFraction(HealthFraction(health));
 	record.buildProgress = built.beingBuilt ? PackFraction(built.buildProgress) : PackFraction(1.0f);
 	return record;
 }
@@ -407,7 +416,8 @@ std::uint32_t Feed::PublishTeamStates(int frame)
 {
 	for (std::size_t i = 0; i < teamStates.size(); ++i)
 		teamStates[i] = TeamStateOf(static_cast<int>(i));
-	if (!block->PublishTeamStates(frame, teamStates))
+	const Spring::Float3 wind = Spring::GetWind();
+	if (!block->PublishTeamStates(frame, teamStates, {wind.x, wind.y, wind.z}))
 		return 0;
 	return static_cast<std::uint32_t>(sizeof(TeamStateHeader) + teamStates.size() * sizeof(TeamStateRecord));
 }

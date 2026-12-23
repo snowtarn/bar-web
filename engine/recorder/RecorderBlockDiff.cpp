@@ -36,6 +36,7 @@ std::vector<std::uint8_t> RawFileHeader(std::span<const std::byte> block)
 	PutWord(out, RAW_VERSION);
 	PutWord(out, version);
 	PutWord(out, static_cast<std::uint32_t>(block.size()));
+	PutWord(out, RAW_ADDITIONS);
 	while (out.size() < RAW_HEADER_BYTES)
 		PutWord(out, 0);
 	return out;

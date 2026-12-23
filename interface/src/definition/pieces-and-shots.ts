@@ -112,6 +112,7 @@ const shots: Item[] = [
       8,
       "the definition names a model (`model`): its projectiles are drawn as that model, in its rest pose",
     ],
+    ["Paralyser", 16, "it paralyses and does no other damage (the definition's `paralyzer`)"],
     ["Truncated", 0x80000000, "a string was cut"],
   ]),
   record(
@@ -136,7 +137,8 @@ const shots: Item[] = [
         96,
         "(`MODEL`) the model file name as the definition gives it (`cormissile.s3o`; the engine looks under `objects3d/` first). Its projectiles are drawn as it, oriented along their velocity (`CProjectile::GetTransformMatrix`: model z along the motion, missiles moved forward by 0.9 of the model's radius), with no spin",
       ),
-      reserved(8),
+      f32("damage", "the highest of its damages to the armour classes; a paralyser's paralysis"),
+      reserved(7),
     ],
   ),
   record(
@@ -227,6 +229,13 @@ const shots: Item[] = [
     ["Created", 1, "the feature is new"],
     ["Removed", 2, "the feature is gone (its slot was emptied)"],
   ]),
+  flags("ExplosionEventFlags", "EXPLOSION_EVENT_", "u8", "An Explosion event's `flags`.", [
+    [
+      "SeenByAll",
+      1,
+      "every player sees it, or a part of it, in sight or not (`alwaysVisible` of the weapon or of an effect its explosion makes there)",
+    ],
+  ]),
   constant("NO_UNIT", "u32", 0xffffffff, "no unit"),
   constant("NO_WEAPON", "u16", 0xffff, "no weapon definition"),
   constant("NO_TEAM", "u8", 0xff, "no team"),
@@ -264,7 +273,10 @@ const shots: Item[] = [
         "Explosion: the owner; WeaponFired, Beam: the unit firing; Feature: the feature id; Sound: its source; `NO_UNIT`: none",
       ),
       u8("team", "the unit's team (the feature's); `NO_TEAM`: none"),
-      u8("flags", "Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else 0"),
+      u8(
+        "flags",
+        "Explosion: `ExplosionEventFlags`; Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else 0",
+      ),
       u16(
         "duration",
         "Beam: frames the line is shown (the projectile's time to live, at least 1); else 0",

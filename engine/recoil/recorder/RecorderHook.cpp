@@ -17,7 +17,8 @@
 // seconds and the players' time before the game, read at once); with
 // BarRecordQuitFrames set it quits that many frames after the game ends (a
 // replay's last recorded checksum is about 150 frames after it; the engine
-// otherwise plays on for seconds of wall time, thousands of frames).
+// otherwise plays on for seconds of wall time, thousands of frames). With BarRecordCatchUp set
+// a client that is behind a running game does not sleep between frames (wasm/SleepSkip.cpp).
 // It only reads the block and the engine; nothing in either changes.
 #include "RecorderHook.h"
 #include "RecorderPieceDump.h"
@@ -34,6 +35,7 @@
 #include "System/Log/ILog.h"
 #include "System/Sync/SyncChecker.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -52,11 +54,16 @@ CONFIG(int, BarRecordQuitFrames)
 	.defaultValue(0)
 	.description("Recorder: quit this many frames after the game is over (0: leave it to others).");
 
+CONFIG(bool, BarRecordCatchUp)
+	.defaultValue(false)
+	.description("Recorder: skip the engine's sleep after a frame while more than a second of a running game waits (wasm builds only).");
+
 CONFIG(std::string, BarChecksumFile)
 	.defaultValue("")
 	.description("Recorder: write each frame's sync checksum to this file, as the replay logger widget does (empty: off).");
 
 extern "C" const RenderInterface::Locator* bar_render_interface();
+extern "C" __attribute__((weak)) void* bar_sleep_control(); // wasm/SleepSkip.cpp: not in native builds
 
 namespace {
 
@@ -216,6 +223,19 @@ std::FILE* OpenChecksumFile()
 	return file;
 }
 
+// Sets the first word of SleepSkip.cpp's control, as a page does.
+void SkipSleepWhenBehind()
+{
+	if (!configHandler->GetBool("BarRecordCatchUp"))
+		return;
+	if (bar_sleep_control == nullptr) {
+		LOG_L(L_WARNING, "[Recorder] this build cannot skip the engine's sleep (BarRecordCatchUp)");
+		return;
+	}
+	static_cast<std::atomic<std::uint32_t>*>(bar_sleep_control())->store(1, std::memory_order_relaxed);
+	LOG("[Recorder] no sleep between frames while behind the game");
+}
+
 } // namespace
 
 void BarRecorderStart()
@@ -230,5 +250,6 @@ void BarRecorderStart()
 		return;
 	}
 	LOG("[Recorder] recording to %s", path.c_str());
+	SkipSleepWhenBehind();
 	new RecorderClient(std::move(sink), path, OpenChecksumFile()); // lives as long as the game, like the exporter
 }

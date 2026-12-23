@@ -6,7 +6,7 @@
 # Usage: scripts/build-local-engine.sh [--default-only | --barb-only]
 #   LOCAL_ENGINE_WORK   kept work folder (default $BAR_WEB_ROOT/builds/live<version>/site-work)
 #   LOCAL_ENGINE_OUT    package output (default <work>/packages); same contents are reused
-#   WASM_LTO=1          0: no link-time optimization, about three minutes quicker
+#   WASM_LTO=1          0: no link-time optimization, a quicker link
 
 set -euo pipefail
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"

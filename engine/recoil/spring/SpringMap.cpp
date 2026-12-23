@@ -1,5 +1,5 @@
 // The engine side of spring/SpringMap.h, next to the Lua functions in rts/Lua/LuaSyncedRead.cpp
-// (GetGroundExtremes) and LuaOpenGL.cpp (GetSun, GetMapRendering, GetWaterRendering).
+// (GetGroundExtremes, GetWind) and LuaOpenGL.cpp (GetSun, GetMapRendering, GetWaterRendering).
 
 #include "SpringMap.h"
 
@@ -7,6 +7,7 @@
 #include "Map/MapInfo.h"
 #include "Map/ReadMap.h"
 #include "Rendering/Env/WaterRendering.h"
+#include "Sim/Misc/Wind.h"
 
 namespace Spring {
 
@@ -66,6 +67,11 @@ MapInfo GetMapInfo()
 	info.blendNormalsTexName = smf.blendNormalsTexName;
 	info.specularTexName = smf.specularTexName;
 	return info;
+}
+
+Float3 GetWind()
+{
+	return Of(&envResHandler.GetCurrentWindVec().x);
 }
 
 WaterRendering GetWaterRendering()

@@ -33,6 +33,10 @@ enum class State : std::uint32_t {
 constexpr std::uint8_t FLAG_CREATED = 1; // first record of this unit
 constexpr std::uint8_t FLAG_DESTROYED = 2; // last record (the unit is gone from the next frame)
 constexpr std::uint8_t FLAG_BEING_BUILT = 4; // the unit is under construction (the engine's `beingBuilt`)
+// paralysed: its paralysis damage is above its maximum health (not a unit that is only carried by a
+// transport, which the engine stuns too)
+constexpr std::uint8_t FLAG_STUNNED = 8;
+constexpr std::uint8_t FLAG_CLOAKED = 16; // the unit is cloaked (the engine's `isCloaked`)
 
 // The block's first bytes: its layout, dimensions, state and publish counter. Offsets are bytes
 // from the start of the block.
@@ -554,6 +558,8 @@ constexpr std::uint32_t WEAPON_HARMLESS = 2;
 constexpr std::uint32_t WEAPON_NUCLEAR = 4;
 // the definition names a model (`model`): its projectiles are drawn as that model, in its rest pose
 constexpr std::uint32_t WEAPON_MODEL = 8;
+// it paralyses and does no other damage (the definition's `paralyzer`)
+constexpr std::uint32_t WEAPON_PARALYSER = 16;
 constexpr std::uint32_t WEAPON_TRUNCATED = 1u << 31; // a string was cut
 
 // A weapon definition, by id: what its shots look like. Written once.
@@ -572,7 +578,8 @@ struct WeaponDefRecord {
 	// (`CProjectile::GetTransformMatrix`: model z along the motion, missiles moved forward by 0.9 of
 	// the model's radius), with no spin
 	char model[96];
-	std::uint32_t reserved[8];
+	float damage; // the highest of its damages to the armour classes; a paralyser's paralysis
+	std::uint32_t reserved[7];
 };
 static_assert(sizeof(WeaponDefRecord) == 192);
 static_assert(offsetof(WeaponDefRecord, id) == 0);
@@ -585,7 +592,8 @@ static_assert(offsetof(WeaponDefRecord, areaOfEffect) == 24);
 static_assert(offsetof(WeaponDefRecord, range) == 28);
 static_assert(offsetof(WeaponDefRecord, name) == 32);
 static_assert(offsetof(WeaponDefRecord, model) == 64);
-static_assert(offsetof(WeaponDefRecord, reserved) == 160);
+static_assert(offsetof(WeaponDefRecord, damage) == 160);
+static_assert(offsetof(WeaponDefRecord, reserved) == 164);
 
 // The projectile table: one slot per projectile in flight, written in place under the slot's own
 // sequence. Readers look at slots below `slotsInUse`.
@@ -694,6 +702,11 @@ enum class EventType : std::uint8_t {
 constexpr std::uint8_t FEATURE_EVENT_CREATED = 1; // the feature is new
 constexpr std::uint8_t FEATURE_EVENT_REMOVED = 2; // the feature is gone (its slot was emptied)
 
+// An Explosion event's `flags`.
+// every player sees it, or a part of it, in sight or not (`alwaysVisible` of the weapon or of an
+// effect its explosion makes there)
+constexpr std::uint8_t EXPLOSION_EVENT_SEEN_BY_ALL = 1;
+
 constexpr std::uint32_t NO_UNIT = 0xffffffffu; // no unit
 
 constexpr std::uint16_t NO_WEAPON = 0xffff; // no weapon definition
@@ -720,7 +733,8 @@ struct EventRecord {
 	// source; `NO_UNIT`: none
 	std::uint32_t unitId;
 	std::uint8_t team; // the unit's team (the feature's); `NO_TEAM`: none
-	std::uint8_t flags; // Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else 0
+	// Explosion: `ExplosionEventFlags`; Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else 0
+	std::uint8_t flags;
 	// Beam: frames the line is shown (the projectile's time to live, at least 1); else 0
 	std::uint16_t duration;
 	std::uint32_t epoch; // the seek epoch it was published in (the playback status's `epoch` then)
@@ -990,7 +1004,7 @@ struct TeamStateHeader {
 	std::uint32_t count; // records (teams)
 	std::uint32_t recordBytes; // 64
 	std::uint32_t recordsOffset; // from the table's start (32)
-	std::uint32_t reserved[3];
+	float wind[3]; // the wind of that frame (`Spring.GetWind`'s vector: direction times strength)
 };
 static_assert(sizeof(TeamStateHeader) == 32);
 static_assert(offsetof(TeamStateHeader, sequence) == 0);
@@ -998,7 +1012,7 @@ static_assert(offsetof(TeamStateHeader, frame) == 4);
 static_assert(offsetof(TeamStateHeader, count) == 8);
 static_assert(offsetof(TeamStateHeader, recordBytes) == 12);
 static_assert(offsetof(TeamStateHeader, recordsOffset) == 16);
-static_assert(offsetof(TeamStateHeader, reserved) == 20);
+static_assert(offsetof(TeamStateHeader, wind) == 20);
 
 // A team's resources and unit count.
 struct TeamStateRecord {

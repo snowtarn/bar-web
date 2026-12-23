@@ -1,6 +1,7 @@
 // The TypeScript module: constants, flags and enumerations as objects, and per
 // record its fields' byte offsets (and `bytes`, its size). A string field also
 // has `<name>Bytes`, the length of one string. Reserved space is left out.
+import { emitTsRegions } from "./emit-ts-regions.ts";
 import { type LaidOut, layOut, type Placed } from "./layout.ts";
 import type {
   ConstantItem,
@@ -97,6 +98,8 @@ export function emitTs(definition: Definition): string {
     `// Render interface, layout version ${definition.layoutVersion}, live version ${definition.liveVersion} (docs/snapshot.md).`,
     "",
     ...blocks.flatMap((b) => [...b, ""]),
+    ...emitTsRegions(definition, laid),
+    "",
     ...catalogueLines(laid),
   ]
     .join("\n")

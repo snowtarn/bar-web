@@ -70,7 +70,7 @@ std::optional<Model> GetFeatureDefModel(int featureDefID);
 int GetWeaponDefCount();
 
 // WeaponDefs[weaponDefID]: name, type, size, range, damageAreaOfEffect, damages (by armour type),
-// gravityAffected, and of its visuals colorR, colorG, colorB, thickness and modelName (the name as the
+// gravityAffected, paralyzer, and of its visuals colorR, colorG, colorB, thickness and modelName (the name as the
 // definition gives it: Lua's is the model's path the engine found for it; "" for none).
 struct WeaponDef {
 	std::string name;
@@ -83,6 +83,7 @@ struct WeaponDef {
 	Float3 color;
 	float thickness;
 	std::string modelName;
+	bool paralyzer;
 };
 WeaponDef GetWeaponDef(int weaponDefID);
 

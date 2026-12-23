@@ -1,8 +1,10 @@
-// The engine constants and game files the render interface reads, named after the Lua API (Lua's
-// Game table, Spring.*). Engine-free declarations; engine/recoil/spring/SpringGame.cpp reads the
-// engine and checks each constant against the engine's own at compile time.
+// The engine constants, game files and settings the render interface reads and the commands it
+// sends, named after the Lua API (Lua's Game table, Spring.*, VFS.*). Engine-free declarations;
+// engine/recoil/spring/SpringGame.cpp is the engine side and checks each constant against the
+// engine's own at compile time.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -31,6 +33,27 @@ std::vector<IconType> ReadIconTypes();
 
 // Spring.GetGameFrame(): the simulation frame.
 int GetGameFrame();
+
+struct GameSpeed {
+	float wanted;
+	float current; // the simulation may run slower than wanted
+	bool paused;
+	float setupMaximum; // not in Lua's: the game setup's MaxSpeed (20 in BAR's replays)
+};
+
+// Spring.GetGameSpeed(), but paused also while only this client is: a replay's demo server pauses
+// without telling the simulation, whose flag is the one Lua reads.
+GameSpeed GetGameSpeed();
+
+// Spring.SendCommands(commands).
+void SendCommands(const std::vector<std::string>& commands);
+
+// Spring.GetConfigInt(name), of a setting the engine declares (a bool is 0 or 1).
+int GetConfigInt(const char* name);
+
+// VFS.LoadFile(path, VFS.ZIP) into the caller's buffer, without a second copy of the bytes.
+// Returns whether the file was found.
+bool LoadFile(const std::string& path, std::vector<std::uint8_t>& into);
 
 // Spring.Echo: a line in the engine's log (infolog), printf-style.
 void Echo(const char* format, ...) __attribute__((format(printf, 1, 2)));

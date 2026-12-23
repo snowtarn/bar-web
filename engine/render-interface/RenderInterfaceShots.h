@@ -28,6 +28,9 @@ ShotKind ShotKindOfWeaponType(std::string_view type);
 // step (BAR's Titan and Juggernaut), and a renderer draws no fireball for it.
 bool Harmless(std::span<const float> damages);
 
+// The highest of a weapon's damages to the armour classes.
+float HighestDamage(std::span<const float> damages);
+
 // Hands out the lowest free slot, so that slots in use stay packed at the
 // bottom and readers scan few. End() is one past the highest slot in use.
 class SlotAllocator {

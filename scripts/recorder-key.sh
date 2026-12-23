@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A recorder release's key: `<engine tag>-<hash>`, the hash being the first 16 hex digits of a
-# SHA-256 over every file the recorder is made from. Same key, same recorder (docs/releases.md).
+# SHA-256 over every file the recorder is made from. A stored key's recorder is reused (docs/releases.md).
 #
 # Usage: scripts/recorder-key.sh
 # Usage: scripts/recorder-key.sh

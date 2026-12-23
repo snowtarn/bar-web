@@ -57,6 +57,9 @@ struct MapInfo {
 };
 MapInfo GetMapInfo();
 
+// Spring.GetWind(): its first three values, the wind's direction times its strength.
+Float3 GetWind();
+
 // gl.GetWaterRendering(key) for these keys: the water as the engine draws it now.
 struct WaterRendering {
 	Float3 absorb;

@@ -37,6 +37,12 @@ setup() {
   grep -q -- "-DRECOIL_EXTRA_MODULES=$(cd "$SCRIPTS/../engine" && pwd) " "$CALLS"
 }
 
+@test "compiles without debug information and keeps the functions' names" {
+  run "$SCRIPTS/build-wasm.sh"
+  grep -q -- "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O3 -DNDEBUG " "$CALLS"
+  grep -q -- "-DCMAKE_EXE_LINKER_FLAGS=--profiling-funcs " "$CALLS"
+}
+
 @test "passes extra cmake flags last" {
   run "$SCRIPTS/build-wasm.sh" -DFOO=ON
   grep -q -- "-DAI_TYPES=NONE -DFOO=ON$" "$CALLS"

@@ -31,6 +31,14 @@ CONFIG(bool, RenderInterfaceDrawWorld)
 	.defaultValue(true)
 	.description("Render interface (bar-web): 0 skips the engine's own world drawing and its draw-side updates of units, features, projectiles and screen icons: a page that draws from the render interface needs none of it. LuaUI's screen drawing goes on.");
 
+CONFIG(bool, RenderInterfaceLuaUI)
+	.defaultValue(true)
+	.description("Render interface (bar-web): 0 turns LuaUI (the game's widgets) off once the game has loaded.");
+
+CONFIG(bool, RenderInterfaceSkipLobby)
+	.defaultValue(false)
+	.description("Render interface (bar-web): 1 reads a replay's time before the game (its recorded lobby wait) at once instead of in real time.");
+
 namespace {
 
 RenderInterface::Locator locator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};

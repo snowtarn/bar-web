@@ -45,7 +45,9 @@ const teamsAndPlayers: Item[] = [
       u32("count", "records (teams)"),
       u32("recordBytes", "64"),
       u32("recordsOffset", "from the table's start (32)"),
-      reserved(3),
+      f32("wind", "the wind of that frame (`Spring.GetWind`'s vector: direction times strength)", {
+        count: 3,
+      }),
     ],
   ),
   record("TeamStateRecord", 64, "A team's resources and unit count.", [
