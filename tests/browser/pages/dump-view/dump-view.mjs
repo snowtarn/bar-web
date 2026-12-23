@@ -138,11 +138,14 @@ function drawnCounts(viewer) {
   };
 }
 
+const BLENDED_MS = 400; // longer than a level is blended into another
+
 // A few frames after the levels of detail that the view needs are there.
 async function drawnWhole(viewer) {
   await frames(2);
   await viewer.levelsSettled();
-  await frames(25); // until one is blended into the other
+  await new Promise((resolve) => setTimeout(resolve, BLENDED_MS));
+  await frames(3);
 }
 
 // The triangles of all models in a frame, their shadows' too, and what is loaded of them.

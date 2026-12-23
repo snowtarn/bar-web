@@ -327,7 +327,7 @@ struct ShadowOut {
   let threshold = dither(in.position.xy);
   let building = in.drawHeight < 1e8;
   // a fade above 1: only where a model of the fade - 1 is not (level-blends.ts)
-  let shown = select(threshold < in.fade, threshold >= in.fade - 1.0, in.fade > 1.0);
+  let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
   if (!shown || other.a < 0.5) { discard; }
   if (frame.mode.x == 1u) {
     let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
