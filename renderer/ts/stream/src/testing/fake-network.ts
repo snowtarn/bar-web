@@ -6,6 +6,7 @@ import {
   HttpError,
   type Network,
 } from "../fetch/network.ts";
+import type { Kept } from "../fetch/packed.ts";
 
 export class FakeClock implements Clock {
   time = 0;
@@ -89,11 +90,19 @@ export class FakeNetwork implements Network {
   }
 
   // Answers `name` with `bytes` over the link, its body from `firstByte` to now.
-  // (`body`: the bytes handed over when the request asked to keep them.)
-  finish(name: string, bytes: number, firstByte = this.clock.now(), body?: Uint8Array): void {
+  // (`kept`: the file handed over, its bytes or as it was packed.)
+  finish(
+    name: string,
+    bytes: number,
+    firstByte = this.clock.now(),
+    kept: Kept | Kept["bytes"] = new Uint8Array(bytes),
+  ): void {
     const r = this.take(name);
     const transfer = { bytes, start: r.started, firstByte, end: this.clock.now(), cached: false };
-    r.resolve({ transfer, bytes: r.options.keep ? (body ?? new Uint8Array(bytes)) : null });
+    r.resolve({
+      transfer,
+      kept: kept instanceof Uint8Array ? { bytes: kept, packed: false } : kept,
+    });
   }
 
   fail(name: string, error: Error = new Error("network error")): void {

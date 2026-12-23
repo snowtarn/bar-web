@@ -1,7 +1,8 @@
 // The playback buffer: decides which of a recording's files to fetch
 // and when (request-plan.ts), apart from decoding and from the player's clock.
-// It fetches whole files and keeps each one's bytes until a reader takes them or the
-// play head passes its chunk; a file read again later (a seek back) comes from the
+// It fetches whole files and keeps each one's bytes until a reader takes them or the play head
+// passes its chunk: those of format 6 packed again (packed.ts), those of format 7, a fifth as large
+// unpacked, as they are. A file read again later (a seek back) comes from the
 // browser's HTTP cache, which a private window keeps small. It keeps a measured link speed
 // (throughput.ts), looks ahead over the manifest's chunk sizes (look-ahead.ts),
 // holds playback when it runs low and lets it go on once enough is held again,
@@ -20,11 +21,19 @@ import {
   waitNeeded,
 } from "./look-ahead.ts";
 import { type Clock, type Fetched, HttpError, type Network } from "./network.ts";
-import { chunkFiles, type Priority, plan, SIDE_TRACKS, type Want } from "./request-plan.ts";
+import type { Kept } from "./packed.ts";
+import {
+  chunkFiles,
+  filesFrom,
+  type Priority,
+  plan,
+  SIDE_TRACKS,
+  type Want,
+} from "./request-plan.ts";
 import { ThroughputMeter, type Transfer } from "./throughput.ts";
 
 export interface BufferOptions {
-  budgetBytes: number; // compressed chunk files held ahead of the play head, at most
+  budgetBytes: number; // compressed chunk files held ahead of the play head, at most (UNPACKED_BUDGET)
   targetSeconds: number; // wall seconds ahead fetched at high priority
   aheadSeconds: number; // wall seconds ahead fetched at most while playing
   pausedAheadSeconds: number; // and while paused
@@ -47,6 +56,11 @@ export const PHONE_BUDGET_BYTES = 16 << 20;
 // it may be small (a private window's is in memory: at 64 MB ahead the 8v8 at 2x had
 // 15 MB of chunks evicted before they were played, and fetched them again).
 export const COMPUTER_BUDGET_BYTES = 32 << 20;
+
+// Files that say their unpacked size (format 7) are kept unpacked and count as that, against this
+// many times the budget: about the memory that format 6's take, packed again. On a phone it holds 80 s
+// of an 8v8's heaviest minutes (26 MB each, an average one is 10 MB), on a computer all of aheadSeconds.
+const UNPACKED_BUDGET = 2;
 
 const DEFAULT_OPTIONS: BufferOptions = {
   budgetBytes: PHONE_BUDGET_BYTES,
@@ -89,7 +103,7 @@ interface FileState {
   retryAt: number | null; // asked again from then
   error: Error | null; // failed for good
   waiters: Waiter[];
-  bytes: Uint8Array | null; // fetched and not yet taken by a reader nor passed by the play head
+  kept: Kept | null; // its bytes, fetched and not yet taken by a reader nor passed by the play head
 }
 
 const mbit = (bytesPerSecond: number) => (bytesPerSecond * 8) / 1e6;
@@ -102,6 +116,8 @@ export class PlaybackBuffer {
   private readonly clock: Clock;
   private readonly urlOf: (name: string) => string;
   private readonly options: BufferOptions;
+  private readonly unpacked: boolean; // the files are kept as they are, and forgotten once let go
+  private readonly budget: number;
   private readonly meter = new ThroughputMeter();
   private readonly files = new Map<string, FileState>();
   private readonly sizes = new Map<string, number>(); // every file the manifest lists, by name
@@ -133,6 +149,8 @@ export class PlaybackBuffer {
     this.clock = clock;
     this.urlOf = urlOf;
     this.options = { ...DEFAULT_OPTIONS, ...options };
+    this.unpacked = manifest.chunks[0]?.unpacked !== undefined;
+    this.budget = this.options.budgetBytes * (this.unpacked ? UNPACKED_BUDGET : 1);
     this.frame = manifest.frames.first - 1;
     this.sizes.set(manifest.header.file, manifest.header.bytes);
     for (const f of manifest.heights ? [manifest.heights.coarse, manifest.heights.full] : [])
@@ -163,13 +181,13 @@ export class PlaybackBuffer {
 
   // The bytes of `name` once it is held, handed over once: null when they were taken or
   // passed already (then read it from the cache).
-  async take(name: string): Promise<Uint8Array | null> {
+  async take(name: string): Promise<Kept | null> {
     await this.ready(name);
     const f = this.file(name);
-    const bytes = f.bytes;
-    f.bytes = null;
+    const kept = f.kept;
+    f.kept = null;
     this.kept.delete(name);
-    return bytes;
+    return kept;
   }
 
   // The play head: the last frame published.
@@ -218,6 +236,7 @@ export class PlaybackBuffer {
     this.awaited.splice(0, this.awaited.length, ...this.awaited.filter(waitedFor));
     for (const [name, f] of this.files) if (f.request && !this.stillWanted(name)) this.cancel(f);
     this.dropPassed();
+    if (this.unpacked) this.dropUnwanted();
     this.pump();
   }
 
@@ -280,7 +299,7 @@ export class PlaybackBuffer {
       awaited: this.awaited.filter((n) => this.wanted(n)),
       taken: (name) => !this.wanted(name),
       heldBytes: this.heldBytes(true),
-      budgetBytes: this.options.budgetBytes,
+      budgetBytes: this.budget,
       urgentUntil: wall(this.options.targetSeconds),
       aheadUntil: wall(ahead),
       readAhead: this.readAheadStarted && this.visible,
@@ -329,7 +348,7 @@ export class PlaybackBuffer {
         retryAt: null,
         error: null,
         waiters: [],
-        bytes: null,
+        kept: null,
       };
       this.files.set(name, f);
     }
@@ -350,7 +369,7 @@ export class PlaybackBuffer {
       .fetch(this.urlOf(want.name), {
         signal: request.abort.signal,
         priority: want.priority,
-        keep: true,
+        asItIs: () => this.unpacked || f.waiters.length > 0 || this.isNext(want.name),
         onProgress: () => {
           request.lastProgress = this.clock.now();
           request.answered = true;
@@ -362,13 +381,19 @@ export class PlaybackBuffer {
       );
   }
 
+  // A file of the chunk at the play head or the one after it.
+  private isNext(name: string): boolean {
+    const chunk = this.chunkOfFile.get(name) ?? Number.POSITIVE_INFINITY;
+    return chunk <= chunkIndexOf(this.manifest, this.frame + 1) + 1;
+  }
+
   private arrived(name: string, f: FileState, request: Request, done: Fetched): void {
     if (f.request !== request) return; // cancelled meanwhile
     f.request = null;
     f.held = true;
     f.failures = 0;
-    f.bytes = done.bytes;
-    if (done.bytes) this.kept.add(name);
+    f.kept = done.kept;
+    if (done.kept) this.kept.add(name);
     this.meter.add(done.transfer);
     this.removeAwaited(name);
     for (const w of f.waiters.splice(0)) w.resolve();
@@ -403,13 +428,29 @@ export class PlaybackBuffer {
 
   // Bytes of chunks wholly before the play head are let go: a seek back reads them from the cache.
   private dropPassed(): void {
-    for (const name of this.kept) {
-      const k = this.chunkOfFile.get(name);
-      const c = k === undefined ? undefined : this.manifest.chunks[k];
-      if (!c || c.firstFrame + c.frames - 1 > this.frame) continue;
-      this.file(name).bytes = null;
-      this.kept.delete(name);
-    }
+    for (const name of this.unpacked ? this.heldFiles() : this.kept)
+      if (this.hasPassed(name)) this.letGo(name);
+  }
+
+  // What a seek leaves behind further on: it would take the budget of what is played now.
+  private dropUnwanted(): void {
+    for (const name of this.heldFiles()) if (!this.stillWanted(name)) this.letGo(name);
+  }
+
+  private heldFiles(): string[] {
+    return [...this.chunkOfFile.keys()].filter((name) => this.files.get(name)?.held);
+  }
+
+  private hasPassed(name: string): boolean {
+    const c = this.manifest.chunks[this.chunkOfFile.get(name) ?? -1];
+    return c !== undefined && c.firstFrame + c.frames - 1 <= this.frame;
+  }
+
+  // A file of format 7 is then wanted as if it had never been here.
+  private letGo(name: string): void {
+    this.kept.delete(name);
+    if (this.unpacked) this.files.delete(name);
+    else this.file(name).kept = null;
   }
 
   private removeAwaited(name: string): void {
@@ -453,6 +494,10 @@ export class PlaybackBuffer {
     return c ? chunkFiles(c, this.tracks) : [];
   }
 
+  private filesAhead() {
+    return filesFrom(this.manifest, chunkIndexOf(this.manifest, this.frame + 1), this.tracks);
+  }
+
   private chunkHeld(k: number): boolean {
     return this.parts(k).every((p) => this.files.get(p.name)?.held);
   }
@@ -462,15 +507,13 @@ export class PlaybackBuffer {
     const m = this.manifest;
     const until = this.frame + seconds * this.speed * m.frames.perSecond;
     const out: Ahead[] = [];
-    for (let k = chunkIndexOf(m, this.frame + 1); k < m.chunks.length; k++) {
-      const c = m.chunks[k];
-      if (!c || c.firstFrame > until) break;
-      const parts = this.parts(k);
-      const missing = parts.filter((p) => !this.files.get(p.name)?.held);
+    for (const { chunk: c, files } of this.filesAhead()) {
+      if (c.firstFrame > until) break;
+      const missing = files.filter((p) => !this.files.get(p.name)?.held);
       out.push({
         firstFrame: c.firstFrame,
         frames: c.frames,
-        bytes: parts.reduce((n, p) => n + p.bytes, 0),
+        bytes: files.reduce((n, p) => n + p.bytes, 0),
         missing: missing.reduce((n, p) => n + p.bytes, 0),
       });
     }
@@ -496,12 +539,16 @@ export class PlaybackBuffer {
 
   private heldBytes(withRequests: boolean): number {
     let bytes = 0;
-    for (let k = chunkIndexOf(this.manifest, this.frame + 1); k < this.manifest.chunks.length; k++)
-      for (const p of this.parts(k)) {
+    for (const { files } of this.filesAhead())
+      for (const p of files) {
         const f = this.files.get(p.name);
-        if (f?.held || (withRequests && f?.request)) bytes += p.bytes;
+        if (f?.held || (withRequests && f?.request)) bytes += p.held;
       }
     return bytes;
+  }
+
+  private bytesInMemory(): number {
+    return [...this.kept].reduce((n, name) => n + (this.file(name).kept?.bytes.length ?? 0), 0);
   }
 
   private ranges(): [number, number][] {
@@ -538,7 +585,7 @@ export class PlaybackBuffer {
 
   // Nothing more may be held (the mark cannot be reached within the budget).
   private budgetFull(): boolean {
-    return this.heldBytes(false) >= this.options.budgetBytes * 0.9;
+    return this.heldBytes(false) >= this.budget * 0.9;
   }
 
   private stateOf(tooSlow: boolean): BufferState {
@@ -599,7 +646,8 @@ export class PlaybackBuffer {
       inFlight: this.inFlight(),
       bytesDownloaded: this.meter.total,
       bytesHeld: this.heldBytes(false),
-      budgetBytes: this.options.budgetBytes,
+      bytesInMemory: this.bytesInMemory(),
+      budgetBytes: this.budget,
       rebuffers: this.rebuffers,
       retries: this.retries,
       lastError: this.lastError,

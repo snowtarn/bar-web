@@ -204,7 +204,12 @@ export class DecoderHost {
     const seeked = await d.seek(frame);
     this.applied = seeked.frame;
     this.report(true);
-    this.port.post({ type: "seeked", id, seeked }, [seeked.packet]);
+    const ground = seeked.terrain.patches[0]; // its patches share one array
+    this.port.post({ type: "seeked", id, seeked }, [
+      seeked.packet,
+      ...(ground ? [ground.heights.buffer] : []),
+      ...seeked.before.map(({ words }) => words.buffer),
+    ]);
   }
 
   private async track(m: Extract<ToDecoder, { type: "track" }>): Promise<void> {

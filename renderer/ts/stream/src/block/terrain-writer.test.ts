@@ -44,13 +44,13 @@ test("a frame without rectangles writes nothing", () => {
   assert.equal(b.u32[b.log + TerrainLogWord.written], 1);
 });
 
-test("a seek puts the header's heights back where the ground changed and logs the tiles touched", () => {
+test("a seek puts the header's heights back where the ground changed and logs just that place", () => {
   const b = block();
   b.writer.write({ frame: 12, patches: [patch(2, 0, 2, 0, 99)] });
   b.writer.reset({ frame: 30, patches: [] });
   assert.deepEqual([...b.heights], [-10, 4, 20, 30, 24, 50]);
   assert.equal(b.u32[b.log + TerrainLogWord.written], 3);
-  assert.deepEqual(b.record(2), [30, 0, 0, 2, 1]); // the one tile of a 3 x 2 map
+  assert.deepEqual(b.record(2), [30, 2, 0, 2, 0]);
 });
 
 test("a seek writes the ground at its target", () => {
@@ -58,6 +58,15 @@ test("a seek writes the ground at its target", () => {
   b.writer.reset({ frame: 30, patches: [patch(0, 0, 2, 1, 1, 2, 3, 4, 5, 6)] });
   assert.deepEqual([...b.heights], [1, 2, 3, 4, 5, 6]);
   assert.deepEqual(b.record(1), [30, 0, 0, 2, 1]);
+});
+
+test("a seek logs nothing where the ground at its target is the one it had", () => {
+  const b = block();
+  const ground = [patch(0, 0, 2, 1, -10, 4, 99, 30, 24, 50)];
+  b.writer.write({ frame: 12, patches: [patch(2, 0, 2, 0, 99)] });
+  b.writer.reset({ frame: 30, patches: ground });
+  assert.deepEqual([...b.heights], [-10, 4, 99, 30, 24, 50]);
+  assert.equal(b.u32[b.log + TerrainLogWord.written], 2);
 });
 
 test("a seek to unchanged ground from unchanged ground logs nothing", () => {

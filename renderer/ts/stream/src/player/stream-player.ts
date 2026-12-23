@@ -15,6 +15,7 @@ import { BlockWriter } from "../block/block-writer.ts";
 import { TerrainWriter } from "../block/terrain-writer.ts";
 import type { DecodedFrame, HeightsSwap, Seeked, TrackCatchUp } from "../decode/decoder.ts";
 import { packetBytes, unpackFrame } from "../decode/frame-packet.ts";
+import type { UnitsAt } from "../decode/units-before.ts";
 import type { Wait } from "../decode/wait-log.ts";
 import { type BufferStatus, statusDiffers, Watched } from "../fetch/buffer-status.ts";
 import type { Transfer } from "../fetch/throughput.ts";
@@ -114,6 +115,7 @@ export class StreamPlayer {
   private readonly writer: BlockWriter;
   private readonly terrain: TerrainWriter;
   private released: ArrayBuffer[] = []; // packets written, to give back
+  private before: UnitsAt[] = []; // the latest seek's
   private heightsAtSeek: Uint32Array | null = null; // taken with the next seek's ground
   private readonly u32: Uint32Array;
   private readonly f32: Float32Array;
@@ -241,6 +243,13 @@ export class StreamPlayer {
   private keepWaits(waits: Wait[]): void {
     if (waits.length === 0) return;
     this.waits = [...this.waits, ...waits].slice(-KEPT_WAITS);
+  }
+
+  // The units near the water in the frames before the latest seek's, given once.
+  takeUnitsBefore(): UnitsAt[] {
+    const { before } = this;
+    this.before = [];
+    return before;
   }
 
   // Publishes the first frame and starts the clock.
@@ -463,6 +472,7 @@ export class StreamPlayer {
     else this.terrain.reset(s.terrain);
     this.heightsAtSeek = null;
     this.write(s.packet, true);
+    this.before = s.before;
     this.applied = s.frame;
     this.dropQueue();
     this.stats.queued = 0;

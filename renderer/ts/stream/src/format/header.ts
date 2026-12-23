@@ -11,12 +11,16 @@ import { ByteSink, ByteSource } from "./columns.ts";
 const HEADER_MAGIC = 0x48535242; // "BRSH"
 const HEADER_VERSION = 2;
 
-interface StreamHeader {
-  interfaceVersion: number;
+/** What a player holds before a recording's first frame. */
+export interface StreamStart {
   blockBytes: number;
   base: Patch[];
   tableChanges: TableChange[];
   defNames: DefNames[];
+}
+
+interface StreamHeader extends StreamStart {
+  interfaceVersion: number;
 }
 
 // A unit definition's humanName, tooltip and buildPic, as in a details answer.

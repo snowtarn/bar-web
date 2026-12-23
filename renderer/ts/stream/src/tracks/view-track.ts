@@ -22,8 +22,8 @@ import {
 import {
   encodeTrackFile,
   readTrackHeader,
+  type StateReader,
   type TrackKind,
-  type TrackReader,
 } from "./track-file.ts";
 
 const VIEW_FILE: TrackKind = { name: "view", magic: 0x56535242 /* "BRSV" */, version: 2 };
@@ -225,7 +225,7 @@ export function encodeViewChunk(
 
 export function viewChunkReader(
   bytes: Uint8Array,
-): TrackReader<ViewFrame> & { allyTeams: number; maxUnits: number } {
+): StateReader<ViewFrame> & { allyTeams: number; maxUnits: number } {
   const source = new ByteSource(bytes);
   const { firstFrame, count, own } = readTrackHeader(source, VIEW_FILE);
   const [allyTeams, maxUnits, quantised] = own;

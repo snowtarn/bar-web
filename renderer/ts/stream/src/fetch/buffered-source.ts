@@ -4,7 +4,9 @@
 // buffer's bytes, or when they were handed over or let go already, the inner
 // source's read of the browser's HTTP cache. The buffer comes with the manifest (it needs the chunks' sizes).
 import type { Manifest } from "../format/manifest.ts";
+import { collect, piecesOf } from "./body.ts";
 import type { Clock, Network } from "./network.ts";
+import { type Kept, unpack } from "./packed.ts";
 import { type BufferOptions, PlaybackBuffer } from "./playback-buffer.ts";
 import type { FetchReport, Source } from "./source.ts";
 
@@ -52,7 +54,8 @@ export class BufferedSource implements Source {
   }
 
   async file(name: string): Promise<Uint8Array> {
-    return (await this.required().take(name)) ?? this.inner.file(name);
+    const kept = await this.required().take(name);
+    return kept ? bytesOf(kept) : this.inner.file(name);
   }
 
   stream(name: string): AsyncIterator<Uint8Array> {
@@ -60,8 +63,8 @@ export class BufferedSource implements Source {
     return {
       next: async () => {
         if (!body) {
-          const bytes = await this.required().take(name);
-          body = bytes ? once(bytes) : this.inner.stream(name);
+          const kept = await this.required().take(name);
+          body = kept ? piecesIn(kept) : this.inner.stream(name);
         }
         return body.next();
       },
@@ -82,13 +85,24 @@ export class BufferedSource implements Source {
   }
 }
 
-function once(bytes: Uint8Array): AsyncIterator<Uint8Array> {
-  let given = false;
+const bytesOf = async (kept: Kept) => (kept.packed ? collect(unpack(kept.bytes)) : kept.bytes);
+
+// A packed file is unpacked piece by piece as it is read, so it is never in memory whole.
+function piecesIn({ bytes, packed }: Kept): AsyncIterator<Uint8Array> {
+  const read = packed ? piecesOf(unpack(bytes)) : once(bytes);
   return {
     next: async () => {
-      if (given) return { done: true, value: undefined };
-      given = true;
-      return { done: false, value: bytes };
+      const value = await read();
+      return value ? { done: false, value } : { done: true, value: undefined };
     },
+  };
+}
+
+function once(bytes: Uint8Array): () => Promise<Uint8Array | null> {
+  let left: Uint8Array | null = bytes;
+  return async () => {
+    const value = left;
+    left = null;
+    return value;
   };
 }

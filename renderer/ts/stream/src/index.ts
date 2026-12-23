@@ -2,6 +2,7 @@
 // worker fills a render interface block in an ordinary ArrayBuffer from a recording.
 // Tools and tests import the modules themselves.
 
+export { collect } from "./fetch/body.ts";
 export type { BufferState, BufferStatus } from "./fetch/buffer-status.ts";
 export { FetchSource } from "./fetch/fetch-source.ts";
 export { transferOfEntry } from "./fetch/network.ts";

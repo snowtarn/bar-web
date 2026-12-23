@@ -54,88 +54,137 @@ function terrainQuantiser(quantised: boolean): Quantiser {
   return quantised ? floatSteps(TERRAIN_STEPS) : FLOAT_BITS;
 }
 
-/** The ground as integers, as the writer and the reader of a file both hold it. */
+/**
+ * The ground as integers, as the writer and the reader of a file both hold it: the base's
+ * heights, and over them the tiles that something was written in. The rest of the map is
+ * neither copied nor looked at.
+ */
 export class TerrainState {
   readonly width: number;
   readonly height: number;
   readonly q: Quantiser;
-  private readonly base: Int32Array;
-  readonly now: Int32Array;
+  private readonly base: Uint32Array;
+  private readonly written = new Map<number, Int32Array>(); // by the tile's index
 
+  /** `base` is kept, not copied. */
   constructor(base: TerrainBase, quantised: boolean) {
     this.width = base.width;
     this.height = base.height;
     this.q = terrainQuantiser(quantised);
-    this.base = Int32Array.from(base.heights, (word) => this.q.toInt(word));
-    this.now = this.base.slice();
+    this.base = base.heights;
   }
 
   apply(f: TerrainFrame): void {
     for (const p of f.patches) {
       let i = 0;
-      forRect(p, this.width, (at) => {
-        this.now[at] = this.q.toInt(p.heights[i++] as number);
-      });
+      this.rewrite(p, () => this.q.toInt(p.heights[i++] as number));
     }
   }
 
-  baseAt(at: number): number {
-    return this.base[at] as number;
+  /** Gives every vertex of `r`, row by row, the height `next` makes of the one held now. */
+  rewrite(r: Rect, next: (now: number) => number): void {
+    this.forRuns(r, (tile, at, count) => {
+      for (let i = at; i < at + count; i++) tile[i] = next(tile[i] as number);
+    });
+  }
+
+  /** Calls `visit` with each vertex of `r`, row by row: its height now and the base's. */
+  compare(r: Rect, visit: (now: number, base: number) => void): void {
+    this.forRuns(r, (tile, at, count, vertex) => {
+      for (let i = 0; i < count; i++) visit(tile[at + i] as number, this.baseAt(vertex + i));
+    });
   }
 
   /** The tiles that differ from the base, with their heights: the ground as changes from the base. */
   tiles(frame: number): TerrainFrame {
-    const patches: TerrainPatch[] = [];
-    forTiles(this.width, this.height, (tile) => {
-      if (this.differs(tile)) patches.push(this.patch(tile));
-    });
-    return { frame, patches };
+    const rects = [...this.written.keys()]
+      .filter((index) => this.differs(index))
+      .sort((a, b) => a - b)
+      .map((index) => tileOf(index, this.width, this.height));
+    return { frame, patches: this.patches(rects) };
   }
 
-  private differs(r: Rect): boolean {
-    let found = false;
-    forRect(r, this.width, (at) => {
-      if (this.now[at] !== this.base[at]) found = true;
-    });
-    return found;
+  private differs(index: number): boolean {
+    const tile = this.tile(index);
+    const { x1, z1, x2, z2 } = tileOf(index, this.width, this.height);
+    for (let z = z1; z <= z2; z++)
+      for (let x = x1; x <= x2; x++)
+        if (tile[placeIn(x, z)] !== this.baseAt(z * this.width + x)) return true;
+    return false;
   }
 
-  /** `r` as a patch of the heights held now. */
-  patch(r: Rect): TerrainPatch {
-    const heights = new Uint32Array((r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1));
-    let i = 0;
-    forRect(r, this.width, (at) => {
-      heights[i++] = this.q.fromInt(this.now[at] as number);
-    });
-    return { ...r, heights };
-  }
-}
-
-type Rect = Omit<TerrainPatch, "heights">;
-
-/** Calls `visit` with the index of every vertex of `r`, row by row. */
-function forRect(r: Rect, width: number, visit: (at: number) => void): void {
-  for (let z = r.z1; z <= r.z2; z++)
-    for (let at = z * width + r.x1; at <= z * width + r.x2; at++) visit(at);
-}
-
-/** The tiles of a map of width by height vertices, row by row (the last ones cut at its edges). */
-export function forTiles(width: number, height: number, visit: (tile: Rect) => void): void {
-  for (let z1 = 0; z1 < height; z1 += TERRAIN_TILE)
-    for (let x1 = 0; x1 < width; x1 += TERRAIN_TILE)
-      visit({
-        x1,
-        z1,
-        x2: Math.min(width, x1 + TERRAIN_TILE) - 1,
-        z2: Math.min(height, z1 + TERRAIN_TILE) - 1,
+  /** `rects` as patches of the heights held now, in one array (a message carries it as one). */
+  patches(rects: Rect[]): TerrainPatch[] {
+    const all = new Uint32Array(rects.reduce((n, r) => n + verticesOf(r), 0));
+    let to = 0;
+    return rects.map((r) => {
+      const from = to;
+      this.forRuns(r, (tile, at, count, vertex) => {
+        for (let i = 0; i < count; i++) all[to++] = this.word(tile[at + i] as number, vertex + i);
       });
+      return { ...r, heights: all.subarray(from, to) };
+    });
+  }
+
+  // The float of a height held at `vertex`: where it is the base's, the base's own float, so
+  // that a vertex has the same height whether its tile or a rectangle around it was given.
+  private word(now: number, vertex: number): number {
+    return now === this.baseAt(vertex) ? (this.base[vertex] as number) : this.q.fromInt(now);
+  }
+
+  private baseAt(vertex: number): number {
+    return this.q.toInt(this.base[vertex] as number);
+  }
+
+  // Calls `visit` with the runs of `r`'s vertices that lie in one row of one tile, row by row:
+  // the tile, the run's place in it and its length, and its first vertex in the map.
+  private forRuns(
+    r: Rect,
+    visit: (tile: Int32Array, at: number, count: number, vertex: number) => void,
+  ): void {
+    for (let z = r.z1; z <= r.z2; z++)
+      for (let x = r.x1; x <= r.x2; ) {
+        const count = Math.min(TERRAIN_TILE - (x % TERRAIN_TILE), r.x2 - x + 1);
+        const tile = this.tile(tileIndex(x, z, this.width));
+        visit(tile, placeIn(x, z), count, z * this.width + x);
+        x += count;
+      }
+  }
+
+  // A tile's heights, the base's until something is written in it.
+  private tile(index: number): Int32Array {
+    return this.written.get(index) ?? this.copyTile(index);
+  }
+
+  private copyTile(index: number): Int32Array {
+    const copy = new Int32Array(TERRAIN_TILE * TERRAIN_TILE);
+    const { x1, z1, x2, z2 } = tileOf(index, this.width, this.height);
+    for (let z = z1; z <= z2; z++)
+      for (let x = x1; x <= x2; x++) copy[placeIn(x, z)] = this.baseAt(z * this.width + x);
+    this.written.set(index, copy);
+    return copy;
+  }
 }
 
-const tilesAcross = (width: number) => Math.ceil(width / TERRAIN_TILE);
+/** Heightmap vertices x1..x2 by z1..z2, both included. */
+export type Rect = Omit<TerrainPatch, "heights">;
 
-function tileOf(index: number, width: number, height: number): Rect {
-  const x1 = (index % tilesAcross(width)) * TERRAIN_TILE;
-  const z1 = Math.floor(index / tilesAcross(width)) * TERRAIN_TILE;
+const verticesOf = (r: Rect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
+
+// A vertex's place in its tile.
+const placeIn = (x: number, z: number) => (z % TERRAIN_TILE) * TERRAIN_TILE + (x % TERRAIN_TILE);
+
+/** The index of the tile holding vertex (x, z), the tiles counted row by row. */
+export function tileIndex(x: number, z: number, width: number): number {
+  const across = Math.ceil(width / TERRAIN_TILE);
+  return Math.floor(z / TERRAIN_TILE) * across + Math.floor(x / TERRAIN_TILE);
+}
+
+/** The tile of an index, on a map of width by height vertices (the last ones cut at its edges). */
+export function tileOf(index: number, width: number, height: number): Rect {
+  const across = Math.ceil(width / TERRAIN_TILE);
+  const x1 = (index % across) * TERRAIN_TILE;
+  const z1 = Math.floor(index / across) * TERRAIN_TILE;
   return {
     x1,
     z1,
@@ -154,11 +203,11 @@ class TerrainColumns {
     this.counts.varint(start.patches.length);
     let last = -1;
     for (const p of start.patches) {
-      const index = (p.z1 / TERRAIN_TILE) * tilesAcross(state.width) + p.x1 / TERRAIN_TILE;
+      const index = tileIndex(p.x1, p.z1, state.width);
       this.counts.varint(index - last - 1);
       last = index;
-      forRect(p, state.width, (at) => {
-        this.values.push(zigzag(residual(state.q, state.now[at] as number, state.baseAt(at))));
+      state.compare(p, (now, base) => {
+        this.values.push(zigzag(residual(state.q, now, base)));
       });
     }
   }
@@ -172,10 +221,10 @@ class TerrainColumns {
       this.counts.varint(p.z2 - p.z1);
       this.corner = { x: p.x1, z: p.z1 };
       let i = 0;
-      forRect(p, state.width, (at) => {
+      state.rewrite(p, (now) => {
         const value = state.q.toInt(p.heights[i++] as number);
-        this.values.push(zigzag(residual(state.q, value, state.now[at] as number)));
-        state.now[at] = value;
+        this.values.push(zigzag(residual(state.q, value, now)));
+        return value;
       });
     }
   }
@@ -212,8 +261,8 @@ export function encodeTerrainChunk(
   return sink.bytes();
 }
 
-/** A terrain file read frame by frame; `state` is the ground after the frames read. */
-interface TerrainReader extends TrackReader<TerrainFrame> {
+/** A terrain file read frame by frame; `state` is the ground after the frames read (at first: the start's). */
+export interface TerrainReader extends TrackReader<TerrainFrame> {
   state: TerrainState;
 }
 
@@ -226,15 +275,11 @@ export function terrainChunkReader(bytes: Uint8Array, base: TerrainBase): Terrai
   const state = new TerrainState(base, own[0] === 1);
   const counts = new ByteSource(source.raw());
   const values = source.planes();
-  const start: TerrainFrame = { frame: firstFrame - 1, patches: [] };
+  const change = (now: number) => unresidual(state.q, now, unzigzag(values.next()));
   let last = -1;
   for (let n = counts.varint(); n > 0; n--) {
     last += counts.varint() + 1;
-    const tile = tileOf(last, base.width, base.height);
-    forRect(tile, base.width, (at) => {
-      state.now[at] = unresidual(state.q, state.baseAt(at), unzigzag(values.next()));
-    });
-    start.patches.push(state.patch(tile));
+    state.rewrite(tileOf(last, base.width, base.height), change);
   }
   let corner = { x: 0, z: 0 };
   let at = 0;
@@ -246,12 +291,10 @@ export function terrainChunkReader(bytes: Uint8Array, base: TerrainBase): Terrai
       const z1 = corner.z + unzigzag(counts.varint());
       const rect = { x1, z1, x2: x1 + counts.varint(), z2: z1 + counts.varint() };
       corner = { x: x1, z: z1 };
-      forRect(rect, base.width, (v) => {
-        state.now[v] = unresidual(state.q, state.now[v] as number, unzigzag(values.next()));
-      });
-      frame.patches.push(state.patch(rect));
+      state.rewrite(rect, change);
+      frame.patches.push(...state.patches([rect]));
     }
     return frame;
   };
-  return { firstFrame, count, start, next, state };
+  return { firstFrame, count, next, state };
 }

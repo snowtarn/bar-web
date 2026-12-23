@@ -196,7 +196,6 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
   private readonly u32: Uint32Array;
   private readonly answer: number;
   private readonly request: number;
-  private readonly names = new Map<number, Uint8Array>();
   private requestSequence = 0;
   private unitId = NO_UNIT;
   private ready = false; // the track's state is there
@@ -207,7 +206,7 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
     this.answer = layout.details;
     this.request = layout.detailsRequest;
     this.orders = new OrdersAnswer(buffer, layout, this.state);
-    for (const d of defNames) this.names.set(d.def, d.bytes);
+    for (const d of defNames) this.state.names.set(d.def, d);
   }
 
   // The unit asked for (NO_UNIT: none).
@@ -256,7 +255,7 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
       }
       this.u8.set(bytes.subarray(0, FIXED_BYTES), at + Answer.status);
       const def = new DataView(bytes.buffer, bytes.byteOffset).getUint16(4, true);
-      const names = this.names.get(def);
+      const names = this.state.names.get(def)?.bytes;
       if (names) this.u8.set(names.subarray(0, Answer.namesEnd - Answer.names), at + Answer.names);
       this.u8.set(bytes.subarray(FIXED_BYTES), at + Answer.commands);
       this.u32[(at + Answer.commandsOffset) / 4] = Answer.commands;

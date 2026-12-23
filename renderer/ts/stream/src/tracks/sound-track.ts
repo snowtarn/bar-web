@@ -171,9 +171,8 @@ export function encodeSoundChunk(
 
 const NONE = new Uint32Array(0);
 
-// A chunk's sound file read frame by frame. A sound track has no state: its
-// `start` is an empty frame. A frame's events are a view of one buffer that the
-// reader reuses: valid until the next frame is read (the decoder copies them).
+// A chunk's sound file read frame by frame. A frame's events are a view
+// of one buffer that the reader reuses: valid until the next frame is read (the decoder copies them).
 export function soundChunkReader(bytes: Uint8Array): TrackReader<SoundFrame> {
   const source = new ByteSource(bytes);
   const { firstFrame, count, own } = readTrackHeader(source, SOUND_FILE);
@@ -210,7 +209,7 @@ export function soundChunkReader(bytes: Uint8Array): TrackReader<SoundFrame> {
     for (let e = 0; e < n; e++) event(f, events, e * W);
     return { frame: f, events };
   };
-  return { firstFrame, count, start: { frame: firstFrame - 1, events: NONE }, next: frame };
+  return { firstFrame, count, next: frame };
 }
 
 // A frame's events with its Sound events after them, in `take(n)`'s words (a

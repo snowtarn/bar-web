@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DetailsState, detailsChunkReader, encodeDetailsChunk } from "./details-track.ts";
-import type { TrackReader } from "./track-file.ts";
+import type { StateReader } from "./track-file.ts";
 import { encodeViewChunk, ViewState, viewChunkReader } from "./view-track.ts";
 
 // A track chunk's start and every frame, read at once.
-const readAll = <F>(r: TrackReader<F>) => ({
+const readAll = <F>(r: StateReader<F>) => ({
   start: r.start,
   frames: Array.from({ length: r.count }, () => r.next()),
 });

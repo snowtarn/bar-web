@@ -1,7 +1,7 @@
-// network.ts: reading a body whole still reports each piece as progress.
+// Reading a body whole still reports each piece as progress.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { collect } from "./network.ts";
+import { collect } from "./body.ts";
 
 function bodyOf(...pieces: number[][]): ReadableStream<Uint8Array> {
   return new ReadableStream({

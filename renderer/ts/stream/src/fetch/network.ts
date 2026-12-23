@@ -1,8 +1,10 @@
 // What the playback buffer needs of the world: a clock with timers,
 // and a network that fetches a file to its end (into the browser's HTTP cache,
-// where its compressed bytes stay: the decoder then reads it from there) and
-// says what that transfer cost. FetchNetwork is the browser's; the tests have
+// where its compressed bytes stay too), hands over its bytes, packed again if they
+// are to wait (packed.ts), and says what that transfer cost. FetchNetwork is the browser's; the tests have
 // their own (testing/fake-network.ts).
+import { collect } from "./body.ts";
+import { canPack, type Kept, pack } from "./packed.ts";
 import type { Priority } from "./request-plan.ts";
 import type { Transfer } from "./throughput.ts";
 
@@ -14,13 +16,13 @@ export interface Clock {
 export interface FetchOptions {
   signal: AbortSignal;
   priority: Priority;
-  keep: boolean; // resolve with the body's bytes (else they are read and dropped)
-  onProgress: () => void; // headers or a piece of the body arrived
+  asItIs: () => boolean; // its bytes are kept without packing them again (asked once they are here)
+  onProgress: () => void; // headers or a piece of the body arrived, or a piece was packed
 }
 
 export interface Fetched {
   transfer: Transfer;
-  bytes: Uint8Array | null; // when `keep`
+  kept: Kept | null; // null: not kept (its reader reads it from the browser's HTTP cache)
 }
 
 // A failure the server answered (as against the link failing): `status` is its HTTP status.
@@ -45,60 +47,6 @@ export const systemClock: Clock = {
     return () => clearTimeout(id);
   },
 };
-
-const PIECE_BYTES = 1 << 16;
-
-// A body's pieces, each valid until the next is asked for: read into one buffer
-// that is used again (a byte stream lets the reader bring its own), where the
-// browser does; else the pieces it makes.
-export function piecesOf(body: ReadableStream<Uint8Array>): () => Promise<Uint8Array | null> {
-  try {
-    const reader = body.getReader({ mode: "byob" });
-    let buffer = new ArrayBuffer(PIECE_BYTES);
-    return async () => {
-      const { done, value } = await reader.read(new Uint8Array(buffer));
-      if (value) buffer = value.buffer;
-      return done ? null : value;
-    };
-  } catch {
-    const reader = body.getReader();
-    return async () => {
-      const { done, value } = await reader.read();
-      return done ? null : value;
-    };
-  }
-}
-
-// Reads a body to its end, each piece progress.
-async function drain(body: ReadableStream<Uint8Array>, onProgress: () => void): Promise<void> {
-  const read = piecesOf(body);
-  while (await read()) onProgress();
-}
-
-// A body's bytes, piece by piece as they come (each piece is progress: a body that is
-// read whole in one call shows none, and a large file on a slow link looks stalled).
-export async function collect(
-  body: ReadableStream<Uint8Array> | null,
-  onProgress: () => void,
-): Promise<Uint8Array> {
-  const pieces: Uint8Array[] = [];
-  let length = 0;
-  const reader = body?.getReader();
-  for (;;) {
-    const { done, value } = (await reader?.read()) ?? { done: true, value: undefined };
-    if (done) break;
-    pieces.push(value);
-    length += value.length;
-    onProgress();
-  }
-  const bytes = new Uint8Array(length);
-  let at = 0;
-  for (const piece of pieces) {
-    bytes.set(piece, at);
-    at += piece.length;
-  }
-  return bytes;
-}
 
 const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -129,6 +77,11 @@ export function transferOfEntry(e: PerformanceResourceTiming): Transfer {
   };
 }
 
+async function keptOf(bytes: Uint8Array<ArrayBuffer>, o: FetchOptions): Promise<Kept | null> {
+  if (o.asItIs()) return { bytes, packed: false };
+  return canPack() ? pack(bytes, o.onProgress) : null;
+}
+
 export class FetchNetwork implements Network {
   constructor() {
     performance.setResourceTimingBufferSize?.(10_000);
@@ -139,10 +92,10 @@ export class FetchNetwork implements Network {
     const response = await fetch(url, { signal: o.signal, priority: o.priority });
     if (!response.ok) throw new HttpError(url, response.status);
     o.onProgress();
-    let bytes: Uint8Array | null = null;
-    if (o.keep) bytes = await collect(response.body, o.onProgress);
-    else if (response.body) await drain(response.body, o.onProgress);
-    return { transfer: await transferOf(url, started), bytes };
+    const bytes = await collect(response.body, o.onProgress);
+    // timed before the packing: that is no part of the link's speed
+    const transfer = await transferOf(url, started);
+    return { transfer, kept: await keptOf(bytes, o) };
   }
 
   online(): boolean {

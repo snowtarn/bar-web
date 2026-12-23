@@ -55,7 +55,7 @@ test("a lossless file gives back each frame's rectangles exactly, in order", () 
   ];
   const bytes = encodeTerrainChunk(new TerrainState(b, false), 0, 240, frames, false) as Uint8Array;
   const reader = terrainChunkReader(bytes, b);
-  assert.deepEqual(reader.start.patches, []);
+  assert.deepEqual(reader.state.tiles(-1).patches, []);
   const read = Array.from({ length: 240 }, () => reader.next()).filter((f) => f.patches.length > 0);
   assert.deepEqual(read, frames);
 });
@@ -73,12 +73,12 @@ test("a later chunk starts with the tiles that differ from the base, with their 
   const state = new TerrainState(b, false);
   encodeTerrainChunk(state, 0, 240, [{ frame: 3, patches: [crater(b, 33, 2, 34, 2, 4)] }], false);
   const bytes = encodeTerrainChunk(state, 240, 240, [], false) as Uint8Array;
-  const reader = terrainChunkReader(bytes, b);
+  const start = terrainChunkReader(bytes, b).state.tiles(239);
   assert.deepEqual(
-    reader.start.patches.map(({ x1, z1, x2, z2 }) => ({ x1, z1, x2, z2 })),
+    start.patches.map(({ x1, z1, x2, z2 }) => ({ x1, z1, x2, z2 })),
     [{ x1: 32, z1: 0, x2: 63, z2: 31 }],
   );
-  const tile = heightsOf(reader.start.patches[0] as TerrainPatch);
+  const tile = heightsOf(start.patches[0] as TerrainPatch);
   assert.equal(tile[2 * 32 + 1], 33 * 1.5 - 4); // (33, 2)
   assert.equal(tile[0], 32 * 1.5); // (32, 0): unchanged
 });

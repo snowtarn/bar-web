@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Manifest } from "../format/manifest.ts";
 import { bufferManifest, details, main, sound, view } from "../testing/buffer-manifest.ts";
 import { FakeClock, FakeNetwork, settle } from "../testing/fake-network.ts";
 import { type BufferOptions, PlaybackBuffer } from "./playback-buffer.ts";
@@ -8,9 +9,20 @@ const MB = 1_000_000;
 
 // A buffer over `sizes` (main file bytes per 8 s chunk) on a fake clock and network.
 function setup(sizes: number[], options: Partial<BufferOptions> = {}) {
+  return setupFor(bufferManifest(sizes), options);
+}
+
+// The same over main files that say they are of `unpacked` bytes once unpacked.
+function setupUnpacked(sizes: number[], unpacked: number, options: Partial<BufferOptions>) {
+  const m = bufferManifest(sizes);
+  const chunks = m.chunks.map((c) => ({ ...c, unpacked }));
+  return setupFor({ ...m, chunks }, { ...wide, ...options });
+}
+
+function setupFor(manifest: Manifest, options: Partial<BufferOptions>) {
   const clock = new FakeClock();
   const net = new FakeNetwork(clock);
-  const buffer = new PlaybackBuffer(bufferManifest(sizes), net, clock, (name) => name, options);
+  const buffer = new PlaybackBuffer(manifest, net, clock, (name) => name, options);
   return { clock, net, buffer, status: () => buffer.status.value };
 }
 
@@ -214,10 +226,51 @@ test("a held file's bytes are handed over once, and let go once the play head pa
   s.net.finish(main(0), 1000, 0, Uint8Array.of(1));
   s.net.finish(main(1), 1000, 0, Uint8Array.of(2));
   await settle();
-  assert.deepEqual(await s.buffer.take(main(0)), Uint8Array.of(1));
+  assert.deepEqual((await s.buffer.take(main(0)))?.bytes, Uint8Array.of(1));
   assert.equal(await s.buffer.take(main(0)), null, "taken already: read from the cache");
   s.buffer.setPlayHead(240 * 2 - 1);
   assert.equal(await s.buffer.take(main(1)), null, "passed: let go");
+});
+
+test("files that say their unpacked size are kept as they are and count as that, up to twice the budget", () => {
+  const s = setupUnpacked([1000, 1000, 1000, 1000], 100_000, {
+    targetSeconds: 1,
+    budgetBytes: 150_000,
+  });
+  s.buffer.startReadingAhead();
+  assert.deepEqual(s.net.open, [main(0), main(1), main(2)]);
+  assert.ok(s.net.pending().every((r) => r.options.asItIs()));
+});
+
+test("unpacked files that were passed or left behind by a seek are fetched as if never here", async () => {
+  const s = setupUnpacked(Array(40).fill(1000), 1000, { aheadSeconds: 10, targetSeconds: 10 });
+  s.buffer.seek(30 * 240);
+  s.buffer.startReadingAhead();
+  await answerAll(s);
+  s.buffer.seek(0);
+  await answerAll(s);
+  assert.deepEqual(s.status().ranges, [[0, 479]]);
+  s.buffer.setPlayHead(239);
+  assert.deepEqual(s.status().ranges[0]?.[0], 240);
+});
+
+test("the status says what the files kept take in memory", async () => {
+  const s = setup([1000, 1000]);
+  s.buffer.ready(main(0));
+  s.net.finish(main(0), 1000, 0, new Uint8Array(300));
+  await settle();
+  assert.equal(s.status().bytesInMemory, 300);
+  await s.buffer.take(main(0));
+  s.buffer.setPlayback(1, true);
+  assert.equal(s.status().bytesInMemory, 0);
+});
+
+test("the files read now or next are told apart from those that wait", () => {
+  const s = setup(Array(5).fill(1000), wide);
+  s.buffer.startReadingAhead();
+  s.buffer.ready(main(4));
+  const soon = s.net.pending().filter((r) => r.options.asItIs());
+  assert.deepEqual(soon.map((r) => r.name).sort(), [main(0), main(1), main(4)]);
 });
 
 test("a seek does not cancel a file the decoder waits for", () => {

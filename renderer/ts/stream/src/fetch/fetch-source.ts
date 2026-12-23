@@ -1,15 +1,16 @@
 // A recording on a web server: the
 // manifest and every file by its own request; the browser undoes each file's
-// Content-Encoding. A chunk is read from its response as it is needed, so only
-// the bytes being decoded are in the page's memory; chunks ahead are fetched
-// into the browser's HTTP cache by the playback buffer (buffered-source.ts;
-// recording files never change: their names are in a manifest with their
-// hashes, and the storage serves them as immutable).
+// Content-Encoding. A chunk is read from its response as it is needed. Chunks ahead
+// are fetched by the playback buffer, which keeps them in memory (buffered-source.ts);
+// what it let go is read here again, from the browser's HTTP cache (recording files
+// never change: their names are in a manifest with their hashes, and the storage
+// serves them as immutable).
 // A file the manifest lists is asked for with its hash in the URL's query, so
 // that a cache never answers with another recording's file of the same name
 // (every recording has a chunks/000000.bin.br).
 import type { Manifest, ManifestFile } from "../format/manifest.ts";
-import { piecesOf } from "./network.ts";
+import { readManifest } from "../format/read-manifest.ts";
+import { piecesOf } from "./body.ts";
 import type { FetchReport, Source } from "./source.ts";
 
 export class FetchSource implements Source {
@@ -32,7 +33,7 @@ export class FetchSource implements Source {
   }
 
   async manifest(): Promise<Manifest> {
-    const m = JSON.parse(new TextDecoder().decode(await this.file("manifest.json"))) as Manifest;
+    const m = readManifest(new TextDecoder().decode(await this.file("manifest.json")));
     for (const f of filesOf(m)) this.hashes.set(f.file, f.sha256);
     return m;
   }
@@ -113,6 +114,10 @@ function filesOf(m: Manifest): ManifestFile[] {
     m.header,
     ...(m.assets ? [m.assets] : []),
     ...(m.heights ? [m.heights.coarse, m.heights.full] : []),
-    ...m.chunks.flatMap((c) => [c, ...Object.values(c.tracks ?? {})]),
+    ...m.chunks.flatMap((c) => [
+      c,
+      ...(c.world ? [c.world] : []),
+      ...Object.values(c.tracks ?? {}),
+    ]),
   ];
 }

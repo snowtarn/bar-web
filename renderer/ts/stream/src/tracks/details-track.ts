@@ -21,14 +21,15 @@ import {
   WordColumn,
   zigzag,
 } from "../format/columns.ts";
+import type { DefNames } from "../format/header.ts";
 import { decodeComponent, encodeComponent, Predictor } from "../format/predictor.ts";
 import { FLOAT_BITS, floatSteps, type Quantiser } from "../format/quantise.ts";
 import { wordsOf } from "../format/words.ts";
 import {
   encodeTrackFile,
   readTrackHeader,
+  type StateReader,
   type TrackKind,
-  type TrackReader,
 } from "./track-file.ts";
 
 const DETAILS_FILE: TrackKind = { name: "details", magic: 0x44535242 /* "BRSD" */, version: 2 };
@@ -42,19 +43,28 @@ export interface DetailsFrame {
   frame: number;
   units: UnitDetails[];
   gone: number[]; // units destroyed in this frame
+  names?: DefNames[]; // of unit types, where the recording has them here and not in its header
 }
 
 export class DetailsState {
   readonly units = new Map<number, Uint8Array>();
+  readonly names = new Map<number, DefNames>(); // by definition
 
   apply(f: DetailsFrame): void {
+    for (const n of f.names ?? []) this.names.set(n.def, n);
     for (const u of f.units) this.units.set(u.id, u.bytes);
     for (const id of f.gone) this.units.delete(id);
   }
 
   // The whole state as changes from nothing.
   asChanges(frame: number): DetailsFrame {
-    return { frame, units: [...this.units].map(([id, bytes]) => ({ id, bytes })), gone: [] };
+    const units = [...this.units].map(([id, bytes]) => ({ id, bytes }));
+    return {
+      frame,
+      units,
+      gone: [],
+      ...(this.names.size ? { names: [...this.names.values()] } : {}),
+    };
   }
 }
 
@@ -263,7 +273,7 @@ class DetailsReader extends DetailsCoder {
   }
 }
 
-export function detailsChunkReader(bytes: Uint8Array): TrackReader<DetailsFrame> {
+export function detailsChunkReader(bytes: Uint8Array): StateReader<DetailsFrame> {
   const source = new ByteSource(bytes);
   const { firstFrame, count, own } = readTrackHeader(source, DETAILS_FILE);
   const reader = new DetailsReader(source, own[0] === 1);

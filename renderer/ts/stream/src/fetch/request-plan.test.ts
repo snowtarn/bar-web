@@ -118,3 +118,13 @@ test("on a link with room, the tracks not in use come after the next seconds, fo
     ],
   );
 });
+
+test("a world file that chunks share comes once, before the first of them", () => {
+  const manifest = bufferManifest([1000, 1000]);
+  const world = { file: "worlds/0000.bin.br", bytes: 10, sha256: "0" };
+  const chunks = manifest.chunks.map(({ tracks, ...c }) => ({ ...c, world }));
+  assert.deepEqual(
+    planned({ manifest: { ...manifest, chunks }, tracks: ["view", "sound"] }).map((w) => w.name),
+    [world.file, main(0), main(1)],
+  );
+});

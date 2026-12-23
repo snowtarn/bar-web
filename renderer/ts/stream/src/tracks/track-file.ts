@@ -14,8 +14,12 @@ export interface TrackKind {
 export interface TrackReader<F> {
   firstFrame: number;
   count: number;
-  start: F; // the state at the start, as changes from nothing
   next(): F; // the frames from firstFrame on, in order
+}
+
+// The frames of a track with a state that a page catches up with.
+export interface StateReader<F> extends TrackReader<F> {
+  start: F; // the state at the chunk's start, as changes from nothing
 }
 
 interface TrackColumns<F> {

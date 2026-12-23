@@ -171,18 +171,29 @@ export class BlockWriter {
   }
 
   // A seek's state (a frame that holds everything live at its frame): as a
-  // frame, with Feature events for its features, so a reader copies them.
+  // frame, with Feature events for its features, so a reader copies them. They
+  // go before the frame's own events (the last frames' explosions), which they
+  // would push out of the ring otherwise.
   publishState(s: StreamFrame): void {
-    this.publish(s);
+    this.writeState(s);
     this.appendEvents(
       this.featureEvents(
         s.features.map((f) => f.slot),
         s.frame,
       ),
     );
+    this.appendEvents(s.events);
+    this.writeSlot(s);
   }
 
   publish(s: StreamFrame): void {
+    this.writeState(s);
+    this.appendEvents(s.events);
+    this.writeSlot(s);
+  }
+
+  // What a frame changed outside its slot and the event ring.
+  private writeState(s: StreamFrame): void {
     for (let i = 0; i < s.pieces.length; i++) this.writePieces(s.pieces[i] as PieceUpdate);
     for (let i = 0; i < s.projectiles.length; i++)
       this.writeProjectile(s.projectiles[i] as SlotWrite);
@@ -197,8 +208,6 @@ export class BlockWriter {
       this.word(features + FeatureHeaderWord.writes, this.nextSequence());
     }
     for (let i = 0; i < s.regions.length; i++) this.writeRegion(s.regions[i] as RegionWrite);
-    this.appendEvents(s.events);
-    this.writeSlot(s);
   }
 
   private writeRegion(r: RegionWrite): void {

@@ -5,12 +5,15 @@ import {
   InterfaceReader,
   newPlaybackState,
 } from "../../../scene/dist/reader/interface-reader.js";
+import { EVENT_RECORD_WORDS, EventType, EventWord } from "../../../scene/dist/reader/layout.js";
+import { EventCopy } from "../../../scene/dist/reader/shot-copies.js";
 import { ViewCopy } from "../../../scene/dist/reader/view-copy.js";
 import { HeaderField } from "../block/block-layout.ts";
 import type { BufferStatus } from "../fetch/buffer-status.ts";
 import type { MemorySource } from "../fetch/source.ts";
 import { openLocal, portPair } from "../testing/local-player.ts";
-import { recording } from "../testing/recording.ts";
+import { FIRST, recording } from "../testing/recording.ts";
+import type { TerrainPatch } from "../tracks/terrain-track.ts";
 import { DecoderHost } from "../worker/decoder-host.ts";
 import type { FromDecoder, ToDecoder } from "../worker/protocol.ts";
 import type { StreamPlayer } from "./stream-player.ts";
@@ -118,6 +121,37 @@ test("a unit's details are answered from the details track, with its definition'
   assert.equal(reader.readDetails()?.health, 50);
   assert.equal(reader.readDetails()?.humanName, "Pawn");
   await tickUntil(player, () => player.frame >= 110 && reader.readDetails()?.health === 40);
+});
+
+// An explosion's event record, of damage radius `radius`.
+function explosion(frame: number, radius: number): Uint32Array {
+  const words = new Uint32Array(EVENT_RECORD_WORDS);
+  words[EventWord.frame] = frame;
+  words[EventWord.typeKindWeapon] = EventType.Explosion;
+  new Float32Array(words.buffer)[EventWord.radius] = radius;
+  return words;
+}
+
+// The frames of the recording's events a reader finds in the player's block.
+function eventFrames(player: StreamPlayer): number[] {
+  const copy = new EventCopy(64);
+  new InterfaceReader(player.buffer, 0).readEvents(copy);
+  const frames = Array.from(
+    { length: copy.count },
+    (_, i) => copy.words[i * EVENT_RECORD_WORDS] as number,
+  );
+  return frames.filter((f) => f >= FIRST); // the fixture's block has earlier ones of its own
+}
+
+test("a seek gives the last frames' explosions, and older ones only if large", async () => {
+  const events = new Map([
+    [FIRST, explosion(FIRST, 640)],
+    [FIRST + 1, explosion(FIRST + 1, 24)],
+    [FIRST + 100, explosion(FIRST + 100, 24)],
+  ]);
+  const player = await openLocal(recording(150, 150, (n) => events.get(n) ?? new Uint32Array(0)));
+  await player.seek(FIRST + 120, 0);
+  assert.deepEqual(eventFrames(player), [FIRST, FIRST + 100]);
 });
 
 // A local player and the messages it posts to its decoder.
@@ -277,6 +311,7 @@ const bufferStatus = (holding: boolean): BufferStatus => ({
   inFlight: 0,
   bytesDownloaded: 0,
   bytesHeld: 0,
+  bytesInMemory: 0,
   budgetBytes: 0,
   rebuffers: 0,
   retries: 0,
@@ -340,4 +375,35 @@ test("a seek gives the ground at its target, before and after a change, in anoth
   assert.deepEqual(ground(player), [-10, -5, 20, 30, -5, 50]);
   await player.seek(102, 0);
   assert.deepEqual(ground(player), [-10, 4, 20, 30, 24, 50]);
+});
+
+// The middle column falls by 1 in every third frame, and rises back at 109.
+const digging = (n: number): TerrainPatch[] => {
+  const height = n === 109 ? 4 : FIRST - n;
+  const heights = new Uint32Array(Float32Array.of(height, height).buffer);
+  return n % 3 === 1 ? [{ x1: 1, z1: 0, x2: 1, z2: 1, heights }] : [];
+};
+const openDigging = () => openLocal(recording(12, 4, undefined, undefined, digging));
+
+// The ground after each frame, played from the first one on.
+async function groundPlayed(): Promise<Map<number, number[]>> {
+  const player = await openDigging();
+  await player.start(0);
+  const grounds = new Map([[player.frame, ground(player)]]);
+  for (let now = 0; player.frame < player.lastFrame; now += 10) {
+    if (player.tick(now) > 0) grounds.set(player.frame, ground(player));
+    await later();
+  }
+  return grounds;
+}
+
+test("a seek to any frame, and playing on from it, gives the ground of playing up to there", async () => {
+  const played = await groundPlayed();
+  const player = await openDigging();
+  for (const target of [107, 111, 101, 103, 104, 110, 100]) {
+    await player.seek(target, 0);
+    assert.deepEqual(ground(player), played.get(target), `at ${target}`);
+    await tickUntil(player, () => player.frame > target || target === player.lastFrame);
+    assert.deepEqual(ground(player), played.get(player.frame), `after ${target}`);
+  }
 });

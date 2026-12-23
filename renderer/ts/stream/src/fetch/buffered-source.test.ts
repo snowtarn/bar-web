@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { bufferManifest, main } from "../testing/buffer-manifest.ts";
 import { FakeClock, FakeNetwork, settle } from "../testing/fake-network.ts";
 import { BufferedSource, type UrlSource } from "./buffered-source.ts";
+import { pack } from "./packed.ts";
 import { MemorySource } from "./source.ts";
 
 // A source in memory with one chunk file, its URLs as plain names.
@@ -71,4 +72,20 @@ test("a stream waits for its file to be held, then reads the fetched bytes", asy
   net.finish(`http://x/${main(0)}`, 3, 0, Uint8Array.of(7));
   assert.deepEqual((await first).value, Uint8Array.of(7));
   assert.equal((await body.next()).done, true);
+});
+
+// What a reader gets of a file that the buffer kept packed.
+async function readPacked<T>(read: (source: BufferedSource) => Promise<T>): Promise<T> {
+  const { net, source } = setup();
+  await source.manifest();
+  const got = read(source);
+  await settle();
+  net.finish(`http://x/${main(0)}`, 3, 0, await pack(Uint8Array.of(7, 8)));
+  return got;
+}
+
+test("a file kept packed is handed over unpacked, whole or as a stream", async () => {
+  assert.deepEqual(await readPacked((s) => s.file(main(0))), Uint8Array.of(7, 8));
+  const piece = await readPacked((s) => s.stream(main(0)).next());
+  assert.deepEqual(piece.value, Uint8Array.of(7, 8));
 });

@@ -27,6 +27,7 @@ export interface BufferStatus {
   inFlight: number;
   bytesDownloaded: number; // over the link, compressed
   bytesHeld: number; // compressed chunk files held from the play head on
+  bytesInMemory: number; // what the files kept for their reader take in the page's memory
   budgetBytes: number;
   rebuffers: number;
   retries: number;

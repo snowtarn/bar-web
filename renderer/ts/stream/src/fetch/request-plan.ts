@@ -6,7 +6,13 @@
 // with room, the tracks not in use for the next two chunks come before those);
 // never past the look-ahead limit in
 // seconds or the budget in bytes. Pure: the buffer (playback-buffer.ts) asks.
-import { chunkIndexOf, type Manifest, type ManifestChunk, type Track } from "../format/manifest.ts";
+import {
+  chunkIndexOf,
+  type Manifest,
+  type ManifestChunk,
+  type ManifestFile,
+  type Track,
+} from "../format/manifest.ts";
 
 export type Priority = "high" | "low";
 
@@ -52,22 +58,41 @@ function spare(input: PlanInput): Want[] {
     .map((p) => ({ name: p.name, priority: "low" as const }));
 }
 
-// A chunk's files in the order they are wanted: the main file and its terrain
+interface ChunkFile {
+  name: string;
+  bytes: number;
+  held: number; // bytes of the budget it takes while it waits
+  track: Track | null;
+}
+
+const chunkFile = ({ file, bytes, unpacked }: ManifestFile, track: Track | null): ChunkFile => ({
+  name: file,
+  bytes,
+  held: unpacked ?? bytes,
+  track,
+});
+
+// A chunk's files in the order they are wanted: its world file, the main file and its terrain
 // file (part of the stream), then the tracks in use.
-export function chunkFiles(
-  c: ManifestChunk,
-  tracks: readonly Track[],
-): { name: string; bytes: number; track: Track | null }[] {
-  const out: { name: string; bytes: number; track: Track | null }[] = [
-    { name: c.file, bytes: c.bytes, track: null },
-  ];
+export function chunkFiles(c: ManifestChunk, tracks: readonly Track[]): ChunkFile[] {
+  const out = [...(c.world ? [c.world] : []), c].map((f) => chunkFile(f, null));
   const terrain = c.tracks?.terrain;
-  if (terrain) out.push({ name: terrain.file, bytes: terrain.bytes, track: "terrain" });
+  if (terrain) out.push(chunkFile(terrain, "terrain"));
   for (const track of SIDE_TRACKS) {
     const f = c.tracks?.[track];
-    if (f && tracks.includes(track)) out.push({ name: f.file, bytes: f.bytes, track });
+    if (f && tracks.includes(track)) out.push(chunkFile(f, track));
   }
   return out;
+}
+
+// The files of the chunks from `first` on, each named once (some chunks share a world file).
+export function* filesFrom(m: Manifest, first: number, tracks: readonly Track[]) {
+  const named = new Set<string>();
+  for (const chunk of m.chunks.slice(first)) {
+    const files = chunkFiles(chunk, tracks).filter((f) => !named.has(f.name));
+    for (const f of files) named.add(f.name);
+    yield { chunk, files };
+  }
 }
 
 export function plan(input: PlanInput): Want[] {
@@ -78,15 +103,14 @@ export function plan(input: PlanInput): Want[] {
   const sounds: Want[] = [];
   const details: Want[] = [];
   let bytes = input.heldBytes;
-  for (let k = chunkIndexOf(m, input.frame + 1); k < m.chunks.length; k++) {
-    const c = m.chunks[k] as ManifestChunk;
-    if (c.firstFrame > input.aheadUntil) break;
-    const urgent = c.firstFrame <= input.urgentUntil;
-    for (const file of chunkFiles(c, input.tracks)) {
+  for (const { chunk, files } of filesFrom(m, chunkIndexOf(m, input.frame + 1), input.tracks)) {
+    if (chunk.firstFrame > input.aheadUntil) break;
+    const urgent = chunk.firstFrame <= input.urgentUntil;
+    for (const file of files) {
       if (input.taken(file.name) || input.awaited.includes(file.name)) continue;
-      if (!urgent && bytes + file.bytes > input.budgetBytes)
+      if (!urgent && bytes + file.held > input.budgetBytes)
         return [...out, ...spare(input), ...later, ...sounds, ...details];
-      bytes += file.bytes;
+      bytes += file.held;
       const want = { name: file.name, priority: urgent ? ("high" as const) : ("low" as const) };
       if (urgent) out.push(want);
       else if (file.track === "details") details.push(want);
