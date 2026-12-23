@@ -3,7 +3,7 @@
 const LOOK_LIGHT = 16u; // warm sun, cool shade
 const LOOK_TONE = 32u;  // the picture's tone and colour by the map's
 const LOOK_UNITS = 64u; // units stand out
-const LOOK_SOFT = 128u; // shadows softer away from what throws them
+const LOOK_SHADOWS = 128u; // sharper shadows, softer away from what throws them, and shade where things stand
 
 const WARM = vec3f(1.13, 1.01, 0.80);
 const COOL = vec3f(0.72, 0.98, 1.48);

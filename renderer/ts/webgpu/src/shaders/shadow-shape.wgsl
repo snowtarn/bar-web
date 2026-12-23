@@ -44,16 +44,16 @@ fn halo(p: vec2f, half: vec2f) -> f32 {
   let half = shape.sides.zw * FILLED;
   let fall = -frame.sun.xz / max(frame.sun.y, f32(SCENE_LOWEST_SUN)); // per elmo of height
   let above = max(place.y - groundAt(place.x, place.z), 0.0);
-  let sweep = select(1.0, 0.0, look(LOOK_UNITS)) * fall * place.w * FILLED / 2.0;
-  let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_UNITS)) + sweep;
+  let sweep = select(1.0, 0.0, look(LOOK_SHADOWS)) * fall * place.w * FILLED / 2.0;
+  let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_SHADOWS)) + sweep;
   // A square around the shadow, along the light.
   let along = select(vec2f(1.0, 0.0), normalize(sweep), dot(sweep, sweep) > 0.0);
-  let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_UNITS)) + SOFT;
+  let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_SHADOWS)) + SOFT;
   let corner = gridCorner(index) * vec2f(reach + length(sweep), reach);
   let offset = along * corner.x + vec2f(-along.y, along.x) * corner.y;
   let p = middle + offset;
   var out: Out;
-  out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_UNITS)), p.y, 1.0);
+  out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_SHADOWS)), p.y, 1.0);
   out.local = alongSides(offset, shape.sides.xy);
   out.sweep = alongSides(sweep, shape.sides.xy);
   out.half = half;
@@ -86,7 +86,7 @@ fn outside(p: vec2f, half: vec2f, sweep: vec2f) -> f32 {
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   var shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
-  if (look(LOOK_UNITS)) { shade = in.ground * halo(in.local, in.half); }
+  if (look(LOOK_SHADOWS)) { shade = in.ground * halo(in.local, in.half); }
   if (frame.mode.x == 1u || shade <= 0.0) { discard; }
   return vec4f(0.0, 0.0, 0.0, DARKNESS * shade);
 }

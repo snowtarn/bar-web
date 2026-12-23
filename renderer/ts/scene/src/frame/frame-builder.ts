@@ -135,8 +135,9 @@ export interface FrameListener {
 
 const NO_COLOUR = [1, 1, 1]; // of a team that is not known
 
-/** The look that makes units stand out (looks.wgsl): with a shade around each. */
-const LOOK_UNITS = 64;
+/** The look with better shadows (looks.wgsl): a finer shadow map, and a shade around each unit. */
+const LOOK_SHADOWS = 128;
+const FINE_SHADOW_MAP = 4096;
 /** The engine's SMF_INTENSITY_MULT. */
 const GROUND_INTENSITY = 0.82;
 
@@ -227,7 +228,7 @@ export class FrameBuilder {
   fogStrength = 1;
   simFramesSeen = 0;
   private featuresShown = true;
-  private unitsStandOut = false;
+  private betterShadows = false;
   private shadows: ShadowKind = preset(DEFAULT_PRESET).shadows;
   private shadowMapSize = preset(DEFAULT_PRESET).shadowMapSize;
   private readonly shadowView = new ShadowView();
@@ -439,8 +440,8 @@ export class FrameBuilder {
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
     this.shadows = quality.shadows;
-    this.unitsStandOut = ((quality.look ?? 0) & LOOK_UNITS) !== 0;
-    this.shadowMapSize = quality.shadowMapSize;
+    this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
+    this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
     this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
     this.lightMapSize = quality.lightMapSize;
     this.featureBatches.dirty = true; // which are drawn for their shadow
@@ -685,7 +686,7 @@ export class FrameBuilder {
     this.wreckBars.write(this.wrecksSeen, this.lod, this.units);
     this.poses.catchUp(mirror, this.units.fresh, this.units.freshCount);
     frame.shadowShapes.count =
-      this.shadows === "shapes" || this.unitsStandOut
+      this.shadows === "shapes" || this.betterShadows
         ? writeShadowShapes(this.units, this.shapes, frame.shadowShapes.data)
         : 0;
     frame.groundPlates.write(this.units);

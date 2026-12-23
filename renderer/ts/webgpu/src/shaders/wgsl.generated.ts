@@ -5,7 +5,7 @@
 export const LOOKS_WGSL = `const LOOK_LIGHT = 16u;
 const LOOK_TONE = 32u;
 const LOOK_UNITS = 64u;
-const LOOK_SOFT = 128u;
+const LOOK_SHADOWS = 128u;
 const WARM = vec3f(1.13, 1.01, 0.80);
 const COOL = vec3f(0.72, 0.98, 1.48);
 const SUN_GAIN = 1.07;
@@ -1514,7 +1514,7 @@ export const GROUND_SHADE_WGSL = `const SHADE_EDGE = 6.0;
 fn sunOverHills(world: vec3f) -> f32 {
 let size = vec2f(textureDimensions(groundShade));
 let uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
-let edge = select(SHADE_EDGE, 4.0 * SHADE_EDGE, look(LOOK_SOFT));
+let edge = select(SHADE_EDGE, 4.0 * SHADE_EDGE, look(LOOK_SHADOWS));
 return 1.0 - smoothstep(0.0, edge, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
 }
 `;
@@ -1580,35 +1580,42 @@ let reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
 return mix(1.0, min(mix(1.0, lit, reached), sunOverHills(world)), shadows.y);
 }
 fn shadowEdge(uv: vec2f, depth: f32) -> f32 {
-if (look(LOOK_SOFT)) { return softEdge(uv, depth); }
+if (look(LOOK_SHADOWS)) { return softEdge(uv, depth); }
 return fourReads(uv, depth, frame.shadowLook.w * 0.75) / 4.0;
 }
 fn fourReads(uv: vec2f, depth: f32, near: f32) -> f32 {
 return shadowRead(uv + vec2f(-near, -near), depth) + shadowRead(uv + vec2f(near, -near), depth)
 + shadowRead(uv + vec2f(-near, near), depth) + shadowRead(uv + vec2f(near, near), depth);
 }
-const SUN_WIDTH = 0.04;
-const WIDEST = 8.0;
+const SUN_WIDTH = 0.02;
+const WIDEST = 6.0;
+const SEARCHED = 16;
+const TAPS = 12;
 fn softEdge(uv: vec2f, depth: f32) -> f32 {
 let elmo = 0.5 * length(vec3f(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
 let deep = length(vec3f(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
 let texel = frame.shadowLook.w;
-let size = 1.0 / texel;
+let away = casterDistance(uv, depth, max(WIDEST * elmo, 2.0 * texel)) / deep;
+if (away < 0.0) { return 1.0; }
+let wide = max(min(away * SUN_WIDTH, WIDEST) * elmo, texel * 0.8);
+var lit = 0.0;
+for (var i = 0; i < TAPS; i++) { lit += shadowRead(uv + spiral(i, TAPS) * wide, depth); }
+return lit / f32(TAPS);
+}
+fn casterDistance(uv: vec2f, depth: f32, reach: f32) -> f32 {
+let size = 1.0 / frame.shadowLook.w;
 var sum = 0.0;
 var found = 0.0;
-for (var i = 0; i < 8; i++) {
-let angle = f32(i) * 2.399963;
-let offset = vec2f(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / 8.0) * WIDEST * elmo;
-let there = textureLoad(shadowMap, vec2i(clamp(uv + offset, vec2f(0.0), vec2f(1.0 - texel)) * size), 0);
+for (var i = 0; i < SEARCHED; i++) {
+let at = vec2i(clamp(uv + spiral(i, SEARCHED) * reach, vec2f(0.0), vec2f(0.99999)) * size);
+let there = textureLoad(shadowMap, at, 0);
 if (there < depth) { sum += depth - there; found += 1.0; }
 }
-if (found == 0.0) { return 1.0; }
-let wide = clamp(sum / found / deep * SUN_WIDTH, 0.0, WIDEST) * elmo;
-let near = max(wide * 0.35, texel * 0.75);
-let far = max(wide * 0.75, texel * 0.75) * 1.4142;
-let ring = shadowRead(uv + vec2f(far, 0.0), depth) + shadowRead(uv - vec2f(far, 0.0), depth)
-+ shadowRead(uv + vec2f(0.0, far), depth) + shadowRead(uv - vec2f(0.0, far), depth);
-return (fourReads(uv, depth, near) + ring) / 8.0;
+return select(-1.0, sum / max(found, 1.0), found > 0.0);
+}
+fn spiral(i: i32, n: i32) -> vec2f {
+let angle = f32(i) * 2.399963;
+return vec2f(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / f32(n));
 }
 fn shadowRead(uv: vec2f, depth: f32) -> f32 {
 return textureSampleCompareLevel(shadowMap, shadowSampler, uv, depth);
@@ -2679,15 +2686,15 @@ let place = shape.place;
 let half = shape.sides.zw * FILLED;
 let fall = -frame.sun.xz / max(frame.sun.y, f32(SCENE_LOWEST_SUN));
 let above = max(place.y - groundAt(place.x, place.z), 0.0);
-let sweep = select(1.0, 0.0, look(LOOK_UNITS)) * fall * place.w * FILLED / 2.0;
-let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_UNITS)) + sweep;
+let sweep = select(1.0, 0.0, look(LOOK_SHADOWS)) * fall * place.w * FILLED / 2.0;
+let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_SHADOWS)) + sweep;
 let along = select(vec2f(1.0, 0.0), normalize(sweep), dot(sweep, sweep) > 0.0);
-let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_UNITS)) + SOFT;
+let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_SHADOWS)) + SOFT;
 let corner = gridCorner(index) * vec2f(reach + length(sweep), reach);
 let offset = along * corner.x + vec2f(-along.y, along.x) * corner.y;
 let p = middle + offset;
 var out: Out;
-out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_UNITS)), p.y, 1.0);
+out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_SHADOWS)), p.y, 1.0);
 out.local = alongSides(offset, shape.sides.xy);
 out.sweep = alongSides(sweep, shape.sides.xy);
 out.half = half;
@@ -2711,7 +2718,7 @@ return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(half, abs(across)));
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 var shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
-if (look(LOOK_UNITS)) { shade = in.ground * halo(in.local, in.half); }
+if (look(LOOK_SHADOWS)) { shade = in.ground * halo(in.local, in.half); }
 if (frame.mode.x == 1u || shade <= 0.0) { discard; }
 return vec4f(0.0, 0.0, 0.0, DARKNESS * shade);
 }

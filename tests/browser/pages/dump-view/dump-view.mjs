@@ -152,7 +152,7 @@ async function tryCandidates(viewer, tries, bench, pictureWidth) {
     results.push(
       await withCandidatesOn(viewer, names, async () => {
         await frames(5);
-        const image = await viewer.readCanvas();
+        const image = await viewer.readCanvas({ classes: names.includes("classes") });
         return {
           on: names.join("+") || "none",
           ...drawnCounts(viewer),
