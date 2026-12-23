@@ -22,11 +22,11 @@ fn spaceNoise(p: vec3f) -> f32 {
 // nearly black, dull and without lights or team colour, so soot in the shader takes their place. A
 // trace of the panels stays in it, as in Cortex's and Legion's wrecks.
 
-// A model instance's team, wear (0 as new to 2) and pattern (unit-wear.ts teamAndWear).
-struct Worn { team: u32, wear: f32, pattern: f32 }
+// A model instance's team, wear (0 as new to 2), pattern and unit's number (0 to 255) (unit-wear.ts teamAndWear).
+struct Worn { team: u32, wear: f32, pattern: f32, unit: f32 }
 fn wornTeam(code: f32) -> Worn {
   let bits = u32(code);
-  return Worn(bits % 256u, f32((bits / 256u) % 256u) / 127.0, f32(bits / 65536u) * 17.0);
+  return Worn(bits % 256u, f32((bits / 256u) % 256u) / 127.0, f32((bits / 65536u) % 64u) * 17.0, f32(bits / 65536u));
 }
 
 // How far a vertex at `at` of its piece is pushed in or out: at most a share of its distance from the

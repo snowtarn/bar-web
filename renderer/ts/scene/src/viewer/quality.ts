@@ -19,6 +19,9 @@ export const Effect = {
   unitStateNoise: 1024, // the lightning over paralysed units and the lines over cloaked ones (else a plain tint)
 } as const;
 
+/** The looks (Quality.look) that make units of one type differ: include/unit-variety.wgsl. */
+export const VARIETY_LOOKS = 65536 | 131072 | 262144 | 524288;
+
 export type EffectName = keyof typeof Effect;
 
 /** The looks being tried out in battles (Quality.look). */
@@ -132,6 +135,10 @@ export const ULTRA_LOOKS = {
   shots: 8192, // shots that glow, larger muzzle flashes, flames
   glow: 16384, // shots and explosions light more around them
   smoke: 32768, // trails and smoke with body, lit by the sun
+  wear: 65536, // units of one type differ: dust, soot, worn edges
+  paint: 131072, // each unit its own shade of paint
+  detail: 262144, // seams and grain close up
+  damage: 524288, // burnt patches by the health lost
 } as const;
 
 const ULTRA_BITS = Object.values(ULTRA_LOOKS).reduce((bits, bit) => bits | bit, 0);

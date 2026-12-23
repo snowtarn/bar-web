@@ -96,7 +96,14 @@ import { UnitStates } from "../units/unit-states.ts";
 import { NO_UNITS, Seen, TeamView, type Visibility } from "../units/unit-visibility.ts";
 import { wearRule } from "../units/unit-wear.ts";
 import { WreckBars, type WreckSource } from "../units/wreck-bars.ts";
-import { DEFAULT_PRESET, Look, preset, type Quality, type ShadowKind } from "../viewer/quality.ts";
+import {
+  DEFAULT_PRESET,
+  Look,
+  preset,
+  type Quality,
+  type ShadowKind,
+  VARIETY_LOOKS,
+} from "../viewer/quality.ts";
 import { oneColourPerAllyTeam } from "./ally-colours.ts";
 import { Frame } from "./frame.ts";
 import { FrameUniforms, type Heightmap, U } from "./frame-uniforms.ts";
@@ -437,6 +444,7 @@ export class FrameBuilder {
   /** The quality settings' parts that are frame data: shader effects, shadows, trails. */
   setQuality(quality: Quality): void {
     this.uniforms.setQuality(quality);
+    this.units.numbered = ((quality.look ?? 0) & VARIETY_LOOKS) !== 0;
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
     this.shadows = quality.shadows;
