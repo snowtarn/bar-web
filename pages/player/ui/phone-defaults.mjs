@@ -1,6 +1,6 @@
-// What the skirmish and the engine page start from on a touch screen: a lower quality preset,
-// BAR's music off, and BAR's panels larger (BAR's `ui_scale`) so that buttons can be hit with a
-// finger.
+// What the skirmish and the engine page start from on a touch screen: a lower quality preset, and
+// BAR's panels larger (BAR's `ui_scale`) so that buttons can be hit with a finger. Music starts off
+// by the page's own switch (sound/music-default.mjs): BAR's would silence that switch.
 
 import { PHONE_SHORT_SIDE } from "../../ui/layout.mjs";
 
@@ -39,5 +39,5 @@ export const phonePanels = (coarse, files) =>
 
 export function phoneBarSettings(screen) {
   if (!screen.coarse) return {};
-  return { music: "0", ui_scale: `${uiScaleOf(screen)}` };
+  return { ui_scale: `${uiScaleOf(screen)}` };
 }
