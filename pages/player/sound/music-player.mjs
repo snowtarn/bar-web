@@ -3,7 +3,7 @@
 // (a track decoded whole would be 60 to 100 MB of samples). The element goes through the page's
 // audio context, so the master volume, the limiter and the gesture rule are the sound's own.
 // The widget hears progress as "music <serial> <played> <total>" (Spring.GetSoundStreamTime);
-// while the sound is off nothing is read or timed and the stream waits where it is.
+// while it is not to be heard (`active`) nothing is read or timed and the stream waits where it is.
 
 const REPORT_MS = 250;
 const MIME = "audio/ogg";
@@ -32,12 +32,16 @@ export class MusicPlayer {
     this.sync();
   }
 
+  get active() {
+    return this.audio.audible && this.enabled();
+  }
+
   get playing() {
-    return this.live && this.audio.audible && this.enabled() && !this.stream.paused;
+    return this.active && this.live && !this.stream.paused;
   }
 
   sync() {
-    if (!this.stream || !this.audio.audible || !this.enabled()) return this.hold();
+    if (!this.stream || !this.active) return this.hold();
     if (this.stream.serial !== this.serial) this.begin(this.stream);
     this.follow(this.stream);
   }
@@ -79,7 +83,7 @@ export class MusicPlayer {
       this.stats.bytes += bytes.byteLength;
       this.url = URL.createObjectURL(new Blob([bytes], { type: MIME }));
       this.graph.element.src = this.url;
-      if (!this.stream.paused) await this.play();
+      if (this.active && !this.stream.paused) await this.play();
     } catch (error) {
       this.failed(serial, error?.message ?? error);
     }
@@ -100,6 +104,7 @@ export class MusicPlayer {
     try {
       await this.graph.element.play();
     } catch (error) {
+      if (error?.name === "AbortError") return; // held before it began: follow() plays it later
       this.failed(serial, error?.message ?? error);
     }
   }
@@ -107,7 +112,7 @@ export class MusicPlayer {
   // Only once the browser knows the track's length.
   report() {
     const element = this.graph?.element;
-    if (!element || !this.audio.audible || !Number.isFinite(element.duration)) return;
+    if (!element || !this.active || !Number.isFinite(element.duration)) return;
     this.send(
       `music ${this.serial} ${element.currentTime.toFixed(2)} ${element.duration.toFixed(2)}`,
     );

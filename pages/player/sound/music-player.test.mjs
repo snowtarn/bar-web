@@ -209,3 +209,25 @@ test("with the music switched off nothing is read; switched on, the track plays"
   assert.equal(elements[0].paused, false);
   player.unload();
 });
+
+test("a track read while the music may not play waits, and plays once it may", async () => {
+  const { player, music, elements } = setup();
+  player.set(stream());
+  music.on = false; // such as a phone's page left while the track is on its way
+  await settle();
+  assert.deepEqual([elements[0].src, elements[0].plays], ["blob:track", 0]);
+  music.on = true;
+  player.sync();
+  assert.equal(elements[0].paused, false);
+  player.unload();
+});
+
+test("a play() cut short by a pause is no failure", async () => {
+  const { player, sent } = await pausedWith(async () => {
+    throw new DOMException("interrupted by pause()", "AbortError");
+  });
+  await quietly(() => player.set(stream()));
+  assert.deepEqual(sent, []);
+  assert.equal(player.playing, true);
+  player.unload();
+});

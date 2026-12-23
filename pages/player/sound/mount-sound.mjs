@@ -76,13 +76,18 @@ export function mountSound(viewer, options) {
     audio,
     read: (file) => (options.readMusic ?? options.read)(file, { priority: "low" }),
     volume: () => settings.master,
-    enabled: () => settings.musicOn,
+    enabled: () => settings.musicOn && !phoneAway(),
     send: options.sendMusic ?? (() => {}),
   });
+  globalThis.document?.addEventListener("visibilitychange", () => music.sync());
   const idle = new IdleRest({ audio, music, paused: () => viewer.playback.paused });
   followFrames(viewer, audio, battle, idle);
   return controller(audio, settings, health, cost, music, options.onAudible ?? (() => {}));
 }
+
+// On a phone a page left behind falls silent, as a video does. On a computer its music goes on.
+export const phoneAway = (env = globalThis) =>
+  env.document?.hidden === true && env.matchMedia?.("(pointer: coarse)").matches === true;
 
 function countPlayTime(viewer, health) {
   const now = performance.now();

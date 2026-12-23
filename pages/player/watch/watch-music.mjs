@@ -58,7 +58,7 @@ export function recordedMusic({ player, gameName, base, fallbacks = [], fetchFn 
 }
 
 function tick(state, sound, load) {
-  if (!sound.isOn("musicOn") || sound.silent) return;
+  if (!sound.music.active) return;
   state.loading ??= load().catch((error) =>
     console.warn(`music: the game's tracks could not be listed: ${error?.message ?? error}`),
   );

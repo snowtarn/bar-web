@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inFrustum, listenerOf, preloadSet } from "./mount-sound.mjs";
+import { inFrustum, listenerOf, phoneAway, preloadSet } from "./mount-sound.mjs";
 
 // A view-projection that maps x and y straight to clip space, w = 1 (column-major).
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -25,4 +25,14 @@ test("the most played sounds are fetched first", () => {
 test("the listener's height is the camera's above what it looks at", () => {
   const camera = { eye: [0, 900, 0], target: [0, 100, 0], distance: 800 };
   assert.equal(listenerOf(camera).height, 800);
+});
+
+test("only a phone's hidden page is away", () => {
+  const page = (hidden, coarse) => ({
+    document: { hidden },
+    matchMedia: () => ({ matches: coarse }),
+  });
+  assert.equal(phoneAway(page(true, true)), true);
+  assert.equal(phoneAway(page(false, true)), false);
+  assert.equal(phoneAway(page(true, false)), false);
 });
