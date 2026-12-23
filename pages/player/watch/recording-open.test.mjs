@@ -39,6 +39,14 @@ test("a recording of a newer format than the player reads means the site was upd
   });
 });
 
+test("a recording of an older format than the player reads has left the site", async () => {
+  const env = browser(() => ({ status: 200, body: { formatVersion: 6 } }));
+  const isOlder = (m) => m.formatVersion < 7;
+  await assert.rejects(openRecording(failing, REC, { ...quick(env), isOlder }), {
+    kind: "withdrawn",
+  });
+});
+
 test("a passing failure is asked again; a second failure means the recording is damaged", async () => {
   let calls = 0;
   const flaky = async () => {

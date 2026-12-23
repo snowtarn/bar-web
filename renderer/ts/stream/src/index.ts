@@ -8,7 +8,7 @@ export { FetchSource } from "./fetch/fetch-source.ts";
 export { transferOfEntry } from "./fetch/network.ts";
 export { COMPUTER_BUDGET_BYTES, PHONE_BUDGET_BYTES } from "./fetch/playback-buffer.ts";
 export type { Manifest } from "./format/manifest.ts";
-export { isNewerFormat } from "./format7/index-file.ts";
+export { isNewerFormat, isOlderFormat } from "./format7/index-file.ts";
 export type { PlayerStats, PlayerStatus, StreamPlayer } from "./player/stream-player.ts";
 export { decodedAheadBudget } from "./worker/decoded-ahead.ts";
 export { openInWorker } from "./worker/open.ts";

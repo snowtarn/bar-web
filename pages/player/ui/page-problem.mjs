@@ -58,6 +58,7 @@ const KINDS = {
   offline: { say: () => PROBLEMS.offline("The replay"), actions: ["retry", "home"] },
   failed: { say: (p) => PROBLEMS.replayFailed(p.cause), actions: ["retry", "home"] },
   missing: { say: () => PROBLEMS.replayMissing(), actions: ["home"] },
+  withdrawn: { say: () => PROBLEMS.replayWithdrawn(), actions: ["home"] },
   // on a site that converts replays on demand; detail: the replay's id
   unconverted: { say: () => PROBLEMS.replayUnconverted(), actions: ["convert", "home"] },
   unconvertible: { say: (p) => PROBLEMS.replayUnconvertible(p.detail), actions: ["home"] }, // detail: why

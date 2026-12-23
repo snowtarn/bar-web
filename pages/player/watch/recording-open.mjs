@@ -4,6 +4,8 @@
 //   no answer or an error answer, after the tries: "offline" or "failed".
 //   an answer of a newer format version than the player reads: the site was updated since the
 //        page was loaded: "updated", offering a reload.
+//   an answer of an older format version: the recording has left the site, and a cache still has its
+//        manifest: "withdrawn".
 //   an answer: the trouble was passing; the player is asked once more ("damaged" if
 //        that fails too).
 
@@ -19,11 +21,12 @@ async function manifestAnswer(rec, fetchFn) {
 }
 
 // open(): the player's own open (openInWorker); resolves to the player, or throws a PageProblem.
-// isNewer(manifest): a format version newer than the player reads (stream's isNewerFormat).
+// isNewer(manifest), isOlder(manifest): a format version newer or older than the player reads
+// (stream's isNewerFormat, isOlderFormat).
 export async function openRecording(
   open,
   rec,
-  { env = globalThis, onWait = () => {}, isNewer = () => false } = {},
+  { env = globalThis, onWait = () => {}, isNewer = () => false, isOlder = () => false } = {},
 ) {
   try {
     return await open();
@@ -41,6 +44,7 @@ export async function openRecording(
       });
     }
     if (manifest && isNewer(manifest)) throw new PageProblem("updated", { cause: first });
+    if (manifest && isOlder(manifest)) throw new PageProblem("withdrawn", { cause: first });
     return open().catch((again) => {
       throw new PageProblem("damaged", { cause: again ?? first });
     });
