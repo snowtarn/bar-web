@@ -1,6 +1,7 @@
 // Made-up recordings for the tests (not real replays): a manifest, statistics
 // and an asset list with only the fields the index reads.
 import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import type { Index } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import type { AssetList, Recording, Stats } from "../index/entry.ts";
 
 export interface FakeGame {
@@ -47,6 +48,23 @@ export function fakeManifest(game: FakeGame = {}): Manifest {
     header: file("header.bin.br", 5000),
     assets: file("assets.json", 300),
     chunks,
+  };
+}
+
+/** The same game in format 7: a world file of 100 bytes for every two chunks of 1,000. */
+export function fakeIndex(game: FakeGame = {}): Index {
+  const { chunks, header, tier, tracks, segmentFrames, quantisation, ...same } = fakeManifest(game);
+  return {
+    ...same,
+    formatVersion: 7,
+    interfaceVersion: 13,
+    start: file("start.bin.br", header.bytes),
+    heights: { full: file("heights.bin.br", 2000), coarse: file("heights-coarse.bin.br", 200) },
+    columns: [],
+    worlds: Array.from({ length: Math.ceil(chunks.length / 2) }, (_, i) =>
+      file(`worlds/${String(i).padStart(4, "0")}.bin.br`, 100),
+    ),
+    chunks: chunks.map(({ tracks: _, ...c }, i) => ({ ...c, world: Math.floor(i / 2) })),
   };
 }
 

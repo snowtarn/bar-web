@@ -15,7 +15,7 @@ export const PUBLISH_MANIFEST = "publish.json";
 export const THUMBNAIL = "thumbnail.png";
 
 export interface TierBytes {
-  stream: number; // the header and the chunks
+  stream: number; // the header and the chunks; the start, worlds and chunks of format 7, tracks and all
   tracks: number; // the view, details and sound tracks of the chunks
   other: number; // the recording's manifest, assets.json, stats.json, cameras.json
 }
@@ -44,7 +44,7 @@ export const tierDir = (tier: string) => (tier === "full" ? "" : `${tier}/`);
 
 function part(path: string): keyof TierBytes {
   if (/\.(view|details|sound)\.bin\./.test(path)) return "tracks";
-  if (path.includes("chunks/") || path.includes("header.bin")) return "stream";
+  if (/(^|\/)(chunks\/|worlds\/|(header|start)\.bin)/.test(path)) return "stream";
   return "other";
 }
 

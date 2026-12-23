@@ -9,6 +9,7 @@ import {
   type DemoComparison,
   firstDifference,
   parseChecksums,
+  reproduces,
 } from "../../../../pages/player/replay/sync-check.mjs";
 
 export function readChecksums(path: string): Map<number, number> {
@@ -26,15 +27,30 @@ export interface Verdict {
   lines: string[];
 }
 
-/** Every checksum the replay carries must be matched by the run's for the same frame. */
+// The players whose own game was out of sync, each with its reports most of the others outvote.
+function ownDesyncs(outvoted: DemoComparison["outvoted"]): string[] {
+  return [...Map.groupBy(outvoted, ([, player]) => player)].map(([player, reports]) => {
+    const frames = reports.map(([frame]) => frame);
+    return `player ${player} was out of sync in the game itself: ${frames.length} checksums, frames ${Math.min(...frames)} to ${Math.max(...frames)}`;
+  });
+}
+
+/** The run's checksum must be the one the replay's players reported for the same frame, or the
+ * one most of them did where a player's own game was out of sync. */
 export function againstDemo(ours: Map<number, number>, expected: ExpectedRun): Verdict {
   const c: DemoComparison = compareWithDemo(ours, expected.demo);
   const lines = [
     `demo checksums: ${c.total}, matched: ${c.matched}, missing: ${c.missing.length}, mismatched: ${c.mismatched.length}`,
   ];
   if (c.mismatched.length > 0) lines.push(`first mismatch at frame ${Math.min(...c.mismatched)}`);
-  return { ok: c.total > 0 && c.matched === c.total, lines };
+  lines.push(...ownDesyncs(c.outvoted));
+  return { ok: reproduces(c), lines };
 }
+
+/** The last frame two runs of a replay are compared at: a game that ends itself, as a benchmark
+ * battle does, may quit before a run has written the checksum of the replay's last frame. */
+export const lastSharedFrame = (expected: Pick<ExpectedRun, "lastFrame">): number =>
+  expected.lastFrame - 1;
 
 /** The run's checksums must equal a reference run's on every frame up to `until`. */
 export function againstReference(

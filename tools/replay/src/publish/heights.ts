@@ -2,14 +2,14 @@
 // of their stored bytes, `content/sha256/<xx>/<hash><extension>`, so that every recording on
 // the map names the same files and a browser keeps them for all of them. A recording's manifest
 // names them relative to itself, as every file it names.
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { extname, join, posix } from "node:path";
 import type {
-  Manifest,
   ManifestFile,
   MapHeights,
 } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import { type ContentEntry, putOnce } from "./assets.ts";
+import { changeManifest, storedManifest } from "./recording-manifest.ts";
 
 /** The group the height files are in among a publish manifest's content. */
 export const HEIGHTS_GROUP = "heights";
@@ -49,15 +49,12 @@ export async function shareHeights(
   root: string,
   recording: string,
 ): Promise<ContentEntry[]> {
-  const path = join(dir, "manifest.json");
-  const manifest = JSON.parse(await readFile(path, "utf8")) as Manifest;
-  const heights = manifest.heights;
+  const { heights } = await storedManifest(dir);
   if (!heights) return [];
   for (const f of [heights.full, heights.coarse]) {
     await putOnce(join(dir, f.file), join(root, "content", contentPathOf(f)));
     await rm(join(dir, f.file));
   }
-  manifest.heights = sharedHeights(heights, recording);
-  await writeFile(path, `${JSON.stringify(manifest, null, 1)}\n`);
+  await changeManifest(dir, { heights: sharedHeights(heights, recording) });
   return heightEntries(heights);
 }

@@ -2,7 +2,8 @@
 // its own first ones, such as Node with the wasm build's script), in a write-dir of its own that links to the shared content
 // (pool, packages, maps, rapid). <out> ends up with:
 //   write-dir/       the engine's write-dir (springsettings.cfg, LuaUI, cache)
-//   startscript.txt  the replay's start script for the engine (a local host on a free UDP port)
+//   startscript.txt  the start script: the replay's (a local host on a free UDP port), or the
+//                    run's own (`script`), for a game rather than a replay
 //   engine.log       its output; exit.txt, time.txt (wall seconds)
 // The engine's archive cache (the archives' checksums: a warm one saves reading the game's and
 // the map's archives) can be kept across runs in a folder of its own, with the paths under the
@@ -21,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { freemem } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 const CONTENT = ["pool", "packages", "maps", "rapid"];
 const PLACEHOLDER = "@WRITE_DIR@";
@@ -30,7 +31,9 @@ const FIRST_PORT = 28452;
 export interface EngineRun {
   engine: string; // the executable
   engineArgs?: string[]; // its first arguments, before the engine's own
-  replay: string;
+  replay: string; // its file; for a game of its own (`script`), a name for the log
+  script?: (port: number) => string; // the start script; default: the replay's
+  files?: Record<string, string>; // files of the write-dir by path, such as widgets
   out: string; // new or empty
   content: string; // the shared content folder
   settings: Record<string, string>; // springsettings.cfg
@@ -74,6 +77,10 @@ function prepareWriteDir(run: EngineRun, writeDir: string): void {
   }
   const settings = Object.entries(run.settings).map(([k, v]) => `${k} = ${v}\n`);
   writeFileSync(join(writeDir, "springsettings.cfg"), settings.join(""));
+  for (const [path, text] of Object.entries(run.files ?? {})) {
+    mkdirSync(dirname(join(writeDir, path)), { recursive: true });
+    writeFileSync(join(writeDir, path), text);
+  }
 }
 
 const cacheFiles = (dir: string) =>
@@ -118,7 +125,8 @@ export async function runEngine(run: EngineRun): Promise<void> {
   prepareWriteDir(run, writeDir);
   if (run.archiveCache) seedArchiveCache(run.archiveCache, writeDir);
   const script = join(run.out, "startscript.txt");
-  writeFileSync(script, startScript(run.replay, await freeUdpPort()));
+  const port = await freeUdpPort();
+  writeFileSync(script, run.script?.(port) ?? startScript(run.replay, port));
   process.stderr.write(`==> playing ${basename(run.replay)} with ${run.engine}\n`);
   const started = performance.now();
   const log = openSync(join(run.out, "engine.log"), "w");

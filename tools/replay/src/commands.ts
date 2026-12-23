@@ -22,6 +22,10 @@ export const COMMANDS: Commands = {
     summary: "a raw recording's tiers (manifest, header, chunks)",
     load: () => import("./encode/cli/write.ts"),
   },
+  "encode-7": {
+    summary: "a raw recording in format 7 (docs/recorded-stream-7.md)",
+    load: () => import("./encode/cli/write7.ts"),
+  },
   assets: {
     summary: "the files a recording needs (assets.json), the map's files by hash",
     load: () => import("./encode/cli/asset-set.ts"),
@@ -62,6 +66,10 @@ export const COMMANDS: Commands = {
     summary: "published recordings' heights out of their headers into the map's height files",
     load: () => import("./publish/cli/migrate-heights.ts"),
   },
+  repack: {
+    summary: "replays published in format 6 written again in format 7, without their files",
+    load: () => import("./repack/cli/repack.ts"),
+  },
   index: {
     summary: "an out root's replay index and lists",
     load: () => import("./index/cli/write.ts"),
@@ -73,6 +81,14 @@ export const COMMANDS: Commands = {
   dump: {
     summary: "the engine's block at frames of a raw recording, as the viewer captures it",
     load: () => import("./encode/cli/dump.ts"),
+  },
+  "benchmark-make": {
+    summary: "a benchmark replay: BAR's benchmark battle, recorded by the native engine",
+    load: () => import("./bench/cli/make.ts"),
+  },
+  benchmark: {
+    summary: "the simulation's speed on a benchmark replay, with the spread over several runs",
+    load: () => import("./bench/cli/play.ts"),
   },
   expect: {
     summary: "what a run of a replay must reproduce, as JSON for the replay page",

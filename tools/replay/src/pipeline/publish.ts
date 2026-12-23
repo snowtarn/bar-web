@@ -3,7 +3,8 @@
 //
 // Steps, each a command of this tool in a child process (steps.ts), in <out>/.work/<id>/<key>/:
 //   record          the engine plays the replay, the recorder writes the raw recording
-//   encode          the tiers full and thin, from one reading of the raw file
+//   encode          one recording for every device (--format 6: the tiers full and thin, from one
+//                   reading of the raw file)
 //   assets          the files the recording needs, by content hash (assets.json)
 //   stats           statistics and markers from the raw file, chat and cameras from the replay
 //   early-textures  the phone textures of what the first frame uses, into the texture cache
@@ -25,12 +26,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
+import { ExitError } from "../common/exit-error.ts";
 import { releaseLock, takeLock } from "../common/lock.ts";
 import { extractedMap, filesUnder, mapArchive } from "../common/maps.ts";
 import { barWebRoot, contentDir, resolveReplay } from "../common/workspace.ts";
 import { replayIdentity } from "../encode/identity.ts";
 import { checkRawFile } from "../encode/raw.ts";
-import { currentKey, defaultOptions, keyName, keyPath } from "../publish/key.ts";
+import { keyFor, keyName, keyPath } from "../publish/key.ts";
 import { RAW_EXTENSION } from "../record/engine.ts";
 import { compressorArgs, DRAFT_COMPRESSOR, type PublishOptions, textureArgs } from "./options.ts";
 import {
@@ -76,7 +78,7 @@ export function identify(o: PublishOptions): Publish {
   const out = resolve(o.out);
   const replay = resolveReplay(o.input);
   const identity = replayIdentity(replay);
-  const key = currentKey(identity, defaultOptions(o.draft ? DRAFT_COMPRESSOR : undefined));
+  const key = keyFor(identity, o.format, o.draft ? DRAFT_COMPRESSOR : undefined);
   const work = join(out, ".work", identity.id, keyName(key));
   return {
     o,
@@ -123,21 +125,25 @@ async function record(p: Publish) {
   ]);
 }
 
+const thinDir = (p: Publish) => join(p.work, "tiers", "thin");
+
+/** The command that writes the format, and the tiers format 6 has. */
+export const encodeWords = (p: Publish): string[] =>
+  p.o.format === 7
+    ? ["encode-7", p.raw, p.stage]
+    : ["encode", p.raw, p.stage, "--also", `thin=${thinDir(p)}`, "--tier", "full"];
+
+const tierWords = (p: Publish) => (p.o.format === 7 ? [] : ["--tier", `thin=${thinDir(p)}`]);
+
 async function encode(p: Publish, following: boolean) {
   if (!stepDone(p, "encode")) {
     rmSync(join(p.work, "tiers"), { recursive: true, force: true });
     mkdirSync(join(p.work, "tiers"), { recursive: true });
   }
   return runStep(p, "encode", [
-    "encode",
-    p.raw,
-    p.stage,
-    "--also",
-    `thin=${join(p.work, "tiers", "thin")}`,
+    ...encodeWords(p),
     "--replay",
     p.replay,
-    "--tier",
-    "full",
     "--threads",
     String(p.o.threads),
     "--stable-players",
@@ -247,6 +253,12 @@ function forgetEarlyList(p: Publish) {
 /** Whether this run records: no raw file given, and none recorded and checked before. */
 const mustRecord = (p: Publish) => !p.o.raw && !(stepDone(p, "record") && existsSync(p.raw));
 
+/** The publish's error for a failed recording, with its exit code. */
+export function nothingPublished(error: Error): Error {
+  const message = `record failed: nothing is published (${error.message})`;
+  return error instanceof ExitError ? new ExitError(message, error.code) : new Error(message);
+}
+
 // Records, and encodes and lists the assets from the raw file as it grows; a failed recording
 // marks the raw file failed, which ends its readers.
 async function recordAndRead(p: Publish) {
@@ -264,7 +276,7 @@ async function recordAndRead(p: Publish) {
   } catch (error) {
     writeFileSync(`${p.raw}.failed`, "");
     await reading;
-    throw new Error(`record failed: nothing is published (${(error as Error).message})`);
+    throw nothingPublished(error as Error);
   }
   const failed = await reading;
   if (failed) throw failed;
@@ -345,8 +357,7 @@ async function assemble(p: Publish) {
     p.content,
     "--store",
     join(p.work, "store"),
-    "--tier",
-    `thin=${join(p.work, "tiers", "thin")}`,
+    ...tierWords(p),
     ...(p.o.noGround ? ["--no-ground"] : []),
   ]);
 }

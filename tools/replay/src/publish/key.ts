@@ -8,16 +8,21 @@
 // holds all of it in plain text.
 import { LAYOUT_VERSION as INTERFACE_VERSION } from "../../../../renderer/ts/scene/src/reader/render-interface.generated.ts";
 import { FORMAT_VERSION } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import { INDEX_VERSION } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { sha256Hex } from "../common/hash.ts";
-import { DEFAULTS } from "../encode/defaults.ts";
+import { CHUNK_SECONDS_7, DEFAULTS } from "../encode/defaults.ts";
 import type { ReplayIdentity } from "../encode/write.ts";
-import { RECORDING_VERSION } from "./recording.ts";
+import { RECORDING_7_VERSION, RECORDING_VERSION } from "./recording.ts";
 import { SIDE_FILES_VERSION } from "./side-files.ts";
 
 /** The published folder's layout version: change it when this tool arranges files differently. */
 export const LAYOUT_VERSION = 1;
 
 export const TIERS = ["full", "thin"];
+
+/** The formats a replay can be published in; the first unless asked otherwise. */
+export const FORMATS = [INDEX_VERSION, FORMAT_VERSION] as const;
+export type StoredFormat = (typeof FORMATS)[number];
 
 export interface EncodingOptions {
   chunkSeconds: number;
@@ -38,7 +43,7 @@ export interface PublishKey {
   recordingVersion: number;
 }
 
-/** The options a recording is encoded with; another compressor for a draft (replay publish --draft). */
+/** The options a format 6 recording is encoded with; another compressor for a draft (--draft). */
 export function defaultOptions(compressor = DEFAULTS.compressor): EncodingOptions {
   return {
     chunkSeconds: DEFAULTS.chunkSeconds,
@@ -48,21 +53,38 @@ export function defaultOptions(compressor = DEFAULTS.compressor): EncodingOption
   };
 }
 
+/** Those of a format 7 recording: one for every device. */
+export function options7(compressor = DEFAULTS.compressor): EncodingOptions {
+  return { ...defaultOptions(compressor), chunkSeconds: CHUNK_SECONDS_7, tiers: ["full"] };
+}
+
+/** @param format the stored format, which goes with the options */
 export function currentKey(
   replay: ReplayIdentity,
   options: EncodingOptions = defaultOptions(),
+  format: StoredFormat = FORMAT_VERSION,
 ): PublishKey {
   return {
     replay: replay.id,
     engineVersion: replay.engineVersion,
     gameVersion: replay.gameVersion,
-    formatVersion: FORMAT_VERSION,
+    formatVersion: format,
     interfaceVersion: INTERFACE_VERSION,
     options,
     layoutVersion: LAYOUT_VERSION,
     sideFilesVersion: SIDE_FILES_VERSION,
-    recordingVersion: RECORDING_VERSION,
+    recordingVersion: format === INDEX_VERSION ? RECORDING_7_VERSION : RECORDING_VERSION,
   };
+}
+
+/** The key of a replay published in `format` with the default options, or another compressor. */
+export function keyFor(
+  replay: ReplayIdentity,
+  format: StoredFormat = FORMATS[0],
+  compressor?: string,
+): PublishKey {
+  const options = format === INDEX_VERSION ? options7(compressor) : defaultOptions(compressor);
+  return currentKey(replay, options, format);
 }
 
 /** A hash of the options, the layout version, the side files' and the recording's versions. */

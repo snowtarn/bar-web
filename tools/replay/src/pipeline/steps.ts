@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorLine, tailWithoutStack } from "../common/error-line.ts";
+import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 
 export const RECORD_NICE = 15;
 export const OTHER_NICE = 19;
@@ -57,12 +58,14 @@ function finished(child: ReturnType<typeof spawn>): Promise<number> {
 
 const STDERR_LINES = 20;
 
-/** Prints the end of a failed step's log (no stack frames) and fails with its error line. */
-export function stepFailed(r: StepRun, step: string): Error {
+/** Prints the end of a failed step's log (no stack frames) and fails with its error line; a
+ * replay that does not play back as it was played keeps its exit code. */
+export function stepFailed(r: StepRun, step: string, code = 1): Error {
   const log = marker(r, step, "log");
   const text = readFileSync(log, "utf8");
   process.stderr.write(`${tailWithoutStack(text, STDERR_LINES)}\n`);
-  return new Error(`${step} failed: ${errorLine(text) || "no output"} (log: ${log})`);
+  const message = `${step} failed: ${errorLine(text) || "no output"} (log: ${log})`;
+  return code === DESYNC_CODE ? new ExitError(message, code) : new Error(message);
 }
 
 /** Runs `replay <args>` as step `step`, unless it is done; fails naming its log. */
@@ -83,7 +86,7 @@ export async function runStep(r: StepRun, step: string, args: string[]): Promise
   });
   const code = await finished(child).finally(() => closeSync(out));
   writeFileSync(marker(r, step, "ended"), "");
-  if (code !== 0) throw stepFailed(r, step);
+  if (code !== 0) throw stepFailed(r, step, code);
   writeFileSync(marker(r, step, "done"), "");
 }
 

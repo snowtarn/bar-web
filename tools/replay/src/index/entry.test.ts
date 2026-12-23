@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fakeRecording, fakeStats } from "../testing/recordings.ts";
+import { manifestOf } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
+import { fakeIndex, fakeRecording, fakeStats } from "../testing/recordings.ts";
 import {
   aheadFiles,
   buildIndex,
@@ -138,7 +139,8 @@ test("bytes: the whole recording, and what the first picture needs", () => {
 
 test("details carry the events and the ahead list", () => {
   const events = [{ frame: 90, kind: "nuke", allyTeam: 1 }];
-  const details = detailsOf(fakeRecording({ events }));
+  const rec = fakeRecording({ events });
+  const details = detailsOf(rec, indexEntry(rec, null));
   assert.deepEqual(details.events, events);
   assert.equal(details.ahead.length, 5);
   assert.equal(details.tier, "full");
@@ -154,4 +156,28 @@ test("the index lists the most interesting first", () => {
     index.replays.map((r) => r.id),
     [busy.id, quiet.id],
   );
+});
+
+const fakeRecording7 = (seconds: number) => ({
+  ...fakeRecording(),
+  manifest: manifestOf(fakeIndex({ seconds })),
+});
+
+test("a format 7 recording's first files are its start, its first world file and its first chunk", () => {
+  const ahead = aheadFiles(fakeRecording7(80)).filter((f) => f.kind === "recording");
+  assert.deepEqual(
+    ahead.map((f) => [f.url.replace("../recordings/r/2026.09.03/k/", ""), f.bytes]).slice(1),
+    [
+      ["start.bin.br?sha256=hash-of-start.bin.br", 5000],
+      ["heights-coarse.bin.br?sha256=hash-of-heights-coarse.bin.br", 200],
+      ["worlds/0000.bin.br?sha256=hash-of-worlds/0000.bin.br", 100],
+      ["chunks/000000.bin.br?sha256=hash-of-chunks/000000.bin.br", 1000],
+    ],
+  );
+});
+
+test("a format 7 recording's bytes count each world file once", () => {
+  const { bytes } = indexEntry(fakeRecording7(80), null); // 10 chunks with 5 world files
+  assert.equal(bytes.recording, 5000 + 2200 + 300 + 5 * 100 + 10 * 1000);
+  assert.equal(bytes.first, 5000 + 200 + 100 + 1000 + 300 + 70_000);
 });

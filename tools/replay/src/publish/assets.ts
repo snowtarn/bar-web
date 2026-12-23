@@ -3,10 +3,10 @@
 // a derived file's SHA-256), never changed afterwards.
 import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import { sha256Hex } from "../common/hash.ts";
 import type { AssetSet } from "../encode/asset-set.ts";
 import { type FileEntry, fileEntry } from "./files.ts";
+import { changeManifest } from "./recording-manifest.ts";
 
 export interface ContentEntry extends FileEntry {
   group: string;
@@ -32,14 +32,8 @@ export function withoutGroups(set: AssetSet, groups: string[]): AssetSet {
 export async function attachAssets(dir: string, set: AssetSet): Promise<void> {
   const bytes = new TextEncoder().encode(json(set));
   await writeFile(join(dir, "assets.json"), bytes);
-  const path = join(dir, "manifest.json");
-  const manifest = JSON.parse(await readFile(path, "utf8")) as Manifest;
-  manifest.assets = {
-    file: "assets.json",
-    bytes: bytes.length,
-    sha256: sha256Hex(bytes),
-  };
-  await writeFile(path, json(manifest));
+  const assets = { file: "assets.json", bytes: bytes.length, sha256: sha256Hex(bytes) };
+  await changeManifest(dir, { assets });
 }
 
 async function sizeOf(path: string): Promise<number | null> {

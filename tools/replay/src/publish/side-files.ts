@@ -9,4 +9,4 @@
 // output changes) or the new fingerprint is recorded (it does not).
 
 /** Raise it when a side file's content changes for the same replay. */
-export const SIDE_FILES_VERSION = 4;
+export const SIDE_FILES_VERSION = 5;

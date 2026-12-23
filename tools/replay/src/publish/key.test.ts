@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReplayIdentity } from "../encode/write.ts";
-import { currentKey, defaultOptions, keyName, keyPath } from "./key.ts";
+import { currentKey, defaultOptions, keyFor, keyName, keyPath } from "./key.ts";
 
 const replay: ReplayIdentity = {
   id: "cbb8086b6cc2a20ac6cf46905768f95d",
@@ -46,4 +46,15 @@ test("another side files version gives another folder", () => {
 test("another recording version gives another folder", () => {
   const key = currentKey(replay);
   assert.notEqual(keyName(key), keyName({ ...key, recordingVersion: key.recordingVersion + 1 }));
+});
+
+test("a format 7 recording has a folder of its own and one tier", () => {
+  const key = keyFor(replay, 7);
+  assert.match(keyName(key), /^i\d+-f7-full-[0-9a-f]{8}$/);
+  assert.deepEqual(key.options.tiers, ["full"]);
+});
+
+test("without a format, the key is format 7's", () => {
+  assert.deepEqual(keyFor(replay), keyFor(replay, 7));
+  assert.deepEqual(keyFor(replay, 6), currentKey(replay));
 });

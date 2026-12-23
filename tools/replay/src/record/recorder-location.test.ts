@@ -36,9 +36,10 @@ test("a build folder is taken as it is, an unpacked release by its build/", () =
 test("a release file is unpacked once into the cache", async () => {
   const dir = tempDir();
   const cache = join(dir, "cache");
-  const build = await recorderBuild(releaseFile(dir), cache, noDownload);
+  const file = releaseFile(dir);
+  const build = await recorderBuild(file, cache, noDownload);
   assert.equal(readFileSync(join(build, "spring-headless.js"), "utf8"), "// engine\n");
-  assert.equal(await recorderBuild(releaseFile(dir), cache, noDownload), build);
+  assert.equal(await recorderBuild(file, cache, noDownload), build);
 });
 
 test("a zip of the same files is unpacked as the tar is", async () => {

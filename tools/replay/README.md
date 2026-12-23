@@ -10,9 +10,11 @@ One Node package for everything a replay goes through on its way to the site: fe
 | `src/stats/`    | `stats`                                                      | Statistics, chat and the players' cameras                                                                         |
 | `src/textures/` | `textures`, `add-textures`                                   | The phone texture set (ASTC and ETC2)                                                                             |
 | `src/publish/`  | `key`, `thumbnail`, `assemble`, `cursors`, `migrate-heights` | The published folder: its key, side files and publish manifest, and moving published recordings to a newer layout |
+| `src/repack/`   | `repack`                                                     | Replays published in format 6 written again in format 7 from their published folders                              |
 | `src/pipeline/` | `publish`                                                    | Every step of one replay, resumable                                                                               |
 | `src/process/`  | `process`                                                    | One replay to its stream on any machine: fetched, recorded, encoded, into a folder or bucket                      |
 | `src/index/`    | `index`                                                      | The replay index and the paged lists                                                                              |
+| `src/bench/`    | `benchmark-make`, `benchmark`                                | A benchmark replay and the simulation's speed on it ([docs/testing.md](../../docs/testing.md))                    |
 | `src/common/`   |                                                              | Helpers the commands share                                                                                        |
 
 `npm test` runs the unit tests, `npm run lint` the lints; `scripts/check.sh` runs both.

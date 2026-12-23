@@ -5,7 +5,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
-import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import { readManifest } from "../../../../renderer/ts/stream/src/format/read-manifest.ts";
 import { mapSmf } from "../common/map-smf.ts";
 import { PUBLISH_MANIFEST } from "../publish/publish-manifest.ts";
 import { cardMapOfSmf, cardPath, drawCard } from "./card.ts";
@@ -56,8 +56,7 @@ async function startedAt(dir: string): Promise<string | null> {
 }
 
 export async function readRecording(site: string, dir: string): Promise<Recording> {
-  const manifest = await readJson<Manifest>(join(dir, "manifest.json"));
-  if (!manifest) throw new Error(`no manifest in ${dir}`);
+  const manifest = readManifest(await readFile(join(dir, "manifest.json"), "utf8"));
   return {
     dir: `${relative(site, dir).split(sep).join("/")}/`,
     manifest,
@@ -120,12 +119,13 @@ export async function writeSiteIndex({ site, content, generated }: IndexOptions)
   for (const dir of await findRecordingDirs(join(site, "recordings"))) {
     const rec = await readRecording(site, dir);
     const mapFiles = await writeMapFiles(rec, out, content);
-    const entry = indexEntry(rec, mapFiles);
-    const card = await writeCard(entry, rec, out, content);
-    entries.push(tagged(card ? { ...entry, card } : entry));
+    const bare = indexEntry(rec, mapFiles);
+    const card = await writeCard(bare, rec, out, content);
+    const entry = tagged(card ? { ...bare, card } : bare);
+    entries.push(entry);
     await writeFile(
       join(out, `${rec.manifest.replay.id}.json`),
-      `${JSON.stringify(detailsOf(rec, mapFiles))}\n`,
+      `${JSON.stringify(detailsOf(rec, entry, mapFiles))}\n`,
     );
   }
   const index = buildIndex(entries, generated);

@@ -1,7 +1,7 @@
 // One replay's line in the index and its details file (docs/pipeline.md),
 // from its recording's manifest, statistics and asset list. Pure: no files.
 
-import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import type { Manifest, ManifestFile } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import { mapSmf } from "../common/map-smf.ts";
 import { activityOf, interestOf, type Measures, measuresOf } from "./rank.ts";
 
@@ -47,7 +47,7 @@ export interface AssetList {
 // A published recording as the generator found it.
 export interface Recording {
   dir: string; // its directory, relative to the site, ending in "/"
-  manifest: Manifest;
+  manifest: Manifest; // of any format, as the player has it (read-manifest.ts)
   stats: Stats | null;
   assets: AssetList | null;
   /** When its game started (UTC, ISO 8601), from the replay's own header (publish.json's
@@ -98,7 +98,7 @@ export interface AheadFile {
 
 export interface Details {
   id: string;
-  fileName: string;
+  fileName?: string;
   tier: string;
   formatVersion: number;
   interfaceVersion: number;
@@ -106,6 +106,8 @@ export interface Details {
   events: StatsEvent[];
   chatLines: number;
   ahead: AheadFile[];
+  /** The replay's entry in the list, for its card where only its id is known. */
+  entry: IndexEntry;
 }
 
 export interface Index {
@@ -129,7 +131,7 @@ export interface MapFiles {
 const FILE_DATE = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})/;
 
 // BAR names a replay file by its start time in UTC: "2026-11-26_22-55-07-134_<map>_<engine>.sdfz".
-export function replayDate(fileName: string): string | null {
+export function replayDate(fileName = ""): string | null {
   const m = FILE_DATE.exec(fileName);
   return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
 }
@@ -149,13 +151,17 @@ export function shortGame(gameVersion: string): string {
 function recordingBytes(m: Manifest): number {
   const tracks = m.chunks.flatMap((c) => Object.values(c.tracks ?? {}));
   const heights = m.heights ? [m.heights.coarse, m.heights.full] : [];
-  return [m.header, ...heights, ...(m.assets ? [m.assets] : []), ...m.chunks, ...tracks].reduce(
-    (total, f) => total + f.bytes,
-    0,
-  );
+  const files = [m.header, ...heights, ...(m.assets ? [m.assets] : []), ...m.chunks, ...tracks];
+  return [...files, ...worldsOf(m)].reduce((total, f) => total + f.bytes, 0);
 }
 
-const withHash = (file: { file: string; sha256: string }) => `${file.file}?sha256=${file.sha256}`;
+/** The world files of a format 7 recording, each once (its chunks share them). */
+function worldsOf(m: Manifest): ManifestFile[] {
+  const worlds = m.chunks.flatMap((c) => (c.world ? [c.world] : []));
+  return [...new Map(worlds.map((w) => [w.file, w])).values()];
+}
+
+const withHash = ({ file, sha256 }: ManifestFile) => `${file}?sha256=${sha256}`;
 
 // The files the first picture needs, in the order the watch page asks for them,
 // at the URLs it uses (FetchSource adds the hash as the query), relative to replays/.
@@ -171,8 +177,8 @@ export function aheadFiles(rec: Recording, mapFiles: MapFiles | null = null): Ah
   if (coarse)
     files.push({ url: `${base}${withHash(coarse)}`, bytes: coarse.bytes, kind: "recording" });
   const first = m.chunks[0];
-  if (first)
-    files.push({ url: `${base}${withHash(first)}`, bytes: first.bytes, kind: "recording" });
+  for (const f of first ? [...(first.world ? [first.world] : []), first] : [])
+    files.push({ url: `${base}${withHash(f)}`, bytes: f.bytes, kind: "recording" });
   if (m.assets)
     files.push({ url: `${base}${m.assets.file}`, bytes: m.assets.bytes, kind: "assets" });
   const map = mapSmf(rec.assets?.files ?? []);
@@ -231,7 +237,11 @@ function baseEntry(rec: Recording, mapFiles: MapFiles | null) {
   };
 }
 
-export function detailsOf(rec: Recording, mapFiles: MapFiles | null = null): Details {
+export function detailsOf(
+  rec: Recording,
+  entry: IndexEntry,
+  mapFiles: MapFiles | null = null,
+): Details {
   const { manifest: m, stats } = rec;
   return {
     id: m.replay.id,
@@ -243,6 +253,7 @@ export function detailsOf(rec: Recording, mapFiles: MapFiles | null = null): Det
     events: stats?.events ?? [],
     chatLines: stats?.chat?.length ?? 0,
     ahead: aheadFiles(rec, mapFiles),
+    entry,
   };
 }
 

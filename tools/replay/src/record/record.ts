@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import { sha256Hex } from "../common/hash.ts";
 import { checkRawFile } from "../encode/raw.ts";
 import { againstDemo, expectedOf, readChecksums } from "./checksums.ts";
@@ -31,7 +32,7 @@ export interface Recording {
 const log = (line: string) => process.stderr.write(`==> ${line}\n`);
 
 /** Fails, before the long run, for a replay the build or the local content cannot reproduce. */
-export function precheck(r: Recording): void {
+export function precheck(r: Pick<Recording, "replay" | "engine" | "content">): void {
   const demo = gunzipSync(readFileSync(r.replay));
   const found = problems(demo, r.content, engineVersion(r.engine));
   for (const p of found) process.stderr.write(`cannot reproduce ${r.replay}: ${p}\n`);
@@ -87,7 +88,8 @@ function verify(r: Recording): void {
   );
   writeFileSync(join(r.work, "verify.txt"), `${verdict.lines.join("\n")}\n`);
   for (const line of verdict.lines) process.stderr.write(`${line}\n`);
-  if (!verdict.ok) throw new Error("the replay's checksums do not match: no recording written");
+  if (!verdict.ok)
+    throw new ExitError("the replay's checksums do not match: no recording written", DESYNC_CODE);
 }
 
 async function playAndCheck(r: Recording): Promise<void> {

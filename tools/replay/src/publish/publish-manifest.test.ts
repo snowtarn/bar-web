@@ -32,6 +32,17 @@ test("a tier's bytes are split into stream, tracks and the rest", () => {
   assert.deepEqual(tierBytes(files, "thin", tiers), { stream: 50, tracks: 0, other: 0 });
 });
 
+test("a format 7 recording's start, world files and chunks are its stream", () => {
+  const files = [
+    file("start.bin.br", 10),
+    file("worlds/0000.bin.br", 40),
+    file("chunks/000000.bin.br", 60),
+    file("cursors/000.bin.br", 4),
+    file("manifest.json", 3),
+  ];
+  assert.deepEqual(tierBytes(files, "full", ["full"]), { stream: 110, tracks: 0, other: 7 });
+});
+
 test("the manifest lists files in path order and totals them", () => {
   const manifest = buildManifest({
     key: currentKey(identity),

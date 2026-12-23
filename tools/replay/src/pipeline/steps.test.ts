@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import { tempDir } from "../common/testing.ts";
+import { nothingPublished } from "./publish.ts";
 import { ENCODE_ENV, stepEnv, stepFailed, stepTimes } from "./steps.ts";
 
 test("the encode step gets the allocator settings, on top of the environment", () => {
@@ -24,6 +26,15 @@ test("a failed step's error names its error line and its log", () => {
   );
   const error = stepFailed({ work, log: () => {}, ran: [] }, "record");
   assert.equal(error.message, `record failed: Error: not recording: no map (log: ${log})`);
+});
+
+test("a replay that plays back differently keeps its exit code up to the publish", () => {
+  const work = tempDir();
+  writeFileSync(join(work, "record.log"), "error: the replay's checksums do not match\n");
+  const step = { work, log: () => {}, ran: [] };
+  const codeOf = (error: Error) => (error instanceof ExitError ? error.code : null);
+  assert.equal(codeOf(nothingPublished(stepFailed(step, "record", DESYNC_CODE))), DESYNC_CODE);
+  assert.equal(codeOf(nothingPublished(stepFailed(step, "record", 137))), null);
 });
 
 test("the times of the steps a run ran, a failed one's too, none of a step it skipped", () => {

@@ -24,6 +24,9 @@ test("each file of a recording's list has its kind, or none", () => {
     "unitpics/armck.dds",
     "icons/kbot.png",
     "objects3d/armpw.s3o",
+    "luaui/images/decals_gl4/decalsgl4_atlas_diffuse.dds",
+    "luaui/images/decals_gl4/decalsgl4_atlas_normal.dds",
+    "luaui/images/decals_gl4/decalsgl4_atlas_diffuse.lua",
   ].map((p) => kindOf(p, NAMES));
   assert.deepEqual(kinds, [
     "unit",
@@ -37,6 +40,9 @@ test("each file of a recording's list has its kind, or none", () => {
     null,
     null,
     null,
+    null,
+    "decal",
+    "decal",
     null,
   ]);
 });

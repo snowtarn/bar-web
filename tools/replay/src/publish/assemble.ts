@@ -10,8 +10,9 @@
 import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join, posix } from "node:path";
-import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import { INDEX_VERSION } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { replayIdentity } from "../encode/identity.ts";
+import type { ReplayIdentity } from "../encode/write.ts";
 import {
   attachAssets,
   type ContentEntry,
@@ -23,7 +24,7 @@ import {
 import { replayTimes } from "./demo-header.ts";
 import { listFiles } from "./files.ts";
 import { shareHeights } from "./heights.ts";
-import { currentKey, defaultOptions, keyPath, type PublishKey } from "./key.ts";
+import { currentKey, defaultOptions, keyPath, options7, type PublishKey } from "./key.ts";
 import { PHONE_MANIFEST, phoneAssetSet, placePhoneManifest, readPhoneSet } from "./phone.ts";
 import { storePreviews } from "./previews.ts";
 import {
@@ -32,6 +33,7 @@ import {
   type PublishedManifest,
   tierDir,
 } from "./publish-manifest.ts";
+import { manifestIn, type StoredManifest, storedManifest } from "./recording-manifest.ts";
 import { FolderStore } from "./store.ts";
 import { type Stats, summarise } from "./summary.ts";
 import { removeOtherVersions } from "./versions.ts";
@@ -57,8 +59,15 @@ const exists = (path: string) =>
     () => false,
   );
 
+/** The key of what is staged: its format, and the options it was encoded with. */
+export function keyOfStaged(replay: ReplayIdentity, m: StoredManifest): PublishKey {
+  if (m.formatVersion === INDEX_VERSION)
+    return currentKey(replay, options7(m.compressor), INDEX_VERSION);
+  return currentKey(replay, defaultOptions(m.compressor));
+}
+
 /** The recording must be what the key says: the tool's formats, not an older recording's. */
-export function checkRecording(key: PublishKey, m: Manifest): void {
+export function checkRecording(key: PublishKey, m: StoredManifest): void {
   if (m.replay.id !== key.replay) throw new Error(`recording of ${m.replay.id}, not ${key.replay}`);
   if (m.formatVersion !== key.formatVersion || m.interfaceVersion !== key.interfaceVersion)
     throw new Error(
@@ -109,8 +118,8 @@ export interface Assembled {
 
 export async function assemble(o: AssembleOptions): Promise<Assembled> {
   const identity = replayIdentity(o.replayFile);
-  const staged = await readJson<Manifest>(join(o.stage, "manifest.json"));
-  const key = currentKey(identity, defaultOptions(staged.compressor));
+  const staged = await storedManifest(o.stage);
+  const key = keyOfStaged(identity, staged);
   checkRecording(key, staged);
   await nestTiers(o);
   const set = await completeTiers(o);
@@ -123,7 +132,7 @@ export async function assemble(o: AssembleOptions): Promise<Assembled> {
   const previews = await storePreviews(new FolderStore(o.root), set);
   const entries = [...published.entries, ...extra.entries, ...heights, ...previews];
   const added = [...published.added, ...extra.added];
-  const recording = await readJson<Manifest>(join(o.stage, "manifest.json"));
+  const recording = await manifestIn(o.stage);
   const stats = await readJson<Stats>(join(o.stage, "stats.json"));
   const times = replayTimes(readFileSync(o.replayFile));
   const manifest = buildManifest({
