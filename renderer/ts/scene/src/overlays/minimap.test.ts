@@ -108,6 +108,7 @@ test("the view decides which units are dots and how", () => {
       return true;
     },
     knowsType: () => true,
+    owns: () => false,
   };
   const units = modes.map((_, i) => ({ x: 100 * i, z: 10, team: 1 }));
   const minimap = built(inputs(units, { visibility, selected: (id) => id === 0 }));

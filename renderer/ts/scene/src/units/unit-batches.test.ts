@@ -18,7 +18,7 @@ import {
   UnitBatches,
   type UnitSource,
 } from "./unit-batches.ts";
-import { Seen, type Visibility } from "./unit-visibility.ts";
+import { FULL_VIEW, Seen, type Visibility } from "./unit-visibility.ts";
 import { teamAndWear, wearRule } from "./unit-wear.ts";
 
 interface Unit {
@@ -364,6 +364,7 @@ const VIEW: Visibility = {
     return true;
   },
   knowsType: () => false,
+  owns: () => true,
 };
 
 function inView(units: Unit[]): UnitBatches {
@@ -510,7 +511,7 @@ function stateBatch(
 ): UnitBatches {
   const b = new UnitBatches(16, 3);
   b.states = { paralysisOf: (id) => paralysis[id] ?? 0, cloakOf: (id) => cloak[id] ?? 0 };
-  const visibility = { modeOf: () => seen, radarError: () => false, knowsType: () => true };
+  const visibility = { ...FULL_VIEW, modeOf: () => seen };
   b.build(source(units), 1, s, view(), undefined, undefined, visibility);
   return b;
 }
@@ -549,6 +550,32 @@ test("a paralysed unit has a bar under its health, of another kind once it is st
     [0.5, 0, Bar.health],
     [0.5, 1, Bar.emp],
     [1.5, 0, Bar.paralysed],
+  ]);
+});
+
+// The bars of a damaged unit of a definition that hides its damage, half paralysed and shielded.
+function commanderBars(owned: boolean): number[][] {
+  const hiding = shapes();
+  hiding.hidesDamage[1] = 1;
+  const b = new UnitBatches(16, 3);
+  b.states = { paralysisOf: () => 0.5, cloakOf: () => 0 };
+  b.reported = new UnitBars();
+  (b.reported as UnitBars).set([{ id: 0, bar: "shield", value: 0.25 }]);
+  const visibility = { ...FULL_VIEW, owns: () => owned };
+  const commander = source([{ ...UNIT, health: 0.5 }]);
+  b.build(commander, 1, hiding, view(), undefined, undefined, visibility);
+  return barsOf(b);
+}
+
+test("an enemy commander shows its shield, not its health or paralysis", () => {
+  assert.deepEqual(commanderBars(false), [[0.25, 0, Bar.shield]]);
+});
+
+test("one's own commander shows all its bars", () => {
+  assert.deepEqual(commanderBars(true), [
+    [0.5, 0, Bar.health],
+    [0.5, 1, Bar.emp],
+    [0.25, 2, Bar.shield],
   ]);
 });
 

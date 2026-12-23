@@ -110,6 +110,8 @@ export class DefShapes {
   hasBox: Uint8Array;
   /** 1 for a factory definition: a unit inside one is picked before the factory (the engine's rule). */
   factory: Uint8Array;
+  /** 1 for a definition whose damage its enemies are not shown (BAR's hideDamage: commanders). */
+  hidesDamage: Uint8Array;
   /** How a definition's units wear with damage (none: not at all). */
   readonly wear: (WearRule | undefined)[] = [];
 
@@ -122,6 +124,7 @@ export class DefShapes {
     this.box = new Float32Array(count * BOX_FLOATS);
     this.hasBox = new Uint8Array(count);
     this.factory = new Uint8Array(count);
+    this.hidesDamage = new Uint8Array(count);
   }
 
   /**
@@ -361,7 +364,7 @@ export class UnitBatches implements Growable {
     this.casting.take(this, view.casters?.stretch ?? 1);
     this.otherCount = others;
     this.write(units, poses, shapes);
-    this.barCount = this.showBars ? this.writeBars(units, shapes) : 0;
+    this.barCount = this.showBars ? this.writeBars(units, shapes, visibility) : 0;
     this.iconCount = this.writeIcons(units, shapes, icons);
   }
 
@@ -561,26 +564,20 @@ export class UnitBatches implements Growable {
   }
 
   // The bars above each unit drawn as its model and at least BAR_MIN_MARKERS markers
-  // across, as BAR's gui_healthbars_gl4 has them: a health bar while the unit is damaged
-  // (below HEALTH_HIDE), under it a build bar with the percentage while the unit is being
-  // built, under those a bar while it is paralysed, and then those the page reports
-  // (unit-bars.ts); returns how many bars.
-  private writeBars(units: UnitSource, shapes: DefShapes): number {
+  // across, as BAR's gui_healthbars_gl4 has them: the unit's own, unless it is an enemy's
+  // that hides its damage, and then those the page reports (unit-bars.ts); returns how many.
+  private writeBars(units: UnitSource, shapes: DefShapes, visibility: Visibility): number {
     let n = 0;
     for (let i = 0; i < units.count; i++) {
       if (!drawsModel(this.kind[i] as number) || (this.diameter[i] as number) < BAR_MIN_MARKERS)
         continue;
       if (this.seen[i] !== Seen.Visible) continue; // a ghost's health is not known
       const id = units.ids[i] as number;
-      const health = units.health[id] as number;
-      const built = builtOf(units, id);
-      const damaged = health < HEALTH_HIDE;
-      let row = 0;
-      if (damaged) this.putBar(n++, i, id, units, shapes, health, row++, Bar.health);
-      if (built < 1) this.putBar(n++, i, id, units, shapes, built, row++, Bar.build);
-      const paralysis = this.states.paralysisOf(id);
-      const emp = paralysis < 1 ? Bar.emp : Bar.paralysed;
-      if (paralysis > 0) this.putBar(n++, i, id, units, shapes, paralysis, row++, emp);
+      const hidden =
+        shapes.hidesDamage[units.def[id] as number] === 1 &&
+        !visibility.owns(units.team[id] as number);
+      let row = hidden ? 0 : this.writeOwnBars(n, i, id, units, shapes);
+      n += row;
       if ((this.diameter[i] as number) < REPORTED_MIN_MARKERS) continue;
       for (const bar of this.reported.barsOf(id)) {
         const value = this.reported.valueOf(bar);
@@ -588,6 +585,27 @@ export class UnitBatches implements Growable {
       }
     }
     return n;
+  }
+
+  // From bar `n` on, those of what the engine says of unit `id` (slot i): a health bar while it is
+  // damaged (below HEALTH_HIDE), under it a build bar with the percentage while it is being
+  // built, under those a bar while it is paralysed; returns how many.
+  private writeOwnBars(
+    n: number,
+    i: number,
+    id: number,
+    units: UnitSource,
+    shapes: DefShapes,
+  ): number {
+    const health = units.health[id] as number;
+    const built = builtOf(units, id);
+    const paralysis = this.states.paralysisOf(id);
+    let row = 0;
+    if (health < HEALTH_HIDE) this.putBar(n + row, i, id, units, shapes, health, row++, Bar.health);
+    if (built < 1) this.putBar(n + row, i, id, units, shapes, built, row++, Bar.build);
+    const emp = paralysis < 1 ? Bar.emp : Bar.paralysed;
+    if (paralysis > 0) this.putBar(n + row, i, id, units, shapes, paralysis, row++, emp);
+    return row;
   }
 
   // Bar `n` over unit `id` (slot i): its value, row (0 top) and kind (Bar).

@@ -1081,8 +1081,18 @@ export class FrameBuilder {
 
   /** The unit definitions that are factories: a click on a unit inside one picks the unit. */
   setFactories(defs: Iterable<number>): void {
-    this.shapes.factory.fill(0);
-    for (const def of defs) if (def < this.shapes.count) this.shapes.factory[def] = 1;
+    this.mark(this.shapes.factory, defs);
+  }
+
+  /** The unit definitions whose damage is not shown to a team's enemies. */
+  setHidingDamage(defs: Iterable<number>): void {
+    this.mark(this.shapes.hidesDamage, defs);
+  }
+
+  // Sets the flag of these definitions, and of no others.
+  private mark(flags: Uint8Array, defs: Iterable<number>): void {
+    flags.fill(0);
+    for (const def of defs) if (def < this.shapes.count) flags[def] = 1;
   }
 
   /** The unit drawn at canvas pixel (x, y) in the last frame (nearest the camera), or -1. */

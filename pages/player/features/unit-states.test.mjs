@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { barsOf, statesOf, unitStates, wreckBarsOf } from "./unit-states.mjs";
+import { barsOf, statesOf, teachHidingDamage, unitStates, wreckBarsOf } from "./unit-states.mjs";
 
 test("a paralysed unit has its share, a cloaked one is cloaked, and a unit may be both", () => {
   assert.deepEqual(statesOf({ paralysed: "11 25 12 130", cloaked: "10 12" }), [
@@ -30,6 +30,19 @@ test("a wreck's bars follow one another", () => {
     { id: 9, bar: "resurrect", value: 0.5 },
     { id: 9, bar: "reclaim", value: 0.75 },
   ]);
+});
+
+test("the renderer is told which definitions hide their damage", async () => {
+  const told = [];
+  const units = Promise.resolve(
+    new Map([
+      [1, { id: 1 }],
+      [2, { id: 2, hidesDamage: true }],
+    ]),
+  );
+  teachHidingDamage({ setHidingDamage: (ids) => told.push(ids) }, { units });
+  await units;
+  assert.deepEqual(told, [[2]]);
 });
 
 const NOTHING = {

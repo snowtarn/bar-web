@@ -51,7 +51,17 @@ export function wreckBarsOf({ reclaimed, resurrected }) {
   return bars.sort((a, b) => a.id - b.id);
 }
 
-function create({ viewer, query }) {
+// An enemy's commander shows no health, as in BAR.
+export function teachHidingDamage(viewer, gameData) {
+  gameData?.units
+    .then((units) =>
+      viewer.setHidingDamage([...units.values()].filter((u) => u.hidesDamage).map((u) => u.id)),
+    )
+    .catch(() => {}); // game-data.mjs has kept and logged why
+}
+
+function create({ viewer, query, gameData }) {
+  teachHidingDamage(viewer, gameData);
   let stopped = false;
   let shown = [];
   let bars = [];

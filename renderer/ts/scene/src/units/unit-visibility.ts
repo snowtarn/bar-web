@@ -21,12 +21,15 @@ export interface Visibility {
   radarError(id: number, out: Float32Array, at: number): boolean;
   /** Whether the view knows the type of radar contact `id` (draw its own icon). */
   knowsType(id: number): boolean;
+  /** Whether all of team `team` is shown, as its own side sees it. */
+  owns(team: number): boolean;
 }
 
 export const FULL_VIEW: Visibility = {
   modeOf: () => Seen.Visible,
   radarError: () => false,
   knowsType: () => true,
+  owns: () => true,
 };
 
 /** No unit is drawn (a dump drawn without its units). */
@@ -34,6 +37,7 @@ export const NO_UNITS: Visibility = {
   modeOf: () => Seen.Hidden,
   radarError: () => false,
   knowsType: () => false,
+  owns: () => false,
 };
 
 /** The rule for one unit's flags; `allied`: the unit is of the viewed ally team. */

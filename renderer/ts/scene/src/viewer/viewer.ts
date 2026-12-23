@@ -755,6 +755,11 @@ export class Viewer {
     this.builder.setFactories(defs);
   }
 
+  /** The unit definitions that have no health, build or EMP bar in an enemy's view (none by default). */
+  setHidingDamage(defs: Iterable<number>): void {
+    this.builder.setHidingDamage(defs);
+  }
+
   /** Draws these range rings (replacing the last), each round its unit or its place. */
   setRangeRings(rings: readonly RangeRing[]): void {
     this.builder.frame.ranges.set(rings);

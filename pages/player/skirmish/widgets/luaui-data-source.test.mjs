@@ -39,7 +39,7 @@ WeaponDefs = {
 UnitDefs = {
   [1] = { name = "armmex", buildpicname = "ARMMEX.DDS", xsize = 6, zsize = 6, isBuilding = true,
     extractsMetal = 0.001, radarDistance = 0, weapons = {} },
-  [2] = { name = "corlight", buildpicname = "CORLIGHT.DDS", xsize = 4, zsize = 4, canMove = true,
+  [2] = { name = "corlight", buildpicname = "CORLIGHT.DDS", xsize = 4, zsize = 4, canMove = true, hideDamage = true,
     radarDistance = 1200, sightDistance = 400, airLosRadius = 600,
     weapons = { [1] = { weaponDef = 1, onlyTargets = {} }, [2] = { weaponDef = 2, onlyTargets = { vtol = true } } } },
   [3] = { name = "armgate", customParams = { shield_radius = "550", shield_power = "1000", shield_emit_height = "40" }, shieldWeaponDef = 3, canStockpile = true, xsize = 6, zsize = 6, isBuilding = true, isBuilder = true, isFactory = true, buildDistance = 400,
@@ -158,6 +158,14 @@ test("a factory is marked, for the click that picks a unit inside it", () => {
   assert.deepEqual(
     units.map((u) => u.factory ?? false),
     [false, false, true],
+  );
+});
+
+test("a unit that hides its damage from its enemies is marked", () => {
+  const units = JSON.parse(ask("units")[0] ?? "").units;
+  assert.deepEqual(
+    units.map((u) => u.hidesDamage ?? false),
+    [false, true, false],
   );
 });
 

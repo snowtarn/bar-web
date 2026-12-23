@@ -104,6 +104,7 @@ local function unitOf(id, def)
     builder = def.isBuilder or nil,
     factory = def.isFactory or nil,
     canMove = def.canMove or nil,
+    hidesDamage = def.hideDamage or nil,
     extractsMetal = nonzero(def.extractsMetal),
     buildDistance = def.isBuilder and nonzero(def.buildDistance) or nil,
     seismic = nonzero(def.seismicDistance),
