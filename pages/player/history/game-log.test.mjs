@@ -40,7 +40,7 @@ test("a game against an AI names both sides", () => {
     scenario: null,
     teams: [
       [{ name: "Amy", faction: "Armada", ai: null }],
-      [{ name: "BARb, hard", faction: "Cortex", ai: "barb-hard" }],
+      [{ name: "BARb hard", faction: "Cortex", ai: "barb-hard" }],
     ],
     name: "Amy",
     side: 0,

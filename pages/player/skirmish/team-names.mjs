@@ -1,8 +1,9 @@
 // Who plays which team of a skirmish setup, by team number: the player, then the AIs, then a
 // room's friends.
 
+// Without a comma, which parts the names in a list of players.
 function aiName({ ai, profile }) {
-  return profile ? `${ai}, ${profile.replaceAll("_", " ")}` : ai;
+  return profile ? `${ai} ${profile.replaceAll("_", " ")}` : ai;
 }
 
 // An AI that plays the player's team is named in their place.

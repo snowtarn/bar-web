@@ -16,9 +16,9 @@ test("the standings name each ally team's members and whether it is out", () => 
     { allyTeam: 0, teams: [0, 1], out: false },
     { allyTeam: 1, teams: [2], out: true },
   ];
-  assert.deepEqual(standingLines(standing, ["Player", "SimpleAI 1", "BARb, hard 2"]), [
+  assert.deepEqual(standingLines(standing, ["Player", "SimpleAI 1", "BARb hard 2"]), [
     "Your team (Player, SimpleAI 1): alive",
-    "Team 2 (BARb, hard 2): out",
+    "Team 2 (BARb hard 2): out",
   ]);
 });
 

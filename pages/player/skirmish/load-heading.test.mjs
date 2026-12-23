@@ -14,7 +14,7 @@ test("a skirmish names the map and the two sides", () => {
 test("an AI's difficulty is part of its name", () => {
   const ais = [{ ai: "BARb", profile: "hard_aggressive", faction: "Legion", allyTeam: 1 }];
   const { lines } = headingOfSetup({ ...FIXED_SETUP, ais });
-  assert.equal(lines[1], "BARb, hard aggressive: Legion");
+  assert.equal(lines[1], "BARb hard aggressive: Legion");
 });
 
 test("an AI that plays for the player is named in the player's place", () => {
@@ -54,7 +54,7 @@ test("a team game is named by its shape, each player with its team", () => {
       "Player: Armada (team 1)",
       "SimpleAI 1: Legion (team 1)",
       "SimpleAI 2: Cortex (team 2)",
-      "BARb, hard 3: Cortex (team 2)",
+      "BARb hard 3: Cortex (team 2)",
     ],
   });
 });
