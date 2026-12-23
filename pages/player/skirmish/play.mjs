@@ -50,6 +50,7 @@ import { mountPhoneBar } from "./phone-bar.mjs";
 import { mountPhoneChat } from "./phone-chat.mjs";
 import { createMenuActions, menuRows, mountMenu, settingRows } from "./phone-menu.mjs";
 import { createCommandPresses, mountPhoneOrders } from "./phone-orders.mjs";
+import { mountPhonePaused } from "./phone-paused.mjs";
 import { mountPlayers } from "./phone-players.mjs";
 import { mountPhoneResources } from "./phone-resources.mjs";
 import { PLAYER_TEAM } from "./setup.mjs";
@@ -232,9 +233,11 @@ function mountPhoneUi({
     lookAt: (x, z) => viewer.camera.target.set([x, viewer.camera.target[1], z]),
   });
   const resources = mountPhoneResources(root, { source, minimap });
+  const paused = mountPhonePaused(root, { viewer, resume: () => act("pause") });
   return {
     stop() {
       unwatch();
+      paused.stop();
       resources.stop();
       content.stop();
       players.stop();

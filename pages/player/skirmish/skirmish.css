@@ -194,6 +194,30 @@ canvas {
   }
 }
 
+/* The phone's word that the game is paused, clear of the bar and of the resources above. */
+.phone-paused {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  z-index: 45;
+  min-height: var(--touch, 44px);
+  padding: 0 14px;
+  transform: translateX(-50%);
+  background: var(--ui-accent);
+  color: var(--ui-text);
+  font: 600 14px var(--ui-font);
+  border: 0;
+}
+.phone-paused[hidden] {
+  display: none;
+}
+@media (orientation: portrait) {
+  .phone-paused {
+    left: 8px;
+    transform: none;
+  }
+}
+
 /* The phone's bar. */
 .phone-bar {
   position: fixed;
