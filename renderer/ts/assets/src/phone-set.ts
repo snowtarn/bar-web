@@ -15,7 +15,8 @@ export type TextureKind =
   | "splat-distribution"
   | "splat-normals"
   | "specular"
-  | "minimap";
+  | "minimap"
+  | "decal";
 
 /** full: the original's size (at most 8,192 texels a side); half: its next level down. */
 export type TextureSize = "full" | "half";
@@ -86,14 +87,20 @@ export interface Choice {
 }
 
 /**
- * The path and size of `kind` to load: the minimap always at full size (a few
- * hundred KB more, and the whole far ground is drawn from it: a half minimap
- * is 24 elmos a texel on a 12,288-elmo map), the ground's textures as the
- * choice's `ground` says, the rest at its path and size.
+ * The kinds taken at full size whatever the choice: the minimap (a few hundred
+ * KB more, and the whole far ground is drawn from it: a half minimap is 24
+ * elmos a texel on a 12,288-elmo map) and the craters' atlases (stored at a
+ * quarter of BAR's size already: many a scar is 128 texels wide).
+ */
+const FULL_KINDS: readonly TextureKind[] = ["minimap", "decal"];
+
+/**
+ * The path and size of `kind` to load: the ground's textures as the choice's
+ * `ground` says, the rest at its path and size, FULL_KINDS at full size.
  */
 function choiceFor(kind: TextureKind, choice: Choice): { path: TexturePath; size: TextureSize } {
   const own = GROUND_KINDS.includes(kind) ? choice.ground : undefined;
-  const size = kind === "minimap" ? "full" : (own?.size ?? choice.size);
+  const size = FULL_KINDS.includes(kind) ? "full" : (own?.size ?? choice.size);
   return { path: own?.path ?? choice.path, size };
 }
 

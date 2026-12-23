@@ -88,6 +88,11 @@ test("the minimap is taken at full size, the tile pages at their own size", () =
   assert.equal(formatOf(chooseVariant(asKind("unit"), PHONE, fullGround)), "astc-8x8-unorm half");
 });
 
+test("the craters' atlases are taken at full size", () => {
+  const half = { path: "auto", size: "half" } as const;
+  assert.equal(formatOf(chooseVariant(asKind("decal"), PHONE, half)), "astc-8x8-unorm full");
+});
+
 test("phone takes the phone set's formats even where the device has BC, for the ground alone", () => {
   assert.deepEqual(families("phone", DESKTOP), ["astc", "etc2"]);
   assert.deepEqual(families("phone", OLD), []);
