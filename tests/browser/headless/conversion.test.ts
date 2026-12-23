@@ -210,6 +210,17 @@ test("a replay that failed before is not offered again", async () => {
   });
 });
 
+const hint = (page: Page) => page.getByText("Paste any replay link from bar-rts.com");
+
+test("the line under the search bar gives way to the answer to a link", async () => {
+  await visit(async ({ page }) => {
+    await hint(page).waitFor();
+    await page.fill("#q", LINK);
+    await hint(page).waitFor({ state: "hidden" });
+    await button(page).waitFor();
+  });
+});
+
 const openBox = async (page: Page) => {
   await page.getByRole("button", { name: "Submit a replay" }).click();
   return page.getByLabel("Paste a link from bar-rts.com");
@@ -277,5 +288,6 @@ test("a site that converts nothing offers no submitting", async () => {
     await page.reload();
     await page.waitForFunction(() => "landing" in globalThis);
     assert.equal(await page.getByRole("button", { name: "Submit a replay" }).count(), 0);
+    assert.equal(await hint(page).isVisible(), false);
   });
 });

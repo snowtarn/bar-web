@@ -205,6 +205,13 @@ a {
   border: var(--ui-rule) solid var(--ui-line);
   border-radius: var(--ui-radius);
 }
+/* close under the search bar; the answer to a pasted link takes its place */
+#search-hint {
+  margin: -4px 0 10px;
+}
+#search-hint:has(+ #link-answer:not(:empty)) {
+  display: none;
+}
 #count-line {
   min-height: 20px; /* nothing moves when the count arrives */
   display: flex;

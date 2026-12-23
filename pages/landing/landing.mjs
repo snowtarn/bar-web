@@ -846,6 +846,7 @@ export async function landing(params) {
   const site = await readSite(location.href);
   mountNav(site, settings);
   mountIntro(site);
+  $("search-hint").hidden = conversionsPath(site) === null; // elsewhere not every link plays
   mountSourceLink(foot, site);
   const counting = readViews(site, location.href); // the cards do not wait for it
   const pages = pagesOrRefusal(params, site);
