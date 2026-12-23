@@ -39,6 +39,7 @@ import { EdgeGpu } from "./edge.ts";
 import { FireGpu } from "./fires.ts";
 import { FogGpu } from "./fog.ts";
 import { GroundGpu } from "./ground.ts";
+import { groundFormTexture } from "./ground-form.ts";
 import { GroundPlateGpu } from "./ground-plates.ts";
 import { GroundShadeGpu } from "./ground-shade.ts";
 import { IconGpu } from "./icons.ts";
@@ -114,6 +115,7 @@ export class FramePasses {
   private readonly shadowMap: ShadowMap;
   private readonly lightMap: LightMap;
   private readonly hills: GroundShadeGpu;
+  private readonly form: GPUTextureView; // ground-form.ts
   readonly craters: CraterGpu;
   readonly groundPlates: GroundPlateGpu;
   private readonly wreckPlates: InstancedPass;
@@ -238,6 +240,7 @@ export class FramePasses {
     this.shadowMap = new ShadowMap(device);
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
+    this.form = groundFormTexture(device, frame.heightmap).createView();
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.unitBindGroup = this.makeUnitBindGroup();
@@ -561,6 +564,7 @@ export class FramePasses {
         this.shadowMap.sampler,
         ...this.lightMap.resources,
         this.hills.view,
+        this.form,
       ]);
     return [group(this.fog.buffers[0]), group(this.fog.buffers[1])];
   }
