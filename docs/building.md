@@ -14,7 +14,7 @@ Use this rather than upstream's `docker-build-v2/build.sh`. The wrapper waits fo
 
 ## The engine patch series
 
-Our engine edits ([seams.md](seams.md)) are kept as files, one series per supported engine version in `engine/versions/<tag>/`: `recoil.patch`, `streflop.patch` and `pr-downloader.patch`, plain diffs against the upstream release tag the folder's `upstream.txt` names and the submodule commits that tag pins (BARb's series in `engine/barb/<tag>/`). The scripts work on one version, `ENGINE_VERSION`, by default the one `engine/default-version.txt` names; `scripts/engine-versions.sh` lists them. To support a new upstream release, copy the newest folder to the new tag, set its `upstream.txt`, and fix what no longer applies (`scripts/engine-patches.sh check`). One recipe for every platform: x86-64 builds apply the same series (the wasm seams are inert natively, and S22 gives x86-64 the result it already had).
+Our engine edits ([seams.md](seams.md)) are kept as files, one series per supported engine version in `engine/versions/<tag>/`: `recoil.patch`, `streflop.patch` and `pr-downloader.patch`, plain diffs against the upstream release tag the folder's `upstream.txt` names and the submodule commits that tag pins (BARb's series in `engine/barb/<tag>/`). The scripts work on one version, `ENGINE_VERSION`, by default the one `engine/default-version.txt` names; `scripts/engine-versions.sh` lists them. How a new upstream release is supported is in [engine-versions.md](engine-versions.md). One recipe for every platform: x86-64 builds apply the same series (the wasm seams are inert natively, and S22 gives x86-64 the result it already had).
 
 ```sh
 scripts/engine-patches.sh apply <checkout of the tag, submodules updated>   # git apply --index in each repository
@@ -73,15 +73,6 @@ WASM_ARCH=wasm64 WASM_ENV=web WASM_AIS=nullai RECOIL_DIR=<export> WASM_BUILD_DIR
 ## The sync test
 
 Upstream's sync test (`test/synctest/` in the engine tree, its game and map pinned in upstream's `synctest.yml`) plays 2,000 frames and writes a digest over every frame's checksum; the reference digest for the 2026.09.03 engine is `45HHaDi2M2muWmK++fnFOA==`. `scripts/run-synctest.sh <spring-headless> <engine source> <out-dir>` runs it and prints the digest, with `scripts/wasm-headless.sh` as the `spring-headless` for the wasm engine. An engine run uses about 5 GB of memory: run one at a time and check `free -g` first.
-
-## Try a new engine release
-
-```sh
-node pages/drift/engine-cli.mjs           # the releases we do not follow, and whether our patches apply to the newest
-scripts/engine-rehearsal.sh 2026.11.12    # whether the port works on one
-```
-
-`engine-rehearsal.sh` works in a folder of its own under `runs/`, changes nothing of the repository or the kept builds and publishes nothing. It prints a line per step and stops at the first that fails: the patches, the wasm64 build for Node, the sync test against upstream's own build of the release (`scripts/fetch-native-engine.sh`, `scripts/run-synctest.sh`), and a short battle that upstream's build records and ours plays with the recorder on, compared frame by frame. It needs 20 GB of free disk and 8 GB of memory, and takes a build's time and about five minutes. It leaves out what only a page has: the page build, wasm32 and the engine with BARb. Where all steps pass, copying the series to a folder for the new release ("The engine patch series") is what supports it.
 
 ## Run the checks
 

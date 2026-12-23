@@ -32,7 +32,7 @@ Build, check and browser scripts. Each script's header says what it does and how
 | `test-emscripten-sockaddr.sh` | Builds and runs the sockaddr alignment test (`tests/emscripten/sockaddr`) with that SDK |
 | `build-wasm-deps.sh` | The engine's dependencies Emscripten has no port for |
 | `build-wasm.sh` | The wasm64 engine, for a page or for Node |
-| `engine-rehearsal.sh` | Tries our port on an engine release we do not follow: patches, build, sync test, a short battle ([building](../docs/building.md), "Try a new engine release") |
+| `engine-rehearsal.sh` | Tries our port on an engine release we do not follow: patches, build, sync test, a short battle ([engine-versions](../docs/engine-versions.md)) |
 | `fetch-native-engine.sh` | Upstream's own Linux build of a release, its digest checked |
 | `run-synctest.sh` | Upstream's sync test with one engine, native or wasm: prints its digest |
 | `wasm-headless.sh` | The wasm engine under Node as if it were the native binary |

@@ -8,6 +8,7 @@ Start with the architecture; each other document stands on its own.
 | [engine-port.md](engine-port.md) | Recoil's headless simulation built for wasm64: toolchain, allocator, threads, exceptions, the principles of the seams, determinism and sync, memory, the engine in a page |
 | [seams.md](seams.md) | Every edit to an engine file, one by one |
 | [building.md](building.md) | Building the engine and running the checks |
+| [engine-versions.md](engine-versions.md) | Supporting a new engine release: what to run, how long it takes, what usually breaks |
 | [render-interface.md](render-interface.md) | A guide to the contract between the engine side and the renderers: sequence counters, tables, events, requests, the time base, versioning, adding a field |
 | [snapshot.md](snapshot.md) | The render interface's reference: every record's layout (tables generated from `interface/src/definition/`) |
 | [renderer.md](renderer.md) | The reader, the frame builder, the two backends, the passes, quality and the device profile, render scale, picking, assets, the allocation budget, conformance |
