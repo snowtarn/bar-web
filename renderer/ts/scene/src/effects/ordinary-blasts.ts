@@ -43,8 +43,8 @@ const FIRE_TO_SMOKE = [
 const FIREBALLS: ParticleSystem = {
   shape: Shape.billow,
   count: 8,
-  life: 30,
-  lifeSpread: 34,
+  life: 20,
+  lifeSpread: 18,
   size: 12,
   sizeSpread: 11,
   growth: 0.5,
