@@ -323,6 +323,20 @@ export function boundsOf(op) {
   return [x0, y0, x1, y1];
 }
 
+// Whether (x, y) is within op's bounds. The camera asks it of every picture in each frame, so it makes
+// no garbage.
+export function boundsHold(op, x, y) {
+  const { vertices } = op;
+  let [left, right, below, above] = [false, false, false, false];
+  for (let i = 0; i < vertices.length; i += 8) {
+    left ||= vertices[i] <= x;
+    right ||= vertices[i] >= x;
+    below ||= vertices[i + 1] <= y;
+    above ||= vertices[i + 1] >= y;
+  }
+  return left && right && below && above;
+}
+
 // Splits at BAR's colour codes: 255 r g b, 254 and eight bytes, 8 restores the line's colour.
 export function textRuns(bytes) {
   const decoder = new TextDecoder();

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TargetKind } from "../../../renderer/ts/scene/dist/index.js";
+import { bytesPerCall, FRAME_CALLS } from "../../../renderer/ts/scene/src/testing/alloc-meter.ts";
 import {
   followsCommand,
   followsNow,
   labelsOf,
   luaButton,
   moveLine,
+  pictureAt,
   picturesOf,
   viewPoint,
 } from "./barui.mjs";
@@ -28,6 +30,28 @@ test("a picture's place is given in CSS pixels from the top left", () => {
     rect: [10, 40, 30, 80],
     panel: "gui_a.lua",
   });
+});
+
+// A textured rectangle in LuaUI's pixels, y up.
+const pictureOf = (x0, y0, x1, y1) => {
+  const corner = (x, y) => [x, y, 0, 0, 1, 1, 1, 1];
+  const vertices = Float32Array.from([...corner(x0, y0), ...corner(x1, y0), ...corner(x1, y1)]);
+  return { kind: "tri", texture: "unitpics/armsolar.dds", vertices };
+};
+
+test("a point is on a panel when it is inside a picture's rectangle", () => {
+  const ops = [{ kind: "text" }, pictureOf(10, 20, 30, 60), pictureOf(50, 0, 70, 10)];
+  assert.equal(pictureAt(ops, 100, [20, 50]), true);
+  assert.equal(pictureAt(ops, 100, [60, 95]), true);
+  assert.equal(pictureAt(ops, 100, [40, 50]), false);
+  assert.equal(pictureAt(ops, 100, [20, 30]), false);
+});
+
+test("asking in each frame whether a panel lies at a point makes next to no garbage", () => {
+  const ops = Array.from({ length: 300 }, () => pictureOf(10, 20, 30, 60));
+  const at = [0, 0];
+  const bytes = bytesPerCall(() => pictureAt(ops, 100, at), FRAME_CALLS);
+  assert.ok(bytes < 200, `${bytes} bytes a frame`);
 });
 
 test("a label's text is without BAR's colour codes, its place in CSS pixels", () => {

@@ -48,20 +48,47 @@ function Panels.Wrap(widget, record)
 	widget.__barWebPanel = true
 end
 
--- Also wraps widgets inserted later, before their Initialize runs.
-function Panels.Guard(handler, admitted, record)
+-- Also for widgets inserted later, before their Initialize runs.
+local function forEachPanel(handler, admitted, change)
 	for _, widget in ipairs(handler.widgets or {}) do
 		if admitted[Panels.FileOf(widget)] then
-			Panels.Wrap(widget, record)
+			change(widget)
 		end
 	end
 	local insert = handler.InsertWidgetRaw
 	handler.InsertWidgetRaw = function(self, widget, ...)
 		if widget and admitted[Panels.FileOf(widget)] then
-			Panels.Wrap(widget, record)
+			change(widget)
 		end
 		return insert(self, widget, ...)
 	end
+end
+
+function Panels.Guard(handler, admitted, record)
+	forEachPanel(handler, admitted, function(widget)
+		Panels.Wrap(widget, record)
+	end)
+end
+
+-- BAR's panels count on a draw after each Update: the groups bar's next Update takes back the
+-- redraw it asked for. So a panel has no Update in a round that `drawing` says is not drawn, and
+-- its next one gets that round's time too.
+function Panels.UpdateWhenDrawn(handler, admitted, drawing)
+	forEachPanel(handler, admitted, function(widget)
+		local update = widget.Update
+		if type(update) ~= "function" then
+			return
+		end
+		local waited = 0
+		widget.Update = function(self, dt)
+			waited = waited + (dt or 0)
+			if drawing() then
+				local seconds = waited
+				waited = 0
+				return update(self, seconds)
+			end
+		end
+	end)
 end
 
 -- BAR draws its DrawScreen list backwards.

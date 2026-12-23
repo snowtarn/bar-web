@@ -60,7 +60,7 @@ test("a run may admit fewer panels: none leaves the bridge alone, without the pa
 test("the bridge's options name the support widgets that load without a capability", () => {
   assert.equal(
     optionsLua({ passes: { "api_a.lua": "gl4" } }),
-    'return { profile = false, passes = { ["api_a.lua"] = "gl4" }, pageMouse = {  }, notes = {  } }\n',
+    'return { profile = false, passes = { ["api_a.lua"] = "gl4" }, pageMouse = {  }, hidden = {  } }\n',
   );
   assert.deepEqual(supportPasses(), { "api_unit_tracker_gl4.lua": "gl4" });
 });
@@ -86,7 +86,7 @@ test("a panel that reads the order list for widgets the skirmish lacks names the
 });
 
 test("the bridge's options carry the rows of the settings window that do nothing here", () => {
-  assert.match(optionsLua({ notes: ["ui.a", "ui.b"] }), /notes = \{ "ui.a", "ui.b" \}/);
+  assert.match(optionsLua({ hidden: ["a", "b"] }), /hidden = \{ "a", "b" \}/);
   const options = barUiFiles().find((f) => f.path.endsWith("options.lua")).text;
-  assert.match(options, /"ui.settings.option.vsync"/);
+  assert.match(options, /"vsync"/);
 });

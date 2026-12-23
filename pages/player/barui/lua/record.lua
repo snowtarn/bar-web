@@ -165,6 +165,19 @@ local function effectOf(list)
 	}
 end
 
+-- The union of a list's extents in its own coordinates, or false when one is unknown.
+local function extentOfAll(boxes)
+	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+	for i = 1, #boxes do
+		local box = boxes[i]
+		if not box then
+			return false
+		end
+		x0, y0, x1, y1 = math.min(x0, box[1]), math.min(y0, box[2]), math.max(x1, box[3]), math.max(y1, box[4])
+	end
+	return #boxes > 0 and { x0, y0, x1, y1 }
+end
+
 local function pop()
 	local done = target
 	target = stack[#stack]
@@ -178,6 +191,8 @@ local function pop()
 		calls = done.calls,
 		lines = lines,
 		boxes = boxes,
+		-- what a list draws after popping its caller's matrix lies elsewhere
+		extent = done.kind == "list" and done.pops == 0 and extentOfAll(boxes),
 		effect = done.kind == "list" and effectOf(done) or nil,
 	}
 end
@@ -347,8 +362,19 @@ local function emitPrimitive(mode, vertices)
 	end
 end
 
--- `extra` applies before the current matrix.
-local function emitCall(key, extra)
+-- The extent of a box drawn through a matrix.
+local function through(m, box)
+	local corners = {}
+	for _, x in ipairs({ box[1], box[3] }) do
+		for _, y in ipairs({ box[2], box[4] }) do
+			corners[#corners + 1] = { apply(m, x, y) }
+		end
+	end
+	return extentOf(corners)
+end
+
+-- `extra` applies before the current matrix. `extent` is the list's own, if known.
+local function emitCall(key, extra, extent)
 	local m = extra and multiply(target.matrix, extra) or target.matrix
 	local src, dst = blendFields()
 	local parts = { "K", key, scaleOf(m[1]), scaleOf(m[2]), scaleOf(m[3]), scaleOf(m[4]) }
@@ -367,7 +393,7 @@ local function emitCall(key, extra)
 		parts[#parts + 1] = uv(offset[2])
 	end
 	target.calls[key] = true
-	emit(concat(parts, " "))
+	emit(concat(parts, " "), extent and through(m, extent))
 end
 
 function Record.DefineFont(id, file, px, outlinePx, outlineWeight)
@@ -673,7 +699,7 @@ local function inside(box, x0, y0, x1, y1)
 	return box and box[1] >= x0 - e and box[3] <= x1 + e and box[2] >= y0 - e and box[4] <= y1 + e
 end
 
--- Drops records wholly inside the rectangle. Called lists stay, their extent is unknown.
+-- Drops records wholly inside the rectangle. One of unknown extent stays.
 local function clearArea(rect)
 	local x0, y0, x1, y1 = rect[1], rect[2], rect[1] + rect[3], rect[2] + rect[4]
 	local out, boxes, n = {}, {}, 0
@@ -725,7 +751,7 @@ end
 function gl_.CallList(id)
 	local list = state.lists[id]
 	if list then
-		emitCall("d" .. id)
+		emitCall("d" .. id, nil, list.extent)
 		applyEffect(list.effect)
 	end
 end

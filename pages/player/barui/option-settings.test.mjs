@@ -118,6 +118,8 @@ test("the icon scale and the distance slider set the renderer's icon rule", () =
   const { target, viewer } = page();
   applyConfig({ UnitIconScaleUI: "1.5" }, { UnitIconScaleUI: "1.05" }, target);
   assert.deepEqual(viewer.iconRule, { scale: 1.5 });
+  applyConfig({ UnitIconScaleUI: "0" }, { UnitIconScaleUI: "1.5" }, target);
+  assert.deepEqual(viewer.iconRule, { scale: 0 });
   applyConfig({ UnitIconFadeStart: "2000", UnitIconFadeVanish: "2000" }, {}, target);
   assert.deepEqual(viewer.iconRule, { fadeStart: 2000, fadeVanish: 2000 });
 });

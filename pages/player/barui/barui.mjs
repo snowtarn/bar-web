@@ -8,7 +8,7 @@ import { targetUnder } from "../features/orders.mjs";
 import { createAnswers } from "./answers.mjs";
 import { createChatField } from "./chat-field.mjs";
 import { createChatTyping } from "./chat-typing.mjs";
-import { boundsOf, flatten, parseDrawList, textRuns } from "./draw-list.mjs";
+import { boundsHold, boundsOf, flatten, parseDrawList, textRuns } from "./draw-list.mjs";
 import { FOLLOW_START, step } from "./follow-command.mjs";
 import { createLatestMove } from "./latest-move.mjs";
 import { createPainter } from "./painter.mjs";
@@ -47,6 +47,11 @@ export function picturesOf(ops, height) {
     const [x0, y0, x1, y1] = boundsOf(op);
     return { texture: op.texture, rect: [x0, height - y1, x1, height - y0], panel: op.panel };
   });
+}
+
+// Whether a picture lies at a point in CSS pixels.
+export function pictureAt(ops, height, [x, y]) {
+  return ops.some((op) => op.kind === "tri" && op.texture && boundsHold(op, x, height - y));
 }
 
 // `at` is the middle of the first letters, in CSS pixels.
@@ -269,6 +274,11 @@ function create({
     moves.drop();
     send("leave");
   };
+  // A lifted finger leaves too, but the window has no pointer to lose then.
+  const leaveWindow = (e) => {
+    if (e.pointerType === "mouse") send("offscreen");
+  };
+  const page = canvas.ownerDocument.documentElement;
   // Captured before the camera's own wheel listener, and kept from it.
   const wheels = createWheelGate({
     ask: (point, turned) => ask(`wheel ${point[0]} ${point[1]} ${turned}`),
@@ -282,6 +292,7 @@ function create({
   };
   canvas.addEventListener("pointermove", hover);
   canvas.addEventListener("pointerleave", leave);
+  page.addEventListener("pointerleave", leaveWindow);
   canvas.addEventListener("wheel", wheel, { capture: true, passive: false });
   sendView();
 
@@ -303,6 +314,7 @@ function create({
       if (pressed !== null) send(`release ${point[0]} ${point[1]} ${pressed}`);
       pressed = null;
     },
+    covers: (at) => pictureAt(state.ops, viewHeight(), at),
     // For checks.
     pictures: () => picturesOf(state.ops, viewHeight()),
     labels: () => labelsOf(state.ops, viewHeight()),
@@ -327,6 +339,7 @@ function create({
       unwatchInset?.();
       canvas.removeEventListener("pointermove", hover);
       canvas.removeEventListener("pointerleave", leave);
+      page.removeEventListener("pointerleave", leaveWindow);
       canvas.removeEventListener("wheel", wheel, { capture: true });
       overlay.remove();
       box?.remove();

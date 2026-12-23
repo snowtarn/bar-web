@@ -5,7 +5,11 @@
 local Input = {}
 
 Input.view = { width = 1920, height = 1080 }
-Input.mouse = { x = 0, y = 0, buttons = { false, false, false }, inside = false }
+-- Where the pointer is while it is over nothing of the view: a finger lifted, or the page's own bars.
+local NOWHERE = -1
+-- `offscreen`: a mouse left the window. BAR's info panel then stops following the game, as in the
+-- native game, so a lifted finger or a mouse that has not moved yet does not count.
+Input.mouse = { x = NOWHERE, y = NOWHERE, buttons = { false, false, false }, offscreen = false }
 -- `button` mirrors the engine's activeButtonIdx, which its moves name.
 Input.owner = { owns = false, button = 1 }
 -- {number, taken}, oldest first. `count` counts all ever given.
@@ -32,7 +36,7 @@ function Input.InstallView(gl)
 	end
 	Spring.GetMouseState = function()
 		local b = mouse.buttons
-		return mouse.x, mouse.y, b[1], b[2], b[3], not mouse.inside, false
+		return mouse.x, mouse.y, b[1], b[2], b[3], mouse.offscreen, false
 	end
 	Spring.TraceScreenRay = Input.TraceAtPointer(Spring.TraceScreenRay)
 end
@@ -50,7 +54,7 @@ end
 -- At the pointer the page answers, since the headless engine's camera is not the page's.
 function Input.TraceAtPointer(trace)
 	return function(x, y, onlyCoords, ...)
-		if mouse.inside and x == mouse.x and y == mouse.y then
+		if x == mouse.x and y == mouse.y then
 			return hoverAnswer(onlyCoords)
 		end
 		if trace then
@@ -68,7 +72,7 @@ end
 
 local function moveTo(x, y)
 	local dx, dy = x - mouse.x, y - mouse.y
-	mouse.x, mouse.y, mouse.inside = x, y, true
+	mouse.x, mouse.y, mouse.offscreen = x, y, false
 	return dx, dy
 end
 
@@ -219,8 +223,12 @@ function handlers.text(w)
 end
 
 function handlers.leave()
-	mouse.inside = false
+	mouse.x, mouse.y = NOWHERE, NOWHERE
 	hover.kind, hover.id, hover.ground = nil, nil, nil
+end
+
+function handlers.offscreen()
+	mouse.offscreen = true
 end
 
 function handlers.cancel()

@@ -16,18 +16,24 @@ local Panels = include("panels.lua")
 local Switches = include("switches.lua")
 local Budget = include("budget.lua")
 local Profile = include("profile.lua")
-local Notes = include("notes.lua")
+local Rows = include("rows.lua")
 local Music = include("music.lua")
+local Commands = include("commands.lua")
+local Fixes = include("fixes.lua")
 local Standins = include("standins.lua")
+local Rest = include("rest.lua")
 local admitted = include("admitted.lua")
 local options = include("options.lua")
 
 -- The headless loop calls DrawScreen in 8-15 ms bursts per 33 ms. A 1000 / 60 gap draws only
 -- once a burst, about 31 a second. 5 ms gives about 60.
 local MIN_DRAW_MS = 5
+local RESTING_DRAW_MS = 100
 
 local budget = Budget.New(admitted)
 local lastList = nil
+-- Whether a published list waits for the page to read it. Another would replace it unseen.
+local unread = false
 
 -- Spring.GetTimer counts whole milliseconds.
 local function now()
@@ -36,6 +42,16 @@ end
 
 local function msSince(started)
 	return Spring.DiffTimers(now(), started, true, true)
+end
+
+local rest = Rest.New(now, msSince, function()
+	return Spring.GetGameFrame()
+end)
+
+-- What the player did is drawn at once.
+local function stir()
+	rest.Stir()
+	unread = false
 end
 
 local function report(what, err)
@@ -100,6 +116,7 @@ local publish = timed("publish", function(list, ms)
 		BarWebUI.Publish(nil, ms, stats)
 	elseif BarWebUI.Publish(list, ms, stats) then
 		lastList = list
+		unread = true
 	end
 end)
 
@@ -131,28 +148,57 @@ local drawTick = timed("drawTick", function(handler)
 	return list
 end)
 
--- Draws at once when the page waits for an answer.
-local function drawScreenOf(handler)
-	local lastDraw
-	local answered = 0
-	local function due(started)
-		local waiting = Input.answers.count ~= answered
-		answered = Input.answers.count
-		return waiting or not lastDraw or Spring.DiffTimers(started, lastDraw, true, true) >= MIN_DRAW_MS
+-- Whether the panels have their Update and draw in this round of the engine's loop.
+local drawing = false
+local lastDraw = nil
+local answered = 0
+
+-- Due at once when the page waits for an answer.
+local function due()
+	local waiting = Input.answers.count ~= answered
+	answered = Input.answers.count
+	if waiting or not lastDraw then
+		return true
 	end
+	local ms = msSince(lastDraw)
+	return ms >= RESTING_DRAW_MS or (ms >= MIN_DRAW_MS and not unread and not rest.Resting())
+end
+
+local function draw(handler)
+	local ok, list = pcall(drawTick, handler)
+	if ok then
+		return list
+	end
+	report("draw", list)
+end
+
+local function drawScreenOf(handler)
 	return timed("DrawScreen", function()
-		local started = now()
-		if not due(started) then
+		if not drawing then
 			return
 		end
-		lastDraw = started
-		local ok, list = pcall(drawTick, handler)
-		if not ok then
-			report("draw", list)
-			return
+		drawing = false
+		lastDraw = now()
+		local list = draw(handler)
+		if list then
+			publish(list, msSince(lastDraw))
 		end
-		publish(list, msSince(started))
 	end)
+end
+
+-- A round of the panels between two of the engine's, for a press. Its list is not published.
+local function refreshHover()
+	drawing = true
+	Input.WithFreshClock(function()
+		handler:Update()
+	end)
+	draw(handler)
+end
+
+-- Every widget the page writes names this author.
+local function isOwnWidget(name)
+	local known = handler and handler.knownWidgets[name]
+	return known ~= nil and known.author == "bar-web"
 end
 
 function Bridge.Install()
@@ -160,8 +206,9 @@ function Bridge.Install()
 	-- Without GL4 the settings window offers presets only up to medium. Ref: BAR gui_options.lua
 	Platform.glHaveGL4 = true
 	Platform.glHaveNVidia = true
-	Notes.Capture(VFS)
+	Rows.Install(VFS, options.hidden or {}, isOwnWidget)
 	Music.Install(Spring)
+	Commands.Install(Spring)
 	Panels.WatchInserts(Platform, options.passes or {}, admitted)
 	Record.Install(gl)
 	Fonts.Install(gl, Record)
@@ -179,8 +226,12 @@ local function handOver(lines)
 		local list = line:match("^seen (%d+)$")
 		if list then
 			Record.Seen(tonumber(list))
-		elseif not (Music.Handle(line) or (handler and Switches.Handle(handler, line))) then
-			input[#input + 1] = line
+			unread = false
+		elseif not Music.Handle(line) then
+			stir()
+			if not (handler and Switches.Handle(handler, line)) then
+				input[#input + 1] = line
+			end
 		end
 	end
 	Input.HandleAll(input)
@@ -196,17 +247,31 @@ end)
 local function takeInputBefore(method)
 	return function(self, ...)
 		takeInput()
+		stir()
 		return method(self, ...)
 	end
 end
 
--- Page diagnostics and the soundless engine's sound load warnings stay out of BAR's chat panel.
+local function stirBefore(method)
+	return function(...)
+		stir()
+		return method(...)
+	end
+end
+
+-- Page diagnostics, the soundless engine's sound load warnings, the times the headless engine prints
+-- when a game ends and BAR's settings asking for widgets that are not admitted stay out of BAR's
+-- chat panel.
 -- See player/replay/engine-log-filter.mjs.
 local PAGE_LINES = {
 	"^%[RenderInterface%]",
+	"^%[EOH::", -- the engine starts or lets go of an AI
 	"^%[bar%-web",
 	"^%[net%-player%]",
 	'^%[LoadSoundFile%] could not load sound ".-" from {Unit,Weapon}Def',
+	"^%a+Widget%(%), could not find widget: ",
+	"^ *Part| *Total Time|Time of the last 0%.5s$",
+	"^ *%a.* +%d+%.%d+ms +%d+%.%d+%%$",
 }
 
 -- Skips the engine's frame stamp "[f=0000786] " and level "Warning: ".
@@ -235,6 +300,7 @@ end
 local function takeInputFirst(update, saveSettings, standIns)
 	return function(...)
 		takeInput()
+		drawing = due() or drawing
 		saveSettings()
 		standIns(handler.WG)
 		if update then
@@ -249,26 +315,23 @@ function Bridge.Attach()
 		report("attach", "BAR's widget handler was not found: no panel is drawn")
 		return
 	end
+	Fixes.Install(handler, Panels.FileOf, Spring, admitted)
 	Panels.Guard(handler, admitted, Record)
 	if profile then
 		Profile.WrapHandler(profile, handler)
 	end
-	Input.RefreshHover = function()
-		Input.WithFreshClock(function()
-			handler:Update()
-		end)
-	end
+	Panels.UpdateWhenDrawn(handler, admitted, function()
+		return drawing
+	end)
+	Input.RefreshHover = refreshHover
 	Panels.LeaveMouseToPage(handler, options.pageMouse or {})
 	Panels.KeepDrawScreen(handler, drawScreenOf(handler))
 	local saveSettings = Panels.SaveSettings(handler, os.clock)
 	Update = takeInputFirst(Update, saveSettings, Standins.For(admitted))
 	Panels.WrapCallIn(handler, "KeyPress", takeInputBefore)
 	Panels.WrapCallIn(handler, "KeyRelease", takeInputBefore)
+	Panels.WrapCallIn(handler, "SelectionChanged", stirBefore)
 	Panels.WrapCallIn(handler, "AddConsoleLine", withoutPageLines)
-	local noted, failure = pcall(Notes.Apply, options.notes or {}, handler.WG)
-	if not noted then
-		report("notes", failure)
-	end
 end
 
 Bridge.HandleInput = Input.Handle

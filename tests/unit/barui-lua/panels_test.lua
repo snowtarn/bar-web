@@ -197,4 +197,31 @@ h.test("settings are saved without the order every few seconds while the window 
 	h.eq(#handler.saved, 2, "and when it closes")
 end)
 
+h.test("a panel has an Update only in a round that is drawn, with the time since its last", function()
+	local seconds, drawing = {}, false
+	local function counted(file)
+		seconds[file] = {}
+		local w = widget(file)
+		w.Update = function(_, dt)
+			table.insert(seconds[file], dt)
+		end
+		return w
+	end
+	local panel, other, later = counted("gui_panel.lua"), counted("gui_other.lua"), counted("gui_later.lua")
+	local handler = handlerWith(panel, other)
+	Panels.UpdateWhenDrawn(handler, { ["gui_panel.lua"] = {}, ["gui_later.lua"] = {} }, function()
+		return drawing
+	end)
+	handler:InsertWidgetRaw(later)
+	for _, round in ipairs({ false, false, true, true }) do
+		drawing = round
+		for _, w in ipairs({ panel, other, later }) do
+			w:Update(1)
+		end
+	end
+	h.eq(table.concat(seconds["gui_panel.lua"], " "), "3 1")
+	h.eq(table.concat(seconds["gui_later.lua"], " "), "3 1", "inserted later")
+	h.eq(table.concat(seconds["gui_other.lua"], " "), "1 1 1 1", "not a panel")
+end)
+
 h.done()

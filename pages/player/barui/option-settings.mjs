@@ -18,11 +18,17 @@ export const QUALITY_OF_PRESET = Object.freeze({
   ultra: "high",
 });
 
-// Set by BAR's start-up, which this LuaUI does not run. Ref: BAR luaintro/springconfig.lua
+// What the settings window starts from: the values the page draws and plays with. `version` tells
+// BAR's start-up that its one-time defaults are set. Without it, it writes them over the kept
+// settings before every game. Ref: BAR luaintro/springconfig.lua
 export const BAR_DEFAULTS = Object.freeze({
-  UnitIconScaleUI: "1.05",
-  UnitIconFadeStart: "3000",
-  UnitIconFadeVanish: "3000",
+  version: "1000", // above any of BAR's
+  CamMode: "3",
+  CamSpringMinZoomDistance: "0",
+  EdgeMoveWidth: "0.02",
+  UnitIconScaleUI: "1.15",
+  UnitIconFadeStart: "3300",
+  UnitIconFadeVanish: "3300",
 });
 
 // The renderer's bar height 1 is BAR's 0.9.
@@ -135,6 +141,8 @@ function applyIcons(config, previous, viewer) {
     const value = changed(config, previous, key) ? numberOf(config[key]) : null;
     if (value !== null) rule[field] = value;
   }
+  // 0 is the menu's "Off" (ui/icon-size.mjs)
+  if (changed(config, previous, keys.scale) && config[keys.scale] === "0") rule.scale = 0;
   if (Object.keys(rule).length > 0) viewer.iconRule = rule;
 }
 

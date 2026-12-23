@@ -1,7 +1,7 @@
 // Audit of every row of BAR's settings window: what changing it does in the page.
 // Status: page (option-settings.mjs), bar (admitted panels act on it), unknown, later, none.
 // Effort for later: S existing feature setting, M renderer or page feature, L new rendering system.
-// Columns: id | tab | status | effort | note | key when not ui.settings.option.<id>. Effort - is none.
+// Columns: id | tab | status | effort | note. Effort - is none.
 
 const ROWS = `
 preset                                | gfx           | page    | - | the quality preset (low/medium/high)
@@ -15,8 +15,8 @@ scrollspeed                           | control       | page    | - | the wheel 
 scrollinverse                         | control       | page    | - | the wheel zoom speed and direction
 invertmouse                           | control       | page    | - | drag-tilt direction of the camera
 minimap_maxheight                     | ui            | page    | - | the minimap height
-uniticon_scaleui                      | ui            | page    | - | the icon rule | ui.settings.option.uniticonscaleui
-uniticon_distance                     | ui            | page    | - | the icon rule | ui.settings.option.uniticondistance
+uniticon_scaleui                      | ui            | page    | - | the icon rule
+uniticon_distance                     | ui            | page    | - | the icon rule
 healthbarsscale                       | ui            | page    | - | health bar scale and thickness
 healthbarsheight                      | ui            | page    | - | health bar scale and thickness
 radarrange                            | ui            | page    | - | the page range toggles
@@ -51,18 +51,12 @@ topbar_hidebuttons                    | ui            | bar     | - | Top bar (n
 unitgroups                            | ui            | bar     | - | switches BAR's widget on or off
 idlebuilders                          | ui            | bar     | - | switches BAR's widget on or off
 singleplayerpause                     | game          | bar     | - | the engine pauses while the window is open
-simpleteamcolors                      | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at | ui.settings.option.playercolors
+simpleteamcolors                      | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
 simpleteamcolors_reset                | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
 simpleteamcolors_use_gradient         | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_player_r             | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_player_g             | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_player_b             | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_ally_r               | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_ally_g               | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_ally_b               | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_enemy_r              | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_enemy_g              | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
-simpleteamcolors_enemy_b              | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
+simpleteamcolors_player               | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
+simpleteamcolors_ally                 | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
+simpleteamcolors_enemy                | accessibility | unknown | - | BAR's team colour gadget runs in the engine and the renderer reads the engine's team colours: not looked at
 cas_sharpness                         | gfx           | later   | M | post-process colour pass in the renderer
 sepiatone_gamma                       | gfx           | later   | M | post-process colour pass in the renderer
 sepiatone_saturation                  | gfx           | later   | M | post-process colour pass in the renderer
@@ -75,7 +69,7 @@ lighteffects_headlights               | gfx           | later   | L | deferred l
 lighteffects_buildlights              | gfx           | later   | L | deferred lights: the renderer has none
 lighteffects_brightness               | gfx           | later   | L | deferred lights: the renderer has none
 lighteffects_screenspaceshadows       | gfx           | later   | L | deferred lights: the renderer has none
-lighteffects_nanoparticlelights       | gfx           | later   | L | deferred lights: the renderer has none | ui.settings.option.nanoparticlelights
+lighteffects_nanoparticlelights       | gfx           | later   | L | deferred lights: the renderer has none
 darkenmap                             | gfx           | later   | L | deferred lights: the renderer has none
 featuredrawdist                       | gfx           | later   | S | feature (wreck, tree) draw distance in the renderer
 losopacity                            | gfx           | page    | - | how strongly the fog darkens the ground, from BAR's saved widget data
@@ -100,8 +94,8 @@ camerapanspeed                        | control       | later   | S | camera and
 zoomtocursor                          | control       | page    | - | the wheel zooming in keeps the ground under the pointer
 zoomfromcursor                        | control       | page    | - | the wheel zooming out keeps the ground under the pointer
 drag_multicommand_shift               | control       | later   | S | camera and formation details of the page
-minimap_minimized                     | ui            | page    | - | folds the page's minimap away | ui.settings.option.minimapminimized
-uniticon_hidewithui                   | ui            | later   | S | the page's hide-the-UI key does not hide icons | ui.settings.option.uniticonhidewithui
+minimap_minimized                     | ui            | page    | - | folds the page's minimap away
+uniticon_hidewithui                   | ui            | later   | S | the page's hide-the-UI key does not hide icons
 teamplatter_opacity                   | ui            | later   | S | the renderer's selection rings and spotters take opacity
 teamplatter_skipownteam               | ui            | later   | S | the renderer's selection rings and spotters take opacity
 enemyspotter_opacity                  | ui            | later   | S | the renderer's selection rings and spotters take opacity
@@ -131,8 +125,8 @@ smartselect_includeresurrectors       | game          | later   | S | the page's
 smartselect_includeantinuke           | game          | later   | S | the page's box select has fixed rules
 smartselect_includeradar              | game          | later   | S | the page's box select has fixed rules
 smartselect_includejammer             | game          | later   | S | the page's box select has fixed rules
-autogroup_immediate                   | game          | later   | M | BAR's autogroup widget is not run
-autogroup_persist                     | game          | later   | M | BAR's autogroup widget is not run
+autogroup_immediate                   | game          | bar     | - | BAR's autogroup widget, which runs
+autogroup_persist                     | game          | bar     | - | BAR's autogroup widget, which runs
 display                               | gfx           | none    | - | the browser owns the screen and its refresh rate
 resolution                            | gfx           | none    | - | the browser owns the screen and its refresh rate
 vsync                                 | gfx           | none    | - | the browser owns the screen and its refresh rate
@@ -140,29 +134,45 @@ vsync_fraction                        | gfx           | none    | - | the browse
 limitidlefps                          | gfx           | none    | - | the browser owns the screen and its refresh rate
 msaa                                  | gfx           | none    | - | engine shading and post effects: the page has its own renderer
 advmapshading                         | gfx           | none    | - | engine shading and post effects: the page has its own renderer
-cusgl4                                | gfx           | none    | - | engine shading and post effects: the page has its own renderer | ui.settings.option.cus
+cusgl4                                | gfx           | none    | - | engine shading and post effects: the page has its own renderer
 bloomdeferredbrightness               | gfx           | none    | - | engine shading and post effects: the page has its own renderer
-territorial_domination_height_opacity | gfx           | none    | - | a game mode the skirmish does not have
+dominion_height_opacity               | gfx           | none    | - | a game mode the skirmish does not have
 decalsgl4_lifetime                    | gfx           | none    | - | engine shading and post effects: the page has its own renderer
-fogmult                               | gfx           | none    | - | engine shading and post effects: the page has its own renderer | ui.settings.option.fog
+fogmult                               | gfx           | none    | - | engine shading and post effects: the page has its own renderer
 dof_autofocus                         | gfx           | none    | - | engine shading and post effects: the page has its own renderer
 dof_fstop                             | gfx           | none    | - | engine shading and post effects: the page has its own renderer
+limitoffscreenfps                     | gfx           | none    | - | switches a widget the page does not run
+sepiatone                             | gfx           | none    | - | switches a widget the page does not run
+ssao                                  | gfx           | none    | - | switches a widget the page does not run
+bloomdeferred                         | gfx           | none    | - | switches a widget the page does not run
+distortioneffects                     | gfx           | none    | - | switches a widget the page does not run
+mapedgeextension                      | gfx           | none    | - | switches a widget the page does not run
+decalsgl4                             | gfx           | none    | - | switches a widget the page does not run
+grass                                 | gfx           | none    | - | switches a widget the page does not run
+snow                                  | gfx           | none    | - | switches a widget the page does not run
+clouds                                | gfx           | none    | - | switches a widget the page does not run
+dof                                   | gfx           | none    | - | switches a widget the page does not run
+allycursors                           | ui            | none    | - | switches a widget the page does not run
+commandsfx                            | ui            | none    | - | switches a widget the page does not run
+buildinggrid                          | ui            | none    | - | switches a widget the page does not run
+startpositionsuggestions              | ui            | none    | - | switches a widget the page does not run
+spectator_hud                         | ui            | none    | - | switches a widget the page does not run
 snddevice                             | sound         | none    | - | the browser owns the audio device
-console_chatvolume                    | sound         | none    | - | chat and map-mark sounds: not played
-mapmarkvolume                         | sound         | none    | - | chat and map-mark sounds: not played | ui.settings.option.console_mapmarkvolume
+console_chatvolume                    | sound         | unknown | - | BAR's chat panel plays its beep at it: not listened to
+mapmarkvolume                         | sound         | none    | - | chat and map-mark sounds: not played
 sndvolmusic                           | sound         | page    | - | BAR's music widget plays at it; the page keeps it for the next game
-soundtrackNew                         | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtracknew
-soundtrackRaptors                     | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackraptors
-soundtrackScavengers                  | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackscavengers
-soundtrackAprilFools                  | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackaprilfools
-soundtrackAprilFoolsPostEvent         | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackaprilfoolspostevent
-soundtrackHalloween                   | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackhalloween
-soundtrackHalloweenPostEvent          | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackhalloweenpostevent
-soundtrackXmas                        | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackxmas
-soundtrackXmasPostEvent               | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackxmaspostevent
-soundtrackCustom                      | sound         | none    | - | custom tracks: the browser has no music folder | ui.settings.option.soundtrackcustom
-soundtrackInterruption                | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackinterruption
-soundtrackFades                       | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them | ui.settings.option.soundtrackfades
+soundtrackNew                         | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackRaptors                     | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackScavengers                  | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackAprilFools                  | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackAprilFoolsPostEvent         | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackHalloween                   | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackHalloweenPostEvent          | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackXmas                        | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackXmasPostEvent               | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackCustom                      | sound         | none    | - | custom tracks: the browser has no music folder
+soundtrackInterruption                | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
+soundtrackFades                       | sound         | bar     | - | BAR's music widget picks the tracks by it; the page plays them
 notifications_set                     | notif         | none    | - | voice notifications: the widget is not run
 notifications_messages                | notif         | none    | - | voice notifications: the widget is not run
 notifications_spoken                  | notif         | none    | - | voice notifications: the widget is not run
@@ -189,14 +199,15 @@ minimapleftclick                      | ui            | none    | - | the minima
 minimaprotation                       | ui            | none    | - | the minimap is the page's own
 pip_altkeyzoom                        | ui            | none    | - | the minimap is the page's own
 pip_commandfx                         | ui            | none    | - | the minimap is the page's own
+pip_minimapunits                      | ui            | none    | - | the minimap is the page's own
 pip_engine_fallback_threshold         | ui            | none    | - | the minimap is the page's own
 musicplayer                           | ui            | bar     | - | BAR's music widget shows or hides its controls
-displayselectedname                   | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
-console_fontsize                      | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
-console_backgroundopacity             | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
-console_hidespecchat                  | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
-console_hidespecchatplayer            | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
-autoeraser_erasetime                  | ui            | none    | - | chat console, music player, map drawing: widgets the skirmish does not run
+displayselectedname                   | ui            | none    | - | player camera, map drawing: widgets the skirmish does not run
+console_fontsize                      | ui            | bar     | - | BAR's chat panel
+console_backgroundopacity             | ui            | bar     | - | BAR's chat panel
+console_hidespecchat                  | ui            | bar     | - | BAR's chat panel
+console_hidespecchatplayer            | ui            | bar     | - | BAR's chat panel
+autoeraser_erasetime                  | ui            | none    | - | player camera, map drawing: widgets the skirmish does not run
 widgetselector                        | ui            | none    | - | BAR's developer tools: not loaded
 cursorlight                           | ui            | none    | - | deferred cursor light: the renderer has no deferred lights
 cursorlight_lightradius               | ui            | none    | - | deferred cursor light: the renderer has no deferred lights
@@ -207,31 +218,34 @@ nametags_rank                         | ui            | none    | - | ally curso
 commandsfxuseteamcolorswhenspec       | ui            | none    | - | ally cursors, name tags, command FX: not drawn in a skirmish
 spectator_hud_size                    | ui            | none    | - | spectator HUD: a widget the skirmish does not run
 spectator_hud_config                  | ui            | none    | - | spectator HUD: a widget the skirmish does not run
-spectator_hud_metric_metalIncome      | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.metalIncome_title
-spectator_hud_metric_energyIncome     | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.energyIncome_title
-spectator_hud_metric_buildPower       | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.buildPower_title
-spectator_hud_metric_metalProduced    | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.metalProduced_title
-spectator_hud_metric_energyProduced   | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.energyProduced_title
-spectator_hud_metric_metalExcess      | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.metalExcess_title
-spectator_hud_metric_energyExcess     | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.energyExcess_title
-spectator_hud_metric_armyValue        | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.armyValue_title
-spectator_hud_metric_defenseValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.defenseValue_title
-spectator_hud_metric_utilityValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.utilityValue_title
-spectator_hud_metric_economyValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.economyValue_title
-spectator_hud_metric_damageDealt      | ui            | none    | - | spectator HUD: a widget the skirmish does not run | ui.spectator_hud.damageDealt_title
+spectator_hud_metric_metalIncome      | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_energyIncome     | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_buildPower       | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_metalProduced    | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_energyProduced   | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_metalExcess      | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_energyExcess     | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_armyValue        | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_defenseValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_utilityValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_economyValue     | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+spectator_hud_metric_damageDealt      | ui            | none    | - | spectator HUD: a widget the skirmish does not run
+supersample                           | ui            | none    | - | the page draws the panels at the screen's own resolution
+buildinggridopacity                   | ui            | none    | - | the building grid: a widget the page does not run
+pip_history                           | ui            | none    | - | the minimap is the page's own
+devui                                 | ui            | none    | - | BAR's developer tools: not loaded
 devmode                               | ui            | none    | - | BAR's developer tools: not loaded
-networksmoothing                      | game          | none    | - | a skirmish has no network
+networksmoothing                      | game          | bar     | - | how the engine takes a battle's packets
 anonymous_r                           | accessibility | none    | - | anonymous mode: not a skirmish feature
 anonymous_g                           | accessibility | none    | - | anonymous mode: not a skirmish feature
 anonymous_b                           | accessibility | none    | - | anonymous mode: not a skirmish feature
 `;
 
 function rowOf(line) {
-  const [id, tab, status, effort, note, key] = line.split("|").map((cell) => cell.trim());
+  const [id, tab, status, effort, note] = line.split("|").map((cell) => cell.trim());
   return {
     id,
     tab,
-    name: key ?? `ui.settings.option.${id}`,
     status,
     note,
     effort: effort === "-" ? "" : effort,

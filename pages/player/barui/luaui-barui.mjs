@@ -2,7 +2,7 @@
 // Only admitted panels draw at all. Budgets are measured costs with headroom: mean DrawScreen ms and bytes per list.
 
 import { HANDLER_PATH, whitelistHandler } from "../replay/luaui-whitelist.mjs";
-import { markedKeys } from "./option-marks.mjs";
+import { hiddenOptions } from "./hidden-options.mjs";
 
 export const ADMITTED_PANELS = [
   {
@@ -37,12 +37,12 @@ export const ADMITTED_PANELS = [
   },
   {
     file: "gui_top_bar_buttons.lua",
-    why: "BAR's menu buttons at the top right: Keys and Mission open their windows, Quit its dialog",
+    why: "BAR's menu buttons at the top right: Settings and Mission open their windows, Quit its dialog",
     budget: { ms: 3, bytes: 30_000 },
   },
   {
     file: "gui_keybind_info.lua",
-    why: "BAR's key help: the keybind list and keyboard (the Keys button)",
+    why: "BAR's key help: the keybind list and keyboard (a page of the settings window)",
     budget: { ms: 5, bytes: 150_000 },
   },
   {
@@ -129,9 +129,12 @@ const BRIDGE_URLS = {
   "switches.lua": new URL("./lua/switches.lua", import.meta.url),
   "budget.lua": new URL("./lua/budget.lua", import.meta.url),
   "profile.lua": new URL("./lua/profile.lua", import.meta.url),
-  "notes.lua": new URL("./lua/notes.lua", import.meta.url),
+  "rows.lua": new URL("./lua/rows.lua", import.meta.url),
   "music.lua": new URL("./lua/music.lua", import.meta.url),
   "standins.lua": new URL("./lua/standins.lua", import.meta.url),
+  "rest.lua": new URL("./lua/rest.lua", import.meta.url),
+  "commands.lua": new URL("./lua/commands.lua", import.meta.url),
+  "fixes.lua": new URL("./lua/fixes.lua", import.meta.url),
 };
 export const BRIDGE_FILES = Object.keys(BRIDGE_URLS);
 export const ADMITTED_FILE = "admitted.lua";
@@ -154,12 +157,12 @@ export function admittedLua(panels = ADMITTED_PANELS) {
 export const panelsOf = (files) =>
   files ? ADMITTED_PANELS.filter((p) => files.includes(p.file)) : ADMITTED_PANELS;
 
-// Read by profile.lua, panels.lua and notes.lua.
-export function optionsLua({ profile = false, passes = {}, pageMouse = [], notes = [] } = {}) {
+// Read by profile.lua, panels.lua and rows.lua.
+export function optionsLua({ profile = false, passes = {}, pageMouse = [], hidden = [] } = {}) {
   const entries = Object.entries(passes).map(([file, c]) => `[${JSON.stringify(file)}] = "${c}"`);
   const mouse = pageMouse.map((file) => JSON.stringify(file)).join(", ");
-  const rows = notes.map((key) => JSON.stringify(key)).join(", ");
-  return `return { profile = ${profile ? "true" : "false"}, passes = { ${entries.join(", ")} }, pageMouse = { ${mouse} }, notes = { ${rows} } }\n`;
+  const rows = hidden.map((id) => JSON.stringify(id)).join(", ");
+  return `return { profile = ${profile ? "true" : "false"}, passes = { ${entries.join(", ")} }, pageMouse = { ${mouse} }, hidden = { ${rows} } }\n`;
 }
 
 const passesOf = (files) => (panelsOf(files).length > 0 ? supportPasses() : {});
@@ -175,7 +178,7 @@ export function barUiFiles(options = {}) {
         ...options,
         passes: passesOf(options.panels),
         pageMouse: PAGE_MOUSE.map(([file]) => file),
-        notes: markedKeys(),
+        hidden: hiddenOptions(),
       }),
     },
   ];

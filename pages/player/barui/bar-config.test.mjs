@@ -86,9 +86,13 @@ test("kept settings apply at the start: the quality preset and the health bars",
 
 test("the window starts from BAR's own icon settings, under what is kept", () => {
   const storage = memory();
-  assert.equal(startOfBarConfig(storage, {}).config.UnitIconScaleUI, "1.05");
+  assert.equal(startOfBarConfig(storage, {}).config.UnitIconScaleUI, "1.15");
   keepBarConfig({ config: { UnitIconScaleUI: "2" } }, storage);
   assert.equal(startOfBarConfig(storage, {}).config.UnitIconScaleUI, "2");
+});
+
+test("BAR's start-up is told that its one-time defaults are set", () => {
+  assert.ok(Number(startOfBarConfig(memory(), {}).config.version) >= 1000);
 });
 
 test("the quality preset the page starts with is under what is kept", () => {

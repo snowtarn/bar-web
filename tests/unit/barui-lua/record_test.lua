@@ -280,6 +280,41 @@ h.test("clearing a texture forgets what was drawn into it", function()
 	h.eq(#h.records(list, "G"), 1)
 end)
 
+-- How many lists a texture still calls after an area of it was cleared and drawn again a few times,
+-- as BAR's top bar does with its commander count.
+local function callsAfterRedraws(draw)
+	local gl = recordingGl()
+	local tex = gl.CreateTexture(100, 10, {})
+	local id = gl.CreateList(draw, gl)
+	for _ = 1, 5 do
+		gl.RenderToTexture(tex, function()
+			gl.Scissor(45, 0, 30, 10)
+			gl.Clear()
+			gl.Scissor(false)
+			gl.Translate(-1, -1, 0)
+			gl.Scale(2 / 100, 2 / 10, 1)
+			gl.CallList(id)
+		end)
+	end
+	local list = frame(gl, function()
+		gl.Texture(tex)
+		gl.TexRect(0, 0, 100, 10)
+	end)
+	return #h.records(list:match("D t%d+\n(.-)\nE"), "K")
+end
+
+h.test("clearing part of a texture drops a list drawn wholly in that part", function()
+	h.eq(callsAfterRedraws(function(gl)
+		gl.Rect(50, 2, 60, 8)
+	end), 1)
+end)
+
+h.test("clearing part of a texture keeps a list that reaches out of that part", function()
+	h.eq(callsAfterRedraws(function(gl)
+		gl.Rect(40, 2, 60, 8)
+	end), 5)
+end)
+
 h.test("clearing part of a texture drops what lies wholly in that part, and keeps the rest", function()
 	local gl = recordingGl()
 	local tex = gl.CreateTexture(100, 10, {})

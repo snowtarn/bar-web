@@ -40,12 +40,16 @@ run_lua_tests() {
   run_lua_tests bridge_test.lua
 }
 
+@test "LuaUI rests while the simulation stands still and nothing stirs it" {
+  run_lua_tests rest_test.lua
+}
+
 @test "the profiler times widgets' call-ins and reports the largest totals" {
   run_lua_tests profile_test.lua
 }
 
-@test "the settings window's rows that do nothing get a note in the translations" {
-  run_lua_tests notes_test.lua
+@test "the settings window's rows that do nothing are hidden" {
+  run_lua_tests rows_test.lua
 }
 
 @test "the music widget's stream calls are kept as one stream, and the page answers its time" {
@@ -54,4 +58,12 @@ run_lua_tests() {
 
 @test "a widget that is not admitted is stood in for with BAR's answers without it" {
   run_lua_tests standins_test.lua
+}
+
+@test "commands the headless engine would answer in the chat stay in the page's Lua" {
+  run_lua_tests commands_test.lua
+}
+
+@test "BAR's players list makes room for the names it draws" {
+  run_lua_tests fixes_test.lua
 }
