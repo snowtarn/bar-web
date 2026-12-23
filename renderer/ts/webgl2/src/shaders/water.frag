@@ -7,6 +7,15 @@
 #include "include/ocean.glsl"
 
 in vec2 vWorld;
+uniform sampler2D refraction; // the picture before the water (passes/refraction.ts)
+
+// What is below the water, seen displaced by its waves (webgpu's water.wgsl; here the window's y is up).
+vec3 refracted(vec3 n, float depth) {
+  vec3 v = normalize(frame.eye.xyz - vec3(vWorld.x, 0.0, vWorld.y));
+  vec2 size = vec2(textureSize(refraction, 0));
+  float pixels = 60.0 * size.y / 1080.0 * (1.0 - pow(gl_FragCoord.z, 80.0)) * shallowScale(depth, v);
+  return textureLod(refraction, (gl_FragCoord.xy + vec2(n.x, -n.z) * pixels) / size, 0.0).rgb;
+}
 
 void main() {
   bool onMap = all(equal(outsideMap(vWorld), vec2(0.0)));
@@ -21,5 +30,8 @@ void main() {
     fragColour = classColour(CLASS_WATER, 0u);
     return;
   }
-  fragColour = waterAt(vWorld, depth, cover, footprint);
+  vec3 n = waveNormal(vWorld, footprint);
+  vec4 water = waterWith(vWorld, n, depth, cover);
+  if (effect(FX_WATER_REFRACTION)) water = vec4(water.rgb + refracted(n, depth) * (cover - water.a), cover);
+  fragColour = water;
 }

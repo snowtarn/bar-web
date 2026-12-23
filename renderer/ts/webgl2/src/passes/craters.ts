@@ -3,6 +3,7 @@
 // uploaded when they changed.
 import { CRATER_FLOATS, type Craters, type TextureData } from "../../../scene/dist/index.js";
 import { vec4Attributes } from "../backend/instances.ts";
+import type { Program, ProgramSpec } from "../backend/program.ts";
 import type { GlSamplers } from "../backend/samplers.ts";
 import { STATES } from "../backend/state.ts";
 import { type GlCaps, uploadTexture } from "../backend/textures.ts";
@@ -12,17 +13,20 @@ import { InstancedPass } from "./instanced-pass.ts";
 /** Vertices of a crater: GRID × GRID cells of two triangles (crater.vert). */
 const VERTICES = 8 * 8 * 6;
 
+export const CRATER_PROGRAM: ProgramSpec = {
+  sources: [CRATER_VERTEX, CRATER_FRAGMENT],
+  samplers: ["heights", "atlas", "normals"],
+};
+
 export class CratersGl {
   private readonly gl: WebGL2RenderingContext;
   private readonly pass: InstancedPass;
   private atlas: WebGLTexture[] = [];
   private builds = -1;
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, program: Program) {
     this.gl = gl;
-    this.pass = new InstancedPass(gl, {
-      sources: [CRATER_VERTEX, CRATER_FRAGMENT],
-      samplers: ["heights", "atlas", "normals"],
+    this.pass = new InstancedPass(gl, program, {
       attributes: vec4Attributes(0, 5),
       floats: CRATER_FLOATS,
       vertices: VERTICES,
@@ -42,8 +46,9 @@ export class CratersGl {
 
   upload(craters: Craters): void {
     if (craters.builds === this.builds) return;
+    const first = craters.changedSince(this.builds);
     this.builds = craters.builds;
-    this.pass.upload(craters.data, craters.count);
+    this.pass.upload(craters.data, craters.count, first);
   }
 
   draw(heights: WebGLTexture, samplers: GlSamplers): void {

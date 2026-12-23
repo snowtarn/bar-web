@@ -2,10 +2,11 @@
 #include "include/fragment.glsl"
 
 uniform sampler2D atlas;
-uniform sampler2D normals; // alpha: where the scar glows
+uniform sampler2D normals; // rgb: the scar's normal; alpha: where it glows
 in vec2 vUv;
 flat in vec2 vAlphaHeat;
 flat in float vGlowAdd;
+in vec3 vSunward;
 
 const float MODULATION = 1.6;
 
@@ -19,13 +20,20 @@ vec3 temperature(float kelvin) {
   return clamp(c, 0.0, 1.0) * clamp((kelvin - 300.0) * 0.0005, 0.0, 1.0);
 }
 
+// How much brighter the scar's normal is lit than the ground under it (webgpu's crater.wgsl).
+float relief(vec3 texel, vec3 sunward) {
+  vec3 normal = dot(texel, vec3(1.0)) < 0.001 ? vec3(0.0, 0.0, 1.0) : texel * 2.0 - 1.0; // no normal there
+  return max(1.0 + dot(normal, sunward), 0.0) / (1.0 + max(sunward.z, 0.0));
+}
+
 void main() {
   if (classMode()) discard;
   vec4 tex = texture(atlas, vUv);
   float a = tex.a * tex.a * vAlphaHeat.x;
   if (a < 0.003 && vAlphaHeat.y < 300.0) discard;
-  float brightness = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-  float glowChannel = texture(normals, vUv).a * tex.a;
+  vec4 scar = texture(normals, vUv);
+  float brightness = dot(tex.rgb, vec3(0.299, 0.587, 0.114)) * relief(scar.rgb, vSunward);
+  float glowChannel = scar.a * tex.a;
   vec3 hot = temperature(vAlphaHeat.y * glowChannel);
   vec3 glow = hot * glowChannel * 12.0 * vAlphaHeat.x + vGlowAdd * dot(hot, vec3(1.0)) * hot * vAlphaHeat.x;
   fragColour = vec4(glow, 1.0 - a + a * MODULATION * brightness);

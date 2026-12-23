@@ -16,6 +16,9 @@ export class TerrainTiles {
   /** Per tile (row by row): its lowest and highest height. */
   readonly low: Float32Array;
   readonly high: Float32Array;
+  /** The map's lowest and highest height. */
+  lowest = 0;
+  highest = 0;
   /** Per tile, TILE_LEVELS errors (elmos): level 0's is 0. */
   readonly errors: Float32Array;
   private readonly map: Heightmap;
@@ -34,6 +37,7 @@ export class TerrainTiles {
     this.dirty = new Uint8Array(count);
     this.revision = revision;
     for (let t = 0; t < count; t++) this.measure(t);
+    this.measureMap();
   }
 
   get count(): number {
@@ -51,6 +55,16 @@ export class TerrainTiles {
       if (this.dirty[t] === 0) continue;
       this.dirty[t] = 0;
       this.measure(t);
+    }
+    this.measureMap();
+  }
+
+  private measureMap(): void {
+    this.lowest = Number.POSITIVE_INFINITY;
+    this.highest = Number.NEGATIVE_INFINITY;
+    for (let t = 0; t < this.count; t++) {
+      this.lowest = Math.min(this.lowest, this.low[t] as number);
+      this.highest = Math.max(this.highest, this.high[t] as number);
     }
   }
 

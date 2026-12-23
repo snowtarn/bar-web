@@ -10,6 +10,8 @@ function weapon(kind: number, name: string, areaOfEffect = 50): WeaponDefInfo {
     present: true,
     harmless: false,
     nuclear: false,
+    paralyser: false,
+    damage: 0,
     kind,
     colour: [1, 1, 1],
     size: 1,
@@ -42,6 +44,11 @@ test("a decal larger than 500 elmos is the large crack, a Juno's 700 elmos whate
 
 test("a dgun's decal is two and a half times the plain one", () => {
   assert.equal(craterRule(weapon(ShotKind.Fireball, "armcom_disintegrator"), false).radius, 175);
+});
+
+test("a paralysing weapon's decal is cold", () => {
+  assert.equal(craterRule(weapon(ShotKind.Starburst, "armemp_weapon"), false).heatStart, 0);
+  assert.equal(craterRule(weapon(ShotKind.Bomb, "armstil_stiletto_bomb"), false).heatStart, 100);
 });
 
 test("an explosion as high above the ground as the decal's radius leaves none", () => {

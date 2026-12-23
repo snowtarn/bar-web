@@ -98,8 +98,16 @@ function level(data: Uint8Array, size: number): TextureLevelData {
   return { width: size, height: size, data, bytesPerRow: size * 4, rowsPerImage: size };
 }
 
+let made: TextureData | null = null;
+
+/** The wave texture. Made at the first call, which a page makes while it still loads. */
+export function waveTexture(): TextureData {
+  made ??= makeWaveTexture();
+  return made;
+}
+
 /** The wave texture, every mip level down to one texel. */
-export function waveTexture(size: number = WAVE_TEXTURE_SIZE): TextureData {
+export function makeWaveTexture(size: number = WAVE_TEXTURE_SIZE): TextureData {
   let data = encode(slopes(heights(size), size), size);
   const levels = [level(data, size)];
   for (let side = size; side > 1; side /= 2) {

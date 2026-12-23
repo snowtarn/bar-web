@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cellHeight,
   EDGE_BAND,
   EDGE_BEND,
   edgeAlpha,
@@ -52,4 +53,15 @@ test("the colour keeps its chroma at a third of the luminance", () => {
   for (const c of grey) assert.ok(Math.abs(c - 0.15) < 1e-9);
   const [r, g] = edgeColour([0.6, 0.4, 0.4]);
   assert.ok(Math.abs(r - g - 0.2) < 1e-9);
+});
+
+test("a grid cell is two flat triangles that meet along its diagonal", () => {
+  const heights = [0, 10, 20, 100] as const;
+  assert.deepEqual(
+    [cellHeight(0, 0, heights), cellHeight(1, 0, heights), cellHeight(0, 1, heights)],
+    [0, 10, 20],
+  );
+  assert.equal(cellHeight(1, 1, heights), 100);
+  assert.equal(cellHeight(0.5, 0.5, heights), 15); // between 10 and 20, whatever the others are
+  assert.equal(cellHeight(0.5, 0, heights), 5);
 });

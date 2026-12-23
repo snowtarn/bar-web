@@ -1,10 +1,15 @@
 // Large explosions and launch clouds (webgpu's cloud.wgsl).
 #include "include/fragment.glsl"
+#include "include/noise.glsl"
+#include "include/heights.glsl"
+#include "include/ground-at.glsl"
+#include "include/edge-at.glsl"
 
 in vec4 vColour;
 in vec2 vLocal;
 flat in uint vShape;
 flat in float vSeed;
+in vec3 vWorld;
 
 const uint SHAPE_SMOKE = 0u;
 const uint SHAPE_PUFF = 1u;
@@ -13,20 +18,7 @@ const uint SHAPE_GLOW = 3u;
 const uint SHAPE_FLASH = 4u;
 const uint SHAPE_SOFT = 5u;
 const uint SHAPE_FLARE = 6u;
-
-float cell(vec2 i) {
-  return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
-}
-
-// Smooth value noise, about 0..1.
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  float a = mix(cell(i), cell(i + vec2(1.0, 0.0)), u.x);
-  float b = mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), u.x);
-  return mix(a, b, u.y);
-}
+const uint SHAPE_FLAT = 0x100u;
 
 // What a particle's texture gives at distance r from its middle (0..1, n a
 // noise about 0..1): a factor on its colour (x) and on its alpha (y).
@@ -54,16 +46,25 @@ vec2 texel(uint shape, float r, float n) {
   return vec2(e, e);
 }
 
+const float FLAT_SOFT = 100.0;
+
+float overGround(vec3 world) {
+  vec2 place = mirroredOnMap(world.xz);
+  return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
+}
+
 void main() {
   float r = length(vLocal);
   if (r >= 1.0) discard;
+  uint shape = vShape & 0xffu;
   float n = 0.5; // the smooth shapes (glow, flash, flare, ring) need no noise
-  if (uneven(vShape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
-  vec2 t = texel(vShape, r, n);
+  if (uneven(shape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
+  vec2 t = texel(shape, r, n);
+  if ((vShape & SHAPE_FLAT) != 0u) t *= overGround(vWorld);
   float a = vColour.a * t.y;
   if (a <= 0.002 && max(vColour.r, vColour.g) * t.x <= 0.002) discard;
   if (frame.mode.x == 1u) {
-    if (t.y < 0.25 || vShape == SHAPE_SMOKE || vShape == SHAPE_PUFF || vShape == SHAPE_SOFT) discard;
+    if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_SOFT) discard;
     fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
     return;
   }

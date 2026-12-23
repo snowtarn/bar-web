@@ -40,12 +40,6 @@ ivec3 patchVertex(uint index) {
   return ivec3(int(x), int(z), int(max(alongX, alongZ)));
 }
 
-// webgpu's terrain.wgsl gridNormal.
-vec3 gridNormal(int x, int z, int d) {
-  float s = frame.terrainScale.x;
-  return vec3(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * float(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
-}
-
 void main() {
   ivec3 v = patchVertex(uint(gl_VertexID));
   int x = v.x;

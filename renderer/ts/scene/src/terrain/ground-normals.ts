@@ -19,38 +19,34 @@ export function groundNormals(map: Heightmap): Int8Array {
 
 /** The normals of the vertices of `r` alone, as groundNormals has them, row by row. */
 export function groundNormalsIn(map: Heightmap, r: TerrainRect): Int8Array {
-  const across = r.x2 - r.x1 + 1;
-  const out = new Int8Array(across * (r.z2 - r.z1 + 1) * 2);
+  const { heights, width, height } = map;
+  const out = new Int8Array((r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1) * 2);
   const up = 8 * map.squareSize;
-  for (let z = r.z1; z <= r.z2; z++)
+  const h = (at: number) => heights[at] as number;
+  let at = 0;
+  for (let z = r.z1; z <= r.z2; z++) {
+    // the rows before, at and after z (and below the columns beside x), kept within the map
+    const near = Math.max(z - 1, 0) * width;
+    const row = z * width;
+    const far = Math.min(z + 1, height - 1) * width;
     for (let x = r.x1; x <= r.x2; x++) {
-      const at = ((z - r.z1) * across + (x - r.x1)) * 2;
-      const gx = sobelX(map, x, z);
-      const gz = sobelZ(map, x, z);
+      const left = Math.max(x - 1, 0);
+      const right = Math.min(x + 1, width - 1);
+      // Sobel: the left column's heights less the right column's, the near row's less the far row's
+      const gx =
+        h(near + left) +
+        2 * h(row + left) +
+        h(far + left) -
+        (h(near + right) + 2 * h(row + right) + h(far + right));
+      const gz =
+        h(near + left) +
+        2 * h(near + x) +
+        h(near + right) -
+        (h(far + left) + 2 * h(far + x) + h(far + right));
       const length = Math.sqrt(gx * gx + up * up + gz * gz);
-      out[at] = Math.round((gx / length) * 127);
-      out[at + 1] = Math.round((gz / length) * 127);
+      out[at++] = Math.round((gx / length) * 127);
+      out[at++] = Math.round((gz / length) * 127);
     }
+  }
   return out;
-}
-
-// The left column's heights less the right column's, the middle row twice.
-function sobelX(map: Heightmap, x: number, z: number): number {
-  const left = h(map, x - 1, z - 1) + 2 * h(map, x - 1, z) + h(map, x - 1, z + 1);
-  const right = h(map, x + 1, z - 1) + 2 * h(map, x + 1, z) + h(map, x + 1, z + 1);
-  return left - right;
-}
-
-// The near row's heights less the far row's, the middle column twice.
-function sobelZ(map: Heightmap, x: number, z: number): number {
-  const near = h(map, x - 1, z - 1) + 2 * h(map, x, z - 1) + h(map, x + 1, z - 1);
-  const far = h(map, x - 1, z + 1) + 2 * h(map, x, z + 1) + h(map, x + 1, z + 1);
-  return near - far;
-}
-
-// The height at vertex (x, z), clamped to the map.
-function h(map: Heightmap, x: number, z: number): number {
-  const cx = Math.min(Math.max(x, 0), map.width - 1);
-  const cz = Math.min(Math.max(z, 0), map.height - 1);
-  return map.heights[cz * map.width + cx] as number;
 }

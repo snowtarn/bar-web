@@ -1,21 +1,19 @@
 // The sky below the horizon (sky.wgsl): drawn after the opaque ground, only on a
 // map that sets a water plane colour.
 import { bindGroup } from "../backend/bind-groups.ts";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { SKY_SHADER } from "../shaders/wgsl.ts";
-import { renderPipeline } from "./pipeline.ts";
+import type { PipelineSpec } from "./pipeline.ts";
 
 const CUBE_VERTICES = 36;
+
+export const SKY_PIPELINE: PipelineSpec = { code: SKY_SHADER, depthCompare: "less-equal" };
 
 export class SkyGpu {
   private readonly pipeline: GPURenderPipeline;
   private readonly group: GPUBindGroup;
 
-  constructor(device: GPUDevice, target: RenderTarget, uniforms: GPUBuffer) {
-    this.pipeline = renderPipeline(device, target, {
-      code: SKY_SHADER,
-      depthCompare: "less-equal",
-    });
+  constructor(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer) {
+    this.pipeline = pipeline;
     this.group = bindGroup(device, this.pipeline, [uniforms]);
   }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { WAVE_SLOPE, waveTexture } from "./wave-texture.ts";
+import { makeWaveTexture, WAVE_SLOPE, waveTexture } from "./wave-texture.ts";
 
 const SIZE = 64;
 
@@ -10,7 +10,7 @@ function texel(data: Uint8Array, size: number, x: number, y: number): number[] {
 }
 
 test("the texture has every mip level down to one texel", () => {
-  const texture = waveTexture(SIZE);
+  const texture = makeWaveTexture(SIZE);
   assert.deepEqual(
     texture.levels.map((l) => l.width),
     [64, 32, 16, 8, 4, 2, 1],
@@ -18,7 +18,7 @@ test("the texture has every mip level down to one texel", () => {
 });
 
 test("each texel is a unit normal pointing up", () => {
-  const [first] = waveTexture(SIZE).levels;
+  const [first] = makeWaveTexture(SIZE).levels;
   for (let i = 0; i < SIZE * SIZE; i += 37) {
     const [x, z, up] = texel(first?.data as Uint8Array, SIZE, i % SIZE, Math.floor(i / SIZE));
     assert.ok(Math.abs(Math.hypot(x as number, z as number, up as number) - 1) < 0.02);
@@ -27,7 +27,7 @@ test("each texel is a unit normal pointing up", () => {
 });
 
 test("the slopes' root mean square is WAVE_SLOPE", () => {
-  const [first] = waveTexture(SIZE).levels;
+  const [first] = makeWaveTexture(SIZE).levels;
   let squares = 0;
   for (let y = 0; y < SIZE; y++)
     for (let x = 0; x < SIZE; x++) {
@@ -38,7 +38,7 @@ test("the slopes' root mean square is WAVE_SLOPE", () => {
 });
 
 test("the texture repeats without a seam: the step across the edge is like any other step", () => {
-  const [first] = waveTexture(SIZE).levels;
+  const [first] = makeWaveTexture(SIZE).levels;
   const data = first?.data as Uint8Array;
   const step = (x: number, y: number) => {
     const [a, b] = [texel(data, SIZE, x, y), texel(data, SIZE, x + 1, y)];
@@ -47,4 +47,8 @@ test("the texture repeats without a seam: the step across the edge is like any o
   const rows = Array.from({ length: SIZE }, (_, y) => y);
   const mean = (x: number) => rows.reduce((sum, y) => sum + step(x, y), 0) / SIZE;
   assert.ok(mean(SIZE - 1) < 2 * mean(SIZE / 2));
+});
+
+test("the renderer's texture is made once", () => {
+  assert.equal(waveTexture(), waveTexture());
 });

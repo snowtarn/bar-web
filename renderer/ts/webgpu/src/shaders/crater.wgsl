@@ -9,13 +9,17 @@
 // takes the ground's own colour and light (one draw, no texture of the map):
 // the blend keeps glow + ground × (1 - a + a × 1.6 × brightness), where 1.6 is
 // the widget's colour modulation (minimap × 2, then × 0.8).
+//
+// Its normals light it as the widget does: brighter where they lean towards the
+// sun, darker where away, against the ground as it is under the mark, whose light
+// the picture has already (sunward).
 #include "include/frame.wgsl"
 #include "include/heights.wgsl"
 #include "include/ground-at.wgsl"
 
 @group(0) @binding(2) var<storage, read> craters: array<vec4f>; // CRATER_FLOATS / 4 each
 @group(0) @binding(3) var atlas: texture_2d<f32>;
-@group(0) @binding(4) var normals: texture_2d<f32>; // alpha: where the scar glows
+@group(0) @binding(4) var normals: texture_2d<f32>; // rgb: the scar's normal, up in b; alpha: where it glows
 @group(0) @binding(5) var atlasSampler: sampler;
 
 const GRID = 8u;
@@ -27,6 +31,7 @@ struct Out {
   @location(0) uv: vec2f,
   @location(1) @interpolate(flat) alphaHeat: vec2f,
   @location(2) @interpolate(flat) glowAdd: f32,
+  @location(3) sunward: vec3f,
 }
 
 // The corner of the grid's cell that vertex `index` is on, in [-1, 1].
@@ -35,6 +40,17 @@ fn gridCorner(index: u32) -> vec2f {
   let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
   let c = vec2u(cell % GRID, cell / GRID) + corners[index % 6u];
   return vec2f(c) / f32(GRID) * 2.0 - 1.0;
+}
+
+// The sun's direction in the texture's own frame, times its light: dotted with a normal
+// of the texture it is the light on that normal laid over the ground's normal `n`
+// (the widget's ReOrientNormalUnpacked, worked out for the dot product), and its z
+// that of the bare ground. The texture's x points along `turn`, its y up the image.
+fn sunward(n: vec3f, turn: vec2f) -> vec3f {
+  let sun = frame.sun.xyz;
+  let t = vec3f(n.x, n.y + 1.0, n.z);
+  let lean = t.xz * (dot(sun, t) / t.y) - sun.xz;
+  return vec3f(-dot(turn, lean), dot(vec2f(-turn.y, turn.x), lean), dot(sun, n)) * 2.0 * frame.terrainScale.w;
 }
 
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -54,6 +70,8 @@ fn gridCorner(index: u32) -> vec2f {
   out.uv = mix(rect.xz, rect.yw, c * 0.5 + 0.5);
   out.alphaHeat = select(vec2f(alpha, hot), vec2f(0.0), life < 0.0);
   out.glowAdd = heat.w;
+  let vertex = vec2i(round(p / frame.terrainScale.x));
+  out.sunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
   return out;
 }
 
@@ -70,13 +88,20 @@ fn temperature(kelvin: f32) -> vec3f {
   return clamp(c, vec3f(0.0), vec3f(1.0)) * clamp((kelvin - 300.0) * 0.0005, 0.0, 1.0);
 }
 
+// How much brighter the scar's normal is lit than the ground under it.
+fn relief(packed: vec3f, sunward: vec3f) -> f32 {
+  let normal = select(packed * 2.0 - 1.0, vec3f(0.0, 0.0, 1.0), dot(packed, vec3f(1.0)) < 0.001); // no normal there
+  return max(1.0 + dot(normal, sunward), 0.0) / (1.0 + max(sunward.z, 0.0));
+}
+
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   if (frame.mode.x == 1u) { discard; }
   let tex = textureSample(atlas, atlasSampler, in.uv);
   let a = tex.a * tex.a * in.alphaHeat.x;
   if (a < 0.003 && in.alphaHeat.y < 300.0) { discard; }
-  let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
-  let glowChannel = textureSample(normals, atlasSampler, in.uv).a * tex.a;
+  let scar = textureSample(normals, atlasSampler, in.uv);
+  let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114)) * relief(scar.rgb, in.sunward);
+  let glowChannel = scar.a * tex.a;
   let hot = temperature(in.alphaHeat.y * glowChannel);
   let glow = hot * glowChannel * 12.0 * in.alphaHeat.x + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.x;
   return vec4f(glow, 1.0 - a + a * MODULATION * brightness);

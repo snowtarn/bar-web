@@ -1,7 +1,8 @@
 // The map beyond its edges, as BAR's Map Edge Extension widget draws it (scene's
 // map-edge.ts): eight copies of the map around it, each mirrored across the edge
 // or corner it touches, as a grid of EDGE_CELLS cells a side over the part that
-// shows (EDGE_BAND map sizes out, the map's width along an edge). Coloured by the
+// shows (EDGE_BAND map sizes out, the map's width along an edge). The cells next to
+// the map are the seam's (map-edge.ts), one quad per heightmap square. Coloured by the
 // mirrored minimap at a lower luminance, lit by the mirrored ground's normals,
 // hazed, and faded into the sky (skyAt: below the horizon the map's water plane
 // colour). Opaque, depth tested and written; drawn after the terrain, before the
@@ -35,18 +36,79 @@ fn copyAxis(t: f32, offset: i32, size: f32) -> f32 {
   return t * size;
 }
 
-@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) copy: u32) -> Out {
-  let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+// A copy's vertex: its corner of cell `quad`. A cell of the seam's is drawn as a point, nothing.
+fn copyVertex(copy: u32, quad: u32, corner: vec2u) -> vec3f {
   let n = u32(SCENE_EDGE_CELLS);
-  let quad = index / 6u;
-  let t = vec2f(vec2u(quad % n, quad / n) + corners[index % 6u]) / f32(n);
+  let cell = vec2u(quad % n, quad / n);
   let offset = copyOffset(copy);
+  let seam = (offset.y == 0 && cell.x == 0u) || (offset.x == 0 && cell.y == 0u);
+  let t = vec2f(cell + select(corner, vec2u(0u), seam)) / f32(n);
   let size = mapSize();
   let world = vec2f(copyAxis(t.x, offset.x, size.x), copyAxis(t.y, offset.y, size.y));
+  return vec3f(world.x, extendedHeight(world), world.y);
+}
+
+// The point `p` along a map edge of `size` and `across` it (0 the near edge's side), x first where alongX.
+fn alongEdge(p: f32, across: f32, alongX: bool) -> vec2f {
+  return select(vec2f(across, p), vec2f(p, across), alongX);
+}
+
+// The height of a copy's grid `p` along an edge of size.x and a share `v` into the cells next to
+// the seam, each `deep` (map-edge.ts cellHeight).
+fn gridHeight(p: f32, size: vec2f, deep: f32, v: f32, far: bool, alongX: bool) -> f32 {
+  let cell = size.x / f32(SCENE_EDGE_CELLS);
+  let start = floor(p / cell) * cell;
+  let u = (p - start) / cell;
+  let near = select(-deep, size.y + deep, far);
+  let next = select(-2.0 * deep, size.y + 2.0 * deep, far);
+  let h10 = extendedHeight(alongEdge(start + cell, near, alongX));
+  let h01 = extendedHeight(alongEdge(start, next, alongX));
+  if (u + v < 1.0) {
+    let h00 = extendedHeight(alongEdge(start, near, alongX));
+    return h00 + u * (h10 - h00) + v * (h01 - h00);
+  }
+  let h11 = extendedHeight(alongEdge(start + cell, next, alongX));
+  return h11 + (1.0 - u) * (h01 - h11) + (1.0 - v) * (h10 - h11);
+}
+
+// The seam's vertex: quad 0 of a square is the flap under the ground, quad 1 the ground out to
+// just under the copy's grid. The squares go along the edges at z = 0 and its far side, then at x = 0 and its.
+fn seamVertex(quad: u32, corner: vec2u) -> vec3f {
+  let squares = frame.terrain.xy - 1u;
+  let alongX = quad / 2u < 2u * squares.x;
+  let square = select(quad / 2u - 2u * squares.x, quad / 2u, alongX);
+  let count = select(squares.y, squares.x, alongX);
+  let size = select(mapSize().yx, mapSize(), vec2<bool>(alongX)); // along the edge, across the map
+  let far = square / count == 1u;
+  let s = frame.terrainScale.x;
+  let step = square % count + corner.x;
+  let p = f32(step) * s;
+  let row = quad % 2u + corner.y; // 0 under the ground, 1 at the edge, 2 at the copy's grid
+  if (row == 2u) {
+    let deep = size.y * f32(SCENE_EDGE_BAND) / f32(SCENE_EDGE_CELLS);
+    // at a corner of the map it ends where the corner's copy does
+    let overlap = select(f32(SCENE_SEAM_OVERLAP), 0.0, step == 0u || step == count);
+    let world = alongEdge(p, select(-deep - overlap, size.y + deep + overlap, far), alongX);
+    return vec3f(world.x, gridHeight(p, size, deep, overlap / deep, far, alongX) - overlap / 8.0, world.y);
+  }
+  let under = select(0.0, s, row == 0u);
+  let world = alongEdge(p, select(under, size.y - under, far), alongX);
+  return vec3f(world.x, terrainAt(world.x, world.y) - 0.5 * under, world.y);
+}
+
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
+  let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+  let corner = corners[index % 6u];
+  let quad = index / 6u;
+  let cells = u32(SCENE_EDGE_CELLS) * u32(SCENE_EDGE_CELLS);
+  let copies = u32(SCENE_EDGE_COPIES) * cells;
+  var p: vec3f;
+  if (quad < copies) { p = copyVertex(quad / cells, quad % cells, corner); }
+  else { p = seamVertex(quad - copies, corner); }
   var out: Out;
-  out.height = extendedHeight(world);
-  out.position = frame.viewProjection * vec4f(world.x, out.height, world.y, 1.0);
-  out.world = world;
+  out.height = p.y;
+  out.position = frame.viewProjection * vec4f(p, 1.0);
+  out.world = p.xz;
   return out;
 }
 

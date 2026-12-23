@@ -53,8 +53,7 @@ export class TerrainHeightsGpu {
     const across = r.x2 - r.x1 + 1;
     for (let z = r.z1; z <= r.z2; z++) {
       const from = z * width + r.x1;
-      // a copy: writeBuffer cannot read shared memory
-      queue.writeBuffer(this.heights, from * 4, heights.slice(from, from + across));
+      queue.writeBuffer(this.heights, from * 4, heights, from, across);
     }
     const n = grownRect(r, 1, width, height);
     const nAcross = n.x2 - n.x1 + 1;

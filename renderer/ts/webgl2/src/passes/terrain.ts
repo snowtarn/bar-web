@@ -6,7 +6,7 @@
 // minimap and its ground textures over it, the fog of war from the fog's
 // field; the map beyond its edges (scene's map-edge.ts); then the water's plane.
 import {
-  EDGE_CELLS,
+  type EdgeView,
   type Frame,
   groundNormalsIn,
   grownRect,
@@ -21,8 +21,9 @@ import {
   terrainPatches,
   waveTexture,
 } from "../../../scene/dist/index.js";
+import { mayDraw } from "../backend/first-draws.ts";
 import { type Attribute, InstanceBuffer, pointAttributes } from "../backend/instances.ts";
-import { bindTexture, makeProgram, type Program } from "../backend/program.ts";
+import { bindTexture, type Made, type Program, type ProgramSpec } from "../backend/program.ts";
 import type { GlSamplers } from "../backend/samplers.ts";
 import { applyState, STATES } from "../backend/state.ts";
 import {
@@ -45,12 +46,20 @@ import {
   WATER_VERTEX,
 } from "../shaders/glsl.ts";
 import type { GroundGl } from "./ground.ts";
+import type { GroundShadeGl } from "./ground-shade.ts";
+import type { LightMapGl } from "./light-map.ts";
 
 const GROUND_BINDING = 1; // backend/program.ts BLOCK_BINDINGS
 const TILE_BYTES = TILE_WORDS * 4;
 const TILE: readonly Attribute[] = [{ location: 0, size: 4, offset: 0, integer: true }];
-const EDGE_COPIES = 8;
-const EDGE_VERTICES = EDGE_CELLS * EDGE_CELLS * 6;
+const WATER_SAMPLERS = ["heights", "waveTexture", "refraction"];
+
+export const TERRAIN_PROGRAMS = {
+  terrain: { sources: [TERRAIN_VERTEX, TERRAIN_FRAGMENT], samplers: TERRAIN_SAMPLERS },
+  water: { sources: [WATER_VERTEX, WATER_FRAGMENT], samplers: WATER_SAMPLERS },
+  edge: { sources: [EDGE_VERTEX, EDGE_FRAGMENT], samplers: EDGE_SAMPLERS },
+  sky: { sources: [SKY_VERTEX, SKY_FRAGMENT] },
+} satisfies Record<string, ProgramSpec>;
 
 export class TerrainGl {
   /** The heights (R32F), which the rings and shadows read too. */
@@ -72,7 +81,12 @@ export class TerrainGl {
   private readonly map: Heightmap;
   private revision: number; // the terrain's revision uploaded
 
-  constructor(gl: WebGL2RenderingContext, caps: GlCaps, frame: Frame) {
+  constructor(
+    gl: WebGL2RenderingContext,
+    caps: GlCaps,
+    programs: Made<typeof TERRAIN_PROGRAMS>,
+    frame: Frame,
+  ) {
     const map = frame.heightmap;
     this.gl = gl;
     const max = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
@@ -80,10 +94,10 @@ export class TerrainGl {
       throw new Error(
         `heightmap ${map.width} x ${map.height} is larger than this GPU's ${max} texture side`,
       );
-    this.program = makeProgram(gl, [TERRAIN_VERTEX, TERRAIN_FRAGMENT], TERRAIN_SAMPLERS);
-    this.water = makeProgram(gl, [WATER_VERTEX, WATER_FRAGMENT], ["heights", "waveTexture"]);
-    this.edge = makeProgram(gl, [EDGE_VERTEX, EDGE_FRAGMENT], EDGE_SAMPLERS);
-    this.sky = makeProgram(gl, [SKY_VERTEX, SKY_FRAGMENT], []);
+    this.program = programs.terrain;
+    this.water = programs.water;
+    this.edge = programs.edge;
+    this.sky = programs.sky;
     this.map = map;
     this.revision = frame.terrain.revision;
     this.heights = dataTexture(gl, 1, map.width, map.height, map.heights.slice());
@@ -118,14 +132,26 @@ export class TerrainGl {
     return { x1: 0, z1: 0, x2: this.map.width - 1, z2: this.map.height - 1 };
   }
 
-  // The heights of `r` and the normals of the vertices around it.
+  // The heights of `r` (straight from the frame's copy, its rows a map's width apart) and the
+  // normals of the vertices around it.
   private write(r: TerrainRect): void {
     const { gl, map } = this;
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, map.width);
     gl.bindTexture(gl.TEXTURE_2D, this.heights);
-    const heights = map.heights.slice(r.z1 * map.width, (r.z2 + 1) * map.width); // a copy: shared memory cannot be uploaded
     const [across, rows] = [r.x2 - r.x1 + 1, r.z2 - r.z1 + 1];
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, r.x1, r.z1, across, rows, gl.RED, gl.FLOAT, heights, r.x1);
+    const from = r.z1 * map.width + r.x1;
+    gl.texSubImage2D(
+      gl.TEXTURE_2D,
+      0,
+      r.x1,
+      r.z1,
+      across,
+      rows,
+      gl.RED,
+      gl.FLOAT,
+      map.heights,
+      from,
+    );
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     const n = grownRect(r, 1, map.width, map.height);
     gl.bindTexture(gl.TEXTURE_2D, this.normals);
@@ -151,7 +177,15 @@ export class TerrainGl {
     this.mapTexture = uploadTexture(this.gl, caps, texture);
   }
 
-  draw(lod: TerrainLod, ground: GroundGl, samplers: GlSamplers, fogField: WebGLTexture): void {
+  draw(
+    lod: TerrainLod,
+    ground: GroundGl,
+    samplers: GlSamplers,
+    fogField: WebGLTexture,
+    shadowMap: WebGLTexture,
+    lightMap: LightMapGl,
+    hills: GroundShadeGl,
+  ): void {
     const { gl, program: p } = this;
     applyState(gl, STATES.opaque);
     gl.useProgram(p.program);
@@ -166,6 +200,9 @@ export class TerrainGl {
     bindTexture(gl, p, "specularTex", ground.specular, samplers.map);
     bindTexture(gl, p, "fogField", fogField);
     bindTexture(gl, p, "waveTexture", this.waves, samplers.repeat);
+    bindTexture(gl, p, "shadowMap", shadowMap);
+    lightMap.bind(p);
+    hills.bind(p);
     gl.bindVertexArray(this.vao);
     this.drawTiles(lod);
     gl.bindVertexArray(null);
@@ -190,32 +227,37 @@ export class TerrainGl {
     }
   }
 
-  /** The map beyond its edges: eight mirrored copies, an instance each. */
-  drawEdge(samplers: GlSamplers): void {
+  /** The map beyond its edges, the parts in view: mirrored copies and the seam between them and it. */
+  drawEdge(samplers: GlSamplers, view: EdgeView): void {
     const { gl, edge } = this;
+    if (view.count === 0 || !mayDraw(edge)) return;
     applyState(gl, STATES.opaque);
     gl.useProgram(edge.program);
     bindTexture(gl, edge, "heights", this.heights);
     bindTexture(gl, edge, "mapTexture", this.mapTexture, samplers.map);
     bindTexture(gl, edge, "groundNormals", this.normals);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, EDGE_VERTICES, EDGE_COPIES);
+    for (let i = 0; i < view.count; i++)
+      gl.drawArrays(gl.TRIANGLES, view.first[i] as number, view.vertices[i] as number);
   }
 
   /** The sky below the horizon where nothing is drawn (on a map that sets a plane colour). */
   drawSky(): void {
     const { gl, sky } = this;
+    if (!mayDraw(sky)) return;
     applyState(gl, STATES.sky);
     gl.useProgram(sky.program);
     gl.drawArrays(gl.TRIANGLES, 0, 36);
   }
 
-  /** The water's plane (when the map has water). */
-  drawWater(samplers: GlSamplers): void {
+  /** The water's plane (when the map has water), over `below`, the picture before it (null: not refracted). */
+  drawWater(samplers: GlSamplers, below: WebGLTexture | null): void {
     const { gl, water } = this;
+    if (!mayDraw(water)) return;
     applyState(gl, STATES.water);
     gl.useProgram(water.program);
     bindTexture(gl, water, "heights", this.heights);
     bindTexture(gl, water, "waveTexture", this.waves, samplers.repeat);
+    bindTexture(gl, water, "refraction", below ?? this.mapTexture, samplers.icon);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 }

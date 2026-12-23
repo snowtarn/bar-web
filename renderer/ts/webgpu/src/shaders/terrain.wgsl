@@ -44,6 +44,15 @@ struct Ground {
 // The tiles drawn (terrain-lod.ts): first vertex x and z, step, the neighbours'
 // steps (a byte each: -x, +x, -z, +z; 0 at the map's edge).
 @group(0) @binding(13) var<storage, read> drawnTiles: array<vec4u>;
+@group(0) @binding(16) var shadowMap: texture_depth_2d;
+@group(0) @binding(17) var shadowSampler: sampler_comparison;
+@group(0) @binding(18) var lightColours: texture_2d<f32>;
+@group(0) @binding(19) var lightPlaces: texture_2d<f32>;
+@group(0) @binding(20) var lightSampler: sampler;
+@group(0) @binding(21) var groundShade: texture_2d<f32>;
+#include "include/light-falloff.wgsl"
+#include "include/lights-at.wgsl"
+#include "include/sunlight.wgsl"
 #include "include/fog-shade.wgsl"
 #include "include/water-over.wgsl"
 #include "include/sea-floor.wgsl"
@@ -121,13 +130,6 @@ fn stn(n: vec3f, t: vec3f) -> vec3f {
   return sTangent * t.x + tTangent * t.y + n * t.z;
 }
 
-// The grid's vertex normal at heightmap vertex (x, z): the differences to the
-// vertices a grid step (d) away.
-fn gridNormal(x: i32, z: i32, d: i32) -> vec3f {
-  let s = frame.terrainScale.x;
-  return vec3f(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * f32(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
-}
-
 // The ground's normal: with FX_GROUND_NORMALS the full heightmap's, else the grid's.
 fn groundNormal(in: Out) -> vec3f {
   if (effect(FX_GROUND_NORMALS)) { return surfaceNormal(in.world); }
@@ -185,10 +187,12 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     let colour = mix(low, high, clamp(height / range, 0.0, 1.0));
     return lit(colour, surface, 0.35);
   }
+  let place = vec3f(in.world.x, height, in.world.y);
+  let sunlight = sunlightAt(place, surface);
   if (ground.flags.x == 0u) {
     // The minimap alone: it has the map's own lighting baked in; add only a little relief.
-    let d = max(dot(surface, frame.sun.xyz), 0.0);
-    return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height);
+    let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
+    return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
   }
   let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
   let diffuse = mix(minimap, tile, near);
@@ -204,9 +208,9 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     if (ground.flags.w == 1u) { detail = clamp(splat.a, -1.0, 1.0); }
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
   }
-  let light = max(dot(normal, frame.sun.xyz), 0.0);
+  let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
   let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(in, height, normal, spec);
+  return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 
 // The sun's highlight on the ground, on the detail normals, as the engine's

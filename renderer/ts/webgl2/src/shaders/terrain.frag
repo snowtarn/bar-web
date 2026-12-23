@@ -19,6 +19,8 @@ layout(std140) uniform Ground {
   uvec4 specularTex;
 } ground;
 #include "include/fog-shade.glsl"
+#include "include/sunlight.glsl"
+#include "include/lights-at.glsl"
 uniform sampler2D mapTexture;
 uniform sampler2DArray tiles;
 uniform sampler2D distribution;
@@ -79,9 +81,11 @@ vec3 groundColour(float height, vec3 surface, vec3 minimap, float footprint, vec
     vec3 c = mix(vec3(0.42, 0.40, 0.33), vec3(0.62, 0.62, 0.60), clamp(height / range, 0.0, 1.0));
     return lit(c, surface, 0.35);
   }
+  vec3 place = vec3(vWorld.x, height, vWorld.y);
+  float sunlight = sunlightAt(place, surface);
   if (ground.flags.x == 0u) {
-    float d = max(dot(surface, frame.sun.xyz), 0.0);
-    return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height);
+    float d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
+    return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
   }
   float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
   vec3 diffuse = mix(minimap, tile, near);
@@ -95,9 +99,9 @@ vec3 groundColour(float height, vec3 surface, vec3 minimap, float footprint, vec
     if (ground.flags.w == 1u) detail = clamp(splat.a, -1.0, 1.0);
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
   }
-  float light = max(dot(normal, frame.sun.xyz), 0.0);
+  float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
   vec3 shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(height, normal, spec);
+  return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 
 // webgpu's terrain.wgsl underWater: the water where the grid is above its plane and the heightmap below.

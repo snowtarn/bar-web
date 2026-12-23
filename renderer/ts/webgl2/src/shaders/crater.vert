@@ -11,6 +11,7 @@ layout(location = 4) in vec4 more;  // fade-in frames
 out vec2 vUv;
 flat out vec2 vAlphaHeat;
 flat out float vGlowAdd;
+out vec3 vSunward;
 
 const int GRID = 8;
 const float LIFT = 1.5;
@@ -21,6 +22,14 @@ vec2 gridCorner(int index) {
   int cell = index / 6;
   ivec2 c = ivec2(cell % GRID, cell / GRID) + corners[index % 6];
   return vec2(c) / float(GRID) * 2.0 - 1.0;
+}
+
+// The sun's direction in the texture's own frame, times its light (webgpu's crater.wgsl sunward).
+vec3 sunward(vec3 n, vec2 turn) {
+  vec3 sun = frame.sun.xyz;
+  vec3 t = vec3(n.x, n.y + 1.0, n.z);
+  vec2 lean = t.xz * (dot(sun, t) / t.y) - sun.xz;
+  return vec3(-dot(turn, lean), dot(vec2(-turn.y, turn.x), lean), dot(sun, n)) * 2.0 * frame.terrainScale.w;
 }
 
 void main() {
@@ -34,4 +43,6 @@ void main() {
   vUv = mix(rect.xz, rect.yw, c * 0.5 + 0.5);
   vAlphaHeat = life < 0.0 ? vec2(0.0) : vec2(alpha, hot);
   vGlowAdd = heat.w;
+  ivec2 vertex = ivec2(floor(p / frame.terrainScale.x + 0.5));
+  vSunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
 }

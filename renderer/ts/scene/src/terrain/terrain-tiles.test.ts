@@ -63,6 +63,19 @@ test("a change measures again the tiles it touches, and those only", () => {
   assert.deepEqual([...tiles.high], [0, 5, 0, 5]);
 });
 
+test("the map's bounds follow a change", () => {
+  const m = map(129);
+  const copy = new TerrainCopy(m.heights, 129, 129);
+  const tiles = new TerrainTiles(m, copy.revision);
+  assert.deepEqual([tiles.lowest, tiles.highest], [0, 0]);
+  m.heights[1 * 129 + 1] = 9;
+  m.heights[64 * 129 + 70] = -5;
+  copy.changed({ x1: 1, z1: 1, x2: 1, z2: 1 });
+  copy.changed({ x1: 70, z1: 64, x2: 70, z2: 64 });
+  tiles.update(copy);
+  assert.deepEqual([tiles.lowest, tiles.highest], [-5, 9]);
+});
+
 test("a copy that fell too far behind measures every tile again", () => {
   const m = map(129);
   const copy = new TerrainCopy(m.heights, 129, 129);

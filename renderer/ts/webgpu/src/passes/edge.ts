@@ -1,13 +1,15 @@
 // The map beyond its edges (edge.wgsl, scene's map-edge.ts): eight mirrored
-// copies around the map, one instanced draw of a grid each, after the terrain.
-import { EDGE_CELLS } from "../../../scene/dist/index.js";
+// copies around the map and the seam between them and it, the parts in view, after the terrain.
+import type { EdgeView } from "../../../scene/dist/index.js";
 import { bindGroup } from "../backend/bind-groups.ts";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { EDGE_SHADER } from "../shaders/wgsl.ts";
-import { renderPipeline } from "./pipeline.ts";
+import type { PipelineSpec } from "./pipeline.ts";
 
-const COPIES = 8;
-const VERTICES = EDGE_CELLS * EDGE_CELLS * 6;
+export const EDGE_PIPELINE: PipelineSpec = {
+  code: EDGE_SHADER,
+  depthCompare: "less",
+  depthWrite: true,
+};
 
 /** What the copies read: the frame's uniforms, the heights and their normals. */
 interface EdgeInputs {
@@ -22,14 +24,10 @@ export class EdgeGpu {
   private readonly inputs: EdgeInputs;
   private group: GPUBindGroup | null = null;
 
-  constructor(device: GPUDevice, target: RenderTarget, inputs: EdgeInputs) {
+  constructor(device: GPUDevice, pipeline: GPURenderPipeline, inputs: EdgeInputs) {
     this.device = device;
     this.inputs = inputs;
-    this.pipeline = renderPipeline(device, target, {
-      code: EDGE_SHADER,
-      depthCompare: "less",
-      depthWrite: true,
-    });
+    this.pipeline = pipeline;
   }
 
   /** Colours the copies with this map texture (the minimap) from now on. */
@@ -44,10 +42,10 @@ export class EdgeGpu {
     ]);
   }
 
-  draw(pass: GPURenderPassEncoder): void {
-    if (!this.group) return;
+  draw(pass: GPURenderPassEncoder, view: EdgeView): void {
+    if (!this.group || view.count === 0) return;
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.group);
-    pass.draw(VERTICES, COPIES);
+    for (let i = 0; i < view.count; i++) pass.draw(view.vertices[i] as number, 1, view.first[i]);
   }
 }

@@ -4,10 +4,10 @@
 // by the shader's alpha (see crater.wgsl).
 
 import { CRATER_FLOATS, type Craters, type TextureData } from "../../../scene/dist/index.js";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
 import { CRATER_SHADER } from "../shaders/wgsl.ts";
 import { InstancedPass } from "./instanced-pass.ts";
+import type { PipelineSpec } from "./pipeline.ts";
 
 /** Vertices of a crater: GRID × GRID cells of two triangles (crater.wgsl). */
 const VERTICES = 8 * 8 * 6;
@@ -18,9 +18,16 @@ const SCALE_GROUND: GPUBlendState = {
   alpha: { srcFactor: "zero", dstFactor: "one" },
 };
 
+/** Depth tested against the ground, not written. */
+export const CRATER_PIPELINE: PipelineSpec = {
+  code: CRATER_SHADER,
+  blend: SCALE_GROUND,
+  depthCompare: "less-equal",
+};
+
 export class CraterGpu {
   private readonly device: GPUDevice;
-  private readonly target: RenderTarget;
+  private readonly pipeline: GPURenderPipeline;
   private readonly buffers: { uniforms: GPUBuffer; heights: GPUBuffer };
   private atlas: GPUTexture[] = [];
   private pass: InstancedPass | null = null;
@@ -28,11 +35,11 @@ export class CraterGpu {
 
   constructor(
     device: GPUDevice,
-    target: RenderTarget,
+    pipeline: GPURenderPipeline,
     buffers: { uniforms: GPUBuffer; heights: GPUBuffer },
   ) {
     this.device = device;
-    this.target = target;
+    this.pipeline = pipeline;
     this.buffers = buffers;
   }
 
@@ -47,11 +54,7 @@ export class CraterGpu {
     const sampler = linearSampler(this.device);
     const { uniforms, heights } = this.buffers;
     this.atlas = atlas;
-    // Depth tested against the ground, not written.
-    this.pass = new InstancedPass(this.device, this.target, {
-      code: CRATER_SHADER,
-      blend: SCALE_GROUND,
-      depthCompare: "less-equal",
+    this.pass = new InstancedPass(this.device, this.pipeline, {
       floats: CRATER_FLOATS,
       vertices: VERTICES,
       resources: (craters) => [
@@ -67,8 +70,9 @@ export class CraterGpu {
 
   upload(craters: Craters): void {
     if (!this.pass || craters.builds === this.builds) return;
+    const first = craters.changedSince(this.builds);
     this.builds = craters.builds;
-    this.pass.upload(craters.data, craters.count);
+    this.pass.upload(craters.data, craters.count, first);
   }
 
   draw(pass: GPURenderPassEncoder): void {

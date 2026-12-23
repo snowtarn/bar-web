@@ -51,10 +51,15 @@ vec4 waterOver(vec3 v, vec3 n, float shallow) {
   return vec4(colour, 1.0 - below);
 }
 
-// The water at surface point (x, 0, z) over ground `depth` below it, `cover` of the pixel, hazed.
-vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
+// The water at surface point (x, 0, z) with the normal `n`, over ground `depth` below it, `cover` of the pixel, hazed.
+vec4 waterWith(vec2 world, vec3 n, float depth, float cover) {
   vec3 p = vec3(world.x, 0.0, world.y);
   vec3 v = normalize(frame.eye.xyz - p);
-  vec4 c = waterOver(v, waveNormal(world, footprint), shallowScale(depth, v)) * cover;
+  vec4 c = waterOver(v, n, shallowScale(depth, v)) * cover;
   return vec4(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
+}
+
+// waterWith the waves' normal.
+vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
+  return waterWith(world, waveNormal(world, footprint), depth, cover);
 }

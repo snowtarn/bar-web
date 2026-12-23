@@ -7,13 +7,14 @@
 // ground as its radius, fainter and cooler the higher it is.
 //
 // The interface carries a weapon's kind, name and damage radius, not its
-// customParams, cegTag, paralyzer or highTrajectory: the widget's rules on
-// those (no decal for `nodecal` and anti-air weapons, the paralyzer, artillery,
+// customParams, cegTag or highTrajectory: the widget's rules on
+// those (no decal for `nodecal` and anti-air weapons, the artillery,
 // raptor acid and fire area looks) are not made here.
 
 import { ShotKind } from "../reader/layout.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
 import { hash, unit } from "./random-hash.ts";
+import { isParalyser } from "./spark-looks.ts";
 
 /** The crater textures, as the widget names them (in luaui/images/decals_gl4/groundscars/). */
 export type CraterTexture = `t_groundcrack_${string}_a`;
@@ -130,6 +131,27 @@ function bombRule(r: CraterRule, name: string): void {
     });
 }
 
+// Paralysing weapons crack the ground without heating it.
+function paralyserRule(r: CraterRule, kind: number): void {
+  if (kind === ShotKind.Bomb)
+    Object.assign(r, {
+      textures: ["t_groundcrack_16_a"],
+      alpha: 0.44,
+      alphaDecay: 0.00015,
+      radius: r.radius * 0.75,
+      radiusVariation: 1.45,
+      heatStart: 100,
+      heatDecay: 2.5,
+      glowAdd: 4,
+    });
+  else
+    Object.assign(r, {
+      textures: ["t_groundcrack_17_a", "t_groundcrack_10_a", "t_groundcrack_10_a"],
+      heatStart: 0,
+      glowAdd: 0,
+    });
+}
+
 function dgunRule(r: CraterRule, name: string): void {
   r.textures = ["t_groundcrack_16_a", "t_groundcrack_17_a"];
   if (name.includes("juggernaut_fire"))
@@ -150,7 +172,6 @@ function dgunRule(r: CraterRule, name: string): void {
 // The widget's rules by name after those by type, first match only.
 const LATER_NAMES: [string, Override][] = [
   ["vipersabot", (r) => Object.assign(r, { radius: r.radius * 4 })],
-  ["armmav_weapon", (r) => Object.assign(r, { radius: r.radius * 6 })],
   ["corkorg_fire", (r) => Object.assign(r, { alphaDecay: 0.004 })],
   [
     "exp_heavyrocket",
@@ -248,7 +269,8 @@ export function craterRule(def: WeaponDefInfo, voidWater: boolean): CraterRule {
     positionVariation: SCATTERED.includes(name),
     waterDepthRatio: voidWater ? 1 : 2.5,
   };
-  byType(r, def.kind, name);
+  if (isParalyser(def)) paralyserRule(r, def.kind);
+  else byType(r, def.kind, name);
   if (r.radius > 500) BIG(r);
   if (name.includes("juno")) JUNO(r);
   else LATER_NAMES.find(([key]) => name.includes(key))?.[1](r);
