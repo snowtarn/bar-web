@@ -7,11 +7,14 @@
 
 import type { People, Person, Skill } from "./people.ts";
 import {
+  LEGION_TAG,
   type Line,
   parseBattleUser,
   parseClientBattleStatus,
   parseSaid,
+  parseScriptTags,
   readStatus,
+  roomSides,
   SIDES,
 } from "./protocol.ts";
 import { parseVoteChoice, parseVoteLine, type Vote, type VoteEnd, Votes } from "./votes.ts";
@@ -146,6 +149,7 @@ export class Room {
   readonly #lines: ChatLine[] = [];
   readonly #quiet: string[] = []; // our own lines to come that the chat does not show
   #settings: HostState = {};
+  #legion = false;
   #said = 0;
 
   constructor(battle: number, host: string, people: People, me = "") {
@@ -174,6 +178,11 @@ export class Room {
       if (rect) this.#rects.set(rect.ally, rect);
     } else if (line.command === "REMOVESTARTRECT") {
       this.#rects.delete(Number(line.args.trim()));
+    } else if (line.command === "SETSCRIPTTAGS") {
+      const legion = parseScriptTags(line.args).get(LEGION_TAG);
+      if (legion !== undefined) this.#legion = legion === "1";
+    } else if (line.command === "REMOVESCRIPTTAGS") {
+      if (line.args.toLowerCase().split(" ").includes(LEGION_TAG)) this.#legion = false;
     } else if (line.command === "SAIDBATTLE" || line.command === "SAIDBATTLEEX") {
       const { user, message } = parseSaid(line.args);
       this.#heard({ user, text: message }, line.command === "SAIDBATTLEEX", now);
@@ -189,6 +198,11 @@ export class Room {
     const people = [...names].map((name) => this.#member(name, bosses.has(name)));
     const ais = [...this.#bots].map(([name, bot]) => this.#ai(name, bot));
     return [{ name: this.host, kind: "host" }, ...people, ...ais];
+  }
+
+  // The factions a player or AI may take here.
+  sides(): string[] {
+    return roomSides(this.#legion);
   }
 
   // The start boxes the autohost set, by ally team.

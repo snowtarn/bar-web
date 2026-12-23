@@ -3,6 +3,7 @@
 
 import { mapLabel } from "../skirmish/maps.mjs";
 import { roomLink } from "./link-lobby.mjs";
+import { QUICK, SEATS } from "./quick-match.mjs";
 
 export const LIST_PATH = "/rooms/list";
 export const REFRESH_MS = 15_000;
@@ -17,25 +18,41 @@ const CONTINENTS = {
   SA: "South America",
 };
 
-export async function fetchRooms(here, fetcher = fetch) {
+const NOTHING = { rooms: [], quick: [] };
+const listOf = (value) => (Array.isArray(value) ? value : []);
+
+// `quick`: the shapes of quick match the site takes, none from a Worker without it. `mode`: only
+// such rooms.
+export async function fetchList(here, { fetcher = fetch, mode = null } = {}) {
+  const url = new URL(LIST_PATH, here);
+  if (mode) url.searchParams.set("mode", mode);
   try {
-    const answer = await fetcher(new URL(LIST_PATH, here), { cache: "no-store" });
-    if (!answer.ok) return [];
-    const { rooms } = await answer.json();
-    return Array.isArray(rooms) ? rooms : [];
+    const answer = await fetcher(url, { cache: "no-store" });
+    if (!answer.ok) return NOTHING;
+    const { rooms, quick } = await answer.json();
+    return { rooms: listOf(rooms), quick: listOf(quick) };
   } catch {
-    return [];
+    return NOTHING;
   }
 }
 
+const isQuick = (room) => room.mode === QUICK;
+const isFull = (room) => isQuick(room) && room.players >= SEATS;
+
+// What a room offers: {link} into it, or {closed}, why there is none.
+export function offerOf(room) {
+  if (room.playing) return room.watch === true ? { link: "Watch" } : { closed: "In a game" };
+  return isFull(room) ? { closed: "Full" } : { link: "Join" };
+}
+const titleOf = (room) => `${room.host}'s ${isQuick(room) ? "quick match" : "room"}`;
+
 // The list does not count AIs.
-export function roomFacts({ map, players, playing, continent, ping }) {
+export function roomFacts({ map, players, continent, ping }) {
   const people = players === 1 ? "1 person" : `${players} people`;
   const where = CONTINENTS[continent];
   return [
     mapLabel(map),
     people,
-    ...(playing ? ["in a game"] : []),
     ...(where ? [where] : []),
     ...(Number.isInteger(ping) ? [`ping about ${ping} ms`] : []),
   ].join(" · ");
@@ -48,18 +65,19 @@ function element(doc, tag, props = {}, children = []) {
 }
 
 function roomRow(doc, room, link, mapOf) {
-  const join = room.playing
-    ? []
-    : [element(doc, "a", { className: "play-link", href: link, textContent: "Join" })];
+  const offer = offerOf(room);
+  const join = offer.closed
+    ? element(doc, "span", { className: "closed", textContent: offer.closed })
+    : element(doc, "a", { className: "play-link", href: link, textContent: offer.link });
   return element(doc, "li", {}, [
     ...(mapOf ? [mapOf(room.map)] : []),
-    element(doc, "span", { className: "room-title", textContent: `${room.host}'s room` }),
+    element(doc, "span", { className: "room-title", textContent: titleOf(room) }),
     element(doc, "small", { textContent: roomFacts(room) }),
-    ...join,
+    join,
   ]);
 }
 
-const rowKey = (room) => `${room.host}\n${roomFacts(room)}`;
+const rowKey = (room) => [titleOf(room), roomFacts(room), JSON.stringify(offerOf(room))].join("\n");
 
 // A room not in `seen` is marked new. Returns the ids shown.
 export function syncRows(list, rooms, rowOf, seen = null) {
@@ -76,8 +94,10 @@ export function syncRows(list, rooms, rowOf, seen = null) {
   return new Set(rooms.map((room) => room.id));
 }
 
+// `own()`: the id of our own room, left out. `onList`: each answer of the site.
 export function mountPublicRooms(section, options) {
-  const { here, roomPage = null, own = null, fetcher = fetch, mapOf = null } = options;
+  const { here, roomPage = null, own = () => null, fetcher = fetch, mapOf = null } = options;
+  const { onList = () => {} } = options;
   const { every = setInterval, stopEvery = clearInterval } = options;
   const doc = section.ownerDocument;
   const list = section.querySelector("ul");
@@ -85,13 +105,16 @@ export function mountPublicRooms(section, options) {
   const rowOf = (room) => roomRow(doc, room, roomLink(here, room.id, roomPage), mapOf);
   let seen = null; // null before the first answer, so nothing is marked new
   const show = (rooms) => {
-    const others = rooms.filter((room) => room.id !== own);
+    const others = rooms.filter((room) => room.id !== own());
     seen = syncRows(list, others, rowOf, seen);
     none.hidden = others.length > 0;
     section.hidden = false;
   };
   const refresh = async () => {
-    if (doc.visibilityState !== "hidden") show(await fetchRooms(here, fetcher));
+    if (doc.visibilityState === "hidden") return;
+    const list = await fetchList(here, { fetcher });
+    onList(list);
+    show(list.rooms);
   };
   refresh();
   const timer = every(refresh, REFRESH_MS);

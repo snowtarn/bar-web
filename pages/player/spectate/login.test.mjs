@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { refuseStorage } from "../../shared/fake-storage.mjs";
 import {
   checkedLogin,
   clientIdOf,
+  endOfLogin,
   forgetLogin,
   forgetSessionLogin,
   keepSessionLogin,
@@ -66,4 +68,33 @@ test("a login refused by flood protection or an old session is tried again; a wr
   assert.equal(loginRetryMs(flood), 21000);
   assert.equal(loginRetryMs("login failed: DENIED already logged in"), 5000);
   assert.equal(loginRetryMs("login failed: DENIED Invalid password"), null);
+});
+
+test("a login the server ended is not taken back by itself, a dropped connection's is", () => {
+  const taken = endOfLogin("the lobby closed the connection", true);
+  assert.equal(taken.comeBack, false);
+  assert.match(taken.text, /logged in somewhere else/);
+  const dropped = endOfLogin("the lobby closed the connection", false);
+  assert.equal(dropped.comeBack, true);
+  assert.equal(dropped.text, "The lobby connection ended: the lobby closed the connection.");
+});
+
+test("with blocked site data the login lasts as long as the page", (t) => {
+  refuseStorage(t);
+  keepSessionLogin("Ann", "hash");
+  rememberLogin("Bo", "other");
+  assert.deepEqual(sessionLogin(), { user: "Ann", hash: "hash" });
+  assert.deepEqual(rememberedLogin(), { user: "Bo", hash: "other" });
+  const made = `${"a".repeat(32)} ${"b".repeat(16)}`;
+  assert.equal(
+    clientIdOf(() => made),
+    made,
+  );
+  assert.equal(
+    clientIdOf(() => "another"),
+    made,
+  );
+  forgetLogin();
+  forgetSessionLogin();
+  assert.equal(rememberedLogin() ?? sessionLogin(), null);
 });

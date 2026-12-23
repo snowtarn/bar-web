@@ -19,12 +19,16 @@ export function syncErrorOf(line) {
 }
 
 // strips terminal colour codes, ESC [ n m
-const withoutColours = (line) =>
+export const withoutColours = (line) =>
   line.replaceAll(`${String.fromCharCode(27)}[`, "[").replace(/\[\d+m/g, "");
 
+// The lobby writes MyPlayerName, a room by link myplayername.
 export function playerNameOf(script) {
-  return /^\s*MyPlayerName=([^;]*);/m.exec(script)?.[1]?.trim() ?? null;
+  return /^\s*MyPlayerName=([^;]*);/im.exec(script)?.[1]?.trim() ?? null;
 }
+
+// Our name in a game handed over (handover.mjs).
+export const nameIn = (handover) => handover?.shownName ?? playerNameOf(handover?.script ?? "");
 
 // With our name unknown, any error counts as ours.
 export function isOurs(error, name) {
@@ -66,5 +70,5 @@ export function watchSync(body, { name, leave }, trackEvent = track) {
 }
 
 export function nameOfGame(handover) {
-  return () => Promise.resolve(playerNameOf(handover.script));
+  return () => Promise.resolve(nameIn(handover));
 }

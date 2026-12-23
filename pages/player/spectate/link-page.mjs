@@ -1,17 +1,20 @@
 // Runs a room by link on the room page, no BAR account needed. At the start the game opens in the
 // page's frame: the host's skirmish page hosts it from window.barRoom, and a friend's plays it as
-// a network game through the room, handed over as a game on BAR's server is.
+// a network game through the room, handed over as a game on BAR's server is. A friend who watches
+// it gets the viewer instead.
 
+import { pageStorage } from "../../shared/storage.mjs";
 import { friendLobby, hostLobby, roomLink, roomSocketUrl } from "./link-lobby.mjs";
 import { randomName } from "./link-room.mjs";
 import { checkName } from "./name-check.mjs";
 import { keepName, keptName } from "./player-name.mjs";
 import { mountRoomCard } from "./room-card.mjs";
-import { framedHostAddress, framedSkirmishAddress } from "./viewer-link.mjs";
+import { createTabSign, signArrivals } from "./tab-sign.mjs";
+import { framedHostAddress, framedSkirmishAddress, framedViewerAddress } from "./viewer-link.mjs";
 
 const ROOM_MS = 500;
 
-function socketOpener(here, id) {
+export function socketOpener(here, id) {
   return (kind, query) => {
     const socket = new WebSocket(roomSocketUrl(here, id, kind, query));
     socket.binaryType = "arraybuffer";
@@ -19,7 +22,7 @@ function socketOpener(here, id) {
   };
 }
 
-function openGame(started, { id, here, pages, content, frame, lobby }) {
+export function openGame(started, { id, here, pages, content, frame, lobby }) {
   if (started.setup) {
     globalThis.barRoom = {
       host: { setup: started.setup, socket: roomSocketUrl(here, id, "host-game"), room: id },
@@ -34,8 +37,12 @@ function openGame(started, { id, here, pages, content, frame, lobby }) {
     battle: started.battle,
     content,
     room: id, // skirmish/room-tag.mjs
+    shownName: started.watchAs,
   };
-  frame.open(framedSkirmishAddress(here, pages, {}), game, lobby);
+  const address = started.watchAs
+    ? framedViewerAddress(here, pages)
+    : framedSkirmishAddress(here, pages, {});
+  frame.open(address, game, lobby);
 }
 
 export function nameOf(storage, random = Math.random) {
@@ -84,11 +91,12 @@ export function aloneWith(lobby, { onAlone, confirm }) {
 }
 
 export async function runLinkRoom(root, options) {
-  const { id, hosting, here, frame, ais, onDone, storage = globalThis.localStorage } = options;
+  const { id, hosting, here, frame, ais, onDone, storage = pageStorage() } = options;
   const link = roomLink(here, id, options.roomPage);
   const name = nameOf(storage);
   let panel = null;
   let timer = null;
+  const sign = signArrivals(createTabSign());
   const end = (reason) => {
     clearInterval(timer);
     panel?.clear();
@@ -108,6 +116,8 @@ export async function runLinkRoom(root, options) {
     onClosed: (reason) => end(reason),
     otherName: () => randomName(), // our name is taken, say by this browser in another tab
     checkName: (asked) => checkName(asked, here),
+    checkStart: options.checkStart,
+    onChange: () => hosting && sign(lobby.room()),
   };
   const lobby = hosting ? hostLobby(side) : friendLobby(side);
   panel = mountRoomCard(root, lobby, {

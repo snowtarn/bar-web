@@ -4,12 +4,15 @@
 // so the engine rejoins no earlier. (engine: CGameServer::BindConnection)
 
 import { REJOIN_KEY } from "../../shared/online-use.mjs";
+import { pageStorage } from "../../shared/storage.mjs";
 
 const KEEP_MS = 30 * 60_000;
 export const RELEASE_MS = 16_000; // the server's ReconnectTimeout of 15 s, and a second more
 const KINDS = new Set(["spectate", "player", "own", "room"]);
+// A join is of the room until its game starts, so one cut short leads back to the room.
+const BEFORE_GAME = new Set(["preparing", "joining", "room"]);
 
-export function rejoinStore(storage = globalThis.localStorage, clock = Date.now) {
+export function rejoinStore(storage = pageStorage(), clock = Date.now) {
   const read = () => {
     try {
       const kept = JSON.parse(storage.getItem(REJOIN_KEY) ?? "null");
@@ -43,6 +46,7 @@ export function rejoinStore(storage = globalThis.localStorage, clock = Date.now)
 // null when the battle has ended or is gone.
 export function rejoinPlan(record, battle) {
   if (!record || !battle) return null;
+  if (record.spectator) return "room"; // the running game does not know us until we ask to watch
   if (battle.running) return "rejoin";
   return record.kind === "room" || record.kind === "own" ? "room" : null;
 }
@@ -53,23 +57,31 @@ export function releaseWait(record, now = Date.now()) {
   return Math.max(0, went + RELEASE_MS - now);
 }
 
-// `previous` is the kept record: a rejoin keeps how we were in the battle.
-export function recordOf(state, previous, now = Date.now()) {
+// `kept` is the record so far: a rejoin of its battle keeps how we were in it.
+export function recordOf(state, kept, now = Date.now()) {
   const battle = state?.battle;
   if (!battle || state.phase === "idle" || state.phase === "failed") return null;
+  const previous = kept?.battle === battle.id ? kept : null;
   const kind = kindOf(state, previous);
   if (!kind) return null;
   const startedAt = battle.gameSeconds === undefined ? undefined : now - battle.gameSeconds * 1000;
   return {
     battle: battle.id,
     kind,
+    ...(kind === "room" && watchesRoom(state) ? { spectator: true } : {}),
     ...(state.owner || previous?.owner ? { owner: true } : {}),
     ...(startedAt ? { startedAt } : {}),
   };
 }
 
+// In a room of others without playing, or on the way there to watch.
+function watchesRoom(state) {
+  if (state.owner) return false;
+  return state.room ? state.room.player === false : state.spectator === true;
+}
+
 function joinedKind(state) {
-  if (state.phase === "room") return "room";
+  if (BEFORE_GAME.has(state.phase)) return "room";
   return state.room?.player === false ? "spectate" : "player";
 }
 

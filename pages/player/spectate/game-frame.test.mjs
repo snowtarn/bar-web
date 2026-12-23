@@ -15,19 +15,20 @@ function fakeHost() {
     for (const key of ["id", "src", "title", "allow"]) e[key] = "";
     return e;
   };
-  globalThis.document = { body, createElement };
+  globalThis.document = { body, createElement, documentElement: { dataset: {} } };
   return { document: globalThis.document };
 }
 
 test("the frame hands the game over, hears the engine connect and goes back", () => {
   const host = fakeHost();
   let back = 0;
-  const frame = createGameFrame(() => back++, host);
+  const frame = createGameFrame(() => back++, { release: "AAAAAAAA", host });
   const lobby = { state: async () => ({}), leave: async () => ({}) };
   frame.open("/skirmish?net=parent&play=1", { socket: "wss://r/game" }, lobby);
   assert.equal(host.document.body.children[0].src, "/skirmish?net=parent&play=1");
   assert.equal(host.barOnline.game.socket, "wss://r/game");
   assert.equal(host.barOnline.lobby, lobby);
+  assert.equal(host.barOnline.release, "AAAAAAAA");
   assert.equal(frame.connected(), false);
   host.barOnline.engineConnected();
   assert.equal(frame.connected(), true);
@@ -36,4 +37,14 @@ test("the frame hands the game over, hears the engine connect and goes back", ()
   assert.equal(frame.connected(), false, "a closed frame has no engine");
   assert.equal(host.document.body.children.length, 0);
   assert.equal(host.barOnline, undefined);
+});
+
+test("the page is marked while the frame is open, so that its header does not cover the game", () => {
+  const host = fakeHost();
+  const { dataset } = host.document.documentElement;
+  const frame = createGameFrame(() => {}, { host });
+  frame.open("/skirmish", {}, {});
+  assert.ok("gameFrame" in dataset);
+  frame.close();
+  assert.ok(!("gameFrame" in dataset));
 });

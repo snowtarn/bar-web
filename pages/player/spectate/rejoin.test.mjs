@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { refuseStorage } from "../../shared/fake-storage.mjs";
 import {
   RELEASE_MS,
   recordOf,
@@ -111,10 +112,51 @@ test("the record follows the lobby's state", () => {
   assert.equal(recordOf({ phase: "opening", kind: "create" }), null); // no battle yet
 });
 
+test("a join cut short leads back to the room", () => {
+  const battle = { id: 5 };
+  const ours = { battle: 5, kind: "room", owner: true };
+  for (const phase of ["preparing", "joining"]) {
+    assert.deepEqual(recordOf({ phase, kind: "join", battle }, ours), ours);
+    assert.equal(recordOf({ phase, kind: "join", battle }, null)?.kind, "room");
+  }
+});
+
+test("a spectator of a room comes back to it as one, also when its game runs", () => {
+  const battle = { id: 5 };
+  const watched = { battle: 5, kind: "room", spectator: true };
+  const onTheWay = { phase: "preparing", kind: "join", battle, spectator: true };
+  assert.deepEqual(recordOf(onTheWay, null), watched);
+  const inRoom = { phase: "room", kind: "join", battle, room: { player: false } };
+  assert.deepEqual(recordOf(inRoom, null), watched);
+  assert.equal(rejoinPlan(watched, running), "room");
+});
+
+test("a spectator who took a seat in the room comes back as a player", () => {
+  const seated = { phase: "room", kind: "join", battle: { id: 5 }, spectator: true };
+  assert.deepEqual(recordOf({ ...seated, room: { player: true } }, null), {
+    battle: 5,
+    kind: "room",
+  });
+});
+
+test("another battle's record says nothing of this one", () => {
+  const kept = { battle: 4, kind: "own", owner: true };
+  const joined = recordOf({ phase: "room", kind: "join", battle: { id: 5 } }, kept);
+  assert.deepEqual(joined, { battle: 5, kind: "room" });
+});
+
 test("a running game or a room is offered after a login, never joined; an ended one is not", () => {
   const battle = { title: "8v8" };
   assert.equal(rejoinOffer("rejoin", battle).action, "Back into the game");
   assert.match(rejoinOffer("rejoin", battle).text, /8v8, which is still running/);
   assert.equal(rejoinOffer("room", battle).action, "Back to the room");
   assert.equal(rejoinOffer(null, battle), null);
+});
+
+test("with blocked site data the battle is kept for the page", (t) => {
+  refuseStorage(t);
+  const kept = rejoinStore();
+  kept.save({ user: "Ann", battle: 5, kind: "player" });
+  assert.equal(kept.pending("Ann").battle, 5);
+  kept.forget();
 });

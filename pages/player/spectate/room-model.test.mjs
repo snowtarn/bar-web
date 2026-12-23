@@ -6,7 +6,6 @@ import {
   memberActions,
   memberStatus,
   moveChoices,
-  notReady,
   shareText,
   shownStatus,
   skillText,
@@ -121,7 +120,7 @@ test("a room by link's running game is not joined: its Start just waits", () => 
   const advice = startAdvice({ ...ROOM, running: true, link: "https://site.example/room/x" }, null);
   assert.deepEqual(
     [advice.label, advice.enabled, advice.reason],
-    ["Start", false, "The game is running."],
+    ["Start", false, "The game is running. You can join the next one from this room."],
   );
 });
 
@@ -212,13 +211,28 @@ test("the view is drawn again once the room is ours, and when its map changes", 
   assert.notEqual(viewKey({ ...OURS, owner: false }, "3 of 9 MB"), before);
 });
 
+test("a new ping alone does not redraw the room", () => {
+  const withPing = (ping) => ({ ...OURS, members: OURS.members.map((m) => ({ ...m, ping })) });
+  assert.equal(viewKey(withPing(40), null), viewKey(withPing(90), null));
+});
+
 test("a room by link shares its link with everyone; only its host starts it", () => {
   const link = "https://site.example/online?room=abc";
   assert.equal(shareText({ ...ROOM, link }), `Friends join with this link: ${link}`);
   const friend = { ...ROOM, link, owner: false };
-  assert.deepEqual(
-    [startAdvice(friend, null).enabled, startAdvice(friend, null).reason],
-    [false, "The room's host starts the game."],
+  assert.equal(startAdvice(friend, null).enabled, false);
+});
+
+test("a friend in a room by link is told what Ready is for", () => {
+  const advice = (me) =>
+    startAdvice({ link: true, owner: false, me: "amy", members: [{ name: "amy", ...me }] }, null)
+      .reason;
+  const amy = { kind: "player", ready: false };
+  assert.equal(advice(amy), "Press Ready to tell the host you can play. The host starts the game.");
+  assert.equal(advice({ ...amy, ready: true }), "You are ready. The host starts the game.");
+  assert.equal(
+    advice({ kind: "spectator" }),
+    "The host starts the game. Pick a team to play in it.",
   );
 });
 
@@ -294,6 +308,28 @@ test("in a running game's room a spectator is offered Watch the game", () => {
   });
 });
 
+test("a player who left the running game is offered the way back into it", () => {
+  const room = { ...ROOM, running: true, rejoinable: true };
+  assert.deepEqual(startAdvice(room, null), {
+    label: "Back into the game",
+    enabled: true,
+    reason: "The game is running.",
+    watch: true,
+  });
+  assert.notEqual(viewKey(room, null), viewKey({ ...room, rejoinable: undefined }, null));
+});
+
+test("a room by link says why its game cannot be watched, or that its match is over", () => {
+  const room = { ...ROOM, link: "https://site.example/room/x" };
+  const blocked = (extra) => {
+    const { enabled, reason } = startAdvice({ ...room, ...extra }, null);
+    assert.equal(enabled, false);
+    return reason;
+  };
+  assert.match(blocked({ running: true, watchFull: true }), /no more people can watch/);
+  assert.equal(blocked({ over: true }), "This match is over.");
+});
+
 test("a room by link's AI is given each difficulty and faction the room offers, its own ticked", () => {
   const room = {
     ...withAmy,
@@ -339,13 +375,16 @@ test("a room by link's host may start while friends are not ready, and is told w
     [ready.enabled, ready.reason],
     [true, "Starts the game here, in your browser. Your friends' games join it."],
   );
-  const waiting = startAdvice(
-    room(friend("amy", { ready: false }), friend("bo", { files: 40 })),
-    null,
+  const waiting = (...friends) => startAdvice(room(...friends), null).reason;
+  const amy = friend("amy", { ready: false });
+  const bo = friend("bo", { ready: false, files: 40 });
+  const anyway = "You can start anyway.";
+  const waits = "The game waits for the download.";
+  assert.equal(waiting(amy), `amy has not pressed Ready. ${anyway}`);
+  assert.equal(waiting(bo), `bo is still downloading. ${anyway} ${waits}`);
+  assert.equal(
+    waiting(amy, bo, friend("cy", { ready: false })),
+    `bo is still downloading. amy and cy have not pressed Ready. ${anyway} ${waits}`,
   );
-  assert.deepEqual(
-    [waiting.enabled, waiting.reason],
-    [true, "amy and bo are not ready yet. The game waits for them to load."],
-  );
-  assert.deepEqual(notReady(room(friend("amy"), friend("bo", { ready: false }))), ["bo"]);
+  assert.equal(startAdvice(room(amy, bo), null).enabled, true);
 });

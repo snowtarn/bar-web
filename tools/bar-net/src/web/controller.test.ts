@@ -68,11 +68,12 @@ function fakeGame(lobby: FakeLobby) {
   const hooks: GameHooks = {
     start: async () => {
       lobby.sent.push("start");
-      lobby.battle = { ...BATTLE, running: true };
+      lobby.battle = { ...BATTLE, ...lobby.battle, running: true };
     },
     strangers: () => game.strangers,
     stop: async () => {
       lobby.sent.push("stop");
+      lobby.battle = { ...BATTLE, ...lobby.battle, running: false };
     },
   };
   return { game, hooks };
@@ -80,14 +81,15 @@ function fakeGame(lobby: FakeLobby) {
 
 // The lobby's side of a join as a player: the room is BATTLE, not running until the test starts it.
 function fakeJoin(lobby: FakeLobby): JoinHooks {
-  const room = { ready: false };
+  const room = { ready: false, player: true };
   return {
     join: async (battle, password, options) => {
       const as = options?.spectator ? "spectator" : "player";
+      room.player = as === "player";
       lobby.sent.push(`join-${as} ${battle.id} ${password ?? "-"}`);
       return "secret";
     },
-    room: () => ({ players: 1, ready: room.ready, player: true, team: 0 }),
+    room: () => ({ players: 1, ready: room.ready, player: room.player, team: 0 }),
     setReady: (ready) => {
       room.ready = ready;
       lobby.sent.push(ready ? "ready" : "not-ready");
@@ -278,6 +280,7 @@ test("a room is joined as a spectator when asked", async () => {
   const { lobby, controller, running } = setup();
   lobby.battle = ROOM;
   controller.requestJoin(7, undefined, true);
+  assert.equal(controller.state().spectator, true); // told from the start, before the room says it
   await until(() => controller.state().phase === "room");
   assert.deepEqual(lobby.sent, ["join-spectator 7 -"]);
   controller.leave();
@@ -354,6 +357,59 @@ test("once its game is over we are back in the room, ready for its next game", a
   await running;
 });
 
+test("leaving only the game keeps us in its room, which takes us back into the game", async () => {
+  const { lobby, controller, routes, running } = await inRoomsGame();
+  controller.leaveGame();
+  await until(() => controller.state().phase === "room");
+  await lobby.idle(1_000); // the room's loop goes round: the running game does not take us in
+  assert.equal(controller.state().rejoinable, true);
+  assert.deepEqual(lobby.sent, ["join-player 7 -"]);
+  assert.deepEqual(routes, ["r1 1.2.3.4:8452", "closed r1"]);
+  controller.requestInRoom({ kind: "watch" });
+  await until(() => controller.state().phase === "ready");
+  assert.deepEqual(lobby.sent, ["join-player 7 -"]); // the game server knows us as a player
+  assert.equal(controller.state().rejoinable, undefined);
+  controller.stop();
+  await running;
+});
+
+test("a game left goes on to its end, and the room's next one takes us in", async () => {
+  const { lobby, controller, running } = await inRoomsGame();
+  controller.leaveGame();
+  await until(() => controller.state().rejoinable === true);
+  lobby.battle = ROOM;
+  await until(() => controller.state().rejoinable === false);
+  lobby.battle = { ...ROOM, running: true };
+  await until(() => controller.state().phase === "ready");
+  controller.stop();
+  await running;
+});
+
+test("a spectator who leaves the game may watch it again from the room", async () => {
+  const { controller, state, running } = setup();
+  controller.requestJoin(7, undefined, true);
+  await until(() => controller.state().phase === "room");
+  controller.requestInRoom({ kind: "watch" });
+  await until(() => controller.state().phase === "ready");
+  state.connections = 1;
+  controller.leaveGame();
+  await until(() => controller.state().phase === "room");
+  assert.equal(controller.state().watchable, true);
+  controller.stop();
+  await running;
+});
+
+test("a battle watched from the list has no room to stay in", async () => {
+  const { lobby, controller, running } = setup();
+  controller.request(7);
+  await until(() => controller.state().phase === "ready");
+  controller.leaveGame();
+  await until(() => controller.state().phase === "idle");
+  assert.equal(lobby.sent.at(-1), "leave");
+  controller.stop();
+  await running;
+});
+
 test("a room that closes with its game leaves us idle", async () => {
   const { lobby, controller, running } = await inRoomsGame();
   lobby.battle = undefined;
@@ -410,6 +466,7 @@ test("our room is opened, joined with its password and claimed, and we own it", 
   assert.deepEqual(lobby.sent, ["privatehost", "join-player 9 pw", "claim"]);
   assert.equal(controller.state().owner, true);
   assert.deepEqual(controller.state().ownRoom, { battle: 9, password: "pw" });
+  assert.equal(controller.state().battle?.id, 9); // what a reloaded page goes back to
   assert.deepEqual(routes, []);
   controller.stop();
   await running;
@@ -462,6 +519,34 @@ test("the map our room starts on is fetched before the start, a change after the
   controller.requestStart();
   await until(() => controller.state().phase === "armed");
   assert.equal(state.prepared.at(-1), "Hooked 1.1.1");
+  controller.stop();
+  await running;
+});
+
+test("leaving our game against an AI stops it and keeps the room, which starts again", async () => {
+  const { lobby, controller, state, running } = await ownRoom();
+  controller.requestStart();
+  state.connections = 1;
+  await until(() => controller.state().phase === "playing");
+  controller.leaveGame();
+  await until(() => controller.state().phase === "room");
+  assert.equal(controller.state().rejoinable, true); // for a while
+  assert.deepEqual(lobby.sent.slice(3), ["ready", "start"]);
+  await until(() => controller.state().rejoinable === false);
+  assert.deepEqual(lobby.sent.slice(3), ["ready", "start", "stop"]);
+  controller.requestStart();
+  await until(() => controller.state().phase === "playing");
+  controller.stop();
+  await running;
+});
+
+test("leaving our game before it starts keeps the room", async () => {
+  const { lobby, controller, running } = await ownRoom();
+  controller.requestStart();
+  await until(() => controller.state().phase === "armed");
+  controller.leaveGame();
+  await until(() => controller.state().phase === "room");
+  assert.deepEqual(lobby.sent.slice(3), ["ready"]);
   controller.stop();
   await running;
 });
@@ -524,6 +609,20 @@ test("a rejoin joins the running battle's room with its password, opens the rout
   controller.leave();
   await until(() => controller.state().phase === "idle");
   assert.deepEqual(lobby.sent, ["join pw", "leave"]);
+  controller.stop();
+  await running;
+});
+
+test("leaving a rejoined game leads to its room, and back into the game as its player", async () => {
+  const { lobby, controller, running } = setup();
+  controller.requestRejoin(7, { password: "pw", ours: false });
+  await until(() => controller.state().phase === "ready");
+  controller.leaveGame();
+  await until(() => controller.state().phase === "room");
+  assert.deepEqual(lobby.sent, ["join pw", "leave", "join-spectator 7 pw"]);
+  controller.requestInRoom({ kind: "watch" });
+  await until(() => controller.state().phase === "ready");
+  assert.equal(controller.state().room?.player, true);
   controller.stop();
   await running;
 });

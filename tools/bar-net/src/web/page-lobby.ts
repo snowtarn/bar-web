@@ -12,7 +12,7 @@ import type { BattleView, SpectateFilter } from "../lobby/battles.ts";
 import type { LineLink } from "../lobby/link.ts";
 import type { Context } from "../lobby/lobby-context.ts";
 import type { RoomKeeper } from "../lobby/private-room.ts";
-import { ROOM_SIDES, readStatus, roomSide } from "../lobby/protocol.ts";
+import { readStatus, roomSide } from "../lobby/protocol.ts";
 import {
   type ChatLine,
   chatMessage,
@@ -79,8 +79,9 @@ export interface RoomState {
   password?: string; // our room's, for friends to join it
   ais: string[]; // the AIs an owner may add
   error?: string; // what was wrong with the last change asked for
-  factions: string[]; // the factions a player may take here (ROOM_SIDES)
+  factions: string[]; // the factions a player may take here
   watchable?: boolean; // we spectate while its game runs: change({kind: "watch"}) goes into it
+  rejoinable?: boolean; // we left its running game: change({kind: "watch"}) goes back into it
 }
 
 // What the user changes of their place in the room.
@@ -145,6 +146,10 @@ export class PageLobby {
     );
   }
 
+  // Whether the lobby server ended the login, as it does when the account logs in elsewhere. Our
+  // own logout is not one.
+  loggedOutByServer = (): boolean => !this.#loggedOut && this.#session.loggedOutByServer();
+
   battles = async (): Promise<BattleList> => {
     const all = this.#session.battles.list();
     const ours = this.#controller.ownRoomId();
@@ -167,6 +172,7 @@ export class PageLobby {
     const room = this.#session.room();
     const battle = room && this.#session.battles.get(room.battle);
     if (!room || !battle) return undefined;
+    const state = this.#controller.state();
     return {
       battle: room.battle,
       title: battle.title,
@@ -181,8 +187,9 @@ export class PageLobby {
       lastVote: room.lastVote(),
       lines: room.linesSince(since).filter((line) => !line.quiet),
       said: room.said(),
-      factions: ROOM_SIDES,
-      ...(this.#controller.state().watchable ? { watchable: true } : {}),
+      factions: room.sides(),
+      ...(state.watchable ? { watchable: true } : {}),
+      ...(state.rejoinable ? { rejoinable: true } : {}),
       ...this.#ownership(room.battle),
     };
   }
@@ -217,7 +224,7 @@ export class PageLobby {
     const mine = room.statusOf(this.user);
     const joining = change.player === true && (mine === undefined || !readStatus(mine).player);
     const { faction, ...rest } = change;
-    const side = faction === undefined ? {} : { side: roomSide(faction) };
+    const side = faction === undefined ? {} : { side: roomSide(faction, room.sides()) };
     this.#session.changeBattleStatus({
       ...(joining ? { team: room.freeTeam() } : {}),
       ...rest,
@@ -257,7 +264,14 @@ export class PageLobby {
   // Leaves what runs; resolves once it is left, and a request made meanwhile waits for that.
   leave = async (): Promise<SpectateState> => {
     this.#controller.leave();
-    this.#leaving = this.#settled();
+    this.#leaving = this.#settled(() => this.#controller.busy());
+    await this.#leaving;
+    return this.#controller.state();
+  };
+  // Leaves the game, back to its room; resolves as leave does.
+  leaveGame = async (): Promise<SpectateState> => {
+    this.#controller.leaveGame();
+    this.#leaving = this.#settled(() => this.#controller.busy() && !this.#inRoom());
     await this.#leaving;
     return this.#controller.state();
   };
@@ -281,10 +295,14 @@ export class PageLobby {
     return this.#controller.state();
   }
 
-  // Until the controller runs nothing (or LEAVE_MS has passed).
-  async #settled(): Promise<void> {
+  #inRoom(): boolean {
+    return this.#controller.state().phase === "room";
+  }
+
+  // Until what we left is over (or LEAVE_MS has passed).
+  async #settled(leaving: () => boolean): Promise<void> {
     const until = Date.now() + LEAVE_MS;
-    while (this.#controller.busy() && Date.now() < until)
+    while (leaving() && Date.now() < until)
       await new Promise((resolve) => setTimeout(resolve, LEAVE_POLL_MS));
   }
 }

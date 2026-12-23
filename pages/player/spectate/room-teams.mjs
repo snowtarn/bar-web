@@ -2,6 +2,7 @@
 // menu on each other row and + AI on each team.
 
 import { element } from "../../ui/dom.mjs";
+import { isPing } from "./ping-meter.mjs";
 import { menuButton } from "./room-menu.mjs";
 import {
   aiLabel,
@@ -64,6 +65,7 @@ export function factsOf(member) {
     member.opponent ? `${aiLabel(member.opponent)} AI` : "",
     member.kind !== "spectator" ? (member.faction ?? "") : "",
     skillText(member.skill),
+    isPing(member.ping) ? `ping ${member.ping} ms` : "",
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -85,7 +87,7 @@ function rowMenu(member, room, change) {
 function row(member, room, change) {
   const me = member.name === room.me;
   const classes = [member.kind, me ? "me" : ""].filter(Boolean).join(" ");
-  return element("li", { className: classes }, [
+  return element("li", { className: classes, dataset: { member: member.name } }, [
     ...flag(member),
     ...rank(member),
     element("span", { className: "who" }, [
@@ -139,6 +141,16 @@ function watchersBlock(watchers, room) {
       watchers.map((m) => row(m, room, () => {})),
     ),
   ]);
+}
+
+// The rows' facts again, in place.
+export function refreshFacts(container, room) {
+  const members = new Map(room.members.map((m) => [m.name, m]));
+  for (const row of container.querySelectorAll("li[data-member]")) {
+    const facts = row.querySelector(".facts");
+    const text = factsOf(members.get(row.dataset.member) ?? {});
+    if (facts.textContent !== text) facts.textContent = text;
+  }
 }
 
 export function renderTeams(container, room, { change = () => {} }) {

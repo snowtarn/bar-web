@@ -272,3 +272,22 @@ test("players' lines saying vote words do not move the vote", () => {
   const room = roomWith(`SAIDBATTLEEX bob * Vote in progress: "x" [y:1/2, n:0/1] (9s remaining)`);
   assert.equal(room.vote(), undefined);
 });
+
+const legionTag = (value: string) =>
+  `SETSCRIPTTAGS game/startpostype=2\tgame/modoptions/experimentallegionfaction=${value}`;
+
+test("Legion is a faction of the room only while its game option is on", () => {
+  assert.deepEqual(roomWith().sides(), ["Armada", "Cortex"]);
+  assert.deepEqual(roomWith(legionTag("1")).sides(), ["Armada", "Cortex", "Legion"]);
+  assert.deepEqual(roomWith(legionTag("1"), legionTag("0")).sides(), ["Armada", "Cortex"]);
+});
+
+test("removing the Legion option's tag turns it off", () => {
+  const removed = "REMOVESCRIPTTAGS game/modoptions/experimentallegionfaction";
+  assert.deepEqual(roomWith(legionTag("1"), removed).sides(), ["Armada", "Cortex"]);
+});
+
+test("other tags leave the factions as they are", () => {
+  const skill = "SETSCRIPTTAGS game/players/bob/skill=24.5";
+  assert.equal(roomWith(legionTag("1"), skill).sides().length, 3);
+});

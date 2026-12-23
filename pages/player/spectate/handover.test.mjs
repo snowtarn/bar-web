@@ -5,6 +5,7 @@ import {
   handedGame,
   handedOver,
   reportConnect,
+  requireSameRelease,
   withContentOrigin,
 } from "./handover.mjs";
 
@@ -75,4 +76,13 @@ test("the content's base has no trailing slash, as the data sources add one", ()
     contentBase({ content: "https://live.example/content" }),
     "https://live.example/content",
   );
+});
+
+test("a page framed by one of another release refuses to run", () => {
+  const from = (release) => framed({ game: GAME, release });
+  assert.throws(() => requireSameRelease("BBBBBBBB", from("AAAAAAAA")), /AAAAAAAA frames BBBBBBBB/);
+  requireSameRelease("AAAAAAAA", from("AAAAAAAA"));
+  requireSameRelease("AAAAAAAA", from(undefined)); // a page outside a built site
+  requireSameRelease(undefined, from(undefined));
+  requireSameRelease("AAAAAAAA", {});
 });

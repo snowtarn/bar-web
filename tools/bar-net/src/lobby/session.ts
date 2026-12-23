@@ -52,6 +52,11 @@ const LOGGED = new Set([
   "s.system.disconnect",
 ]);
 
+// What the server says before it closes the connection of a login it ended: mostly because the
+// account logged in elsewhere (Teiserver gives a ban or a rename the same reason). Its other
+// reasons, such as "Heartbeat" for a page that slept, are ends of the connection only.
+const LOGGED_OUT = "Logged out";
+
 const MY_BATTLE = new Set([
   "JOINEDBATTLE",
   "LEFTBATTLE",
@@ -68,6 +73,8 @@ const TO_ME = new Set([
   "ADDSTARTRECT",
   "REMOVESTARTRECT",
 ]);
+// The room's script tags, to us too but too long for the log.
+const SCRIPT_TAGS = new Set(["SETSCRIPTTAGS", "REMOVESCRIPTTAGS"]);
 
 export class LobbySession {
   readonly battles = new Battles();
@@ -84,6 +91,7 @@ export class LobbySession {
   #myStatus = `${SPECTATOR_STATUS} 0`;
   #pending: Promise<Line | undefined> | undefined;
   #closed = false;
+  #loggedOut = false;
 
   readonly #log: (message: string) => void;
 
@@ -126,6 +134,11 @@ export class LobbySession {
   // True once the lobby has closed the connection.
   closed(): boolean {
     return this.#closed;
+  }
+
+  // True once the lobby server ended this login itself (LOGGED_OUT).
+  loggedOutByServer(): boolean {
+    return this.#loggedOut;
   }
 
   // The next battle start or end the session sees, within the time given.
@@ -275,7 +288,7 @@ export class LobbySession {
   #aboutMyBattle(line: Line): boolean {
     if (this.#myBattle === undefined) return false;
     if (MY_BATTLE.has(line.command)) return line.args.startsWith(`${this.#myBattle} `);
-    return TO_ME.has(line.command);
+    return TO_ME.has(line.command) || SCRIPT_TAGS.has(line.command);
   }
 
   // One line, applied to the state and answered where the protocol asks; "timeout" when none
@@ -299,8 +312,11 @@ export class LobbySession {
 
   #handle(line: Line): void {
     for (const hook of this.#hooks) hook(line);
+    if (line.command === "s.system.disconnect" && line.args.trim() === LOGGED_OUT)
+      this.#loggedOut = true;
     if (this.#aboutMyBattle(line)) this.#room?.apply(line);
-    if (LOGGED.has(line.command) || this.#aboutMyBattle(line)) {
+    const mine = this.#aboutMyBattle(line) && !SCRIPT_TAGS.has(line.command);
+    if (LOGGED.has(line.command) || mine) {
       this.#log(`< ${line.command} ${line.args}`);
     }
     const event = this.battles.apply(line, Date.now());

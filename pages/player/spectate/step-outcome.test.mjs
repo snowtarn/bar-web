@@ -22,6 +22,11 @@ test("our room's game, in the frame once armed, is followed until it runs; a ref
   assert.equal(stepOutcome(at("failed"), "playing"), "failed");
 });
 
+test("our room's game gone back into is ready, not armed", () => {
+  assert.equal(stepOutcome(at("ready"), "armed"), "there");
+  assert.equal(stepOutcome(at("armed"), "ready"), "on");
+});
+
 test("after a game the page goes back to the room the lobby keeps us in, else the list", () => {
   assert.equal(afterGame({ phase: "room" }), "room");
   assert.equal(afterGame({ phase: "ready" }), "wait");

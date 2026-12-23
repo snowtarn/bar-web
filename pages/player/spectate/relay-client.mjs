@@ -4,15 +4,25 @@
 //   connection       show the connection line on the hosted relay too
 
 import { DEFAULT_RELAY, LIVE_CONTENT, RELAY_KEY } from "../../shared/online-use.mjs";
+import { pageStorage } from "../../shared/storage.mjs";
 
 export { DEFAULT_RELAY, LIVE_CONTENT };
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const POLL_MS = 2000;
 
+// URL.parse, which the oldest browsers the site supports do not have.
+function parsedUrl(text) {
+  try {
+    return new URL(text);
+  } catch {
+    return null;
+  }
+}
+
 // http only for a relay on this machine.
 export function checkedRelay(text) {
-  const url = URL.parse(String(text).trim());
+  const url = parsedUrl(String(text).trim());
   if (!url) throw new Error("the relay's address is like https://bar-relay.snowtarn.dev");
   const local = url.protocol === "http:" && LOOPBACK.has(url.hostname);
   if (url.protocol !== "https:" && !local)
@@ -28,7 +38,7 @@ export function addressSpace(base) {
   return LOOPBACK.has(new URL(base).hostname) ? { targetAddressSpace: "loopback" } : {};
 }
 
-export function storedRelay(storage = globalThis.localStorage) {
+export function storedRelay(storage = pageStorage()) {
   try {
     return checkedRelay(storage.getItem(RELAY_KEY) ?? DEFAULT_RELAY);
   } catch {
@@ -37,21 +47,21 @@ export function storedRelay(storage = globalThis.localStorage) {
 }
 
 // The default is not kept.
-export function storeRelay(text, storage = globalThis.localStorage) {
+export function storeRelay(text, storage = pageStorage()) {
   const address = checkedRelay(text);
   if (address === DEFAULT_RELAY) storage.removeItem(RELAY_KEY);
   else storage.setItem(RELAY_KEY, address);
   return address;
 }
 
-export function relayFromAddress(params, storage = globalThis.localStorage) {
+export function relayFromAddress(params, storage = pageStorage()) {
   const asked = params.get("relay");
   if (asked === null) return null;
   return storeRelay(asked === "default" ? DEFAULT_RELAY : asked, storage);
 }
 
 // Visitors on the hosted relay have nothing to choose, so only testers see the connection line.
-export function connectionShown(params, storage = globalThis.localStorage) {
+export function connectionShown(params, storage = pageStorage()) {
   if (params.has("relay") || params.has("connection")) return true;
   return storedRelay(storage) !== DEFAULT_RELAY;
 }

@@ -4,7 +4,7 @@
 
 import { DEFAULT_RELAY } from "../../shared/online-use.mjs";
 import { PingSamples, trackPings } from "../../usage/ping-summary.mjs";
-import { playerNameOf } from "./sync-warning.mjs";
+import { nameIn } from "./sync-warning.mjs";
 
 const SAMPLE_MS = 1000;
 
@@ -25,8 +25,7 @@ export function viaOfSocket(socket) {
 // The game page's watch for a handed-over game ({socket, script}); returns its stop.
 export function watchHandoverPing(handover, players) {
   if (!handover?.socket) return () => {};
-  const self = playerNameOf(handover.script ?? "");
-  return watchGamePing({ players, self, via: viaOfSocket(handover.socket) });
+  return watchGamePing({ players, self: nameIn(handover), via: viaOfSocket(handover.socket) });
 }
 
 // Samples `players()` for `self` until the returned stop is called.

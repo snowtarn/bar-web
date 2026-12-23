@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readStatus } from "./protocol.ts";
+import { readStatus, roomSides } from "./protocol.ts";
 import type { Member } from "./room.ts";
 import {
   AI_COLOR,
@@ -22,7 +22,8 @@ const ROOM: Member[] = [
 ];
 
 // The lines of `request` in ROOM.
-const linesOf = (request: RoomRequest) => linesFor(request, ROOM, AIS);
+const linesOf = (request: RoomRequest, sides = roomSides(false)) =>
+  linesFor(request, ROOM, AIS, sides);
 
 // The one line of `request` in ROOM.
 function lineOf(request: RoomRequest): LobbyLine {
@@ -124,7 +125,9 @@ test("an AI of the same kind gets another profile, or another faction on its own
     lineOf({ kind: "set-ai", name: "BARb1", faction: "Armada" }).args,
   );
   assert.deepEqual({ team, ally, side }, { team: 4, ally: 1, side: 0 });
-  assert.throws(() => linesOf({ kind: "set-ai", name: "BARb1", faction: "Legion" }), /faction/);
+  const legion: RoomRequest = { kind: "set-ai", name: "BARb1", faction: "Legion" };
+  assert.throws(() => linesOf(legion), /faction/);
+  assert.equal(botLine(linesOf(legion, roomSides(true))[0].args).side, 2);
   assert.throws(() => linesOf({ kind: "set-ai", name: "friend", profile: "easy" }), /no AI/);
 });
 

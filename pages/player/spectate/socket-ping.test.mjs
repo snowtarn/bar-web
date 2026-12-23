@@ -1,32 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PingSamples } from "../../usage/ping-summary.mjs";
 import { PING, PONG, socketPings } from "./socket-ping.mjs";
 
 function pinged() {
   const sent = [];
-  const socket = { readyState: 1, send: (text) => sent.push(text) };
-  const clock = { now: 0, tick: null };
-  const samples = new PingSamples();
-  const pings = socketPings(socket, samples, {
+  const trips = [];
+  const clock = { now: 0, tick: null, soon: [] };
+  const socket = {
+    readyState: 1,
+    send: (text) => sent.push(text),
+    addEventListener: (_, opened) => (clock.open = opened),
+  };
+  const pings = socketPings(socket, (ms) => trips.push(ms), {
     every: (fn) => {
       clock.tick = fn;
       return 1;
     },
     stopEvery: () => {},
+    later: (fn) => clock.soon.push(fn),
     now: () => clock.now,
   });
-  return { sent, clock, samples, pings };
+  return { sent, clock, trips, pings };
 }
 
 test("a ping's pong is timed, and a pong is no room message", () => {
-  const { sent, clock, samples, pings } = pinged();
+  const { sent, clock, trips, pings } = pinged();
   clock.tick();
   clock.now = 45;
   assert.equal(pings.pong(PONG), true);
   assert.equal(pings.pong('{"type":"state"}'), false);
   assert.deepEqual(sent, [PING]);
-  assert.equal(samples.take().median_ms, 45);
+  assert.deepEqual(trips, [45]);
 });
 
 test("one ping is out at a time", () => {
@@ -34,4 +38,15 @@ test("one ping is out at a time", () => {
   clock.tick();
   clock.tick();
   assert.deepEqual(sent, [PING]);
+});
+
+test("three pings go out early, the first as the socket opens", () => {
+  const { sent, clock, pings } = pinged();
+  clock.open();
+  pings.pong(PONG);
+  while (clock.soon.length > 0) {
+    clock.soon.shift()();
+    pings.pong(PONG);
+  }
+  assert.equal(sent.length, 3);
 });

@@ -10,6 +10,7 @@ import { readSite } from "../../shared/site-config.mjs";
 import { element } from "../../ui/dom.mjs";
 import { pageFeedback } from "../../ui/page-feedback.mjs";
 import { startReleaseNotice } from "../../ui/release-notice.mjs";
+import { mountSiteFoot } from "../../ui/site-foot.mjs";
 import { mountSiteNav } from "../../ui/site-nav.mjs";
 import { mountThreadSetting } from "../../ui/thread-setting.mjs";
 import { startUsage } from "../../usage/index.mjs";
@@ -28,12 +29,14 @@ import {
   stepStates,
 } from "./battle-list.mjs";
 import { connectionPanel } from "./connection-panel.mjs";
+import { freshBuild } from "./fresh-build.mjs";
 import { createGameFrame } from "./game-frame.mjs";
 import { listMaps } from "./list-maps.mjs";
 import { connectLobby, passwordHash, sessionKeeper } from "./lobby-client.mjs";
 import { lobbyEngines } from "./lobby-engines.mjs";
 import {
   checkedLogin,
+  endOfLogin,
   forgetLogin,
   forgetSessionLogin,
   keepSessionLogin,
@@ -51,6 +54,7 @@ import { mountRoom } from "./room-panel.mjs";
 import { asksPassword, mountRoomView } from "./room-view.mjs";
 import { createRoomWarmer } from "./room-warmer.mjs";
 import { afterGame, stepOutcome } from "./step-outcome.mjs";
+import { stepTaker } from "./step-taker.mjs";
 import {
   framedSkirmishAddress,
   framedViewerAddress,
@@ -66,6 +70,7 @@ const CLOCK_MS = 1000;
 const ALIVE_MS = 3000;
 const RELOGINS = 3; // tries for a login refused for a while (login.mjs loginRetryMs)
 const TITLE = "Lobby";
+const REJOIN_FAILED = "Could not rejoin the game";
 
 const params = new URLSearchParams(location.search);
 startUsage("engine"); // the engine pages' usage name
@@ -100,7 +105,9 @@ const view = {
   order: byId("order"),
 };
 const timers = {};
-const frame = createGameFrame(() => backFromGame());
+const frame = createGameFrame(() => backFromGame(), { release: site.release });
+// logged out while the release is asked, there is no step left to reload for
+const build = freshBuild({ own: site.release, playing: () => frame.isOpen() || lobby === null });
 startReleaseNotice({ quiet: frame.isOpen });
 const warming = createRoomWarmer(site);
 const roomView = mountRoomView(byId("room-view"), { thumbs });
@@ -170,22 +177,50 @@ function battleElement(battle) {
   );
 }
 
+const joinStep = (battle, password, spectator = false) => ({
+  action: "join",
+  battle: battle.id,
+  password,
+  spectator,
+});
+
+// Dimmed and out of reach. The list may be redrawn meanwhile, so not its buttons one by one.
+function showPending(pending) {
+  view.play.inert = pending;
+  view.lists.inert = pending;
+}
+
+const take = stepTaker({
+  reloadsFor: build.reloadsFor,
+  session: () => lobby,
+  perform,
+  onPending: showPending,
+});
+
+function perform(step) {
+  if (step.action === "create") return createRoom({ public: step.public });
+  if (step.action === "rejoin") return goBack();
+  const battle = current.battles.find((b) => b.id === step.battle);
+  if (!battle) return problem("That battle has ended.");
+  return joinRoom(battle, step.password, { spectator: step.spectator });
+}
+
 const listAge = () => (performance.now() - current.readAt) / 1000;
 
 // Watch skips the room's view unless a password is needed.
 function watchRunning(battle) {
-  const watch = (password) => joinRoom(battle, password, { spectator: true });
+  const watch = (password) => take(joinStep(battle, password, true));
   if (!asksPassword(battle)) return watch(undefined);
   roomView.open(battle, [{ text: "Watch", run: watch }], listAge());
 }
 
 function viewRoom(battle) {
   roomView.open(battle, [
-    { text: "Join as player", run: (password) => joinRoom(battle, password) },
+    { text: "Join as player", run: (password) => take(joinStep(battle, password)) },
     {
       text: "Join as spectator",
       quiet: true,
-      run: (password) => joinRoom(battle, password, { spectator: true }),
+      run: (password) => take(joinStep(battle, password, true)),
     },
   ]);
 }
@@ -202,8 +237,8 @@ function roomElement(battle) {
 }
 
 function showPlay() {
-  view.create.onclick = () => createRoom();
-  view.createPublic.onclick = () => createRoom({ public: true });
+  view.create.onclick = () => take({ action: "create" });
+  view.createPublic.onclick = () => take({ action: "create", public: true });
   view.play.hidden = false;
 }
 
@@ -271,11 +306,13 @@ function showSteps(heading, state, list, extra = [], seconds = 0) {
   );
 }
 
-function showFailure(error, heading) {
+// `again` offers another try, where one may help.
+function showFailure(error, { failure, again }) {
   view.joining.replaceChildren(
-    element("h2", { textContent: heading }),
+    element("h2", { textContent: failure }),
     element("p", { textContent: error }),
-    button("Back to the list", backToList),
+    ...(again ? [button("Try again", again), " "] : []),
+    button("Back to the list", backToList, again ? "quiet" : ""),
   );
   window.spectate = { phase: "failed", error };
 }
@@ -328,7 +365,8 @@ async function follow(request, options) {
   }
 }
 
-async function followSteps(request, { goal, steps, heading, failure, extra = () => [] }) {
+async function followSteps(request, options) {
+  const { goal, steps, heading, extra = () => [] } = options;
   let state = await request;
   let phase = state.phase;
   let since = Date.now(); // when this page saw the phase begin
@@ -339,7 +377,7 @@ async function followSteps(request, { goal, steps, heading, failure, extra = () 
       return { state: null, result: "left" };
     }
     if (outcome === "failed") {
-      showFailure(state.error ?? `it ended before it began (${state.ended ?? "?"})`, failure);
+      showFailure(state.error ?? `it ended before it began (${state.ended ?? "?"})`, options);
       return { state: null, result: "failed" };
     }
     if (state.phase !== phase) [phase, since] = [state.phase, Date.now()];
@@ -369,15 +407,15 @@ async function run(title, request, options, framed) {
     const game = lobby.gameOf(state.route);
     frame.open(withEngine(inFrame, game?.battle?.engine), game, lobby);
     window.spectate = { phase: "framed", route: state.route };
-    if (options.goal === "armed") await followStart(options.failure);
+    if (options.goal === "armed") await followStart(options);
   } catch (error) {
-    showFailure(error.message, options.failure);
+    showFailure(error.message, options);
   }
 }
 
 // The engine loads while the autohost is asked to start. If it does not start, close the frame:
 // the engine would wait for a game server that never comes.
-async function followStart(failure) {
+async function followStart(options) {
   for (;;) {
     await new Promise((resolve) => setTimeout(resolve, STATE_MS));
     if (!frame.isOpen() || lobby === null) return;
@@ -387,7 +425,7 @@ async function followStart(failure) {
     if (outcome === "failed") {
       frame.close();
       view.joining.hidden = false;
-      showFailure(state.error ?? "the game did not start", failure);
+      showFailure(state.error ?? "the game did not start", options);
     }
     return;
   }
@@ -428,7 +466,7 @@ function createRoom({ public: open = false } = {}) {
 
 // `owner`: our own room, back after a reload. The lobby knows our own room's password.
 // The frame's page depends on whether the room has us as a player when the game starts.
-function joinRoom(battle, given = undefined, { spectator = false, owner = false } = {}) {
+function joinRoom(battle, given = undefined, { spectator = false, owner = false, again } = {}) {
   const ours = battle.ours === true || owner;
   const password = given ?? null;
   if (battle.passworded && !ours && !password) return; // the room's view asks for it
@@ -442,12 +480,17 @@ function joinRoom(battle, given = undefined, { spectator = false, owner = false 
       steps: JOIN_STEPS,
       heading: battle.title,
       failure: "Could not join the room",
+      again,
     },
-    (state) =>
-      state.room?.player === false
-        ? framedViewerAddress(location.href, pages)
-        : framedSkirmishAddress(location.href, pages, {}),
+    seatAddress,
   );
+}
+
+// The page for our seat in the room's game: a spectator's or a player's.
+function seatAddress(state) {
+  return state.room?.player === false
+    ? framedViewerAddress(location.href, pages)
+    : framedSkirmishAddress(location.href, pages, {});
 }
 
 // No "!joinas spec": the autohost gives the game server our new script password. The server
@@ -456,9 +499,7 @@ function rejoinGame(battle, record) {
   joinPassword = record.password ?? null;
   const ours = record.kind === "own";
   const framed =
-    record.kind === "spectate"
-      ? framedViewerAddress(location.href, pages)
-      : framedSkirmishAddress(location.href, pages, {});
+    record.kind === "spectate" ? framedViewerAddress(location.href, pages) : seatAddress;
   return run(
     "Rejoining",
     () => lobby.rejoin(battle.id, { password: record.password, ours }),
@@ -467,7 +508,8 @@ function rejoinGame(battle, record) {
       goal: "ready",
       steps: REJOIN_STEPS,
       heading: battle.title,
-      failure: "Could not rejoin the game",
+      failure: REJOIN_FAILED,
+      again: goBackAgain,
     },
     framed,
   );
@@ -507,7 +549,7 @@ function offerRejoin() {
     element("p", { textContent: offer.text }),
     button(offer.action, () => {
       shown.remove();
-      goBack(rejoins.pending(lobby.user));
+      take({ action: "rejoin" });
     }),
     button(
       "Not now",
@@ -521,16 +563,28 @@ function offerRejoin() {
   view.lists.prepend(shown);
 }
 
-async function goBack(record) {
-  const battle = record && current.battles.find((b) => b.id === record.battle);
+const goBackAgain = () => take({ action: "rejoin" });
+
+// Into the battle kept, as the lobby lists it now: the page's own list stands still off the list.
+async function goBack() {
+  const session = lobby;
+  const record = rejoins.pending(session.user);
+  const { battles } = await session.battles();
+  const battle = record && battles.find((b) => b.id === record.battle);
   const plan = rejoinPlan(record, battle);
   if (!plan) {
     rejoins.forget();
-    return problem("That battle has ended.");
+    leaveList("Rejoining");
+    return showFailure("That battle has ended.", { failure: REJOIN_FAILED });
   }
   if (record.startedAt) lobby.knowStart(battle.id, record.startedAt);
-  if (plan === "room") return joinRoom(battle, record.password, { owner: record.owner === true });
-  if (await untilReleased(record, battle)) rejoinGame(battle, record);
+  if (plan === "room")
+    return joinRoom(battle, record.password, {
+      spectator: record.spectator === true,
+      owner: record.owner === true,
+      again: goBackAgain,
+    });
+  if ((await untilReleased(record, battle)) && lobby === session) rejoinGame(battle, record);
 }
 
 // The lobby keeps our private room's password in this tab.
@@ -664,6 +718,8 @@ async function logIn(relay, account, remember, kept = false) {
   clearInterval(timers.alive);
   timers.alive = setInterval(keepAlive, ALIVE_MS);
   await startList(LIST_MS);
+  const interrupted = build.interrupted();
+  if (interrupted) return perform(interrupted);
   offerRejoin();
   pickAtOnce();
 }
@@ -703,6 +759,7 @@ function loggedOut(relay, reason) {
   if (lobby === null) return;
   loginEvent({ type: "ended", reason });
   track("disconnect", { kind: "lobby" });
+  const end = endOfLogin(reason, lobby.loggedOutByServer());
   lobby = null;
   hideRoomPanel();
   frame.close();
@@ -710,8 +767,8 @@ function loggedOut(relay, reason) {
   clearInterval(timers.alive);
   view.title.textContent = TITLE;
   view.joining.hidden = true;
-  showLogin(relay, sentence(`the lobby connection ended: ${reason}`));
-  if (wentWhileAway()) comeBackWhenShown(relay);
+  showLogin(relay, end.text);
+  if (end.comeBack && wentWhileAway()) comeBackWhenShown(relay);
 }
 
 // A phone suspends a background page and its lobby connection. An end seen while hidden, or soon
@@ -786,9 +843,9 @@ function chooseConnection() {
 }
 
 listTools();
-mountThreadSetting(mountSiteNav(document.body, { site, current: "online" }).slot, {
-  feedback: pageFeedback().open,
-});
+const feedback = pageFeedback().open;
+mountThreadSetting(mountSiteNav(document.body, { site, current: "online" }).slot, { feedback });
+mountSiteFoot(document.querySelector("main"), { feedback });
 chooseConnection();
 await startRelay();
 window.onlineReady = true; // what a test waits for

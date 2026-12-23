@@ -7,7 +7,7 @@ import { mountChat } from "./room-chat.mjs";
 import { mountMapPick } from "./room-map-pick.mjs";
 import { mountMinimap, pictureOf } from "./room-minimap.mjs";
 import { viewKey } from "./room-model.mjs";
-import { renderTeams } from "./room-teams.mjs";
+import { refreshFacts, renderTeams } from "./room-teams.mjs";
 import { renderVote } from "./room-vote.mjs";
 import { mountYou } from "./room-you.mjs";
 
@@ -40,7 +40,9 @@ export function attempter(problem) {
   };
 }
 
-export function mountRoomGame(game, lobby, { thumbs, attempt }) {
+// `underMap` are the card's own rows, kept beside the teams so that a long list does not push them
+// out of sight.
+export function mountRoomGame(game, lobby, { thumbs, attempt, underMap = [] }) {
   const youCard = element("section", { className: "room-you" });
   youCard.setAttribute("aria-label", "You");
   const minimapBox = element("div", { className: "room-minimap" });
@@ -48,7 +50,7 @@ export function mountRoomGame(game, lobby, { thumbs, attempt }) {
   const teams = element("div", { className: "room-teams" });
   game.replaceChildren(
     youCard,
-    element("div", { className: "room-map" }, [minimapBox, mapPick]),
+    element("div", { className: "room-map" }, [minimapBox, mapPick, ...underMap]),
     teams,
   );
   const minimap = mountMinimap(minimapBox, (map) => pictureOf(map, { thumbs }));
@@ -65,15 +67,16 @@ export function mountRoomGame(game, lobby, { thumbs, attempt }) {
       minimapBox.classList.toggle("picks", pick.offered);
       minimapBox.title = pick.offered ? "Change map" : "";
     },
+    refresh: (room) => refreshFacts(teams, room),
   };
 }
 
 // Play's setup as a room of one (skirmish/solo-lobby.mjs).
-export function mountSoloRoom(panel, lobby, { thumbs }) {
+export function mountSoloRoom(panel, lobby, { thumbs, underMap }) {
   const problem = problemLine();
   const game = element("div", { className: "room-game" });
   panel.replaceChildren(problem, game);
-  const part = mountRoomGame(game, lobby, { thumbs, attempt: attempter(problem) });
+  const part = mountRoomGame(game, lobby, { thumbs, attempt: attempter(problem), underMap });
   let key = "";
   return {
     update() {

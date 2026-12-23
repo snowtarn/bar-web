@@ -20,6 +20,7 @@ import {
   statusOf,
   viewOf,
   withFittingMap,
+  withPings,
 } from "./link-room.mjs";
 
 const AIS = ["simpleai", "barb-hard"];
@@ -193,12 +194,14 @@ test("a friend named like a member gets a name of its own, the host's included",
     [
       [0, "host"],
       [1, "amy"],
-      [2, "amy 2"],
-      [3, "host 2"],
+      [2, "amy_2"],
+      [3, "host_2"],
     ],
   );
-  assert.equal(freeName(state, "amy"), "amy 3");
-  assert.equal(freeName(state, "x".repeat(24)).length, 24);
+  const names = state.members.map((m) => m.name);
+  assert.equal(freeName(names, "amy"), "amy_3");
+  assert.equal(nameProblem(freeName(names, "amy")), null);
+  assert.equal(freeName(names, "x".repeat(24)).length, 24);
 });
 
 // The room with amy, after the host adds an AI to `ally` (0: the host's team).
@@ -314,5 +317,33 @@ test("ally teams of players and AIs are numbered in order of appearance, watcher
       [2, 0],
       [0, 1],
     ],
+  );
+});
+
+test("a friend's ping is its own round trip and the host's, the host's row has none", () => {
+  const trips = new Map([
+    [0, 30],
+    [1, 42],
+  ]);
+  const state = withPings(withAmy(), trips);
+  assert.equal(named(state, "amy").ping, 72);
+  assert.equal(named(state, "host").ping, undefined);
+  assert.equal(withPings(state, trips), state, "nothing new");
+});
+
+test("without both round trips, or during a game, no ping changes", () => {
+  const state = withAmy();
+  assert.equal(withPings(state, new Map([[0, 30]])), state);
+  assert.equal(withPings(state, new Map([[1, 42]])), state);
+  const running = startedGame(state);
+  assert.equal(
+    withPings(
+      running,
+      new Map([
+        [0, 30],
+        [1, 42],
+      ]),
+    ),
+    running,
   );
 });

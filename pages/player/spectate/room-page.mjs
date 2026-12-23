@@ -3,20 +3,22 @@
 
 import { pageAddress, pagesOf } from "../../shared/page-addresses.mjs";
 import { readSite } from "../../shared/site-config.mjs";
+import { tabStorage } from "../../shared/storage.mjs";
 import { pageFeedback } from "../../ui/page-feedback.mjs";
 import { startReleaseNotice } from "../../ui/release-notice.mjs";
+import { mountSiteFoot } from "../../ui/site-foot.mjs";
 import { mountSiteNav } from "../../ui/site-nav.mjs";
 import { mountThreadSetting } from "../../ui/thread-setting.mjs";
 import { startUsage } from "../../usage/index.mjs";
 import { rememberChoices } from "../skirmish/choices.mjs";
-import { FIXED_SETUP } from "../skirmish/setup.mjs";
 import { choicesOfRoom } from "../skirmish/solo-lobby.mjs";
+import { startRefusal } from "./fresh-build.mjs";
 import { createGameFrame } from "./game-frame.mjs";
 import { NOT_OPEN, roomLink, roomsOffered, roomToOpen } from "./link-lobby.mjs";
 import { runLinkRoom } from "./link-page.mjs";
 import { ROOM_AIS } from "./link-room.mjs";
 import { roomSetupOf } from "./room-setup.mjs";
-import { createRoomWarmer } from "./room-warmer.mjs";
+import { siteRoomWarmer } from "./room-warmer.mjs";
 import { onlinePages } from "./viewer-link.mjs";
 
 const HOSTED_KEY = "bar-room.hosted"; // the room this tab hosts
@@ -27,10 +29,10 @@ const roomPage = site.pages?.room ?? null;
 const byId = (id) => document.getElementById(id);
 
 function openRoom() {
-  const { id, hosting } = roomToOpen(location.href, roomPage, sessionStorage.getItem(HOSTED_KEY));
+  const { id, hosting } = roomToOpen(location.href, roomPage, tabStorage().getItem(HOSTED_KEY));
   // Play's choices apply only to a room made now. The room's link drops them.
   const setup = hosting ? roomSetupOf(new URLSearchParams(location.search)) : null;
-  if (hosting) sessionStorage.setItem(HOSTED_KEY, id);
+  if (hosting) tabStorage().setItem(HOSTED_KEY, id);
   if (id) history.replaceState(null, "", roomLink(location.href, id, roomPage));
   return { id, hosting, setup };
 }
@@ -49,21 +51,18 @@ function unavailable() {
   location.replace(onlinePages(location.href, site).online);
 }
 
-function roomWarmer(onShare) {
-  const pages = pagesOf(new URLSearchParams(), location.href, site);
-  const warming = createRoomWarmer(site, { onShare });
-  const store = { content: pages.content, fallbacks: pages.contentFallbacks ?? [] };
-  return {
-    map: (name) => warming.warm({ game: FIXED_SETUP.game, map: name }, store),
-    stop: warming.stop,
-  };
-}
-
 // Only me: Play reads the room's choices from this device, and the room is left with the page.
 function backToPlay(state) {
   rememberChoices(choicesOfRoom(state));
-  sessionStorage.removeItem(HOSTED_KEY);
+  tabStorage().removeItem(HOSTED_KEY);
   location.assign(pageAddress(site, "skirmish", location.href));
+}
+
+// Shows the notice with its Reload beside the refusal.
+async function checkStart(notice) {
+  const refusal = await startRefusal({ own: site.release });
+  if (refusal) (await notice).check();
+  return refusal;
 }
 
 function openAndRun() {
@@ -73,13 +72,14 @@ function openAndRun() {
   // our download percent, told to the room once we are in it
   let files = null;
   const tell = () => files !== null && lobby?.setStatus({ files }).catch(() => {});
-  const warming = roomWarmer((share) => {
+  const onShare = (share) => {
     files = share;
     tell();
-  });
+  };
+  const warming = siteRoomWarmer(site, { onShare });
   const addresses = pagesOf(new URLSearchParams(), location.href, site);
-  const frame = createGameFrame(() => lobby?.ended?.());
-  startReleaseNotice({ quiet: frame.isOpen });
+  const frame = createGameFrame(() => lobby?.ended?.(), { release: site.release });
+  const notice = startReleaseNotice({ quiet: frame.isOpen });
   runLinkRoom(byId("room-card"), {
     id,
     hosting,
@@ -91,6 +91,7 @@ function openAndRun() {
     thumbs: addresses.lists.map((list) => new URL("thumbs/", list).href),
     frame,
     ais: ROOM_AIS,
+    checkStart: () => checkStart(notice),
     onDone: (reason) => {
       warming.stop();
       ended(reason);
@@ -105,9 +106,9 @@ function openAndRun() {
   window.room = { phase: "room", hosting };
 }
 
-mountThreadSetting(mountSiteNav(document.body, { site, current: "skirmish" }).slot, {
-  feedback: pageFeedback().open,
-});
+const feedback = pageFeedback().open;
+mountThreadSetting(mountSiteNav(document.body, { site, current: "skirmish" }).slot, { feedback });
+mountSiteFoot(document.querySelector("main"), { feedback });
 // Open at once without waiting for the rooms check, and leave if it fails.
 openAndRun();
 roomsOffered(location.href).then((offered) => offered || unavailable());

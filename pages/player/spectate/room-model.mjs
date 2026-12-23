@@ -107,12 +107,26 @@ export function startAdvice(room, progress) {
   const blocked = (reason, label = "Start") => ({ label, enabled: false, reason });
   if (room.watchable)
     return { label: "Watch the game", enabled: true, reason: "The game is running.", watch: true };
-  if (room.running && room.link) return blocked("The game is running.");
+  if (room.rejoinable)
+    return {
+      label: "Back into the game",
+      enabled: true,
+      reason: "The game is running.",
+      watch: true,
+    };
+  if (room.watchFull)
+    return blocked(
+      "The game is running, and no more people can watch it. You can join the next one.",
+    );
+  if (room.over) return blocked("This match is over.");
+  if (room.running && room.link)
+    return blocked("The game is running. You can join the next one from this room.");
   if (room.running) return blocked("The game is running. Joining it now.", "Join game");
+  if (room.starting) return blocked("The game starts in a moment.");
   if (progress) return blocked(`Waiting for the files: ${progress}`);
   if (room.vote) return blocked("A vote is running. Vote first.");
   if (room.owner) return ownerStart(room, me, blocked);
-  if (room.link) return blocked("The room's host starts the game.");
+  if (room.link) return blocked(friendAdvice(me));
   if (me?.kind !== "player") return blocked("Press Play to join as a player and start the game.");
   const players = room.members.filter((m) => m.kind === "player").length;
   if (players === 0) return blocked("No player is in the room.");
@@ -121,6 +135,13 @@ export function startAdvice(room, progress) {
   if (boxes > 0 && teams > boxes)
     return blocked(`The map has start boxes for ${boxes} teams, but ${teams} teams have players.`);
   return { label: "Start", enabled: true, reason: "Calls a vote of the room's players to start." };
+}
+
+// Start does not wait for Ready in a room by link: it only tells the host.
+function friendAdvice(me) {
+  if (me?.kind !== "player") return "The host starts the game. Pick a team to play in it.";
+  if (me.ready) return "You are ready. The host starts the game.";
+  return "Press Ready to tell the host you can play. The host starts the game.";
 }
 
 // The autohost starts only when a player asks. It refuses a spectator, even the room's owner.
@@ -171,10 +192,10 @@ export function moveChoices(room, member) {
 export function memberStatus(member) {
   if (member.kind === "ai") return { text: member.opponent ? "" : "AI" }; // facts name an opponent
 
+  if (member.watching) return { text: "watching" };
   if (member.inGame) return { text: "in game" };
   if (member.away) return { text: "away" };
-  if (Number.isFinite(member.files) && member.files < 100)
-    return { ring: Math.max(0, Math.floor(member.files)) };
+  if (isDownloading(member)) return { ring: Math.max(0, Math.floor(member.files)) };
   if (member.kind === "player") return member.ready ? { dot: true } : { text: "not ready" };
   return { text: "" };
 }
@@ -205,19 +226,25 @@ export function memberActions(room, member) {
   return [...moves, { label: "Make a watcher", request: { kind: "spectate", name: member.name } }];
 }
 
-// The view is redrawn when this changes. Ownership counts: a room is ours only once claimed,
-// after it first shows.
+// The view is redrawn when this changes. A ping is left out, as a redraw closes an open menu.
+// Ownership counts: a room is ours only once claimed, after it first shows.
 export const viewKey = (room, progress) =>
   JSON.stringify([
-    room.members,
+    room.members.map(({ ping: _, ...m }) => m),
     room.rects,
     room.settings,
     room.running,
+    room.watchable,
+    room.watchFull,
+    room.over,
+    room.rejoinable,
+    room.starting,
     room.locked,
     room.vote?.command,
     room.owner,
     room.password,
     room.map,
+    room.factions,
     progress,
   ]);
 
@@ -249,11 +276,15 @@ function watcherMoves(room, member) {
   }));
 }
 
-export function notReady(room) {
-  return room.members
-    .filter((m) => m.kind === "player" && !m.boss && m.name !== room.me)
-    .filter((m) => !m.ready || (Number.isFinite(m.files) && m.files < 100))
-    .map((m) => m.name);
+const isDownloading = (m) => Number.isFinite(m.files) && m.files < 100;
+
+// The other players a room by link's host may want to wait for.
+function waitedFor(room) {
+  const others = room.members.filter((m) => m.kind === "player" && !m.boss && m.name !== room.me);
+  return {
+    downloading: others.filter(isDownloading).map((m) => m.name),
+    unready: others.filter((m) => !isDownloading(m) && !m.ready).map((m) => m.name),
+  };
 }
 
 // "Amy", "Amy and Bo", "Amy, Bo and Cy".
@@ -261,12 +292,24 @@ function namesOf(names) {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-// A room by link's host may start while a friend is not ready: the game waits for them to load.
+const haveOf = (names, one, more) => `${namesOf(names)} ${names.length === 1 ? one : more}`;
+
+function waitingText(room) {
+  const { downloading, unready } = waitedFor(room);
+  const parts = [
+    ...(downloading.length > 0 ? [`${haveOf(downloading, "is", "are")} still downloading.`] : []),
+    ...(unready.length > 0 ? [`${haveOf(unready, "has", "have")} not pressed Ready.`] : []),
+  ];
+  if (parts.length === 0) return null;
+  const waits = downloading.length > 0 ? ["The game waits for the download."] : [];
+  return [...parts, "You can start anyway.", ...waits].join(" ");
+}
+
 function startReason(room) {
   if (room.solo) return "Starts the game here, in your browser.";
-  const waiting = room.link ? notReady(room) : [];
-  if (waiting.length > 0)
-    return `${namesOf(waiting)} ${waiting.length === 1 ? "is" : "are"} not ready yet. The game waits for them to load.`;
-  if (room.link) return "Starts the game here, in your browser. Your friends' games join it.";
+  if (room.link)
+    return (
+      waitingText(room) ?? "Starts the game here, in your browser. Your friends' games join it."
+    );
   return "Loads the game here, then the BAR server starts it for everyone in the room.";
 }

@@ -9,7 +9,6 @@ import {
   askForRoom,
   claimRoom,
   type RoomOptions,
-  STOP_AFTER_MS,
   startGame,
   stopIfRunning,
   strangers,
@@ -23,7 +22,7 @@ export function gameHooks(context: Context): GameHooks {
   return {
     start: (battle) => startGame(context, battle),
     strangers: (battle) => strangers(context, battle).length,
-    stop: (battle) => stopIfRunning(context, battle, STOP_AFTER_MS),
+    stop: (battle, afterMs) => stopIfRunning(context, battle, afterMs),
   };
 }
 
@@ -49,7 +48,7 @@ export function joinHooks(
       const room = context.session.room();
       const battle = room && context.session.battles.get(room.battle);
       if (!room || !battle) throw new Error("not in a room");
-      for (const line of linesFor(request, room.members(battle.users), ais)) {
+      for (const line of linesFor(request, room.members(battle.users), ais, room.sides())) {
         if (line.quiet) room.quietly(line.args);
         context.session.sendRoomLine(line);
       }

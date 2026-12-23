@@ -35,7 +35,7 @@ export function unframed(frame) {
 export const peerUrl = (peer) => `ws://10.0.${peer >> 8}.${peer & 0xff}:1`;
 
 // The stand-in WebSocket SOCKFS talks to for one friend: open from the start; what SOCKFS
-// sends goes to the room tagged with the friend's number. Without its state constants SOCKFS
+// sends goes to the room tagged with the friend's number, until the friend has gone. Without its state constants SOCKFS
 // took it for a socket still opening and queued every datagram of the game server's for it.
 function standIn(peer, room) {
   const socket = {
@@ -48,6 +48,9 @@ function standIn(peer, room) {
     onclose: null,
     onerror: null,
     send: (data) => room.send(framed(peer, data)),
+    mute() {
+      socket.send = () => {};
+    },
     close() {
       socket.readyState = STATES.CLOSED;
       socket.onclose?.({});
@@ -81,16 +84,12 @@ export function hostRoom(room, serverSocket) {
     return socket;
   };
 
-  // A friend gone: its SOCKFS peer forgotten, so the game server's next datagram to it is lost
-  // as UDP's would be.
+  // A friend gone: what the game server still sends it, until its timeout, is lost as UDP's would
+  // be. Its SOCKFS peer stays, since for a peer it does not know, or a closed one, SOCKFS opens a
+  // WebSocket to the made-up address at every datagram.
   const leave = (peer) => {
-    const socket = friends.get(peer);
-    if (!socket) return;
+    friends.get(peer)?.mute();
     friends.delete(peer);
-    const sock = serverSocket();
-    for (const known of sock?.peers.values() ?? [])
-      if (known.socket === socket) sock.sock_ops.removePeer(sock, known);
-    socket.close();
   };
 
   room.onmessage = (event) => {

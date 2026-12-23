@@ -6,6 +6,8 @@ import { arrangementOf, boundsOf, hasBoxesFor, takesTeams } from "../skirmish/ma
 import { MAPS } from "../skirmish/maps.mjs";
 import { FACTIONS, FIXED_SETUP, HOST_PORT, MAX_ALLY_TEAMS } from "../skirmish/setup.mjs";
 import { drawnFaction, engineAiOf, OPPONENTS } from "../skirmish/teams.mjs";
+import { MAX_PING } from "./ping-meter.mjs";
+import { QUICK, SEATS, SHAPE } from "./quick-match.mjs";
 import { sideSizes } from "./room-model.mjs";
 
 // Random is drawn at the start.
@@ -35,6 +37,21 @@ export function nameProblem(name) {
 
 export function randomName(random = Math.random) {
   return `Player${1000 + Math.floor(random() * 9000)}`;
+}
+
+// A quick match's room: the first two in it play, on a team each, and anyone after them watches.
+// `kind`: the host's device, phone or computer.
+export const quickRoom = (state, kind) => ({
+  ...state,
+  quick: { mode: QUICK, shape: SHAPE, kind },
+});
+
+export function quickSeats(state) {
+  if (!state.quick || state.running) return state;
+  const members = state.members.map((m, i) =>
+    i < SEATS ? { ...m, kind: "player", ally: i } : { ...m, kind: "spectator", ready: false },
+  );
+  return { ...state, members };
 }
 
 // Peer 0 is the host, whose room is named after it.
@@ -70,6 +87,8 @@ export function createRoom(id, host, map = MAPS[0].name) {
     lines: [],
     said: 0,
     running: false,
+    watch: true, // people may watch its games (room-watch.mjs)
+    games: 0, // how many it has had
   };
 }
 
@@ -83,22 +102,25 @@ function emptiestAlly(state) {
 
 const withMembers = (state, members) => ({ ...state, members });
 
-// Else "name 2", "name 3" and so on, cut to 24 letters.
-export function freeName(state, name) {
-  const taken = (candidate) => state.members.some((m) => m.name === candidate);
-  if (!taken(name)) return name;
+// Else "name_2", "name_3" and so on, cut to 24 letters. No space: the game would not start.
+export function freeName(names, name) {
+  if (!names.includes(name)) return name;
   for (let n = 2; ; n++) {
-    const candidate = `${name.slice(0, 23 - String(n).length).trimEnd()} ${n}`;
-    if (!taken(candidate)) return candidate;
+    const candidate = `${name.slice(0, MAX_NAME - 1 - String(n).length)}_${n}`;
+    if (!names.includes(candidate)) return candidate;
   }
 }
 
-// The room's server does not know the host's name, so a friend may arrive with it.
+const namesIn = (state) => state.members.map((m) => m.name);
+
+// The room's server does not know the host's name, so a friend may arrive with it. During a game
+// a friend can only watch.
 export function friendJoined(state, peer, asked) {
   if (state.members.some((m) => m.peer === peer)) return state;
-  const name = freeName(state, asked);
+  const name = freeName(namesIn(state), asked);
   const ally = emptiestAlly(state);
-  const friend = { name, kind: "player", ally, faction: PLAYER_FACTION, ready: false, peer };
+  const kind = state.running ? "spectator" : "player";
+  const friend = { name, kind, ally, faction: PLAYER_FACTION, ready: false, peer };
   return said(withMembers(state, [...state.members, friend]), "", `${name} joined`);
 }
 
@@ -107,6 +129,19 @@ export function friendLeft(state, peer) {
   if (!friend) return state;
   const rest = state.members.filter((m) => m !== friend);
   return said(withMembers(state, rest), "", `${friend.name} left`);
+}
+
+// `trips`: each peer's round trip to the room. A friend's ping is the lag to the host's game, whose
+// traffic goes through the room: its own round trip and the host's. The host plays without lag.
+export function withPings(state, trips) {
+  if (state.running || !trips.has(0)) return state;
+  const members = state.members.map((m) => {
+    if (!m.peer || !trips.has(m.peer)) return m;
+    const ping = Math.min(MAX_PING, trips.get(m.peer) + trips.get(0));
+    return ping === m.ping ? m : { ...m, ping };
+  });
+  const same = members.every((m, i) => m === state.members[i]);
+  return same ? state : withMembers(state, members);
 }
 
 // When the teams changed, moves the room to a map they fit and says so in the chat. A map the
@@ -173,7 +208,8 @@ export function loadingOf(state, name, share) {
 
 export function startedGame(state) {
   const members = state.members.map((m) => (m.kind === "player" ? { ...m, loading: 0 } : m));
-  return { ...state, members, running: true };
+  const games = state.games + 1;
+  return { ...state, members, starting: false, running: true, begun: false, entries: 0, games };
 }
 
 function filesOf(files, member) {
@@ -295,8 +331,9 @@ function rectsOf(state) {
 
 // Ref: bar-infra room-list.mjs. AIs are not counted.
 export function listingOf(state, me) {
-  const people = state.members.filter((m) => m.kind !== "ai").length;
-  return { type: "list", host: me, map: state.map.name, players: people, playing: state.running };
+  const players = state.members.filter((m) => m.kind !== "ai").length;
+  const room = { host: me, map: state.map.name, players, playing: state.running };
+  return { type: "list", ...room, ...state.quick };
 }
 
 // The same fields as a room on BAR's server (lobby-client.mjs room()).
@@ -307,6 +344,8 @@ export function viewOf(state, me, { owner, ais, error, since = 0, link }) {
     map: state.map.name,
     me,
     running: state.running,
+    ...(state.starting ? { starting: true } : {}),
+    ...(state.over ? { over: true } : {}),
     locked: false,
     members: state.members.map(({ peer: _, ai: __, ...m }) => ({ team: 0, ...m })),
     rects: rectsOf(state),

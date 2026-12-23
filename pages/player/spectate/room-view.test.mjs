@@ -73,6 +73,13 @@ test("a player's facts name its faction in any room, a watcher's do not", () => 
   assert.equal(factsOf({ kind: "spectator", faction: "Cortex" }), "");
 });
 
+test("a friend's facts end with its ping, and a strange one is not shown", () => {
+  const friend = { kind: "player", faction: "Armada" };
+  assert.equal(factsOf({ ...friend, ping: 72 }), "Armada · ping 72 ms");
+  assert.equal(factsOf({ kind: "spectator", ping: 72 }), "ping 72 ms");
+  assert.equal(factsOf({ ...friend, ping: "<b>" }), "Armada");
+});
+
 test("an AI's facts say its difficulty", () => {
   assert.equal(
     factsOf({ kind: "ai", opponent: "barb-hard", faction: "Cortex" }),

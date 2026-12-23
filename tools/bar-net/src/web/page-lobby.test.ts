@@ -54,6 +54,7 @@ function answer(line: string, say: (line: string) => void): void {
   else if (line.startsWith("JOINBATTLE 5 empty ")) {
     say("JOINBATTLE 5 -1");
     say(`CLIENTBATTLESTATUS ${ME} 0 0`);
+    say("SETSCRIPTTAGS game/modoptions/experimentallegionfaction=1");
     say("SAIDBATTLEEX Host[EU2][1] * Hi! Current battle type is team.");
   } else if (line.startsWith("JOINBATTLE 6 empty ")) {
     say("JOINBATTLE 6 -1");
@@ -77,6 +78,14 @@ function options(connected: { count: number }, prepared: string[] = []): PageLob
     log: () => {},
     event: () => {},
   };
+}
+
+// Teiserver's way with a login: it ends the account's earlier one and closes its connection.
+function endLogin(server: WebSocketServer, reason: string): void {
+  for (const peer of server.clients) {
+    peer.send(Buffer.from(`s.system.disconnect ${reason}\n`));
+    peer.close();
+  }
 }
 
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
@@ -109,6 +118,23 @@ test("a login the lobby queues is accepted once the lobby lets it through", asyn
   assert.equal(lobby.user, QUEUED);
   await lobby.logout();
   stop(server);
+});
+
+test("a login the server ended is told from a connection it dropped", async (t) => {
+  const { server, relay } = await fakeRelay([]);
+  t.after(() => stop(server));
+  const loggedIn = async () =>
+    logIn(await openRelayLink(relay, () => {}), account(), options({ count: 0 }));
+
+  const takenOver = await loggedIn();
+  endLogin(server, "Logged out");
+  assert.equal(await takenOver.ended, "the lobby closed the connection");
+  assert.equal(takenOver.loggedOutByServer(), true);
+
+  const asleep = await loggedIn();
+  endLogin(server, "Heartbeat");
+  await asleep.ended;
+  assert.equal(asleep.loggedOutByServer(), false);
 });
 
 test("after a reload: the battle's start is known again, and its room is joined again with its password", async (t) => {
@@ -182,6 +208,7 @@ test("logged in through the relay: the list, a spectate with its route, leave an
     ],
   );
   assert.equal(room?.map, "Some Map 1.0");
+  assert.deepEqual(room?.factions, ["Armada", "Cortex", "Legion"]);
   const host = room?.lines.find((l) => l.host);
   assert.deepEqual([host?.ex, host?.text], [true, "* Hi! Current battle type is team."]);
   assert.deepEqual(lobby.room(room?.said)?.lines, [], "only the lines after the number asked for");

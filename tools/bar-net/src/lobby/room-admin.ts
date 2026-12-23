@@ -84,12 +84,13 @@ export function linesFor(
   request: RoomRequest,
   members: Member[],
   ais: readonly string[],
+  sides: readonly string[],
 ): LobbyLine[] {
   switch (request.kind) {
     case "add-ai":
       return addAi(request, members, ais);
     case "set-ai":
-      return setAi(request, members, ais);
+      return setAi(request, members, ais, sides);
     case "remove-ai":
       aiOf(request.name, members);
       return [{ command: "REMOVEBOT", args: request.name }];
@@ -135,9 +136,10 @@ function setAi(
   { name, ai, profile, faction }: { name: string; ai?: string; profile?: string; faction?: string },
   members: Member[],
   ais: readonly string[],
+  sides: readonly string[],
 ): LobbyLine[] {
   const old = aiOf(name, members);
-  const side = faction === undefined ? sideOf(old.faction) : roomSide(faction);
+  const side = faction === undefined ? sideOf(old.faction) : roomSide(faction, sides);
   if (ai !== undefined && ai !== old.ai) return replaceAi(old, { ai, profile, side }, members, ais);
   const status = faction === undefined ? [] : [updateBot(old, { side })];
   return [...status, ...profileLines(name, profile)];

@@ -8,6 +8,7 @@ import {
   passwordHash,
 } from "../../../tools/bar-net/dist/web/index.js";
 import { DEFAULT_RELAY } from "../../shared/online-use.mjs";
+import { tabStorage } from "../../shared/storage.mjs";
 import { PingSamples, trackPings } from "../../usage/ping-summary.mjs";
 import { AIS } from "../skirmish/setup.mjs";
 import { lobbyRequest, withOpponents } from "./lobby-opponents.mjs";
@@ -30,7 +31,7 @@ const ROOM_KEY = "bar-online.room";
 export { passwordHash };
 
 // Keeps our private room's password for a later attempt: the manager gives it only once.
-export function sessionKeeper(storage = globalThis.sessionStorage) {
+export function sessionKeeper(storage = tabStorage()) {
   return {
     save: (room) => storage.setItem(ROOM_KEY, JSON.stringify(room)),
     load: () => JSON.parse(storage.getItem(ROOM_KEY) ?? "null") ?? undefined,
@@ -90,6 +91,7 @@ export async function connectLobby(
     base: relay,
     user: lobby.user,
     ended: lobby.ended,
+    loggedOutByServer: lobby.loggedOutByServer,
     battles: lobby.battles,
     state: async () => ({ ...(await lobby.state()), progress }),
     spectate: lobby.spectate,
@@ -101,6 +103,7 @@ export async function connectLobby(
     ready: lobby.ready,
     start: lobby.start,
     leave: lobby.leave,
+    leaveGame: lobby.leaveGame,
     logout: lobby.logout,
     room: (since) => withOpponents(lobby.room(since), AIS),
     setStatus: lobby.setStatus,

@@ -74,6 +74,10 @@ the skirmish page as a player on the game's route. A running battle is only spec
 autohost (SPADS) lets a user into a running game as a player only through `!joinas <player>`,
 which shares that player's team (`etc/commands.conf` of BAR's SPADS config: `joinAs` allowed in a
 running battle), and the page does not offer it.
+Quit in a game leaves the game and not its room, as in BAR's lobby (`leaveGame`, `Controller`). While
+the game runs on, the room offers the way back into it. Leave in the room leaves the room.
+The factions offered in a room are Armada and Cortex, and Legion where the script tags the lobby
+sends (`SETSCRIPTTAGS`) have the game option `experimentallegionfaction` on.
 
 ## A room of our own
 
@@ -102,5 +106,9 @@ site's `/rooms/<id>/...`) that only carries traffic: the host's page keeps the r
 and shows its link at once) and give a name. At the start the host's skirmish page runs Recoil's game
 server (`room=host`), which reaches each friend through the room's socket (a SOCKFS shim,
 `pages/player/spectate/worker/room-host.mjs`); a friend's skirmish page plays it as a network game
-(`play=1&net=parent`, as a game on BAR's server). `tests/browser/src/link-tour.ts` plays one in
+(`play=1&net=parent`, as a game on BAR's server). Who opens the link during the game can watch it
+in the live viewer (`pages/player/spectate/room-watch.mjs`), also a quick match: the host's game
+server takes a name it does not know as a spectator and sends them the game from its start. The
+host's switch for it is on by default, and a few can watch at once, as each one's catching up is
+upload of the host's. `tests/browser/src/link-tour.ts` plays one, or with `--quick` a quick match from Open games, in
 two windows of the host machine's Chrome.

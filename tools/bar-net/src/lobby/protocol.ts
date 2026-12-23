@@ -200,14 +200,28 @@ export function readStatus(status: number): {
   };
 }
 
-// BAR's factions by side number. A room on BAR's server offers the first two: Legion plays only
-// where the room's game enables it, which the lobby does not tell.
+// BAR's factions by side number. Legion plays only where the room's game enables it.
 export const SIDES = ["Armada", "Cortex", "Legion"];
-export const ROOM_SIDES = SIDES.slice(0, 2);
 
-// The side number of one of a room's factions; throws for another.
-export function roomSide(faction: string): number {
-  const side = ROOM_SIDES.indexOf(faction);
+export const roomSides = (legion: boolean): string[] => (legion ? SIDES : SIDES.slice(0, 2));
+
+// The script tag of the game option that enables Legion, "1" when on (BAR's modoptions.lua). The
+// server writes tag names in lower case.
+export const LEGION_TAG = "game/modoptions/experimentallegionfaction";
+
+// SETSCRIPTTAGS key=value, tab separated.
+export function parseScriptTags(args: string): Map<string, string> {
+  const tags = new Map<string, string>();
+  for (const tag of args.split("\t")) {
+    const at = tag.indexOf("=");
+    if (at > 0) tags.set(tag.slice(0, at).toLowerCase(), tag.slice(at + 1));
+  }
+  return tags;
+}
+
+// The side number of one of the room's factions `sides`; throws for another.
+export function roomSide(faction: string, sides: readonly string[]): number {
+  const side = sides.indexOf(faction);
   if (side < 0) throw new Error(`no faction ${faction} here`);
   return side;
 }

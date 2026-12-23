@@ -3,6 +3,7 @@
 // otherwise sessionStorage keeps it so a reload can log in and rejoin. The client ID is no secret.
 
 import { CLIENT_KEY, LOGIN_KEY, SESSION_LOGIN_KEY } from "../../shared/online-use.mjs";
+import { pageStorage, tabStorage } from "../../shared/storage.mjs";
 
 // The lobby protocol separates words by spaces.
 const NAME = /^[^\s\p{Cc}]{1,40}$/u;
@@ -17,6 +18,17 @@ export function loginRetryMs(message) {
   const flood = FLOOD.exec(String(message));
   if (flood) return (Number(flood[1]) + 1) * 1000;
   return ALREADY.test(String(message)) ? ALREADY_MS : null;
+}
+
+// After the lobby's connection ended: what the login form says, and whether the page may log in
+// again by itself. A login the server ended was most likely taken by another tab or device, and
+// taking it back would make the two take it from each other in turn.
+export function endOfLogin(reason, byServer) {
+  if (!byServer) return { text: `The lobby connection ended: ${reason}.`, comeBack: true };
+  return {
+    text: "You were logged out. This account has probably logged in somewhere else. Log in to use it here.",
+    comeBack: false,
+  };
 }
 
 // Throws the problem as a sentence's end.
@@ -36,28 +48,27 @@ function keptLogin(storage, key) {
   }
 }
 
-export const rememberedLogin = (storage = globalThis.localStorage) => keptLogin(storage, LOGIN_KEY);
+export const rememberedLogin = (storage = pageStorage()) => keptLogin(storage, LOGIN_KEY);
 
-export const sessionLogin = (storage = globalThis.sessionStorage) =>
-  keptLogin(storage, SESSION_LOGIN_KEY);
+export const sessionLogin = (storage = tabStorage()) => keptLogin(storage, SESSION_LOGIN_KEY);
 
-export function keepSessionLogin(user, hash, storage = globalThis.sessionStorage) {
+export function keepSessionLogin(user, hash, storage = tabStorage()) {
   storage.setItem(SESSION_LOGIN_KEY, JSON.stringify({ user, hash }));
 }
 
-export function forgetSessionLogin(storage = globalThis.sessionStorage) {
+export function forgetSessionLogin(storage = tabStorage()) {
   storage.removeItem(SESSION_LOGIN_KEY);
 }
 
-export function rememberLogin(user, hash, storage = globalThis.localStorage) {
+export function rememberLogin(user, hash, storage = pageStorage()) {
   storage.setItem(LOGIN_KEY, JSON.stringify({ user, hash }));
 }
 
-export function forgetLogin(storage = globalThis.localStorage) {
+export function forgetLogin(storage = pageStorage()) {
   storage.removeItem(LOGIN_KEY);
 }
 
-export function clientIdOf(make, storage = globalThis.localStorage) {
+export function clientIdOf(make, storage = pageStorage()) {
   const kept = storage.getItem(CLIENT_KEY);
   if (kept && /^[0-9a-f]{32} [0-9a-f]{16}$/.test(kept)) return kept;
   const made = make();

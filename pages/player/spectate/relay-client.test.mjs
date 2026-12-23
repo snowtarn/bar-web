@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { refuseStorage } from "../../shared/fake-storage.mjs";
 import {
   addressSpace,
   checkedRelay,
@@ -140,4 +141,12 @@ test("a relay on this machine is asked for as Chrome's loopback address space", 
   assert.deepEqual(addressSpace("http://localhost:8095"), { targetAddressSpace: "loopback" });
   assert.deepEqual(addressSpace("http://127.0.0.1:8095"), { targetAddressSpace: "loopback" });
   assert.deepEqual(addressSpace(DEFAULT_RELAY), {});
+});
+
+test("with blocked site data a tester's relay holds for the page", (t) => {
+  refuseStorage(t);
+  const relay = relayFromAddress(new URLSearchParams("relay=https://relay.example"));
+  assert.equal(storedRelay(), relay);
+  assert.equal(connectionShown(new URLSearchParams()), true);
+  relayFromAddress(new URLSearchParams("relay=default"));
 });

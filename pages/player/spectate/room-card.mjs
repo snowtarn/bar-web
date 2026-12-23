@@ -8,6 +8,20 @@ import { mountChat } from "./room-chat.mjs";
 import { mine, startAdvice, viewKey } from "./room-model.mjs";
 import { attempter, mountRoomGame, problemLine } from "./room-panel.mjs";
 
+const LIST_FULL = "The list of open games is full. For now only people with the link can join.";
+const WATCH_OPTIONS = [
+  { value: true, label: "Everyone in the room" },
+  { value: false, label: "Nobody" },
+];
+const NAME_REFUSED =
+  "The list of open games does not take your name. Change it above to show your room there.";
+
+// Why the public list does not show the room, null when it does.
+function unlistedText(lobby) {
+  if (lobby.nameRefused?.()) return NAME_REFUSED;
+  return lobby.listFull?.() ? LIST_FULL : null;
+}
+
 function button(text, onclick, { primary = false } = {}) {
   const b = element("button", { type: "button", className: "button", textContent: text });
   b.classList.toggle("primary", primary);
@@ -54,14 +68,20 @@ function build(root, lobby, { attempt, onAlone }) {
     if (value !== "me") lobby.setListed(value === "anyone");
     was = value;
   });
+  const watch = field("Who can watch", WATCH_OPTIONS, { watch: true }, "watch", {}, (value) =>
+    lobby.setWatch(value),
+  );
+  const access = element("div", { className: "room-access" }, [who.element, watch.element]);
+  const unlisted = element("p", { className: "fit-hint unlisted", role: "status" });
+  unlisted.hidden = true;
   const chat = element("div", { className: "room-chat" });
   const foot = element("div", { className: "actions" });
   const card = element("section", { className: "problem-card over setup-card room-card" }, [
     element("header", {}, [title, actions]),
     element("div", { className: "setup-body" }, [
       element("div", { id: "room-chat", className: "card-room" }, [problem, game]),
-      presets,
-      who.element,
+      access,
+      unlisted,
       element("section", { className: "card-chat" }, [
         element("h3", { textContent: "Chat" }),
         chat,
@@ -71,7 +91,7 @@ function build(root, lobby, { attempt, onAlone }) {
   ]);
   card.setAttribute("aria-label", "Room");
   root.replaceChildren(card);
-  return { card, title, actions, problem, game, presets, who, chat, foot };
+  return { card, title, actions, problem, game, presets, access, unlisted, chat, foot };
 }
 
 export function mountRoomCard(root, lobby, { thumbs, progress = () => null, onLeave, onAlone }) {
@@ -93,7 +113,7 @@ export function mountRoomCard(root, lobby, { thumbs, progress = () => null, onLe
   const open = () => {
     ui = build(root, lobby, { attempt: (request) => attempt(request), onAlone });
     attempt = attempter(ui.problem);
-    part = mountRoomGame(ui.game, lobby, { thumbs, attempt });
+    part = mountRoomGame(ui.game, lobby, { thumbs, attempt, underMap: [ui.presets] });
     chat = mountChat(ui.chat, lobby);
   };
   const clear = () => {
@@ -104,13 +124,13 @@ export function mountRoomCard(root, lobby, { thumbs, progress = () => null, onLe
   };
   const draw = (room) => {
     const key = viewKey(room, progress());
-    if (key === shown.key) return;
+    if (key === shown.key) return part.refresh(room);
     shown.key = key;
     ui.title.textContent = room.title;
     ui.actions.replaceChildren(shareButton(room, "button"), button("Leave", act.leave));
     const hosting = room.owner && !room.running;
     ui.presets.hidden = !hosting;
-    ui.who.element.hidden = !hosting;
+    ui.access.hidden = !hosting;
     part.draw(room);
     renderCardFoot(ui.foot, room, { progress: progress(), act });
   };
@@ -125,6 +145,9 @@ export function mountRoomCard(root, lobby, { thumbs, progress = () => null, onLe
     }
     root.hidden = false;
     draw(room);
+    const unlisted = unlistedText(lobby);
+    ui.unlisted.hidden = ui.access.hidden || unlisted === null;
+    if (ui.unlisted.textContent !== (unlisted ?? "")) ui.unlisted.textContent = unlisted ?? "";
     if (room.error) {
       ui.problem.textContent = room.error;
       ui.problem.hidden = false;

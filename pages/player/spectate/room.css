@@ -171,6 +171,15 @@
 .room-map {
   grid-area: map;
 }
+/* Quick teams, as many in a line as the column under the map holds */
+#room-chat .presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+}
+#room-chat .presets button {
+  min-width: 0;
+  padding: 0;
+}
 .room-you {
   grid-area: you;
 }
@@ -634,6 +643,9 @@
     grid-column: 2;
     margin: 0;
   }
+  .room-map .choice-field {
+    grid-column: 1 / -1;
+  }
   .room-teams {
     max-height: none;
     overflow: visible;
@@ -670,7 +682,8 @@
     height: 110px;
   }
   main:has(#room-chat:not([hidden])) > header,
-  body:has(#room-chat:not([hidden]):not(.card-room)) > .site-nav {
+  body:has(#room-chat:not([hidden]):not(.card-room)) > .site-nav,
+  main:has(#room-chat:not([hidden]):not(.card-room)) > .site-foot {
     display: none; /* the room's bar has Leave */
   }
   .room-body {
@@ -912,12 +925,13 @@
   opacity: 0.3;
   cursor: not-allowed;
 }
-.setup-card .presets .button.choice {
-  min-width: 56px;
-}
 .setup-card .scenario-pane .choices {
   flex-direction: column;
   flex-wrap: nowrap;
+}
+/* the factions, over the list */
+.setup-card .scenario-pane > .choice-field .choices {
+  flex-flow: row wrap;
 }
 .setup-card .scenario-pane .button.choice {
   align-items: flex-start;
@@ -948,6 +962,9 @@
   color: var(--ui-text);
   border-left: 3px solid var(--ui-accent);
 }
+.setup-card .fit-hint.unlisted {
+  margin-top: 6px;
+}
 .setup-card .fit-hint:empty {
   visibility: hidden;
 }
@@ -961,8 +978,29 @@
 /* the same place on Play and in a room, so Who can join moves nothing above the card's rows */
 .setup-card.problem-card.over {
   top: 72px; /* the site's header (ui.css .site-nav) and a gap */
-  max-height: calc(100dvh - 96px);
+  max-height: calc(100dvh - 72px - var(--foot-space));
   transform: translateX(-50%);
+}
+/* the card is fixed, so the footer stands at the window's bottom, in the card's column below it */
+:root {
+  --foot-space: calc(var(--safe-b) + 36px);
+}
+.setup-card ~ .site-foot,
+#room-ended[hidden] ~ .site-foot {
+  position: fixed;
+  bottom: var(--safe-b);
+  left: 50%;
+  box-sizing: border-box;
+  width: min(940px, calc(100vw - 24px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  transform: translateX(-50%);
+}
+@media (pointer: coarse) {
+  :root {
+    --foot-space: calc(var(--safe-b) + var(--touch) + 4px);
+  }
 }
 /* A short window: the card is the page, which scrolls. */
 @media (max-height: 500px) {
@@ -973,6 +1011,13 @@
     margin: 0 max(8px, var(--safe-r)) 0 max(8px, var(--safe-l));
     padding: 8px 12px 0;
     overflow: visible;
+    transform: none;
+  }
+  .setup-card ~ .site-foot,
+  #room-ended[hidden] ~ .site-foot {
+    position: static;
+    width: auto;
+    margin: 0 max(8px, var(--safe-r)) var(--safe-b) max(8px, var(--safe-l));
     transform: none;
   }
   .setup-card .setup-body {
@@ -1000,6 +1045,12 @@
     white-space: nowrap;
   }
 }
+.room-card .room-access:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+}
+
 .room-card .card-actions {
   display: flex;
   gap: 8px;

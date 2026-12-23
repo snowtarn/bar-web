@@ -5,6 +5,7 @@
 import { PingSamples, trackPings } from "../../usage/ping-summary.mjs";
 import { filled } from "../skirmish/solo-lobby.mjs";
 import {
+  clientScript,
   createRoom,
   friendAsked,
   friendJoined,
@@ -12,6 +13,8 @@ import {
   listingOf,
   loadingOf,
   ownerChanged,
+  quickRoom,
+  quickSeats,
   renamed,
   said,
   startedGame,
@@ -19,7 +22,19 @@ import {
   statusOf,
   viewOf,
   withFittingMap,
+  withPings,
 } from "./link-room.mjs";
+import { NAME_PATH } from "./name-check.mjs";
+import { isPing, PingMeter } from "./ping-meter.mjs";
+import {
+  begunGame,
+  endedGame,
+  watchedState,
+  watcherIn,
+  watcherOut,
+  watchListing,
+  watchOffer,
+} from "./room-watch.mjs";
 import { socketPings } from "./socket-ping.mjs";
 
 const ID_LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
@@ -104,10 +119,14 @@ export const NOT_OPEN =
 const roomPings = new PingSamples();
 let roomPingsTracked = false;
 
-function pingsOf(socket) {
+// `meter`: what the room shows of them. None count while the page is busy with its own game.
+function pingsOf(socket, meter, inGame) {
   if (!roomPingsTracked) trackPings("room", "room", roomPings);
   roomPingsTracked = true;
-  return socketPings(socket, roomPings);
+  return socketPings(socket, (ms) => {
+    roomPings.add(ms);
+    if (!inGame()) meter.add(ms);
+  });
 }
 
 // A WebSocket refuses to send before it opens, so earlier messages are held until then.
@@ -124,52 +143,127 @@ export function heldSender(socket) {
 }
 const CONNECTING = 0; // WebSocket.CONNECTING
 
-// A publicly listed room tells the list of each change, and every LISTING_MS.
+// A publicly listed room tells the list of each change, and every LISTING_MS. `quick`: the room is
+// a quick match's, on this kind of device (phone, computer). `map`: its name. `onChange`: the room changed.
 export function hostLobby({
   open,
   id,
   link,
   name,
   ais,
+  quick = null,
+  map,
   onStart,
+  onChange = () => {},
   onClosed = () => {},
+  otherName,
   checkName = async () => null,
+  checkStart = async () => null,
   every = setInterval,
   stopEvery = clearInterval,
 }) {
   const socket = open("host", "");
   let left = false; // then the socket's close is no news
-  let state = createRoom(id, name);
+  let state = createRoom(id, name, map);
+  if (quick) state = quickRoom(state, quick);
   let me = name;
   let error;
   let keepListed = null; // timer while listed
+  let listFull = false; // the public list had no place for us. Each listing asks again.
+  let nameRefused = false; // the public list takes no room of a host with our name
   const send = heldSender(socket);
-  const pings = pingsOf(socket);
-  const list = () => keepListed && send(listingOf(state, me));
+  const trips = new Map(); // peer -> its page's round trip to the room, the host's being peer 0
+  const meter = new PingMeter((ms) => takeTrip(0, ms));
+  const pings = pingsOf(socket, meter, () => state.running);
+  let game = null; // the running one, for who comes to watch it: {battle, names}
+  const list = () => keepListed && send({ ...listingOf(state, me), ...watchListing(state) });
+  const sendState = () => send({ type: "state", room: state });
   const share = () => {
-    send({ type: "state", room: state });
+    sendState();
     list();
   };
   const setListed = (on) => {
     if (on === !!keepListed) return;
     if (keepListed) stopEvery(keepListed);
+    listFull = false;
+    nameRefused = false;
     keepListed = on ? every(list, LISTING_MS) : null;
-    if (on) list();
-    else send({ type: "unlist" });
+    if (!on) return send({ type: "unlist" });
+    list();
+    checkListedName();
+  };
+  // The list says nothing of a name it refuses. A quick match shows no name to change, so its
+  // host takes another one, as a friend refused by a room does.
+  const checkListedName = async () => {
+    const asked = me;
+    if (!(await checkName(asked)) || !keepListed || me !== asked) return;
+    if (quick) return takeName(otherName());
+    nameRefused = true;
+    onChange();
+  };
+  const takeName = (next) => {
+    const after = renamed(state, 0, next);
+    if (after === state) throw new Error("That name is someone else's in the room.");
+    me = next;
+    nameRefused = false;
+    update(after);
+  };
+  // A quick match's room is for one game, so nobody else is sent to it afterwards.
+  const gameOver = () => {
+    if (quick) setListed(false);
   };
   const update = (next) => {
-    state = withFittingMap(state, next);
+    state = withPings(withFittingMap(state, quickSeats(next)), trips);
     share();
+    onChange();
+  };
+  // The public list shows no such ping, so it is not told.
+  const takeTrip = (peer, ms) => {
+    if (!isPing(ms) || !state.members.some((m) => m.peer === peer)) return;
+    trips.set(peer, ms);
+    const next = withPings(state, trips);
+    if (next === state) return;
+    state = next;
+    sendState();
+  };
+  const takeListing = (full) => {
+    if (!keepListed || full === listFull) return;
+    listFull = full;
+    onChange();
+  };
+  const friendGone = (peer) => {
+    trips.delete(peer); // the number may be the next friend's
+    update(friendLeft(state, peer));
   };
 
+  const letWatch = (peer) => {
+    const entry = watcherIn(state, peer, game?.names);
+    if (!entry) return;
+    game.names.push(entry.name);
+    const script = clientScript({ name: entry.name, password: newSecret() });
+    send({ type: "start", to: peer, script, battle: game.battle, watchAs: entry.shown });
+    update(entry.state);
+  };
+
+  const takeFromRoom = (message) => {
+    if (message.type === "joined") update(friendJoined(state, message.peer, message.name));
+    else if (message.type === "left") friendGone(message.peer);
+    else if (message.type === "listing") takeListing(message.full === true);
+  };
+  const takeFromFriend = (message) => {
+    if (message.type === "ping") takeTrip(message.from, message.ms);
+    else if (message.type === "name") renameFriend(message);
+    else if (message.type === "watch") letWatch(message.from);
+    else if (message.type === "unwatch") update(watcherOut(state, message.from));
+    else update(friendAsked(state, message.from, message));
+  };
+  // The room marks every friend's message with `from`, so a friend cannot say that another left.
   socket.onmessage = (event) => {
     if (pings.pong(event.data)) return;
     const message = parsed(event.data);
     if (!message) return;
-    if (message.type === "joined") update(friendJoined(state, message.peer, message.name));
-    else if (message.type === "left") update(friendLeft(state, message.peer));
-    else if (message.type === "name" && Number.isInteger(message.from)) renameFriend(message);
-    else if (Number.isInteger(message.from)) update(friendAsked(state, message.from, message));
+    if (message.from === undefined) takeFromRoom(message);
+    else takeFromFriend(message);
   };
   const renameFriend = async (message) => {
     if (await checkName(message.name)) return;
@@ -187,6 +281,8 @@ export function hostLobby({
     room: (since = 0) => viewOf(state, me, { owner: true, ais, error, since, link }),
     setListed,
     listed: () => !!keepListed,
+    listFull: () => listFull,
+    nameRefused: () => nameRefused,
     // Only me takes Play's choices from it
     state: () => state,
     fill: async (key) => {
@@ -199,10 +295,7 @@ export function hostLobby({
     rename: async (next) => {
       const problem = await checkName(next);
       if (problem) throw new Error(problem);
-      const after = renamed(state, 0, next);
-      if (after === state) throw new Error("That name is someone else's in the room.");
-      me = next;
-      update(after);
+      takeName(next);
     },
     vote: async () => {},
     change: async (request) => {
@@ -215,13 +308,26 @@ export function hostLobby({
       }
     },
     start: async () => {
+      const refusal = await checkStart();
+      if (refusal) throw new Error(refusal);
+      if (state.running) return; // pressed twice
       const plan = startPlan(state, () => newSecret());
+      game = { battle: plan.battle, names: [me, ...plan.friends.map((f) => f.name)] };
       update(startedGame(state));
       for (const friend of plan.friends)
         send({ type: "start", to: friend.peer, script: friend.script, battle: plan.battle });
       onStart({ setup: plan.setup });
     },
-    ended: () => update({ ...state, running: false }),
+    // the countdown of a quick match, for the friends' pages
+    setStarting: (starting) => update({ ...state, starting }),
+    setWatch: (watch) => update({ ...state, watch }),
+    // the game's first frame has passed
+    gameBegun: () => update(begunGame(state)),
+    gameOver,
+    ended: () => {
+      gameOver();
+      update(endedGame(state));
+    },
     leave: async () => {
       left = true;
       socket?.close();
@@ -237,6 +343,7 @@ export function friendLobby({
   link,
   name,
   onStart,
+  onChange = () => {},
   onClosed = () => {},
   otherName,
   checkName = async () => null,
@@ -249,19 +356,29 @@ export function friendLobby({
   let peer = null;
   let me = name; // as the host's room last named us
   let retry = otherName;
+  let started = false; // one that joins during a game waits, or watches it
+  let watched = 0; // the number of the game we watch
   const send = (message) => socket.send(JSON.stringify(message));
+  const meter = new PingMeter((ms) => send({ type: "ping", ms }));
+  const ourselves = () => state.members?.find((m) => m.peer === peer);
   const take = (message) => {
-    if (message?.type === "welcome") ({ token, peer } = message);
+    if (message?.type === "welcome" && peer === null)
+      ({ token, peer } = message); // the room's own comes first, a later one is the host's
     else if (message?.type === "state") {
       state = message.room;
-      me = state.members?.find((m) => m.peer === peer)?.name ?? me;
-    } else if (message?.type === "start")
-      onStart({ script: message.script, battle: message.battle, token });
+      me = ourselves()?.name ?? me;
+      onChange();
+    } else if (message?.type === "start") {
+      started = true;
+      const { script, battle, watchAs } = message;
+      if (watchAs) watched = state.games;
+      onStart({ script, battle, token, watchAs });
+    }
   };
   const join = (as) => {
     socket = open("player", `?name=${encodeURIComponent(as)}`);
     pings?.stop();
-    pings = pingsOf(socket);
+    pings = pingsOf(socket, meter, () => started && state?.running);
     socket.onmessage = (event) => pings.pong(event.data) || take(parsed(event.data));
     socket.onclose = () => {
       pings.stop();
@@ -278,7 +395,15 @@ export function friendLobby({
   return {
     link: id,
     room: (since = 0) =>
-      state ? viewOf(state, me, { owner: false, ais: [], since, link }) : undefined,
+      state
+        ? {
+            ...viewOf(state, me, { owner: false, ais: [], since, link }),
+            ...watchOffer(state, ourselves()),
+          }
+        : undefined,
+    // of the game we watch
+    state: async () => watchedState(state, watched),
+    leaveGame: async () => send({ type: "unwatch" }),
     say: async (text) => send({ type: "say", text }),
     // The host's next room says whether it took the name.
     rename: async (next) => {
@@ -289,7 +414,8 @@ export function friendLobby({
     setStatus: async (status) => send({ type: "status", ...status }),
     setLoading: async (share) => send({ type: "loading", share }),
     vote: async () => {},
-    change: async () => {
+    change: async (request) => {
+      if (request.kind === "watch") return send({ type: "watch" });
       throw new Error("Only the room host can change this.");
     },
     start: async () => {
@@ -302,11 +428,14 @@ export function friendLobby({
   };
 }
 
-// A Worker with rooms answers a plain request with 426 Expected a WebSocket. Ref: bar-infra rooms.mjs
+// Only a Worker with rooms checks names. A plain request to a room's own path would tell too, but
+// its 426 is an error in the console on every visit.
 export async function roomsOffered(href, fetcher = fetch) {
+  const url = new URL(NAME_PATH, href);
+  url.searchParams.set("name", "Player");
   try {
-    const answer = await fetcher(new URL(`/rooms/${"a".repeat(20)}/host`, href));
-    return answer.status === 426;
+    const answer = await fetcher(url, { cache: "no-store" });
+    return answer.ok && (await answer.json()).ok === true;
   } catch {
     return false;
   }

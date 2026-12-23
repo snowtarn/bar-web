@@ -2,9 +2,11 @@
 // The plain build is enough: the BARb build differs only in its own files.
 
 import { allowedOrigins } from "../../shared/own-address.mjs";
+import { pagesOf } from "../../shared/page-addresses.mjs";
 import { defaultEngine } from "../../shared/site-engines.mjs";
 import { engineArch, engineDevice } from "../../ui/engine-support.mjs";
 import { createWarmer, warmRequest } from "../replay/warm-up.mjs";
+import { FIXED_SETUP } from "../skirmish/setup.mjs";
 
 // The data sources add "/<path>" themselves.
 const bare = (address) => address.replace(/\/+$/, "");
@@ -28,5 +30,16 @@ export function createRoomWarmer(site, options = {}) {
       warmer.warm(warmRequest({ manifest, arch, origins, ...stores, battle }));
     },
     stop: warmer.stop,
+  };
+}
+
+// The same for the game that rooms play, by its map, from the site's content store.
+export function siteRoomWarmer(site, options = {}) {
+  const pages = pagesOf(new URLSearchParams(), options.here ?? globalThis.location.href, site);
+  const store = { content: pages.content, fallbacks: pages.contentFallbacks ?? [] };
+  const warming = createRoomWarmer(site, options);
+  return {
+    map: (name) => warming.warm({ game: FIXED_SETUP.game, map: name }, store),
+    stop: warming.stop,
   };
 }

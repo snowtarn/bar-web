@@ -94,6 +94,11 @@ header {
   margin: 0;
   font-size: 16px;
 }
+/* a step into a game was pressed and is on its way */
+#play[inert],
+#lists[inert] {
+  opacity: 0.4;
+}
 #play-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -424,14 +429,15 @@ header {
   flex: 0 1 auto;
 }
 /* A scroll the frame does not use, as on its loading screen, would move the lobby behind it. */
-html:has(#game-frame),
-body:has(#game-frame) {
+:root[data-game-frame],
+:root[data-game-frame] body {
   overflow: hidden;
   overscroll-behavior: none;
 }
-/* the site's header would cover the game's own top bar */
-body:has(#game-frame) .site-nav,
-body:has(#game-frame) #room-card {
+/* the site's header would cover the game's own top bar, and the footer lie under the game */
+:root[data-game-frame] .site-nav,
+:root[data-game-frame] .site-foot,
+:root[data-game-frame] #room-card {
   display: none;
 }
 #game-frame {
@@ -482,6 +488,9 @@ body:has(#game-frame) #room-card {
     order: 1;
     margin: 20px 0 0;
   }
+  main:has(#lists:not([hidden])) .site-foot {
+    order: 2;
+  }
 }
 /* offered after a login, never joined by itself */
 #rejoin-offer {
@@ -520,7 +529,7 @@ body:has(#game-frame) #room-card {
 }
 .public-rooms li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: var(--list-map) minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px 12px;
   padding: 8px 12px;
@@ -528,30 +537,84 @@ body:has(#game-frame) #room-card {
   border: var(--ui-rule) solid var(--ui-line-strong);
   border-radius: var(--ui-radius);
 }
-.public-rooms li:has(.list-map) {
-  grid-template-columns: var(--list-map) minmax(0, 1fr) auto;
-}
-.public-rooms li:has(.list-map) > :not(.list-map) {
-  grid-column: 2;
-}
-.public-rooms li:has(.list-map) .play-link {
-  grid-column: 3;
-}
 .public-rooms .list-map {
   grid-row: 1 / span 2;
 }
 .public-rooms .room-title {
+  grid-column: 2;
   font-weight: 600;
 }
 .public-rooms small {
-  grid-column: 1;
+  grid-column: 2;
   color: var(--ui-dim);
 }
-.public-rooms .play-link {
-  grid-column: 2;
+.public-rooms :is(.play-link, .closed) {
+  grid-column: 3;
   grid-row: 1 / span 2;
 }
+.public-rooms .closed {
+  color: var(--ui-dim);
+}
 /* The open games page (games.html). */
+.quick-match {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px 16px;
+  margin-bottom: 24px;
+  padding: 12px;
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-left: 3px solid var(--ui-accent);
+  border-radius: var(--ui-radius);
+}
+.quick-match h2,
+.quick-match p {
+  margin: 0;
+}
+.quick-match h2 {
+  grid-column: 1;
+  font-size: 16px;
+}
+.quick-line {
+  grid-column: 1;
+  overflow: hidden;
+  color: var(--ui-dim);
+  text-overflow: ellipsis;
+}
+.quick-match:not([data-phase="idle"]) .quick-line {
+  color: var(--ui-text);
+}
+.quick-count {
+  grid-area: 1 / 2 / span 2;
+  font-family: var(--ui-num);
+  font-variant-numeric: tabular-nums;
+}
+.quick-match button {
+  grid-area: 1 / 3 / span 2;
+  justify-content: center;
+  min-width: 124px;
+  cursor: pointer;
+}
+.quick-more {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+}
+.quick-more a {
+  color: var(--ui-text);
+}
+@media (pointer: coarse) {
+  .quick-more a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch);
+  }
+}
+/* one primary button on an empty page */
+.quick-match:not([hidden]) ~ .open-games .none .play-link {
+  background: transparent;
+  border-color: var(--ui-line-strong);
+}
 .open-games {
   margin-top: 12px;
 }

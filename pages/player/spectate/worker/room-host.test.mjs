@@ -9,7 +9,6 @@ const PORT_MESSAGE = (port) => [255, 255, 255, 255, 112, 111, 114, 116, port >> 
 function fakeServerSocket(port) {
   const sock = { type: 2, sport: port, peers: new Map(), received: [] };
   sock.sock_ops = {
-    removePeer: (s, peer) => s.peers.delete(`${peer.addr}:${peer.port}`),
     createPeer(s, ws) {
       const [, addr, at] = /ws:\/\/([^:]+):(\d+)/.exec(ws.url);
       const peer = {
@@ -99,7 +98,7 @@ test("a friend becomes a peer of the game server, at the port its engine names",
   assert.equal(room.sent.at(-1).peer, 3);
 });
 
-test("a friend that has gone is forgotten; closing closes the room", () => {
+test("a friend that has gone gets nothing more, nor a connection of SOCKFS's own; closing closes the room", () => {
   const sock = fakeServerSocket(8452);
   const room = fakeRoom();
   const host = hostRoom(room, () => sock);
@@ -107,7 +106,13 @@ test("a friend that has gone is forgotten; closing closes the room", () => {
   room.deliver(4, PORT_MESSAGE(40001));
   room.deliver(3, []);
   assert.deepEqual(host.friends(), [4]);
-  assert.deepEqual([...sock.peers.keys()], ["10.0.0.4:40001"]);
+  const sent = room.sent.length;
+  sock.sendTo("10.0.0.3:40000", new Uint8Array([9]));
+  assert.equal(room.sent.length, sent);
+  room.deliver(3, PORT_MESSAGE(40002)); // the next friend of that number
+  sock.sendTo("10.0.0.3:40002", new Uint8Array([8]));
+  assert.deepEqual([room.sent.at(-1).peer, bytesOf(room.sent.at(-1).data)], [3, [8]]);
+  assert.deepEqual(host.friends(), [4, 3]);
   host.close();
   assert.equal(room.closed, true);
   assert.deepEqual(host.friends(), []);

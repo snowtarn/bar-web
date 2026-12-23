@@ -22,6 +22,7 @@
 import type { BattleView, SpectateFilter } from "../lobby/battles.ts";
 import { refusal, rejoinRefusal, roomRefusal } from "../lobby/battles.ts";
 import type { RoomView } from "../lobby/join-player.ts";
+import { STOP_AFTER_MS } from "../lobby/private-room.ts";
 import { startScript } from "../lobby/protocol.ts";
 import { OWNER_ONLY, type RoomRequest } from "../lobby/room-admin.ts";
 import { type BattleSummary, summarize } from "./summary.ts";
@@ -35,8 +36,21 @@ export const PUBLIC_TAKEN =
 export const NOT_BOSS =
   "BAR's server did not make you this room's boss: it may refuse changes. Leave and create another.";
 
-// How a game of the room we are in begins (#inRoom): its start, our room's start, or a watch.
-const GAME_WAYS = ["started", "arm", "watch"];
+// How a game of the room we are in begins (#inRoom): its start, our room's start, a watch, or the
+// way back into one we left.
+const GAME_WAYS = ["started", "arm", "watch", "rejoin"];
+// Why a game ended for us when the page left it but not its room (leaveGame).
+const LEFT_GAME = "left-game";
+const IN_GAME: Phase[] = ["ready", "armed", "starting", "playing"];
+
+// How a room's running game is entered from the room: a spectator watches it, and a player who
+// left it goes back.
+type Entry = "watch" | "rejoin";
+const entered = (entry: Entry | undefined) => ({
+  watchable: entry === "watch",
+  rejoinable: entry === "rejoin",
+});
+const IN_NO_ROOM = { watchable: undefined, rejoinable: undefined };
 
 export type Phase =
   | "idle"
@@ -65,6 +79,7 @@ interface RoomJob {
   spectator?: boolean;
   owner?: boolean;
   public?: boolean;
+  entry?: Entry; // into its running game
 }
 
 export interface SpectateState {
@@ -75,11 +90,13 @@ export interface SpectateState {
   ended?: string; // why the last spectate ended (idle again): "battle-ended", "page-gone", ...
   connected: boolean; // the page's engine is connected through the gateway
   route?: string; // the gateway's route id while one is open
+  spectator?: boolean; // join: asked to be a spectator (once in the room, `room` says what we are)
   room?: RoomView; // join: where we are in the room
   owner?: boolean; // the room is ours: its owner's changes may be asked for
   ownRoom?: { battle: number; password?: string }; // our room, once open (a rejoin needs its password)
   roomError?: string; // what was wrong with the last change asked for in the room
   watchable?: boolean; // we spectate in a room whose game runs: "watch" takes us into it
+  rejoinable?: boolean; // we left our room's game and it still runs: "watch" takes us back into it
 }
 
 export interface LobbyLike {
@@ -120,7 +137,7 @@ export interface JoinHooks {
 export interface GameHooks {
   start(battle: BattleView): Promise<void>; // "!cv start", until the autohost is in game
   strangers(battle: BattleView): number; // users in the room other than its autohost and us
-  stop(battle: BattleView): Promise<void>; // once we have gone: "!stop" if the game still runs
+  stop(battle: BattleView, afterMs: number): Promise<void>; // "!stop" if the game still runs then
 }
 
 // The machine's lock while held (lock.ts HeldLock in Node; a page has none).
@@ -172,6 +189,7 @@ export class Controller {
   #state: SpectateState = { phase: "idle", connected: false };
   #wanted: Job | undefined;
   #leaveRequested = false;
+  #leaveGameRequested = false;
   #stopped = false;
   #roomRequests: RoomRequest[] = [];
   #ownRoom: { battle: number; password?: string } | undefined;
@@ -250,6 +268,7 @@ export class Controller {
       ...(mine && !spectator ? { owner: true } : {}),
     };
     this.#prepare("join", battle as BattleView);
+    if (spectator) this.#set("preparing", { spectator });
   }
 
   // Asks to go back into a running battle we were in (the page was reloaded); `password`: its
@@ -287,6 +306,16 @@ export class Controller {
     this.#leaveRequested = true;
   }
 
+  // Leaves the game but not its room, as BAR's lobby does. A watch from the list has no room.
+  leaveGame(): void {
+    if (this.#state.kind === "spectate") this.leave();
+    else if (this.inGame()) this.#leaveGameRequested = true;
+  }
+
+  inGame(): boolean {
+    return IN_GAME.includes(this.#state.phase);
+  }
+
   stop(): void {
     this.#stopped = true;
     this.#leaveRequested = true;
@@ -299,6 +328,7 @@ export class Controller {
       const job = this.#wanted;
       this.#wanted = undefined;
       this.#leaveRequested = false;
+      this.#leaveGameRequested = false;
       if (job === undefined) await this.#lobby.idle(IDLE_MS);
       else if (job.kind === "spectate") await this.#spectate(job.battle);
       else if (job.kind === "create") await this.#create(job, this.#hooks.join as JoinHooks);
@@ -348,6 +378,7 @@ export class Controller {
   async #rejoin(job: { battle: number; password?: string; ours: boolean }): Promise<void> {
     let lock: HeldLock | undefined;
     let battle: BattleView | undefined;
+    let ended: string | undefined;
     try {
       battle = this.#rejoinable(job.battle);
       this.#hooks.event("rejoin", { battle: job.battle });
@@ -362,9 +393,9 @@ export class Controller {
       this.#openRoute(this.#rejoinable(job.battle), scriptPassword);
       this.#set("ready", { error: undefined, ended: undefined });
       this.#hooks.event("ready");
-      const ended = await this.#watch(job.battle);
+      ended = await this.#watch(job.battle);
       this.#hooks.event(ended);
-      this.#set("idle", { battle: undefined, ended });
+      if (ended !== LEFT_GAME) this.#set("idle", { battle: undefined, ended });
     } catch (error) {
       this.#fail(error);
     } finally {
@@ -374,6 +405,26 @@ export class Controller {
       await lock?.release();
       this.#hooks.event("left");
     }
+    if (ended === LEFT_GAME) await this.#toRoomOf(job);
+  }
+
+  // From a rejoined game to its room, joined again: a rejoin itself knows only the game.
+  async #toRoomOf({
+    battle,
+    password,
+    ours,
+  }: {
+    battle: number;
+    password?: string;
+    ours: boolean;
+  }) {
+    const { join } = this.#hooks;
+    if (!join) return this.#done(LEFT_GAME);
+    const running = this.#lobby.battles.get(battle)?.running === true;
+    if (ours) this.#ownRoom = { battle, ...(password ? { password } : {}) };
+    this.#set("joining", { kind: "join" });
+    const as: Partial<RoomJob> = running ? { spectator: true, entry: "rejoin" } : { owner: ours };
+    await this.#joinAsPlayer({ battle, password, ...as }, join);
   }
 
   // A running battle we may go back into.
@@ -389,6 +440,7 @@ export class Controller {
   async #untilConnected(): Promise<string | undefined> {
     const since = this.#hooks.now();
     while (!this.#leaveRequested) {
+      if (this.#leaveGameRequested) return LEFT_GAME;
       if (this.#hooks.connections() > 0) return undefined;
       if (this.#lobby.closed()) return "lobby-closed";
       if (this.#hooks.now() - since > this.#hooks.connectTimeoutMs) return "page-never-came";
@@ -451,7 +503,7 @@ export class Controller {
       battle = this.#room(job.battle, spectator);
       this.#hooks.event(owner ? "own-room" : "chosen-as-player", { battle: job.battle });
       await this.#hooks.prepare(battle);
-      this.#set("joining");
+      this.#set("joining", { battle: this.#summary(battle) }); // a room we opened is new here
       joined = true;
       const scriptPassword = await join.join(this.#room(job.battle, spectator), job.password, {
         spectator,
@@ -459,27 +511,31 @@ export class Controller {
       this.#hooks.addSecret(scriptPassword);
       const boss = owner ? await join.claim({ public: job.public === true }) : true;
       if (!boss && job.public) throw new Error(PUBLIC_TAKEN);
+      let entry = job.entry ?? (spectator && battle.running ? "watch" : undefined);
       this.#set("room", {
         room: join.room(battle),
         owner,
-        watchable: spectator && battle.running,
+        ...entered(entry),
         error: undefined,
         ended: undefined,
         ...(boss ? {} : { roomError: NOT_BOSS }),
       });
-      // the room, a game, and back in the room once its game is over, until we leave
+      // the room, a game, and back in the room once its game is over or we left it, until we leave
       for (;;) {
-        const inRoom = await this.#inRoom(battle, join, owner, spectator);
+        const inRoom = await this.#inRoom(battle, join, { owner, entry, started });
         if (!GAME_WAYS.includes(inRoom)) return this.#done(inRoom);
         const game = await this.#play(job.battle, inRoom, scriptPassword, join);
-        started = game.started;
+        started = game.started || (started && inRoom === "rejoin");
         this.#hooks.event(game.ended);
-        if (game.unstarted || !this.#roomStays(job.battle, game.ended))
+        const left = game.ended === LEFT_GAME;
+        if ((game.unstarted && !left) || !this.#roomStays(job.battle, game.ended))
           return this.#done(game.ended);
-        started = false;
+        const played = this.#state.room?.player !== false;
         battle = this.#lobby.battles.get(job.battle) ?? battle;
+        started = started && battle.running;
+        entry = left && battle.running ? (played ? "rejoin" : "watch") : undefined;
         this.#hooks.event("back-in-room");
-        this.#set("room", { room: join.room(battle), watchable: false, error: undefined });
+        this.#set("room", { room: join.room(battle), ...entered(entry), error: undefined });
       }
     } catch (error) {
       this.#fail(error);
@@ -501,6 +557,7 @@ export class Controller {
     join: JoinHooks,
   ): Promise<{ ended: string; started: boolean; unstarted?: boolean }> {
     let lock: HeldLock | undefined;
+    this.#leaveGameRequested = false;
     try {
       // the room's map may have changed since the join: its content is fetched again first
       const battle = this.#lobby.battles.get(id);
@@ -512,7 +569,14 @@ export class Controller {
       if (way === "arm") {
         const notStarted = await this.#startOurs(battle, join);
         if (notStarted !== undefined) return { ended: notStarted, started: false, unstarted: true };
-      } else this.#set("ready", { room: join.room(battle), watchable: undefined });
+      } else {
+        const room = join.room(battle);
+        // the game server knows us as its player, even in the room's list of spectators
+        this.#set("ready", {
+          room: way === "rejoin" ? { ...room, player: true } : room,
+          ...IN_NO_ROOM,
+        });
+      }
       this.#hooks.event("ready");
       return { ended: await this.#watch(id), started: way === "arm" };
     } finally {
@@ -521,12 +585,12 @@ export class Controller {
     }
   }
 
-  // Whether we stay in room `id` after its game ended (`ended`): the game is over and the room
-  // is still there, and we did not leave.
+  // Whether we stay in room `id` after its game ended (`ended`): the room is still there, and its
+  // game is over or is all we left.
   #roomStays(id: number, ended: string): boolean {
     if (ended === "leave-requested" || ended === "lobby-closed") return false;
     const battle = this.#lobby.battles.get(id);
-    return battle !== undefined && !battle.running;
+    return battle !== undefined && (!battle.running || ended === LEFT_GAME);
   }
 
   // Done with a room: idle again, `ended` saying why.
@@ -535,7 +599,7 @@ export class Controller {
       battle: undefined,
       room: undefined,
       owner: undefined,
-      watchable: undefined,
+      ...IN_NO_ROOM,
       ended,
     });
   }
@@ -555,9 +619,9 @@ export class Controller {
   }
 
   // Once we have left a game of ours: stopped when nobody else plays it ("!stop" in its room).
-  async #stopIfAlone(battle: BattleView): Promise<void> {
+  async #stopIfAlone(battle: BattleView, afterMs = STOP_AFTER_MS): Promise<void> {
     const game = this.#hooks.game;
-    if (game && game.strangers(battle) === 0) await game.stop(battle);
+    if (game && game.strangers(battle) === 0) await game.stop(battle, afterMs);
   }
 
   // A room not yet started that we may join as a player.
@@ -570,28 +634,31 @@ export class Controller {
   }
 
   // In the room until its game starts ("started"), or (`owner`) until we ask our room to start
-  // ("arm"), sending the page's requests; else why not.
+  // ("arm"), sending the page's requests; else why not. `entry`: the game already runs, and the
+  // page's "watch" takes us into it. `started`: it is ours, and stopped if we stay out of it.
   async #inRoom(
     battle: BattleView,
     join: JoinHooks,
-    owner: boolean,
-    spectator: boolean,
+    { owner, entry, started }: { owner: boolean; entry: Entry | undefined; started: boolean },
   ): Promise<string> {
-    // a spectator who came while the game ran stays in the room until asking to watch it
-    let watchable = spectator && battle.running;
+    let waiting = entry;
+    let stopAt = started ? this.#hooks.now() + STOP_AFTER_MS : Number.POSITIVE_INFINITY;
     while (!this.#leaveRequested) {
       for (const request of this.#roomRequests.splice(0)) {
         if (request.kind === "start" && owner) return "arm";
-        if (request.kind === "watch" && watchable) return "watch";
+        if (request.kind === "watch" && waiting) return waiting;
         if (request.kind !== "watch") this.#ask(request, join);
       }
       await this.#lobby.idle(ROOM_TICK_MS);
       if (this.#lobby.closed()) return "lobby-closed";
       const now = this.#lobby.battles.get(battle.id);
       if (!now) return "room-closed";
-      if (!now.running) watchable = false;
-      else if (!watchable) return "started";
-      this.#set("room", { room: join.room(battle), watchable });
+      if (!now.running) waiting = undefined;
+      else if (!waiting) return "started";
+      this.#set("room", { room: join.room(battle), ...entered(waiting) });
+      if (!now.running || this.#hooks.now() < stopAt) continue;
+      stopAt = Number.POSITIVE_INFINITY;
+      await this.#stopIfAlone(now, 0);
     }
     return "leave-requested";
   }
@@ -633,11 +700,12 @@ export class Controller {
     );
   }
 
-  // Until the page leaves, its connection is gone for too long, or the battle ends; why it ended.
+  // Until the page leaves the game, its connection is gone for too long, or the battle ends; why it ended.
   async #watch(id: number): Promise<string> {
     let lastSeen = this.#hooks.now();
     let everConnected = false;
     while (!this.#leaveRequested) {
+      if (this.#leaveGameRequested) return LEFT_GAME;
       await this.#lobby.idle(TICK_MS);
       const now = this.#hooks.now();
       if (this.#lobby.closed()) return "lobby-closed";

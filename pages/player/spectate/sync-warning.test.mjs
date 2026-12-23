@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { clientScript } from "./link-room.mjs";
 import { isOurs, playerNameOf, syncErrorOf, warningText } from "./sync-warning.mjs";
 
 const LINE =
@@ -25,6 +26,7 @@ test("the same words in chat are no sync error", () => {
 test("our name comes from the start script", () => {
   const script = "[GAME]\n{\n\tHostIP=1.2.3.4;\n\tMyPlayerName=alice;\n\tMyPasswd=x;\n}\n";
   assert.equal(playerNameOf(script), "alice");
+  assert.equal(playerNameOf(clientScript({ name: "amy", password: "x" })), "amy");
   assert.equal(playerNameOf("[GAME]{}"), null);
 });
 

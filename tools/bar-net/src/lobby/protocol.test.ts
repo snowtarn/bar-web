@@ -15,6 +15,7 @@ import {
   readStatus,
   redact,
   roomSide,
+  roomSides,
   SPECTATOR_STATUS,
   startScript,
 } from "./protocol.ts";
@@ -123,8 +124,9 @@ test("a new client ID has BAR's shape (32 and 16 hex digits), a script password 
   assert.match(newScriptPassword(), /^\d{2,20}$/);
 });
 
-test("a room's faction is its side number; Legion is not offered in a room on BAR's server", () => {
-  assert.equal(roomSide("Armada"), 0);
-  assert.equal(roomSide("Cortex"), 1);
-  assert.throws(() => roomSide("Legion"), /no faction Legion/);
+test("a room's faction is its side number; Legion is one only where the room has it", () => {
+  assert.equal(roomSide("Armada", roomSides(false)), 0);
+  assert.equal(roomSide("Cortex", roomSides(false)), 1);
+  assert.equal(roomSide("Legion", roomSides(true)), 2);
+  assert.throws(() => roomSide("Legion", roomSides(false)), /no faction Legion/);
 });

@@ -16,6 +16,7 @@ import {
   roomsOffered,
   roomToOpen,
 } from "./link-lobby.mjs";
+import { isPing } from "./ping-meter.mjs";
 
 // The room's Durable Object as the two sides see it (bar-infra rooms.mjs): the host's text to one
 // friend ({to}) or all, a friend's to the host with `from`; joins and leaves told to the host.
@@ -60,22 +61,30 @@ function fakeRoom() {
   const hostGone = () => {
     for (const friend of friends.values()) friend.onclose?.();
   };
-  return { open: socketOf, listings, hostGone };
+  // what a changed page of friend `peer`, or of the host, sends
+  const friendSends = (peer, message) => friends.get(peer).send(JSON.stringify(message));
+  const hostSends = (message) => host.send(JSON.stringify(message));
+  const roomSends = (message) => deliver(host, JSON.stringify(message));
+  return { open: socketOf, listings, hostGone, friendSends, hostSends, roomSends };
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 // A room of "host" with "amy" joined; what each side's game was handed. `hostNames` and
 // `amyNames`: each side's check of a name with the site (none: every name taken).
-async function room({ hostNames, amyNames } = {}) {
+async function room({ hostNames, amyNames, checkStart } = {}) {
   const fake = fakeRoom();
-  const started = {};
+  const started = { count: 0 };
   const host = hostLobby({
     open: fake.open,
     id: "r1",
     name: "host",
     ais: ["simpleai"],
-    onStart: (game) => (started.host = game),
+    onStart: (game) => {
+      started.host = game;
+      started.count++;
+    },
+    checkStart,
     ...(hostNames && { checkName: hostNames }),
   });
   const amy = friendLobby({
@@ -86,7 +95,7 @@ async function room({ hostNames, amyNames } = {}) {
     ...(amyNames && { checkName: amyNames }),
   });
   await tick();
-  return { host, amy, started };
+  return { host, amy, started, fake };
 }
 
 test("a friend's join reaches the host's room, and the room reaches the friend", async () => {
@@ -100,6 +109,71 @@ test("a friend's join reaches the host's room, and the room reaches the friend",
   assert.equal(amy.room().me, "amy");
   await amy.say("hello");
   assert.deepEqual(amy.room().lines.at(-1), { n: 2, user: "amy", text: "hello", ex: false });
+});
+
+test("a friend cannot say that someone joined or left", async () => {
+  const { host, fake } = await room();
+  friendLobby({ open: fake.open, id: "r1", name: "bo", onStart: () => {} });
+  await tick();
+  fake.friendSends(1, { type: "left", peer: 2 });
+  fake.friendSends(1, { type: "joined", peer: 7, name: "ghost" });
+  assert.deepEqual(names(host), ["host", "amy", "bo"]);
+});
+
+test("a host cannot give a friend another number in the room", async () => {
+  const { host, amy, started, fake } = await room();
+  fake.hostSends({ type: "welcome", peer: 0, token: "stolen" });
+  await host.start();
+  assert.equal(amy.room().me, "amy");
+  assert.equal(started.amy.token, "t1");
+});
+
+// A socket whose "ping" the room answers, as open sockets do.
+function answered(socket) {
+  const { send } = socket;
+  socket.readyState = 1;
+  socket.addEventListener = (_, opened) => queueMicrotask(opened);
+  socket.send = (text) =>
+    text === "ping" ? queueMicrotask(() => socket.onmessage({ data: "pong" })) : send(text);
+  return socket;
+}
+
+// Runs the three early pings of every open socket.
+async function pingThrice(t, open) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  open();
+  await tick();
+  for (let n = 1; n < 3; n++) {
+    t.mock.timers.tick(2000);
+    await tick();
+  }
+}
+
+test("both sides show a friend's ping and none for the host", async (t) => {
+  const fake = fakeRoom();
+  const open = (kind, query) => answered(fake.open(kind, query));
+  let host;
+  let amy;
+  await pingThrice(t, () => {
+    host = hostLobby({ open, id: "r1", name: "host", ais: [], onStart: () => {} });
+    amy = friendLobby({ open, id: "r1", name: "amy", onStart: () => {} });
+  });
+  for (const lobby of [host, amy])
+    assert.deepEqual(
+      lobby.room().members.map((m) => isPing(m.ping)),
+      [false, true],
+    );
+});
+
+test("a friend whose page tells no ping shows none", async (t) => {
+  const fake = fakeRoom();
+  const open = (kind) => answered(fake.open(kind, ""));
+  let host;
+  await pingThrice(t, () => {
+    host = hostLobby({ open, id: "r1", name: "host", ais: [], onStart: () => {} });
+    friendLobby({ open: fake.open, id: "r1", name: "amy", onStart: () => {} });
+  });
+  assert.ok(host.room().members.every((m) => m.ping === undefined));
 });
 
 test("the owner's changes reach the friend; a wrong one is refused and shown", async () => {
@@ -122,6 +196,16 @@ test("the start hands the host its setup and each friend its script and token", 
   assert.match(started.amy.script, /myplayername=amy;/);
   assert.equal(started.amy.battle.map, host.room().map);
   assert.equal(amy.room().running, true);
+});
+
+test("a refused start tells why and starts nothing; pressed twice it starts once", async () => {
+  let refusal = "Reload first.";
+  const { host, amy, started } = await room({ checkStart: async () => refusal });
+  await assert.rejects(host.start(), /Reload first/);
+  assert.equal(amy.room().running, false);
+  refusal = null;
+  await Promise.all([host.start(), host.start()]);
+  assert.equal(started.count, 1);
 });
 
 test("during the game each one's load reaches the whole room", async () => {
@@ -159,10 +243,13 @@ test("a room's id, link and socket addresses", () => {
   );
 });
 
-test("rooms are offered where the site's rooms path asks for a WebSocket", async () => {
-  const answering = (status) => async () => ({ status });
-  assert.equal(await roomsOffered("https://site.example/online", answering(426)), true);
-  assert.equal(await roomsOffered("https://site.example/online", answering(404)), false);
+test("rooms are offered where the site's Worker checks names", async () => {
+  const answering = (body, status) => async () => new Response(body, { status });
+  const offered = (body, status) =>
+    roomsOffered("https://site.example/online", answering(body, status));
+  assert.equal(await offered('{"ok":true}', 200), true);
+  assert.equal(await offered("Not found", 404), false);
+  assert.equal(await offered("<!doctype html>", 200), false);
   const failing = async () => {
     throw new Error("offline");
   };
@@ -307,6 +394,120 @@ test("a listed room tells the public list of each change and on a timer, until u
   assert.ok(timers[0].stopped);
   await host.say("hi");
   assert.equal(fake.listings.length, 4, "an unlisted room tells the list nothing");
+});
+
+test("the host knows while the public list has no place for its room", async () => {
+  const { host, fake } = await room();
+  const answer = (full) => fake.roomSends({ type: "listing", full });
+  answer(true);
+  assert.equal(host.listFull(), false, "not listed");
+  host.setListed(true);
+  answer(true);
+  assert.equal(host.listFull(), true);
+  answer(false);
+  assert.equal(host.listFull(), false);
+  fake.friendSends(1, { type: "listing", full: true });
+  assert.equal(host.listFull(), false, "a friend's word");
+  answer(true);
+  host.setListed(false);
+  assert.equal(host.listFull(), false);
+});
+
+const refusing = (refused) => async (name) => (name === refused ? "not allowed" : null);
+
+test("the host knows that the public list refuses its name, until it changes it", async () => {
+  const { host } = await room({ hostNames: refusing("host") });
+  host.setListed(true);
+  await tick();
+  assert.equal(host.nameRefused(), true);
+  await host.rename("jo");
+  assert.equal(host.nameRefused(), false);
+  host.setListed(false); // stops its timer
+});
+
+test("a quick match's host with a refused name is listed under another", async () => {
+  const fake = fakeRoom();
+  const host = hostLobby({
+    open: fake.open,
+    id: "r1",
+    name: "host",
+    ais: [],
+    quick: "computer",
+    otherName: () => "Player1234",
+    checkName: refusing("host"),
+  });
+  host.setListed(true);
+  await tick();
+  assert.equal(fake.listings.at(-1).host, "Player1234");
+  assert.equal(host.room().me, "Player1234");
+  host.setListed(false); // stops its timer
+});
+
+// host and amy in a game, eve in the room since, with what her page was handed.
+async function watchedRoom() {
+  const { host, amy, fake } = await room();
+  await host.start();
+  const handed = [];
+  const onStart = (game) => handed.push(game);
+  const eve = friendLobby({ open: fake.open, id: "r1", name: "eve", onStart });
+  await tick();
+  return { host, amy, eve, handed };
+}
+
+test("who joins during the game watches it as a spectator the game does not know", async () => {
+  const { host, amy, eve, handed } = await watchedRoom();
+  assert.equal(eve.room().watchable, undefined, "the game still loads");
+  host.gameBegun();
+  assert.equal(eve.room().watchable, true);
+  assert.equal(amy.room().watchable, undefined);
+  await eve.change({ kind: "watch" });
+  const [game] = handed;
+  assert.match(game.script, /myplayername=eve;/);
+  assert.deepEqual([game.watchAs, game.token], ["~eve", "t2"]);
+  assert.equal(game.battle.map, host.room().map);
+  assert.equal(amy.room().members.at(-1).watching, true, "the players see it");
+  assert.equal((await eve.state()).phase, "ready");
+  host.ended();
+  assert.equal((await eve.state()).phase, "idle");
+});
+
+test("a watcher who leaves the game stays in the room, and may watch again", async () => {
+  const { host, eve, handed } = await watchedRoom();
+  host.gameBegun();
+  await eve.change({ kind: "watch" });
+  await eve.leaveGame();
+  assert.equal(host.room().members.at(-1).watching, false);
+  await eve.change({ kind: "watch" });
+  assert.equal(handed[1].watchAs, "~eve_2");
+});
+
+test("the host may let nobody watch", async () => {
+  const { host, eve, handed } = await watchedRoom();
+  host.setWatch(false);
+  host.gameBegun();
+  await eve.change({ kind: "watch" });
+  assert.equal(eve.room().watchable, undefined);
+  assert.deepEqual(handed, []);
+});
+
+test("a listed room says that its game can be watched", async () => {
+  const { host, fake } = await room();
+  host.setListed(true);
+  await host.start();
+  assert.equal(fake.listings.at(-1).watch, undefined);
+  host.gameBegun();
+  assert.equal(fake.listings.at(-1).watch, true);
+  host.setListed(false); // stops its timer
+});
+
+test("a room of friends stays in the public list after its game", async () => {
+  const { host } = await room();
+  host.setListed(true);
+  await host.start();
+  host.gameOver();
+  host.ended();
+  assert.equal(host.listed(), true);
+  host.setListed(false); // stops its timer
 });
 
 test("what the host sends while its socket still connects is sent when it opens, in order", () => {
