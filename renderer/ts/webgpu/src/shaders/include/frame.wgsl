@@ -56,6 +56,11 @@ const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 const SKY_ABOVE = vec3f(1.12, 1.16, 1.26); // ambient from the sky, as a factor of the ambient light
 const GROUND_BELOW = vec3f(0.66, 0.62, 0.56); // and from the ground below
 
+const LOOK_BEYOND = 256u; // the land beyond the map: calm and hazy
+const LOOK_CLOUDS = 512u; // the shadows of clouds
+const LOOK_WATER = 1024u; // depth colour, foam at the shore, livelier light
+const LOOK_AIR = 2048u; // haze tuned to the tilted view
+
 // Whether a look being tried out is on (a bit of Quality.look).
 fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
@@ -74,14 +79,37 @@ fn skyLight(n: vec3f) -> vec3f {
 
 // How much of the haze is over world point p (0..1), by its distance from the camera.
 fn hazeAt(p: vec3f) -> f32 {
+  if (look(LOOK_AIR)) { return airAt(p); }
   if (!effect(FX_HAZE)) { return 0.0; }
   return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
 }
 
 // A colour at world point p faded towards the haze.
 fn hazed(colour: vec3f, p: vec3f) -> vec3f {
-  return mix(colour, HAZE_COLOUR, hazeAt(p));
+  return mix(colour, hazeColour(), hazeAt(p));
 }
+
+fn hazeColour() -> vec3f {
+  return select(HAZE_COLOUR, airColour(), look(LOOK_AIR));
+}
+
+// The air's colour: the map's sky, or a plain haze where it sets none, between dusk and full day.
+fn airColour() -> vec3f {
+  let sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+  return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
+}
+
+// How much air lies over world point p: none straight below the camera, more the further off
+// it is against the camera's height, and more in the valleys than on the hills.
+fn airAt(p: vec3f) -> f32 {
+  let above = max(frame.eye.y - p.y, 1.0);
+  let slant = distance(frame.eye.xyz, p) / above - 1.2;
+  let far = 1.0 - exp(-1.1 * max(slant, 0.0));
+  let low = exp(-max(p.y, 0.0) / AIR_HEIGHT);
+  return AIR_MOST * far * mix(0.55, 1.0, low);
+}
+const AIR_HEIGHT = 300.0; // elmos over which the air thins
+const AIR_MOST = 0.5;
 
 const CLASS_TERRAIN = 1u;
 const CLASS_WATER = 2u;

@@ -1,7 +1,12 @@
 // How much of the sunlight reaches a point (0..1), read from the shadow map
 // (scene's shadow-view.ts), 1 where none is drawn or the map does not reach, and past the hills.
 #include "ground-shade.wgsl"
+#include "clouds.wgsl"
 fn sunlightAt(world: vec3f, normal: vec3f) -> f32 {
+  return shadowLight(world, normal) * cloudLight(world);
+}
+
+fn shadowLight(world: vec3f, normal: vec3f) -> f32 {
   let look = frame.shadowLook;
   if (look.x == 0.0) { return 1.0; }
   let at = frame.shadow * vec4f(world + normal * look.z, 1.0);

@@ -56,6 +56,7 @@ struct Ground {
 #include "include/fog-shade.wgsl"
 #include "include/water-over.wgsl"
 #include "include/sea-floor.wgsl"
+#include "include/water-depth.wgsl"
 
 const TILE_FADE = vec2f(2.5, 3.5); // tile mip levels over which far ground turns to the minimap
 
@@ -165,7 +166,9 @@ fn surfaceNormal(world: vec2f) -> vec3f {
 
   if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; } // the engine's SMF_VOID_WATER
   if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
-  let colour = fogged(groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), in.world);
+  let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
+  let slope = length(surface.xz) / max(surface.y, 0.05);
+  let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
   let seen = hazed(colour, vec3f(in.world.x, height, in.world.y));
   return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }

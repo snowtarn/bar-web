@@ -34,7 +34,7 @@ const WAVE_DRIFT = 0.001; // texture widths a frame (windVector 15 over the engi
 
 // `footprint` (elmos per pixel) picks the mip level, so waves finer than a pixel fade out.
 fn waveNormal(world: vec2f, footprint: f32) -> vec3f {
-  if (!effect(FX_WATER_WAVES)) { return vec3f(0.0, 1.0, 0.0); }
+  if (!effect(FX_WATER_WAVES) && !look(LOOK_WATER)) { return vec3f(0.0, 1.0, 0.0); }
   let drift = frame.waterFresnel.z * WAVE_DRIFT;
   var sum = vec3f(0.0);
   var scale = 1.0 / 1024.0;
@@ -59,6 +59,7 @@ fn waterOver(v: vec3f, n: vec3f, shallow: f32) -> vec4f {
   var below = 1.0 - share;
   if (effect(FX_WATER_SKY)) {
     let fresnel = clamp((frame.waterSpecular.w + frame.waterFresnel.x * pow(angle, frame.waterFresnel.y)) * shallow, 0.0, 1.0);
+    if (look(LOOK_WATER)) { return livelyWater(colour, below, v, n, fresnel, shallow); }
     colour = mix(colour, WATER_SKY, fresnel);
     below *= 1.0 - fresnel;
     let mirrored = reflect(-frame.sun.xyz, n);
@@ -66,6 +67,19 @@ fn waterOver(v: vec3f, n: vec3f, shallow: f32) -> vec4f {
     colour += frame.waterSpecular.rgb * highlight;
   }
   return vec4f(colour, 1.0 - below);
+}
+
+// The surface with more of the sky and the sun in it: each wave's side towards the sky's bright
+// part is lit, its lee is dark, and the steepest sides towards the sun glitter.
+fn livelyWater(colour: vec3f, below: f32, v: vec3f, n: vec3f, fresnel: f32, shallow: f32) -> vec4f {
+  let sky = airColour();
+  let facing = dot(n.xz, normalize(frame.sun.xz + 1e-4)); // the wave's tilt to the sun
+  let share = clamp(fresnel + shallow * (0.02 + 0.25 * max(facing, 0.0)), 0.0, 0.6);
+  let h = normalize(frame.sun.xyz + v);
+  let glitter = pow(max(dot(n, h), 0.0), 60.0) * shallow;
+  let lee = 1.0 - 0.6 * max(-facing, 0.0) * shallow;
+  let lit = mix(colour, sky, share) + frame.waterSpecular.rgb * glitter * 0.6;
+  return vec4f(lit, 1.0 - below * (1.0 - share) * lee);
 }
 
 // The water at surface point (x, 0, z) over ground `depth` elmos below it, `cover`
@@ -79,5 +93,5 @@ fn waterWith(world: vec2f, n: vec3f, depth: f32, cover: f32) -> vec4f {
   let p = vec3f(world.x, 0.0, world.y);
   let v = normalize(frame.eye.xyz - p);
   let c = waterOver(v, n, shallowScale(depth, v)) * cover;
-  return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
+  return vec4f(mix(c.rgb, hazeColour() * c.a, hazeAt(p)), c.a);
 }

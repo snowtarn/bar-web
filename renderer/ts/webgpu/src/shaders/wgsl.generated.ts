@@ -50,6 +50,10 @@ const SKY = vec3f(SCENE_SKY_R, SCENE_SKY_G, SCENE_SKY_B);
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 const SKY_ABOVE = vec3f(1.12, 1.16, 1.26);
 const GROUND_BELOW = vec3f(0.66, 0.62, 0.56);
+const LOOK_BEYOND = 256u;
+const LOOK_CLOUDS = 512u;
+const LOOK_WATER = 1024u;
+const LOOK_AIR = 2048u;
 fn look(bit: u32) -> bool {
 return (frame.quality.y & bit) != 0u;
 }
@@ -61,12 +65,29 @@ if (!effect(FX_SKY_LIGHT)) { return vec3f(1.0); }
 return mix(GROUND_BELOW, SKY_ABOVE, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
 }
 fn hazeAt(p: vec3f) -> f32 {
+if (look(LOOK_AIR)) { return airAt(p); }
 if (!effect(FX_HAZE)) { return 0.0; }
 return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
 }
 fn hazed(colour: vec3f, p: vec3f) -> vec3f {
-return mix(colour, HAZE_COLOUR, hazeAt(p));
+return mix(colour, hazeColour(), hazeAt(p));
 }
+fn hazeColour() -> vec3f {
+return select(HAZE_COLOUR, airColour(), look(LOOK_AIR));
+}
+fn airColour() -> vec3f {
+let sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
+}
+fn airAt(p: vec3f) -> f32 {
+let above = max(frame.eye.y - p.y, 1.0);
+let slant = distance(frame.eye.xyz, p) / above - 1.2;
+let far = 1.0 - exp(-1.1 * max(slant, 0.0));
+let low = exp(-max(p.y, 0.0) / AIR_HEIGHT);
+return AIR_MOST * far * mix(0.55, 1.0, low);
+}
+const AIR_HEIGHT = 300.0;
+const AIR_MOST = 0.5;
 const CLASS_TERRAIN = 1u;
 const CLASS_WATER = 2u;
 const CLASS_UNIT = 3u;
@@ -708,11 +729,41 @@ return vec4f(glow, 1.0 - a + a * MODULATION * brightness);
 }
 `;
 
+/** include/clouds.wgsl */
+export const CLOUDS_WGSL = `const CLOUD_DARK = 0.5;
+const CLOUD_GAP = 1.12;
+const CLOUD_DRIFT = vec2f(1.3, 0.5);
+fn cloudCell(i: vec2f) -> f32 {
+let q = fract(i * vec2f(0.1031, 0.1137));
+let r = q + dot(q, q.yx + 33.33);
+return fract((r.x + r.y) * r.x * 7.13);
+}
+fn cloudNoise(p: vec2f) -> f32 {
+let i = floor(p);
+let f = p - i;
+let u = f * f * (3.0 - 2.0 * f);
+let a = mix(cloudCell(i), cloudCell(i + vec2f(1.0, 0.0)), u.x);
+let b = mix(cloudCell(i + vec2f(0.0, 1.0)), cloudCell(i + vec2f(1.0, 1.0)), u.x);
+return mix(a, b, u.y);
+}
+fn cloudLight(p: vec3f) -> f32 {
+if (!look(LOOK_CLOUDS)) { return 1.0; }
+let size = mapSize();
+let width = clamp(min(size.x, size.y) / 8.0, 900.0, 1600.0);
+let above = p.xz - frame.sun.xz / max(frame.sun.y, 0.2) * p.y;
+let q = (above - CLOUD_DRIFT * frame.shots.x) / width;
+let turned = mat2x2f(0.8, 0.6, -0.6, 0.8) * q;
+let n = 0.62 * cloudNoise(q) + 0.26 * cloudNoise(turned * 2.3 + 17.0) + 0.12 * cloudNoise(q * 5.1 + 5.0);
+return mix(CLOUD_GAP, 1.0 - CLOUD_DARK, smoothstep(0.44, 0.64, n));
+}
+`;
+
 /** edge.wgsl */
 export const EDGE_WGSL = `${FRAME_WGSL}
 ${HEIGHTS_WGSL}
 ${TERRAIN_AT_WGSL}
 ${EDGE_AT_WGSL}
+${CLOUDS_WGSL}
 @group(0) @binding(2) var mapTexture: texture_2d<f32>;
 @group(0) @binding(3) var mapSampler: sampler;
 @group(0) @binding(4) var groundNormals: texture_2d<f32>;
@@ -805,9 +856,11 @@ return vec3f(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 let minimap = textureSample(mapTexture, mapSampler, mirroredOnMap(in.world) / mapSize()).rgb;
+let soft = textureSampleBias(mapTexture, mapSampler, mirroredOnMap(in.world) / mapSize(), 4.0).rgb;
 let normal = edgeNormal(in.world);
 let alpha = edgeAlpha(in.world);
 if (frame.mode.x == 1u || alpha <= 0.0) { discard; }
+if (look(LOOK_BEYOND)) { return vec4f(beyond(minimap, soft, normal, in), 1.0); }
 let luma = dot(minimap, LUMA);
 let dimmed = minimap - (luma - min(1.0, luma * f32(SCENE_EDGE_BRIGHTNESS)));
 let lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3f(0.0), vec3f(1.0));
@@ -815,6 +868,21 @@ let p = vec3f(in.world.x, in.height, in.world.y);
 let seen = hazed(lit, p);
 return vec4f(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
 }
+fn beyond(minimap: vec3f, soft: vec3f, normal: vec3f, in: Out) -> vec3f {
+let out = length(outsideMap(in.world));
+let far = 1.0 - exp(-out / BEYOND_FADE);
+let ground = mix(minimap, soft, smoothstep(0.0, 0.5, far));
+let grey = mix(vec3f(dot(ground, LUMA)), ground, 0.75 - 0.35 * far);
+let light = clamp(dot(normal, frame.sun.xyz), 0.0, 1.0) * cloudLight(vec3f(in.world.x, in.height, in.world.y));
+let lit = grey * (0.35 + 0.65 * light);
+let border = mix(1.0, BEYOND_DARK, smoothstep(0.0, BEYOND_BORDER, out));
+let p = vec3f(in.world.x, in.height, in.world.y);
+return hazed(mix(lit * border, airColour() * BEYOND_AIR, far), p);
+}
+const BEYOND_FADE = 1500.0;
+const BEYOND_BORDER = 40.0;
+const BEYOND_DARK = 0.55;
+const BEYOND_AIR = 0.34;
 `;
 
 /** include/view-grid.wgsl */
@@ -1520,7 +1588,11 @@ return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1
 
 /** include/sunlight.wgsl */
 export const SUNLIGHT_WGSL = `${GROUND_SHADE_WGSL}
+${CLOUDS_WGSL}
 fn sunlightAt(world: vec3f, normal: vec3f) -> f32 {
+return shadowLight(world, normal) * cloudLight(world);
+}
+fn shadowLight(world: vec3f, normal: vec3f) -> f32 {
 let look = frame.shadowLook;
 if (look.x == 0.0) { return 1.0; }
 let at = frame.shadow * vec4f(world + normal * look.z, 1.0);
@@ -1666,6 +1738,38 @@ return mix(other, vec3f(0.0, 0.25, 0.83), burn) + vec3f(0.0, 0.0, 0.5 * burn);
 }
 `;
 
+/** include/water-depth.wgsl */
+export const WATER_DEPTH_WGSL = `const SHALLOW_WATER = 22.0;
+const DEEP_WATER = 45.0;
+const FOAM_WIDTH = 46.0;
+fn waterHue(light: f32) -> vec3f {
+let base = frame.waterBase.rgb + 0.05;
+return base * light / max(dot(base, LUMA), 0.05);
+}
+fn waterBody(ground: vec3f, depth: f32, sunlight: f32) -> vec3f {
+let shallow = waterHue(0.38);
+let deep = mix(waterHue(0.11), vec3f(0.02, 0.10, 0.20) * dot(airColour(), LUMA) * 1.8, 0.55);
+let body = mix(deep, shallow, exp(-depth / DEEP_WATER)) * (0.55 + 0.45 * sunlight);
+return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
+}
+fn foamAt(world: vec2f, shore: f32) -> f32 {
+if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
+let t = frame.shots.x;
+let bend = cloudNoise(world / 90.0) * 1.4 + cloudNoise(world / 23.0) * 0.5;
+let phase = shore / 20.0 + t * 0.02 + bend;
+let roll = pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * (1.0 - shore / FOAM_WIDTH);
+let edge = 1.0 - smoothstep(3.0, 9.0, shore + 5.0 * bend - 4.0);
+let torn = smoothstep(0.2, 0.7, cloudNoise(world / 11.0 + vec2f(t * 0.01, 0.0)));
+return clamp(max(edge, roll) * mix(0.35, 1.0, torn), 0.0, 1.0);
+}
+fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32) -> vec3f {
+if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) { return ground; }
+let body = waterBody(ground, depth, sunlight);
+let foam = foamAt(world, depth / max(slope, 0.02));
+return mix(body, vec3f(0.80, 0.84, 0.86) * (0.6 + 0.4 * sunlight), 0.75 * foam);
+}
+`;
+
 /** include/water-over.wgsl */
 export const WATER_OVER_WGSL = `fn shoreCover(depth: f32, change: f32) -> f32 {
 return clamp(depth / max(change, 1e-4) + 0.5, 0.0, 1.0);
@@ -1678,7 +1782,7 @@ const WAVE_SIZE = 256.0;
 const WAVE_AMPLITUDE = 0.9;
 const WAVE_DRIFT = 0.001;
 fn waveNormal(world: vec2f, footprint: f32) -> vec3f {
-if (!effect(FX_WATER_WAVES)) { return vec3f(0.0, 1.0, 0.0); }
+if (!effect(FX_WATER_WAVES) && !look(LOOK_WATER)) { return vec3f(0.0, 1.0, 0.0); }
 let drift = frame.waterFresnel.z * WAVE_DRIFT;
 var sum = vec3f(0.0);
 var scale = 1.0 / 1024.0;
@@ -1702,6 +1806,7 @@ var colour = (frame.water.rgb * 0.4 + vec3f(ambient)) * share;
 var below = 1.0 - share;
 if (effect(FX_WATER_SKY)) {
 let fresnel = clamp((frame.waterSpecular.w + frame.waterFresnel.x * pow(angle, frame.waterFresnel.y)) * shallow, 0.0, 1.0);
+if (look(LOOK_WATER)) { return livelyWater(colour, below, v, n, fresnel, shallow); }
 colour = mix(colour, WATER_SKY, fresnel);
 below *= 1.0 - fresnel;
 let mirrored = reflect(-frame.sun.xyz, n);
@@ -1710,6 +1815,16 @@ colour += frame.waterSpecular.rgb * highlight;
 }
 return vec4f(colour, 1.0 - below);
 }
+fn livelyWater(colour: vec3f, below: f32, v: vec3f, n: vec3f, fresnel: f32, shallow: f32) -> vec4f {
+let sky = airColour();
+let facing = dot(n.xz, normalize(frame.sun.xz + 1e-4));
+let share = clamp(fresnel + shallow * (0.02 + 0.25 * max(facing, 0.0)), 0.0, 0.6);
+let h = normalize(frame.sun.xyz + v);
+let glitter = pow(max(dot(n, h), 0.0), 60.0) * shallow;
+let lee = 1.0 - 0.6 * max(-facing, 0.0) * shallow;
+let lit = mix(colour, sky, share) + frame.waterSpecular.rgb * glitter * 0.6;
+return vec4f(lit, 1.0 - below * (1.0 - share) * lee);
+}
 fn waterAt(world: vec2f, depth: f32, cover: f32, footprint: f32) -> vec4f {
 return waterWith(world, waveNormal(world, footprint), depth, cover);
 }
@@ -1717,7 +1832,7 @@ fn waterWith(world: vec2f, n: vec3f, depth: f32, cover: f32) -> vec4f {
 let p = vec3f(world.x, 0.0, world.y);
 let v = normalize(frame.eye.xyz - p);
 let c = waterOver(v, n, shallowScale(depth, v)) * cover;
-return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
+return vec4f(mix(c.rgb, hazeColour() * c.a, hazeAt(p)), c.a);
 }
 `;
 
@@ -2839,6 +2954,7 @@ ${SUNLIGHT_WGSL}
 ${FOG_SHADE_WGSL}
 ${WATER_OVER_WGSL}
 ${SEA_FLOOR_WGSL}
+${WATER_DEPTH_WGSL}
 const TILE_FADE = vec2f(2.5, 3.5);
 struct Out {
 @builtin(position) position: vec4f,
@@ -2924,7 +3040,9 @@ let blend = textureSample(blendNormals, mapSampler, mapUv(in.uv, ground.flips.y)
 let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTex.y));
 if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; }
 if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
-let colour = fogged(groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), in.world);
+let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
+let slope = length(surface.xz) / max(surface.y, 0.05);
+let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
 let seen = hazed(colour, vec3f(in.world.x, height, in.world.y));
 return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }
