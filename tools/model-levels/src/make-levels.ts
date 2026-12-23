@@ -11,8 +11,11 @@ export interface MadeLevel extends LevelMesh {
   error: number;
 }
 
-/** The errors tried, elmos: each some two to three times fewer triangles. 0: the model as it is. */
-export const LEVEL_ERRORS = [0, 0.04, 0.12, 0.4, 1.4, 4] as const;
+/**
+ * The errors tried, elmos: each level has about half the triangles of the one before. The first is
+ * under a pixel up to 25 pixels per elmo, nearer than the camera goes, so the full model is none.
+ */
+export const LEVEL_ERRORS = [0.04, 0.1, 0.22, 0.5, 1.2, 3] as const;
 /** A level has at most this part of the triangles of the one before, or it is left out. */
 const WORTH_IT = 0.7;
 // What a wrong normal or texture coordinate counts for, in elmos the surface is off: a normal by its
