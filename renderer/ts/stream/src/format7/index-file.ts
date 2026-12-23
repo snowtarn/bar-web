@@ -24,6 +24,11 @@ export function isNewerFormat({ formatVersion, columns = [] }: Versioned): boole
   return formatVersion > INDEX_VERSION || strangeColumn(columns) !== undefined;
 }
 
+/** A recording that only an older player can play: such recordings have left the site. */
+export function isOlderFormat({ formatVersion }: Versioned): boolean {
+  return formatVersion < INDEX_VERSION;
+}
+
 function checkIndex(index: Index): void {
   const { format, formatVersion } = index;
   if (format !== FORMAT_NAME) throw new Error(`not a recording (format ${format})`);
@@ -31,7 +36,7 @@ function checkIndex(index: Index): void {
     throw new Error(
       `recording format version ${formatVersion}; this player reads version ${INDEX_VERSION} (the site was updated: reload the page)`,
     );
-  if (formatVersion !== INDEX_VERSION)
+  if (isOlderFormat(index))
     throw new Error(
       `recording format version ${formatVersion}; this player reads version ${INDEX_VERSION} (encode the recording again from its raw file)`,
     );

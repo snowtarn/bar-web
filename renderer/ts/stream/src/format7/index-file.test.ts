@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FORMAT_NAME, INDEX_VERSION, isNewerFormat, readManifest } from "./index-file.ts";
+import {
+  FORMAT_NAME,
+  INDEX_VERSION,
+  isNewerFormat,
+  isOlderFormat,
+  readManifest,
+} from "./index-file.ts";
 
 const file = { file: "x", bytes: 1, unpacked: 1, sha256: "s" };
 const index = (more = {}, inChunk = {}) => ({
@@ -59,4 +65,9 @@ test("so is one with a column that must be known and is not", () => {
 
 test("what is no recording is refused", () => {
   assert.throws(() => read({ format: "something else" }), /not a recording/);
+});
+
+test("a recording of an earlier version is older, one of the player's own is not", () => {
+  assert.equal(isOlderFormat({ formatVersion: INDEX_VERSION - 1 }), true);
+  assert.equal(isOlderFormat({ formatVersion: INDEX_VERSION }), false);
 });

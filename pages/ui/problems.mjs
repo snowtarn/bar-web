@@ -52,6 +52,10 @@ export const PROBLEMS = {
     title: "This replay is not here",
     text: "It may have been withdrawn, or the link is incomplete. Pick another one from the list.",
   }),
+  replayWithdrawn: () => ({
+    title: "This replay is no longer available",
+    text: "Pick another one from the list.",
+  }),
   replayUnconverted: () => ({
     title: "This replay is not here",
     text: "Submit it to watch it here, if bar-rts.com still has it.",
