@@ -59,7 +59,7 @@ test("filters are written back, defaults left out, other parameters kept", () =>
 
 test("a size that is not a team size is dropped", () => {
   assert.equal(readFilters(new URLSearchParams("size=duel")).size, "");
-  assert.ok(matches(entry(), readFilters(new URLSearchParams("size=large")), NOW));
+  assert.ok(matches(entry(), readFilters(new URLSearchParams("size=huge")), NOW));
 });
 
 test("a team size is exact: two sides of that many each, or three sides or more", () => {
@@ -68,6 +68,8 @@ test("a team size is exact: two sides of that many each, or three sides or more"
   assert.equal(sizeOf(sides(8, 8)), "8v8");
   assert.equal(sizeOf(sides(1, 1, 1)), "ffa");
   assert.equal(sizeOf(sides(2, 3)), "");
+  assert.equal(sizeOf(sides(25, 25)), "large");
+  assert.equal(sizeOf(sides(8, 9)), "large");
   assert.ok(matches(entry(), filters({ size: "1v1" }), NOW));
   assert.ok(!matches(entry(), filters({ size: "2v2" }), NOW));
 });
@@ -76,6 +78,7 @@ test("a two-sided team size says its number of players; free for all does not", 
   assert.equal(playersOf("1v1"), 2);
   assert.equal(playersOf("8v8"), 16);
   assert.equal(playersOf("ffa"), null);
+  assert.equal(playersOf("large"), null);
   assert.equal(playersOf(""), null);
 });
 

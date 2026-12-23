@@ -1,6 +1,6 @@
 // The landing page's search, filters and order, kept in the page's address:
 //   q=TEXT                  map or player name, any part, any case
-//   size=1v1|…|8v8|ffa      two even sides, or three sides or more
+//   size=1v1|…|8v8|large|ffa  two even sides, two with over 16 players, or three sides or more
 //   len=short|medium|long   under 15 min, 15 to 40 min, over 40 min
 //   since=1|7|30            days back
 //   tag=TAG,TAG             all of these tags (tools/replay/src/index/tags.ts, plus "t3")
@@ -21,8 +21,10 @@ export const LENGTH_BOUNDS = {
 export const SINCE = { 1: "last 24 hours", 7: "last 7 days", 30: "last 30 days" };
 export const SIZES = {
   ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`${n}v${n}`, `${n}v${n}`])),
+  large: "over 8v8",
   ffa: "free for all",
 };
+const LARGE_FROM = 17; // players
 // Added where a tier 3 unit was built. The index counts tier 3 units only.
 export const TIER_3_TAG = "t3";
 export const SORTS = {
@@ -171,14 +173,15 @@ export function clearChoices(filters) {
   return { ...filters, ...PANEL_DEFAULTS };
 }
 
-// "" for uneven sides.
+// "" for uneven sides, unless they are large.
 export function sizeOf(teams) {
   if (teams.length >= 3) return "ffa";
+  if (teams.flat().length >= LARGE_FROM) return "large";
   const label = sizeLabel(teams);
   return label in SIZES ? label : "";
 }
 
-// null for free for all.
+// null for free for all and large games.
 export function playersOf(size) {
   const n = /^(\d)v\1$/.exec(size)?.[1];
   return n ? 2 * Number(n) : null;
