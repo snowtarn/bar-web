@@ -10,8 +10,10 @@
 #       a fixture dump (tests/fixtures/conformance/NAME.*, default cbb8) against the goldens;
 #       --update writes the frames drawn as the new goldens
 #   dump-view --dump PREFIX [--before PREFIX]... [--game NAME] [--map ARCHIVE] [--phone DIR]
+#             [--overlay DIR]
 #       a viewer capture (PREFIX.{block,minimap}.gz) from cameras set with --param shot=...;
-#       --before names earlier captures (oldest first) that lay the smoke trails
+#       --before names earlier captures (oldest first) that lay the smoke trails;
+#       --overlay: files read in place of the game's, at the game's paths (DIR/objects3d/units/x.s3o)
 #   webgl2 [--dump NAME | --prefix PREFIX [--map ARCHIVE] [--game NAME]]
 #       a dump drawn by the WebGPU and the WebGL2 backend, compared, with frame times
 #   Every page takes:
@@ -36,7 +38,7 @@ STREAM_PAGES=" stream watch textures decode "
 declare -A TAKES=(
   [stream]="--recording --store --smf --dumps"
   [conformance]="--dump --update --phone"
-  [dump-view]="--dump --before --game --map --phone"
+  [dump-view]="--dump --before --game --map --phone --overlay"
   [webgl2]="--dump --prefix --map --game"
 )
 declare -A TIMEOUTS=([stream]=600 [conformance]=300 [dump-view]=600 [webgl2]=900)
@@ -53,6 +55,7 @@ BEFORE=()
 GAME="Beyond All Reason test-32071-e1cbffe"
 MAP=
 PHONE=
+OVERLAY=
 UPDATE=0
 TIMEOUT=
 OUT=
@@ -106,6 +109,7 @@ page_option() {
     --game) GAME=$2 ;;
     --map) MAP=$2 ;;
     --phone) PHONE=$2 ;;
+    --overlay) OVERLAY=$2 ;;
   esac
 }
 
@@ -132,6 +136,7 @@ check_args() {
     [[ -f $before.block.gz ]] || die "no dump at $before.block.gz"
   done
   [[ -z $PHONE || -f $PHONE/phone-textures.json ]] || die "--phone must hold phone-textures.json"
+  [[ -z $OVERLAY || -d $OVERLAY ]] || die "no such overlay directory: $OVERLAY"
   for param in "${PARAMS[@]}"; do
     [[ $param =~ ^[A-Za-z]+=[A-Za-z0-9_.,:/+-]*$ ]] || die "--param must be KEY=VALUE, not '$param'"
   done
@@ -159,6 +164,14 @@ map_archive() {
   fi
 }
 
+# The overlay's files by link, and their list for the page (map-files.mjs).
+link_overlay() {
+  local site=$1
+  mkdir "$site/overlay"
+  cp -rs "$(realpath "$OVERLAY")/." "$site/overlay"
+  (cd "$OVERLAY" && find -L . -type f -printf '%P\n' | sort) >"$site/overlay/files.txt"
+}
+
 assemble_site() {
   local site=$1 map i
   # shellcheck disable=SC2046 # packages prints plain names
@@ -183,6 +196,7 @@ assemble_site() {
   map=$(map_archive)
   [[ -z $map ]] || ln -s "$(extracted_map "$map")" "$site/content/mapfiles"
   [[ -z $PHONE ]] || ln -s "$(realpath "$PHONE")" "$site/phone"
+  [[ -z $OVERLAY ]] || link_overlay "$site"
 }
 
 page_path() {
@@ -222,6 +236,7 @@ dump_query() {
   fi
   [[ -z $(map_archive) ]] || query+="&mapfiles=/content/mapfiles"
   [[ -z $PHONE ]] || query+="&phone=/phone/"
+  [[ -z $OVERLAY ]] || query+="&overlay=/overlay"
   ((UPDATE == 0)) || query+="&update=1"
   ((${#BEFORE[@]} == 0)) || query+="&trailsfrom=$(before_urls)"
   echo "$query"

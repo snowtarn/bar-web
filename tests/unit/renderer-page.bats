@@ -75,6 +75,17 @@ capture() {
   [[ $(opened) == *"&game=Beyond%20All%20Reason%20test-32071-e1cbffe"*"&trailsfrom=/dump/before-0.block.gz&try=a%2Bb" ]]
 }
 
+@test "dump-view serves an overlay's files with their list" {
+  capture "$BATS_TEST_TMPDIR/c"
+  mkdir -p "$BATS_TEST_TMPDIR/new/objects3d/units"
+  echo tank >"$BATS_TEST_TMPDIR/new/objects3d/units/tank.s3o"
+  page dump-view --dump "$BATS_TEST_TMPDIR/c" --overlay "$BATS_TEST_TMPDIR/new"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$OUT/site/overlay/files.txt")" = objects3d/units/tank.s3o ]
+  [ "$(cat "$OUT/site/overlay/objects3d/units/tank.s3o")" = tank ]
+  [[ $(opened) == *"&overlay=/overlay" ]]
+}
+
 @test "dump-view saves its pictures also when the page fails" {
   capture "$BATS_TEST_TMPDIR/c"
   FAKE_STATUS=3 page dump-view --dump "$BATS_TEST_TMPDIR/c"

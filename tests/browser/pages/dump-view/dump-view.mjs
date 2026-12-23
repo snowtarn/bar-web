@@ -6,6 +6,8 @@
 //   game=NAME                the game whose models and icons the frame is drawn with
 //   content=P                content directory in BAR's layout (default /content)
 //   mapfiles=P               the map's extracted files (rocks, ground textures), if given
+//   overlay=P                replacement files (models, textures) read in place of the game's
+//                            (renderer-page.sh dump-view --overlay; the result's `overlay`: those used)
 //   ground=0                 the ground as the minimap alone
 //   specular=0               the ground without its specular texture
 //   width=W, height=H        the canvas in CSS pixels (default 1200 x 640)
@@ -85,6 +87,7 @@ import {
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
+import { withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
 import { parseShots } from "./shots.mjs";
@@ -247,7 +250,11 @@ export async function runDumpView(canvas, params) {
       mapfiles: params.get("mapfiles"),
     }),
   );
-  const { read, map } = sources;
+  const { map } = sources;
+  const overlay = params.has("overlay")
+    ? await withOverlay(params.get("overlay"), sources.read)
+    : null;
+  const read = overlay?.read ?? sources.read;
   const ground = await dumpGround(viewer, map, {
     ground: params.get("ground") !== "0",
     phoneTiles: sources.phoneTiles,
@@ -306,6 +313,7 @@ export async function runDumpView(canvas, params) {
       globalThis.GPUTextureUsage !== undefined && "TRANSIENT_ATTACHMENT" in GPUTextureUsage,
     renderer: { name: viewer.caps.name, message: choice.message },
     models: modelSummary(viewer),
+    overlay: overlay && [...overlay.used],
     icons: { loaded: viewer.iconCells, failed: viewer.iconsFailed },
     ground,
     hud: hud && { minimapFrames: hud.stats.minimapUpdates() },
