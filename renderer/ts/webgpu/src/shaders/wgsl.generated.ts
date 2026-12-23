@@ -136,10 +136,10 @@ struct Out {
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 const LEAST_WIDTH = 0.0018;
 const GLOW_WIDTH = 8.0;
+const WIDE_GLOW = 13.0;
 const PULSE_WIDTH = 2.0;
 const FLARE = -1.0;
 const HIT = -2.0;
-fn glowWidth() -> f32 { return select(GLOW_WIDTH, 13.0, look(LOOK_SHOTS)); }
 fn squareTo(x: vec3f, otherwise: vec3f) -> vec3f {
 return select(otherwise, normalize(x), dot(x, x) > 1e-6);
 }
@@ -172,9 +172,14 @@ let toEye = frame.eye.xyz - (b.start + b.end) * 0.5;
 let away = length(toEye);
 let pixel = away / frame.viewport.w;
 let width = b.width * b.strength;
-let least = max(LEAST_WIDTH * away, pixel) * select(1.0, 1.35, look(LOOK_SHOTS));
-let across = max(width * glowWidth(), max(width, least) * PULSE_WIDTH);
-let y = select(-width * glowWidth(), len + width * glowWidth(), along > 0.0);
+var least = max(LEAST_WIDTH * away, pixel);
+var across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
+var y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
+if (look(LOOK_SHOTS)) {
+least *= 1.35;
+across = max(width * WIDE_GLOW, max(width, least) * PULSE_WIDTH);
+y = select(-width * WIDE_GLOW, len + width * WIDE_GLOW, along > 0.0);
+}
 let right = squareTo(cross(forward, toEye), vec3f(1.0, 0.0, 0.0));
 out.position = frame.viewProjection * vec4f(b.start + forward * y + right * side * across, 1.0);
 out.place = vec2f(side * across, y);
@@ -242,8 +247,13 @@ let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, 
 light += in.colour * pulse * 3.3 * coverage * in.light.x;
 }
 let past = y - clamp(y, 0.0, len);
-let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * glowWidth()), 0.0);
-light += in.colour * pow(glow, 1.8) * select(0.17, 0.4, look(LOOK_SHOTS)) * in.light.z;
+if (look(LOOK_SHOTS)) {
+let wide = max(1.0 - length(vec2f(x, past)) / (in.size.y * WIDE_GLOW), 0.0);
+light += in.colour * pow(wide, 1.8) * 0.4 * in.light.z;
+} else {
+let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
+light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
+}
 return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
 }
 `;
@@ -272,6 +282,7 @@ struct Out {
 @location(1) local: vec2f,
 @location(2) @interpolate(flat) pixelClass: u32,
 @location(3) @interpolate(flat) round: u32,
+@location(4) place: vec3f,
 }
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 fn visibleWidth(width: f32, p: vec3f, minPixels: f32) -> f32 {
@@ -368,6 +379,16 @@ let d = abs(local.x);
 let a = colour.a * (1.0 - smoothstep(0.2, 1.0, d));
 return vec4f(colour.rgb * a, a);
 }
+fn trailSmoke(in: Out) -> vec4f {
+let at = in.place / 9.0;
+let n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+let d = abs(in.local.x) + 0.7 * (n - 0.5);
+let thick = 1.0 - smoothstep(0.2, 0.9, d);
+let round = 0.55 + 0.45 * n - 0.35 * in.local.x * sign(frame.sun.x);
+let tone = mix(0.22, 0.8, in.colour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round, 0.0));
+let a = in.colour.a * thick;
+return vec4f(tone * a, a);
+}
 fn boltColour(d: f32, colour: vec3f) -> vec3f {
 let edge = 1.0 - d * d;
 let core = 1.0 - smoothstep(0.1, 0.4, d);
@@ -402,6 +423,7 @@ if (frame.mode.x == 1u) {
 if (glow < 0.25 || trail) { discard; }
 return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
 }
+if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
 if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
 if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
 if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
@@ -794,9 +816,7 @@ let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114)) * relief(scar.rgb, in.
 let glowChannel = scar.a * tex.a;
 let hot = temperature(in.alphaHeat.y * glowChannel);
 let glow = hot * glowChannel * 12.0 * in.alphaHeat.x + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.x;
-let kept = 1.0 - a + a * MODULATION * brightness;
-if (look(LOOK_SMOKE)) { return vec4f(glow, max(kept, mix(1.0, 0.3, a))); }
-return vec4f(glow, kept);
+return vec4f(glow, 1.0 - a + a * MODULATION * brightness);
 }
 `;
 
@@ -998,9 +1018,9 @@ out.round = select(ROUND, SHAPED, type_ == EXPLOSION && effect(FX_EXPLOSION_SHAP
 out.colour = vec4f(colour, fade);
 if (type_ == FIRED && look(LOOK_SHOTS)) {
 let shot = weaponSize(weapon);
-flashCorner(p, visibleWidth(16.0 + 9.0 * min(shot.x, 6.0), p, 7.0), index, &out);
+flashCorner(p, visibleWidth(24.0 + 14.0 * min(shot.x, 6.0), p, 11.0), index, &out);
 out.round = HALO;
-out.colour = vec4f(vec3f(1.8, 1.5, 1.0) , fade);
+out.colour = vec4f(vec3f(2.4, 1.8, 1.0), fade);
 }
 return out;
 }
@@ -3142,7 +3162,9 @@ dir = select(vec3f(0.0, 1.0, 0.0), normalize(dir), dot(dir, dir) > 1e-8);
 let e = normalize(end - frame.eye.xyz);
 var across = cross(e, dir);
 across = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-8);
-let half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+var half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+if (look(LOOK_SMOKE)) { half = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5; }
+(*out).place = end + across * side * half;
 (*out).position = frame.viewProjection * vec4f(end + across * side * half, 1.0);
 (*out).local = vec2f(side, select(0.0, 1.0, newer));
 var fade = smokeFade(t, e, dir) * smoke.w;

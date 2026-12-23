@@ -52,7 +52,9 @@ fn smokeCorner(p: Piece, weapon: u32, age: f32, c: u32, out: ptr<function, Out>)
   let e = normalize(end - frame.eye.xyz);
   var across = cross(e, dir);
   across = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-8);
-  let half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+  var half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+  if (look(LOOK_SMOKE)) { half = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5; }
+  (*out).place = end + across * side * half;
   (*out).position = frame.viewProjection * vec4f(end + across * side * half, 1.0);
   (*out).local = vec2f(side, select(0.0, 1.0, newer));
   var fade = smokeFade(t, e, dir) * smoke.w;

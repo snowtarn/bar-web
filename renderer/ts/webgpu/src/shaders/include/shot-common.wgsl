@@ -12,6 +12,7 @@ struct Out {
   @location(1) local: vec2f, // across (-1..1) and along (0..1) the quad
   @location(2) @interpolate(flat) pixelClass: u32,
   @location(3) @interpolate(flat) round: u32,
+  @location(4) place: vec3f, // a piece of smoke's (LOOK_SMOKE)
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
@@ -145,6 +146,18 @@ fn smokeColour(local: vec2f, colour: vec4f) -> vec4f {
   return vec4f(colour.rgb * a, a);
 }
 
+// A piece of trail as a round, lumpy column in the sun: its lumps stand still in the world.
+fn trailSmoke(in: Out) -> vec4f {
+  let at = in.place / 9.0;
+  let n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+  let d = abs(in.local.x) + 0.7 * (n - 0.5);
+  let thick = 1.0 - smoothstep(0.2, 0.9, d);
+  let round = 0.55 + 0.45 * n - 0.35 * in.local.x * sign(frame.sun.x);
+  let tone = mix(0.22, 0.8, in.colour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round, 0.0));
+  let a = in.colour.a * thick;
+  return vec4f(tone * a, a);
+}
+
 // A laser bolt, as the engine draws it: its colour soft towards the edges, a
 // white core within the middle quarter or so.
 fn boltColour(d: f32, colour: vec3f) -> vec3f {
@@ -191,6 +204,7 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
     if (glow < 0.25 || trail) { discard; }
     return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
   }
+  if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
   if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
   if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
   // premultiplied and alpha 0: added to what is behind (the pipeline blends one, one-minus-src-alpha)

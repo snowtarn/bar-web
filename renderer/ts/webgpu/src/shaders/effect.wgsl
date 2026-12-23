@@ -81,9 +81,9 @@ fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
   out.colour = vec4f(colour, fade);
   if (type_ == FIRED && look(LOOK_SHOTS)) { // a muzzle flash as large as the shot
     let shot = weaponSize(weapon);
-    flashCorner(p, visibleWidth(16.0 + 9.0 * min(shot.x, 6.0), p, 7.0), index, &out);
+    flashCorner(p, visibleWidth(24.0 + 14.0 * min(shot.x, 6.0), p, 11.0), index, &out);
     out.round = HALO;
-    out.colour = vec4f(vec3f(1.8, 1.5, 1.0) , fade);
+    out.colour = vec4f(vec3f(2.4, 1.8, 1.0), fade);
   }
   return out;
 }
