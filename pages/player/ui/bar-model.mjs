@@ -12,11 +12,14 @@ export function nextSpeed(speed, speeds = SPEEDS) {
   return speeds.find((s) => s > speed) ?? 1;
 }
 
+// A large screen has the room to keep the bar shown; elsewhere the viewer may choose it.
+export const staysShown = (layout, keepBar) => layout === "large" || keepBar;
+
 export const HIDE_MS = 3000; // shown this long after the last touch or mouse movement
 
 // Shows on a poke (a mount, a touch or press, a key, a mouse movement) and hides
 // HIDE_MS later, but never while paused, while something holds it (a drag, the
-// open gear menu) or when pinned (large screens).
+// open gear menu) or when pinned (staysShown).
 export class BarVisibility {
   constructor({ hideMs = HIDE_MS, pinned = false } = {}) {
     this.hideMs = hideMs;

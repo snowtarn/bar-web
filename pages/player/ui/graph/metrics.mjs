@@ -2,13 +2,13 @@
 // spoilers, one line per ally team with them. A linear scale from 0, so twice as high is twice
 // as much.
 
+import { amount } from "../../viewer/hud-model.mjs";
 import { binsOf, gameBins } from "./model.mjs";
 
 // values: per ally team per bin, an amount per one-second bin or a level such as units alive.
 const METRICS = [
   {
     id: "damage",
-    short: "Damage",
     per: "per second",
     label: "Damage taken",
     unit: "/s",
@@ -17,7 +17,6 @@ const METRICS = [
   },
   {
     id: "units",
-    short: "Units",
     per: "",
     label: "Units alive",
     unit: "",
@@ -25,7 +24,6 @@ const METRICS = [
   },
   {
     id: "metal",
-    short: "Metal",
     per: "per second",
     label: "Metal income",
     unit: "/s",
@@ -33,7 +31,6 @@ const METRICS = [
   },
   {
     id: "energy",
-    short: "Energy",
     per: "per second",
     label: "Energy income",
     unit: "/s",
@@ -41,7 +38,6 @@ const METRICS = [
   },
   {
     id: "kills",
-    short: "Kills",
     per: "per minute",
     label: "Units killed",
     unit: "/min",
@@ -50,7 +46,6 @@ const METRICS = [
   },
   {
     id: "built",
-    short: "Built",
     per: "per minute",
     label: "Units built",
     unit: "/min",
@@ -84,12 +79,6 @@ export function availableMetrics(stats) {
 
 export function metricById(id) {
   return METRICS.find((m) => m.id === id) ?? null;
-}
-
-export function nextMetric(stats, id) {
-  const list = availableMetrics(stats);
-  const at = list.findIndex((m) => m.id === id);
-  return list[(at + 1) % list.length]?.id ?? id;
 }
 
 export function allyTeamsOf(stats) {
@@ -126,6 +115,11 @@ export function scaled(lines) {
   const max = Math.max(0, ...finite);
   const f = (v) => (max > 0 ? Math.max(0, v) / max : 0);
   return { max, heights: lines.map((l) => Array.from(l, (v) => (Number.isFinite(v) ? f(v) : v))) };
+}
+
+// What the scale beside the graph says at its top and half of it.
+export function scaleTexts(max, unit) {
+  return max > 0 ? [max, max / 2].map((value) => `${amount(value)}${unit}`) : ["", ""];
 }
 
 function factorOf(metric, stats) {

@@ -19,12 +19,6 @@ function choice(text, title, onclick) {
   return element("button", { type: "button", textContent: text, title, onclick });
 }
 
-// A choice that is an icon alone, named for screen readers and in its tooltip.
-function iconChoice(name, label, onclick) {
-  const props = { type: "button", title: label, "aria-label": label, onclick };
-  return element("button", props, [icon(name, 18)]);
-}
-
 const VOLUMES = [
   { channel: "master", text: "Volume", title: "All sound" },
   { channel: "effects", text: "Effects", title: "Weapons, explosions and units" },
@@ -125,11 +119,19 @@ export function teamColourChoices(viewer, params, choice) {
   return [settingToggle("teamcolours", choice, { on: () => shown, set })];
 }
 
+// Not on a phone, whose picture the bar would cover, nor on a large screen, which always has it.
+export function keepBarChoice(ctx, choice) {
+  if (ctx.layout !== "laptop") return [];
+  return [settingToggle("keepbar", choice, { on: () => ctx.keepBar, set: ctx.setKeepBar })];
+}
+
+const ALL_RANGES = { fog: true, metalSpots: true };
+
 function rangeChoices(ctx, choice) {
   const settings = sharedRangeSettings();
   ctx.rangeButtons = new Map(
     settings.toggles
-      .filter((t) => rangeMenu([t], { fog: true, metalSpots: true }).length > 0)
+      .filter((t) => rangeMenu([t], { ...ALL_RANGES, engineData: ctx.engineData }).length > 0)
       .map((t) => {
         const button = choice(t.label, t.title, () => settings.set(t.name, !settings.isOn(t.name)));
         settings.onChange((name, on) => {
@@ -150,6 +152,7 @@ function markRangeChoices(ctx) {
   const state = {
     fog: (ctx.wantedView ?? NO_FOG) !== NO_FOG,
     metalSpots: settings.isOn("metalspots"),
+    engineData: ctx.engineData,
   };
   const shown = new Map(rangeMenu(settings.toggles, state).map((t) => [t.name, t]));
   for (const [name, button] of ctx.rangeButtons) {
@@ -201,9 +204,19 @@ export function fillMenu(menu, ctx) {
   rotate.classList.toggle("on", settings.rotate);
   ctx.spoilersButton = spoilers;
   const share = tagEvent(
-    iconChoice("share", "Copy a link to this moment", () => ctx.share()),
+    choice("Share this moment", "A link that starts at this time", () => {
+      ctx.bar.closeMenu();
+      ctx.shareNow();
+    }),
     "share",
     { via: "menu" },
+  );
+  const shareChoices = tagEvent(
+    choice("Choose where the link starts…", "A link that starts at another time", () =>
+      ctx.shareMenu.set(true, "menu"),
+    ),
+    "panel",
+    { item: "share", open: true },
   );
   const feedback = choice("Send feedback…", "Report a bug or ask for something", () => {
     ctx.bar.closeMenu();
@@ -255,13 +268,14 @@ export function fillMenu(menu, ctx) {
       ...cursorChoices(ctx.cursorView, choice),
       ...teamColourChoices(ctx.viewer, new URLSearchParams(location.search), choice),
       spoilers,
+      ...keepBarChoice(ctx, choice),
       ...(touchScreen() ? [rotate] : []), // fingers only
       ...frameRate(ctx),
       ...connection,
     ]),
     ...(ctx.iconSize ? [ctx.iconSize] : []),
     ...(ctx.metricButtons.length > 0 ? section("Graph", ctx.metricButtons) : []),
-    ...section("Share", [share, feedback, ...howTo, about]),
+    ...section("Share", [share, shareChoices, feedback, ...howTo, about]),
     ...advancedSection(ctx, { choice, section }),
   );
   markMenu(ctx);

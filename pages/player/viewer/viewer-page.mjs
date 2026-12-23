@@ -22,6 +22,7 @@ import { useReplayDefaults } from "../features/range-settings.mjs";
 import { replayRequest, requestAddresses } from "../replay/entry.mjs";
 import { NotListed } from "../replay/replay-link.mjs";
 import { sourceFromParams } from "../replay/source-param.mjs";
+import { requireSameRelease } from "../spectate/handover.mjs";
 import { PageProblem, refusalProblem, showPageProblem } from "../ui/page-problem.mjs";
 import { askDownload } from "./download-ask.mjs";
 import { asksForLink, viewerArch, watchesLive } from "./engine-build.mjs";
@@ -29,6 +30,7 @@ import {
   askedEngineOrProblem,
   deviceProblem,
   engineThere,
+  keepsFiles,
   otherVersion,
   startProblem,
 } from "./engine-problems.mjs";
@@ -49,6 +51,7 @@ if (mirroredId) params.set("replay", mirroredId);
 // device or engine is checked.
 async function pageAddresses(here = location.href) {
   const site = await readSite(here);
+  if (watchesLive(params)) requireSameRelease(site.release);
   if (asksForLink(params, site)) params.set("replay", ""); // as replay= empty: the link form
   const own = { origins: ownOrigin(here), shape: "json", what: "manifest=" };
   const asked = params.get("engine");
@@ -81,8 +84,10 @@ async function checkStart(manifest, arch) {
     params,
   );
   if (cannot) throw cannot;
+  const filesKept = await keepsFiles(engineDevice());
   if (!(await engineThere(manifest))) throw new PageProblem("engineOff");
   await askDownload(manifest, watchesLive(params) ? "battle" : "replay");
+  return { filesKept };
 }
 
 // A replay (not a live battle nor a measured run) has BAR's panels on non-touch screens.
@@ -124,7 +129,7 @@ async function startPage(page, elements, harness) {
   const { site, engine, manifest, origins, content, fallbacks, index, indexFallbacks, thumbs } =
     await pageAddresses();
   const arch = viewerArch(params, engineDevice());
-  await checkStart(manifest, arch);
+  const { filesKept } = await checkStart(manifest, arch);
   const request = await replayRequest(params, elements, {
     origins,
     content,
@@ -137,7 +142,7 @@ async function startPage(page, elements, harness) {
       manifest,
       page,
       pageOptions(request, harness),
-      { ...request, arch, thumbs },
+      { ...request, arch, thumbs, filesKept },
       harness,
     );
   const moved = otherVersion(window.result, site, engine?.version);

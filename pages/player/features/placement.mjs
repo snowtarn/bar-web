@@ -7,7 +7,9 @@ const SQUARE = 8; // elmos (engine SQUARE_SIZE)
 const dragText = (def, from, to) =>
   [def, from[0], from[2], to[0], to[2]].map((v) => Math.round(v)).join(" ");
 
-export const placementRequest = (def, from, to) => `placement ${dragText(def, from, to)}`;
+// `unit`: the one under the pointer, which Shift and Ctrl build around; -1 for none.
+export const placementRequest = (def, from, to, unit = -1) =>
+  `placement ${dragText(def, from, to)}${unit >= 0 ? ` ${unit}` : ""}`;
 
 export const extractorRequest = (def, ground) =>
   `extractor ${[def, ground[0], ground[2]].map((v) => Math.round(v)).join(" ")}`;
@@ -25,6 +27,14 @@ export function placementOf(text) {
 }
 
 export const buildable = (build) => build.test > 0;
+
+// What the engine's GUI gives of a line: every place, blocked ones too (they may be free when their
+// turn comes), but a lone place only where it can be built (CGuiHandler::GetCommand).
+export const givenPlaces = (builds) =>
+  builds.length === 1 ? builds.filter(buildable) : [...builds];
+
+// With Shift a drag is a line, and with Ctrl too even a click may be a ring around a unit.
+export const givesLine = (keys, dragged) => keys.shiftKey && (dragged || keys.ctrlKey);
 
 // East and west facings swap x and z.
 function halfSizes(build, xsize, zsize) {

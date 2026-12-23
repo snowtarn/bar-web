@@ -23,14 +23,15 @@ const FRAME = 30 * 600; // the engine at 10:00
 // lobby's answer and reads it.
 async function watching(t, state) {
   let answer = state;
-  const lobby = { state: async () => answer, leave: async () => {} };
-  const body = { append() {} };
+  const lobby = { state: async () => answer, leaveGame: async () => {} };
+  const body = { append: (button) => (body.button = button) };
   const live = startLiveWatch("https://site.test/viewer", body, { lobby, back() {} });
   t.after(() => live.stop());
   live.serverFrame(30 * 700); // the server's last report: 11:40
   await live.battle();
   return {
     live,
+    button: body.button,
     async answer(next) {
       answer = next;
       await live.battle();
@@ -58,6 +59,18 @@ test("the engine's game over ends a battle the lobby still runs", async (t) => {
   const { live } = await watching(t, { phase: "ready" });
   live.gameOver();
   assert.equal(live.ended(undefined), "the battle has ended");
+});
+
+test("the way out names where it leads: the battle's room, or the list for a watch from there", async (t) => {
+  for (const [kind, label] of [
+    ["join", "Back to the room"],
+    ["spectate", "Back to the battles"],
+  ]) {
+    const { live, button } = await watching(t, { phase: "ready", kind });
+    live.gameOver();
+    live.text({ frame: FRAME, fps: 30 });
+    assert.equal(button.textContent, label);
+  }
 });
 
 test("leaving the battle ends the spectate at once", async (t) => {

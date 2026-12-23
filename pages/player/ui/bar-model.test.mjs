@@ -10,6 +10,7 @@ import {
   playLook,
   SeekQueue,
   scrubAt,
+  staysShown,
 } from "./bar-model.mjs";
 
 test("a fraction moves to the nearest whole pixel of the line", () => {
@@ -31,6 +32,12 @@ test("the bar shows after a poke and hides a few seconds later while playing", (
   bar.poke(1000);
   assert.equal(bar.shown(3999, playing), true);
   assert.equal(bar.shown(4000, playing), false);
+});
+
+test("a large screen keeps the bar, another only when the viewer chose it", () => {
+  assert.equal(staysShown("large", false), true);
+  assert.equal(staysShown("laptop", false), false);
+  assert.equal(staysShown("laptop", true), true);
 });
 
 test("the bar stays while paused", () => {

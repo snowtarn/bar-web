@@ -24,6 +24,10 @@ export function formationCommand(state) {
   return FORMATION_COMMANDS.get(state.commandId) ?? null;
 }
 
+// The unit a line may be dragged back onto to give its own order instead: with nothing chosen
+// only, a chosen command always draws the line (BAR cmd_customformations2 overriddenTarget).
+export const pressedUnit = (state, unit) => (state.kind === "idle" ? unit : -1);
+
 function drawLine(context, project, press, unitCount) {
   const screen = press.points.map(project);
   const [r, g, b] = lineColour(press.command);
@@ -101,7 +105,14 @@ function create({ viewer, canvas, host, dataSource, mode }) {
       const ground = groundAt(down);
       if (command === null || !ground) return false;
       viewer.releaseCameraDrag();
-      press = { down, last: down, command, unit: unitAt(down), points: [ground], drawing: false };
+      press = {
+        down,
+        last: down,
+        command,
+        unit: pressedUnit(mode.state, unitAt(down)),
+        points: [ground],
+        drawing: false,
+      };
       return true;
     },
     pointerMove(e) {

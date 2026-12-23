@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fullscreenLook, installedApp, offersFullscreen, toggleFullscreen } from "./screen.mjs";
+import {
+  fullscreenLook,
+  installedApp,
+  offersFullscreen,
+  onFullscreenChange,
+  toggleFullscreen,
+} from "./screen.mjs";
 
 // A document whose full screen a request enters and an exit leaves (refuse: requests fail).
 function fakeDocument({ refuse = false } = {}) {
@@ -49,4 +55,15 @@ test("an installed app is told by its display mode", () => {
   assert.equal(installedApp(win("standalone")), true);
   assert.equal(installedApp(win("browser")), false);
   assert.equal(installedApp(win("browser", true)), true); // iOS Home Screen
+});
+
+test("leaving by the system's gesture is told too, until stopped", () => {
+  const doc = Object.assign(new EventTarget(), { fullscreenElement: {} });
+  const told = [];
+  const stop = onFullscreenChange((on) => told.push(on), doc);
+  doc.fullscreenElement = null;
+  doc.dispatchEvent(new Event("fullscreenchange"));
+  stop();
+  doc.dispatchEvent(new Event("fullscreenchange"));
+  assert.deepEqual(told, [false]);
 });

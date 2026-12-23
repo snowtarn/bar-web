@@ -14,10 +14,11 @@ test("a touch screen is told about fingers, a mouse about buttons; both about th
       assert.ok(what(lines).includes(view));
 });
 
-test("a recorded replay's help names the step keys, but not on a touch screen", () => {
+test("a recorded replay's help names the step keys and the next fight, but not on a touch screen", () => {
   assert.ok(what(helpLines({ touch: false, steps: true })).includes("Step"));
   assert.ok(!what(helpLines({ touch: false })).includes("Step"));
   assert.ok(!what(helpLines({ touch: true, steps: true })).includes("Step"));
+  assert.ok(what(helpLines({ touch: false, steps: true })).includes("Next fight"));
 });
 
 test("the help is shown once: closed, this browser remembers it", () => {
@@ -38,6 +39,7 @@ test("a browser that refuses storage is not shown the help unasked", () => {
     },
   };
   assert.equal(helpSeen(refusing), true);
+  assert.equal(helpSeen(null), true);
   assert.doesNotThrow(() => rememberHelpSeen(refusing));
 });
 

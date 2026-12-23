@@ -3,13 +3,14 @@
 // area mex take theirs. A click without a drag stays the orders feature's.
 
 import { optionsOf } from "../../../renderer/ts/scene/dist/index.js";
-import { areaColour, areaParams, circlePoints } from "./area-model.mjs";
+import { areaColour, areaParams, circlePoints, minimapArea } from "./area-model.mjs";
 import { canvasPoint, groundUnder, isClick } from "./ground.mjs";
 import { feature } from "./manifest.mjs";
 import { AREA_TYPES } from "./orders.mjs";
 import { createScreenLayer } from "./screen-layer.mjs";
 
 const LEFT_BUTTON = 0;
+const SHAPES = "area-orders"; // this feature's shapes on the minimap
 
 // (engine CGuiHandler::DrawSelectCircle)
 const FILL_ALPHA = 0.25;
@@ -51,7 +52,7 @@ function drawArea(context, { project, shape }, viewer, commandId, params) {
   drawCentre(context, project, viewer, commandId, params);
 }
 
-function create({ viewer, canvas, host, channel }) {
+function create({ viewer, canvas, host, channel, shapes = null }) {
   const layer = createScreenLayer(viewer, canvas, "area-orders");
   const counts = { given: 0, refused: 0, clicks: 0 };
   const orders = () => host.part("orders");
@@ -63,9 +64,13 @@ function create({ viewer, canvas, host, channel }) {
     return AREA_TYPES.has(orders().describe?.(id)?.type) ? id : null;
   };
   let press = null; // down in CSS pixels, from on the ground
+  const clear = () => {
+    layer.clear();
+    shapes?.clear(SHAPES);
+  };
   const end = () => {
     press = null;
-    layer.clear();
+    clear();
   };
   const paramsOf = (taken, to) =>
     areaParams(taken.from, to, orders()?.describe?.(taken.commandId)?.radius);
@@ -86,8 +91,9 @@ function create({ viewer, canvas, host, channel }) {
     pointerMove(e) {
       const at = canvasPoint(canvas, e);
       const to = press && !isClick(press.down, at) ? groundAt(at) : null;
-      if (!to) return layer.clear();
+      if (!to) return clear();
       const params = paramsOf(press, to);
+      shapes?.set(SHAPES, [minimapArea(press.commandId, params)]);
       layer.draw((context, project, shape) =>
         drawArea(context, { project, shape }, viewer, press.commandId, params),
       );
@@ -107,6 +113,7 @@ function create({ viewer, canvas, host, channel }) {
     pointerCancel: end,
     report: () => ({ ...counts, draw: layer.cost() }),
     stop() {
+      shapes?.clear(SHAPES);
       layer.remove();
     },
   };

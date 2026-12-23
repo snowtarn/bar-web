@@ -2,7 +2,7 @@
 // RGBA on a device without BC; then, unless `ground` is off, the ground's textures (ground-textures.mjs).
 
 import { readSmf } from "../../../renderer/ts/assets/dist/index.js";
-import { retryWhileFailing } from "./ground-retry.mjs";
+import { failedGround, retryWhileFailing } from "./ground-retry.mjs";
 import { loadGround } from "./ground-textures.mjs";
 import { fogColourOf } from "./map-atmosphere.mjs";
 import { showMapColours } from "./page-shell.mjs";
@@ -22,7 +22,7 @@ function readMapinfo(viewer, smf, metal) {
 // Said in the console as well as in the result, since the engine page shows no result.
 export function groundFailure(error, warn = console.warn) {
   warn(`[viewer] the map's ground textures were not loaded: ${error}`);
-  return { error: `${error}` };
+  return failedGround(error);
 }
 
 // Returns what it did, and the minimap's levels (kept out of the result). A failed ground is
@@ -42,7 +42,7 @@ export async function loadMapTexture(viewer, { bc, ground = true, metal = null, 
   const loaded = () => loadGround(viewer, smf, read, groundOptions).catch((e) => groundFailure(e));
   const result = { ground: ground ? await loaded() : { skipped: "ground=0" } };
   retryWhileFailing(
-    () => Boolean(result.ground.error),
+    () => result.ground,
     async () => {
       result.ground = await loaded();
     },

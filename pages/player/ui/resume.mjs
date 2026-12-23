@@ -45,6 +45,12 @@ export function startFrom(params, store = new ResumeStore()) {
   return startPoint(readLink(params), key ? store.load(key) : null, navigationType());
 }
 
+// `place`: {frame, camera}, or null for nothing to come back to.
+export function keepPlace(store, key, place, view) {
+  if (place) store.save(key, { ...place, view });
+  else store.forget(key);
+}
+
 export function wireResume(
   place,
   { params = new URLSearchParams(location.search), store = new ResumeStore() } = {},
@@ -53,7 +59,7 @@ export function wireResume(
   let hook = null;
   let pendingView = null;
   const save = () => {
-    if (key) store.save(key, { ...place(), view: hook?.capture() ?? null });
+    if (key) keepPlace(store, key, place(), hook?.capture() ?? null);
   };
   addEventListener("pagehide", save);
   document.addEventListener("visibilitychange", () => {

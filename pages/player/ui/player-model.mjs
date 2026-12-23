@@ -26,6 +26,18 @@ export function cameraAt(samples, frame) {
   };
 }
 
+const PLAYERS_ASPECT = 16 / 9; // the replay does not say what screen a player had
+const FARTHEST_BACK = 2; // times the player's distance: farther, a fight they saw is only icons
+
+/**
+ * The followed `pose` on a screen `aspect` wide for its height: on an upright one farther back,
+ * towards showing all the player saw across. Any other screen shows it as it is.
+ */
+export function poseOnScreen(pose, aspect) {
+  if (aspect >= 1) return pose;
+  return { ...pose, distance: pose.distance * Math.min(FARTHEST_BACK, PLAYERS_ASPECT / aspect) };
+}
+
 function pose([, x, z, distance, yaw, pitch]) {
   return { x, z, distance, yaw: yaw / 100, pitch: pitch / 100 };
 }

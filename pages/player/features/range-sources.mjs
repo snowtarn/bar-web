@@ -1,6 +1,7 @@
-// Where the range rings get the unit ranges from: the engine's unit definitions, or in a replay a
+// Where the range rings get the unit ranges from: the engine's unit definitions, or without them a
 // guess from what the renderer reads (weapons matched by name, sensors from the game's files).
 
+import { seesUnit } from "../viewer/seen.mjs";
 import { defRanges, defSensors, weaponRanges } from "./range-model.mjs";
 import { createSensorLookup } from "./sensor-defs.mjs";
 
@@ -20,10 +21,12 @@ export function guessedSources(viewer, read) {
   return { ranges: guessedRanges(viewer), sensorsOf: (def) => sensors.sensors(def) };
 }
 
-// Nothing until the engine has answered; a failed answer leaves it so.
-export function engineSources(gameData) {
+const NOTHING = { ranges: () => new Map(), sensorsOf: () => null };
+
+// `meanwhile`: the sources until the engine has answered; a failed answer leaves it so.
+export function engineSources(gameData, meanwhile = NOTHING) {
   let units = null;
-  let ranges = new Map();
+  let ranges = null;
   gameData.units
     .then((found) => {
       units = found;
@@ -31,9 +34,17 @@ export function engineSources(gameData) {
     })
     .catch(() => {}); // game-data.mjs has kept and logged why
   return {
-    ranges: () => ranges,
-    sensorsOf: (def) => (units?.has(def) ? defSensors(units.get(def)) : null),
+    ranges: () => ranges ?? meanwhile.ranges(),
+    sensorsOf(def) {
+      if (!units) return meanwhile.sensorsOf(def);
+      return units.has(def) ? defSensors(units.get(def)) : null;
+    },
   };
+}
+
+export function rangeSources({ viewer, read, gameData }) {
+  const guess = guessedSources(viewer, read);
+  return gameData ? engineSources(gameData, guess) : guess;
 }
 
 // No bound while the viewer does not know the map's size.
@@ -49,6 +60,7 @@ export function worldOf(viewer, sources) {
     units: viewer.units,
     unitDefs: viewer.unitDefs,
     ranges: sources.ranges(),
+    sees: (id) => seesUnit(viewer, id),
     selection: viewer.selection,
     sensorsOf: sources.sensorsOf,
     allyOf,

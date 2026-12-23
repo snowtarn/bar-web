@@ -1,10 +1,12 @@
-// Plasma shields in the skirmish (shields-model.mjs): a sphere round each unit with a rim, and the
-// circle where it meets the ground, as BAR's shield gadget draws. LuaUI gives the shields'
+// Plasma shields where the engine runs (shields-model.mjs): a sphere round each unit with a rim,
+// and the circle where it meets the ground, as BAR's shield gadget draws. LuaUI gives the shields'
 // charge four times a second; their places are the renderer's each frame. The sphere is a 2D
 // layer's circle, not a mesh.
 
 import { cssColour } from "../ui/colour.mjs";
+import { seesUnit } from "../viewer/seen.mjs";
 import { feature } from "./manifest.mjs";
+import { pollEvery } from "./polling.mjs";
 import { createScreenLayer } from "./screen-layer.mjs";
 import { flashOf, groundRadius, noteHits, screenRadius, shieldColour } from "./shields-model.mjs";
 
@@ -32,9 +34,14 @@ function drawShield(context, project, { centre, radius, colour, flash }) {
   context.stroke();
 }
 
-function create({ viewer, canvas, rings, gameData }) {
+// Those that are up on a unit the shown team sees. A player's LuaUI answers with no others, a
+// replay's with every one.
+export const shownShields = (viewer, shields) =>
+  shields.filter((s) => s.on && s.charge > 0 && seesUnit(viewer, s.id));
+
+function create({ viewer, canvas, rings, query }) {
   const layer = createScreenLayer(viewer, canvas, "shields");
-  let shields = []; // the last answer's, those that are on
+  let shields = []; // the last answer's
   let seen = new Map();
   let drawing = false;
   let stopped = false;
@@ -44,7 +51,7 @@ function create({ viewer, canvas, rings, gameData }) {
     return at ? { ...shield, at } : null;
   };
   const groundRings = () =>
-    shields.map((shield) => ({
+    shownShields(viewer, shields).map((shield) => ({
       unit: shield.id,
       x: 0,
       z: 0,
@@ -53,17 +60,17 @@ function create({ viewer, canvas, rings, gameData }) {
       colour: [...shieldColour(shield.charge), GROUND_ALPHA],
     }));
   const poll = async () => {
-    const answer = await gameData.query("shields").catch(() => null);
+    const answer = await query("shields").catch(() => null);
     if (stopped || !answer) return;
     const now = performance.now();
     seen = noteHits(seen, answer.shields, now);
-    shields = answer.shields.filter((s) => s.on && s.charge > 0);
+    shields = answer.shields;
     rings.set("shields", groundRings());
   };
   const draw = () => {
     frame = requestAnimationFrame(draw);
     const now = performance.now();
-    const here = shields.map(placed).filter(Boolean);
+    const here = shownShields(viewer, shields).map(placed).filter(Boolean);
     if (here.length === 0) {
       if (drawing) layer.clear();
       drawing = false;
@@ -78,13 +85,16 @@ function create({ viewer, canvas, rings, gameData }) {
       }
     });
   };
-  const timer = setInterval(poll, POLL_MS);
+  const stopPolling = pollEvery(POLL_MS, poll);
   frame = requestAnimationFrame(draw);
   return {
-    report: () => ({ shields: shields.map((s) => [s.id, s.charge]), draw: layer.cost() }),
+    report: () => ({
+      shields: shownShields(viewer, shields).map((s) => [s.id, s.charge]),
+      draw: layer.cost(),
+    }),
     stop() {
       stopped = true;
-      clearInterval(timer);
+      stopPolling();
       cancelAnimationFrame(frame);
       layer.remove();
       rings.clear("shields");
@@ -94,8 +104,8 @@ function create({ viewer, canvas, rings, gameData }) {
 
 export const shields = feature({
   id: "shields",
-  modes: ["skirmish"],
-  devices: ["desktop"],
+  modes: ["replay", "skirmish"],
+  devices: ["desktop", "phone"],
   needs: ["luaData"],
   parts: ["overlay"],
   create,

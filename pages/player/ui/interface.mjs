@@ -6,6 +6,8 @@
 //   rendererLabel, toasts, helpMode, live {text(), title(), settled()}, say(text)
 
 import { remember, stored } from "../../shared/settings-store.mjs";
+import { browserStorage } from "../../shared/storage.mjs";
+import { clock } from "../../ui/clock.mjs";
 import { deviceInfo } from "../../ui/device-info.mjs";
 import { element, setFlag } from "../../ui/dom.mjs";
 import { pageAttachments } from "../../ui/feedback/attachments.mjs";
@@ -18,6 +20,7 @@ import { track } from "../../usage/track.mjs";
 import { CursorView, cursorSettings } from "../cursors/wiring.mjs";
 import { debugHandle } from "../debug/active.mjs";
 import { mountAboutView } from "./about-view.mjs";
+import { staysShown } from "./bar-model.mjs";
 import {
   cameraFogChoices,
   cameraFogLink,
@@ -36,15 +39,17 @@ import { availableMetrics } from "./graph/metrics.mjs";
 import { barNames, goToEvent, rememberMetric, startMetric } from "./graph/wiring.mjs";
 import { mountHelp } from "./help-view.mjs";
 import { mountHomeButton } from "./home-link.mjs";
+import { moveCamera } from "./move-camera.mjs";
 import { collapsible, panelBody } from "./panels.mjs";
 import { mountPlaybackBar } from "./playback-bar.mjs";
-import { cameraAt } from "./player-model.mjs";
+import { cameraAt, poseOnScreen } from "./player-model.mjs";
 import { mountPlayers, updatePlayers } from "./player-wiring.mjs";
 import { wireResume } from "./resume.mjs";
 import { fullscreenSupported, installedApp, offersFullscreen } from "./screen.mjs";
-import { seekByToggle, stepBy } from "./seeks.mjs";
-import { applyTeamColours, ordersStart } from "./settings.mjs";
+import { seekByToggle, seekToFight, stepBy } from "./seeks.mjs";
+import { applyTeamColours, isOn, ordersStart } from "./settings.mjs";
 import { linkTo, readLink } from "./share-link.mjs";
+import { mountShareMenu } from "./share-menu.mjs";
 import { shortcutOf, shortcutsFor } from "./shortcuts.mjs";
 import { Toggle, UndoStack } from "./toggle.mjs";
 import { wireTouchCamera } from "./touch-camera.mjs";
@@ -88,7 +93,7 @@ function wireLayout(ctx) {
     const layout = currentLayout();
     setFlag("layout", layout);
     ctx.bar.setLayout(layout);
-    ctx.bar.visibility.pinned = layout === "large";
+    ctx.bar.visibility.pinned = staysShown(layout, ctx.keepBar);
     minimapOf(ctx)?.place(
       minimapPlace(layout, {
         height: innerHeight,
@@ -99,23 +104,22 @@ function wireLayout(ctx) {
     return layout;
   };
   addEventListener("resize", apply);
+  ctx.setKeepBar = (on) => {
+    ctx.keepBar = on;
+    apply();
+  };
   return apply();
-}
-
-function moveCamera(viewer, pose) {
-  const c = viewer.camera;
-  c.target[0] = pose.x;
-  c.target[2] = pose.z;
-  c.target[1] = viewer.groundHeight ? viewer.groundHeight(pose.x, pose.z) : c.target[1];
-  c.distance = pose.distance;
-  if (pose.yaw !== undefined) c.yaw = pose.yaw;
-  if (pose.pitch !== undefined) c.pitch = Math.min(1.5, Math.max(0.15, pose.pitch));
-  viewer.cameraMoved();
 }
 
 function cameraPose(viewer) {
   const c = viewer.camera;
   return { x: c.target[0], z: c.target[2], distance: c.distance, yaw: c.yaw, pitch: c.pitch };
+}
+
+// The camera a link or a return starts with; null for the whole map, which each screen shows from
+// its own distance (a phone's upright picture needs to be further away than a wide screen's).
+function keptCamera({ viewer }) {
+  return viewer && !viewer.showsWholeMap ? cameraPose(viewer) : null;
 }
 
 // A handle for a view the HUD draws; interface.css places it over the view's corner.
@@ -139,12 +143,14 @@ function shortcutActions(ctx) {
     },
     back: () => onEscape(ctx),
     step: ({ seconds }) => stepBy(ctx, seconds),
+    fight: () => seekToFight(ctx),
+    keys: () => ctx.bar.panel.toggleLegend(),
   };
 }
 
 function wireKeys(ctx) {
   const actions = shortcutActions(ctx);
-  const shortcuts = shortcutsFor({ steps: Boolean(ctx.transport.rewinds) });
+  const shortcuts = shortcutsFor({ recorded: Boolean(ctx.transport.rewinds) });
   // A focused button would also be pressed by Space's release, undoing the toggle, so the page
   // takes the key's press and release itself.
   addEventListener("keydown", (e) => {
@@ -208,14 +214,16 @@ async function startAtLink(ctx) {
     await ctx.transport.seek(Math.min(ctx.transport.last, Math.max(ctx.transport.first, frame)));
 }
 
+// Null at the end: a replay watched to its end starts anew.
 function placeNow(ctx) {
-  return { frame: ctx.transport.frame(), camera: ctx.viewer ? cameraPose(ctx.viewer) : null };
+  if (ctx.transport.atEnd()) return null;
+  return { frame: ctx.transport.frame(), camera: keptCamera(ctx) };
 }
 
-function linkNow(ctx) {
+function linkNow(ctx, frame = ctx.transport.frame()) {
   return linkTo(location.href, {
-    frame: ctx.transport.frame(),
-    camera: ctx.viewer ? cameraPose(ctx.viewer) : null,
+    frame,
+    camera: keptCamera(ctx),
     graph: ctx.bar.metric,
     ...cameraFogLink(ctx),
   });
@@ -228,13 +236,29 @@ function keepLinkCurrent(ctx) {
   }, LINK_MS);
 }
 
-async function share(ctx) {
-  const url = linkNow(ctx);
+async function share(ctx, frame) {
+  const url = linkNow(ctx, frame);
   const outcome = await shareLink({ url, title: document.title });
-  if (outcome === "copied") ctx.toasts.show({ text: "Link copied" });
-  if (outcome === "failed")
-    ctx.toasts.show({ kind: "warning", text: `The link could not be copied: ${url}` });
-  ctx.shared = outcome === "shared" || outcome === "copied" ? url : null;
+  const view = ctx.viewer ? " with this view" : "";
+  if (outcome === "copied")
+    ctx.toasts.show({ text: `Link copied, it starts at ${clock(frame)}${view}` });
+  if (outcome === "failed") ctx.shareMenu.showLink(url);
+}
+
+function mountShare(root, ctx) {
+  const { bar, transport } = ctx;
+  ctx.shareNow = () => share(ctx, transport.frame());
+  const buttons = { share: bar.ui.share, more: bar.ui.shareMore };
+  return mountShareMenu(root, buttons, {
+    transport,
+    steps: shortcutsFor({ recorded: Boolean(transport.rewinds) }).filter((s) => s.seconds),
+    onStep: (seconds) => stepBy(ctx, seconds),
+    onShare: (frame) => share(ctx, frame),
+    onOpen: (open) => {
+      if (open) bar.closeMenu();
+      bar.visibility.hold("share", open, performance.now());
+    },
+  });
 }
 
 function updatePanels(ctx) {
@@ -256,6 +280,8 @@ function noteSelection(ctx, before, next) {
 function onEscape(ctx) {
   if (ctx.about?.open) ctx.about.set(false);
   else if (ctx.feedback?.open) ctx.feedback.set(false);
+  else if (ctx.shareMenu.open) ctx.shareMenu.set(false);
+  else if (ctx.bar.panel.metricsOpen) ctx.bar.panel.closeMetrics();
   else if (!ctx.bar.ui.menu.hidden) ctx.bar.closeMenu();
   else ctx.undo.undoLatest();
 }
@@ -381,7 +407,7 @@ function feedbackAttachments(ctx) {
   return pageAttachments({
     snapshot: () => aboutSnapshot(ctx),
     transport: ctx.transport,
-    camera: () => (ctx.viewer ? cameraPose(ctx.viewer) : null),
+    camera: () => keptCamera(ctx),
     link: () => linkNow(ctx),
     debug: () => debugHandle()?.tail() ?? "",
   });
@@ -390,7 +416,7 @@ function feedbackAttachments(ctx) {
 function followTick(ctx) {
   if (ctx.followed === null || !ctx.viewer) return;
   const pose = cameraAt(ctx.cameras?.samples[ctx.followed], ctx.transport.frame());
-  if (pose) moveCamera(ctx.viewer, pose);
+  if (pose) moveCamera(ctx.viewer, poseOnScreen(pose, innerWidth / innerHeight));
 }
 
 export function mountInterface(root, options) {
@@ -403,6 +429,7 @@ export function mountInterface(root, options) {
     speedToggle: new Toggle(),
     graphToggle: new Toggle(),
     undo: new UndoStack(),
+    keepBar: isOn("keepbar", new URLSearchParams(location.search)),
     ...options,
   };
   ctx.toasts ??= mountToasts(root);
@@ -426,7 +453,7 @@ export function mountInterface(root, options) {
     },
     onSeek: () => ctx.seekToggle.forget(),
     onEvent: (e) => goToEvent(ctx, e),
-    onShare: () => ctx.share(),
+    onFight: () => seekToFight(ctx),
     onMetric: (id) => {
       track("graph", { metric: id });
       rememberMetric(id);
@@ -473,7 +500,7 @@ export function mountInterface(root, options) {
   };
   panelBody(document.getElementById("minimap"), "minimap");
   mountChat(root, ctx);
-  ctx.share = () => share(ctx);
+  ctx.shareMenu = mountShare(root, ctx);
   ctx.linkNow = () => linkNow(ctx);
   ctx.select = (ids) => select(ctx, ids);
   mountOverlay(root, ctx);
@@ -483,7 +510,7 @@ export function mountInterface(root, options) {
     ? mountHelp(root, {
         touch: matchMedia("(pointer: coarse)").matches,
         steps: Boolean(ctx.transport.rewinds),
-        storage: localStorage,
+        storage: browserStorage(),
         mode: ctx.helpMode,
       })
     : null;
@@ -508,6 +535,7 @@ export function mountInterface(root, options) {
     followTick(ctx);
     ctx.cursorView.tick(now);
     ctx.bar.update();
+    ctx.shareMenu.update();
     ctx.captions(ctx.stats?.chat, ctx.transport.frame(), {
       max: ctx.layout === "phone" ? 2 : 4,
       speed: ctx.transport.paused() ? 1 : ctx.transport.speed(),

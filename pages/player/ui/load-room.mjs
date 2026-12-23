@@ -56,7 +56,23 @@ function playerList(lines) {
   );
 }
 
-export function mountLoadRoom(slot, lobby, { every = setInterval, stop = clearInterval } = {}) {
+// Whether a room's players got further, by their lines, since the last call.
+export function progressWatch() {
+  let before = null;
+  return (lines) => {
+    const now = lines.map(({ text }) => text).join("\n");
+    const moved = before !== null && now !== before;
+    before = now;
+    return moved;
+  };
+}
+
+// `onProgress`: a player of the room got further with their load.
+export function mountLoadRoom(
+  slot,
+  lobby,
+  { onProgress = () => {}, every = setInterval, stop = clearInterval } = {},
+) {
   const players = element("ul", { className: "load-players", ariaLabel: "Players" });
   const talk = element("div", { className: "load-chat room-chat" }); // the room card's chat
   const panel = element("section", { className: "load-room", ariaLabel: "The room" }, [
@@ -67,13 +83,16 @@ export function mountLoadRoom(slot, lobby, { every = setInterval, stop = clearIn
   const chat = mountChat(talk, lobby);
   let said = 0;
   let timer = null;
+  const progressed = progressWatch();
   const update = () => {
     if (!panel.isConnected) return stop(timer);
     const room = lobby.room(said);
     if (!room) return;
     said = room.said ?? said;
     chat.update(room);
-    players.replaceChildren(...playerList(playerLines(room)));
+    const lines = playerLines(room);
+    players.replaceChildren(...playerList(lines));
+    if (progressed(lines)) onProgress();
   };
   update();
   timer = every(update, ROOM_MS);

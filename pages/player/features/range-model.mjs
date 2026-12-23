@@ -116,8 +116,9 @@ function ring(unit, radius, look, extra = {}) {
 
 function rangeRings(unit, range, ground, air) {
   const rings = [];
-  if (range.ground > 0) rings.push(ring(unit, range.ground, ground, { against: "ground" }));
+  // Water first: a commander reaches as far on land, and its attack ring goes on top.
   if (range.water > 0) rings.push(ring(unit, range.water, LOOK.water, { against: "ground" }));
+  if (range.ground > 0) rings.push(ring(unit, range.ground, ground, { against: "ground" }));
   if (range.air > 0) rings.push(ring(unit, range.air, air, { against: "air" }));
   if (range.nuke > 0) rings.push(ring(unit, range.nuke, LOOK.nuke, { against: "nuke" }));
   return rings;
@@ -170,7 +171,7 @@ export const MAX_SELECTED_RINGS = 358;
 
 export function selectedRings(world, on, opacity) {
   const rings = [];
-  for (const id of [...world.selection].slice(0, MAX_SELECTED_RINGS)) {
+  for (const id of [...world.selection].filter(world.sees).slice(0, MAX_SELECTED_RINGS)) {
     const def = world.units.def(id);
     const range = world.ranges.get(def);
     if (on("attackrange") && range) rings.push(...attackRings(id, range));
@@ -185,6 +186,7 @@ function withCover(range, name) {
   return range.nuke === undefined ? { ...range, nuke: antiNukeCover(name) } : range;
 }
 
+// Of the defences the shown team sees: merged, a hidden one would cut its arc out of the others' outline.
 // `kindOn(side, against)`: whether a side's rings against "ground", "air" or "nuke" show.
 export function defenceRingsOf(world, on, kindOn = () => true) {
   const rings = [];
@@ -195,7 +197,7 @@ export function defenceRingsOf(world, on, kindOn = () => true) {
     const range = world.ranges.get(def);
     const name = world.unitDefs[def]?.name ?? "";
     const classes = defenceClasses(name);
-    if (!range || classes.length === 0 || units.built(id) < 1) continue;
+    if (!range || classes.length === 0 || units.built(id) < 1 || !world.sees(id)) continue;
     const side = sideOf(world.allyOf(units.team(id)), world.shownAlly);
     if (!on(side === "ally" ? "allydefence" : "defencerange")) continue;
     const made = classRings(id, withCover(range, name), classes);

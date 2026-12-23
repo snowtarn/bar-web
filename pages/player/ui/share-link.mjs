@@ -1,6 +1,6 @@
 // Share links: time, camera, graph, fog and followed player added to the page's address.
 //   t=12:34 (or 1:02:05, or seconds)
-//   cam=x,z,distance[,yaw,pitch]         world units (whole) and radians (two decimals)
+//   cam=x,z,distance[,yaw,pitch]         world units (whole) and radians (two decimals); none: the whole map
 //   fog=2                                by the team number shown ("Team 2")
 //   follow=9                             the replay's player number
 
@@ -51,7 +51,7 @@ function setOrDrop(params, name, value) {
 export function linkTo(href, { frame, camera, graph = null, fog = null, follow = null }) {
   const url = new URL(href);
   url.searchParams.set("t", clock(frame));
-  if (camera) url.searchParams.set("cam", formatCamera(camera));
+  setOrDrop(url.searchParams, "cam", camera ? formatCamera(camera) : null);
   if (graph) url.searchParams.set("graph", graph);
   setOrDrop(url.searchParams, "fog", fog);
   setOrDrop(url.searchParams, "follow", follow);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ShapeKind } from "../../../renderer/ts/scene/dist/index.js";
-import { readStartAnswer, startShapes } from "./start-boxes-model.mjs";
+import { readStartAnswer, seenStarts, startShapes } from "./start-boxes-model.mjs";
 
 const answer = {
   boxes: [{ allyTeam: 1, xmin: 100, zmin: 200, xmax: 500, zmax: 1000 }],
@@ -86,4 +86,11 @@ test("a polygon box is dots along its outline", () => {
   assert.ok(shapes.length > 3);
   assert.ok(shapes.every((s) => s.kind === ShapeKind.Disc));
   assert.deepEqual([shapes[0].x, shapes[0].z], [0, 0]);
+});
+
+test("a side's view has the starts of its own side, and every box", () => {
+  assert.equal(seenStarts(answer, 1).starts.length, 1);
+  assert.equal(seenStarts(answer, 0).starts.length, 0);
+  assert.equal(seenStarts(answer, 0).boxes.length, 1);
+  assert.equal(seenStarts(answer, -1).starts.length, 1);
 });

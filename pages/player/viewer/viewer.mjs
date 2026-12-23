@@ -14,21 +14,27 @@ import {
   preset,
   UiChannelReader,
 } from "../../../renderer/ts/scene/dist/index.js";
+import { browserStorage } from "../../shared/storage.mjs";
 import { layoutOf } from "../../ui/layout.mjs";
 import { usageHandle } from "../../usage/index.mjs";
 import { trackError } from "../../usage/track.mjs";
+import { createDataSource } from "../features/data-source.mjs";
+import { createGameData } from "../features/game-data.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { startOverlays } from "../features/overlays.mjs";
+import { gameClock } from "../history/game-log.mjs";
+import { keepWatched } from "../history/watch-record.mjs";
 import { errorText } from "../replay/error-text.mjs";
 import { gameFileReader } from "../replay/game-files.mjs";
 import { loadMemory } from "../replay/load-memory.mjs";
+import { QUIET_MS } from "../replay/load-quiet.mjs";
 import { createLoading } from "../replay/loading.mjs";
 import { requestInfo } from "../replay/replay-link.mjs";
 import { startPlay } from "../skirmish/play.mjs";
 import { createEngineWatch, logButton, statusLine } from "../spectate/engine-watch.mjs";
 import { watchHandoverPing } from "../spectate/game-ping.mjs";
 import { reportConnect } from "../spectate/handover.mjs";
-import { nameOfGame, playerNameOf, watchSync } from "../spectate/sync-warning.mjs";
+import { nameIn, nameOfGame, watchSync } from "../spectate/sync-warning.mjs";
 import { inWords, NOTICE_STRINGS } from "../ui/bar-notice.mjs";
 import { liveChatLine, sayLine, spectatorNames } from "../ui/engine-chat.mjs";
 import { mountLoadScreen } from "../ui/load-screen.mjs";
@@ -40,7 +46,7 @@ import { rendererNotice } from "../ui/settings.mjs";
 import { linkTo } from "../ui/share-link.mjs";
 import { engineReplayInfo, engineSnapshot } from "./about-snapshot.mjs";
 import { measuredAfterEnd, setupStep } from "./after-end.mjs";
-import { createViewer } from "./create-viewer.mjs";
+import { createViewer, startRendering } from "./create-viewer.mjs";
 import { deadline } from "./deadline.mjs";
 import { desyncNotice } from "./desync-notice.mjs";
 import { mountEngineUi } from "./engine-ui.mjs";
@@ -54,9 +60,10 @@ import { pageMs } from "./load-timeline.mjs";
 import { backdropAddress, showMapBackdrop } from "./map-backdrop.mjs";
 import { firstFound } from "./map-files.mjs";
 import { loadMapTexture } from "./map-texture.mjs";
-import { craterAssets, iconAssets, modelAssets } from "./model-assets.mjs";
+import { enableDecals, iconAssets, modelAssets } from "./model-assets.mjs";
 import { judgedRun, viewerSettings } from "./options.mjs";
 import { rendererLabel, rendererOption, viewerQuality } from "./page-shell.mjs";
+import { rendererMissing, stopUndrawn } from "./renderer-missing.mjs";
 import { replayFileBytes } from "./replay-file.mjs";
 import { panelsOf, showsBarPlayers, startReplayPanels } from "./replay-panels.mjs";
 import { createSpeedMeter, playingText } from "./sim-speed.mjs";
@@ -64,6 +71,7 @@ import { sleepSwitch } from "./sleep-switch.mjs";
 import { nextFrame, until } from "./waits.mjs";
 
 const STATUS_MS = 250;
+const OPENING_FRAMES = 10 * 30; // a replay shows the start boxes this long
 const LAST_FRAME_WAIT_MS = 10_000; // the interface waits this long for the replay's length
 const CONSOLE_TAG = "[RenderInterface]"; // engine log lines also shown in the console as they come
 
@@ -72,11 +80,15 @@ const CONSOLE_TAG = "[RenderInterface]"; // engine log lines also shown in the c
 export function watchWorker(worker, run) {
   const loading = createLoading({
     show: (_text, snapshot) => run.loadScreen?.update(snapshot, loading.history()),
-    memory: loadMemory(globalThis.localStorage, globalThis.location?.pathname ?? ""),
+    memory: loadMemory(browserStorage(), globalThis.location?.pathname ?? ""),
+    quietMs: QUIET_MS,
   });
   Object.defineProperty(run, "status", { get: () => run.playing ?? loading.text() });
   run.loadEnded = loading.loaded;
+  run.loadMoved = loading.moved;
+  run.loadFailed = (error) => loading.receive({ error }); // the page's own failure, not the worker's
   run.loadBytes = loading.bytes;
+  run.loadStop = loading.stop;
   let engine;
   let finished;
   const engineReady = new Promise((resolve) => {
@@ -98,6 +110,7 @@ export function watchWorker(worker, run) {
     if (data.barConfig) run.barConfig?.(data.barConfig);
     if (data.waitingFor !== undefined) run.engineWatch?.waitingFor(data.waitingFor);
     if (data.gameSocketClosed) run.live?.socketClosed();
+    if (data.gameSocketClosed) run.onSocketClosed?.();
     loading.receive(data);
     if (data.engine) engine(data.engine);
     if (data.done) finished(data.done);
@@ -164,6 +177,7 @@ function showStatus(status, run) {
     run.sleepSwitch?.set(run.live?.skipSleep({ frame: v.units.frame }) ?? false);
     const stalled = run.engineWatch?.stopped();
     const ended = run.live?.ended(stalled);
+    if (ended) run.record?.end("ended");
     const stopped = run.live ? run.live.stoppedText(stalled) : stalled;
     if (stalled && stopped === stalled && !ended) logButton(document.body, run.log);
     const playback = run.live
@@ -206,6 +220,7 @@ function combine(done, run, viewerResult, info, checked) {
 // Leaves the view on the units for the screenshot.
 function finish(ctx, done, viewerResult, info) {
   const { worker, status, statusTimer, run } = ctx;
+  run.record?.end(done?.error ? "crash" : "ended");
   const ended = judgedRun(done, info.options);
   clearInterval(statusTimer);
   run.live?.stop();
@@ -267,13 +282,25 @@ function startSkirmishInput(run, page, viewer, engine, options) {
   globalThis.skirmish = run.skirmish;
 }
 
-function startReplayOverlays(run, page, viewer, read) {
+// LuaUI's data source runs beside BAR's panels, and is asked through their channel; its long
+// answers once the load is over.
+function replayGameData(run, engine) {
+  if (!run.panels) return null;
+  const answers = new AnswerChannel(engine.memory.buffer, engine.answers);
+  const source = createDataSource({ channel: run.panels.channel, answers });
+  return createGameData(source, { ready: until(() => loadOver(run.viewer, Boolean(run.live))) });
+}
+
+function startReplayOverlays(run, page, viewer, read, engine) {
+  run.gameData = replayGameData(run, engine);
   run.overlays = startOverlays({
     mode: "replay",
     viewer,
     canvas: page.canvas,
     read,
     mapMetal: run.mapMetal.promise,
+    gameData: run.gameData,
+    openingFrames: OPENING_FRAMES,
   });
 }
 
@@ -286,7 +313,7 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
     reader,
     {
       samples: quality.samples,
-      renderer: options.renderer,
+      started: run.rendering,
       onLost: (lost) => {
         info.lost = lost;
         console.warn(lostMessage(lost));
@@ -319,7 +346,7 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
       normals: quality.effects.normalMaps,
     });
   if (options.icons) viewer.enableIcons(iconAssets(read));
-  viewer.enableCraters(craterAssets(read, { bc: options.bc && viewer.supportsBc }));
+  enableDecals(viewer, read, { bc: options.bc });
   run.mapMetal = createMapMetal();
   const { levels, ...texture } = await loadMapTexture(viewer, {
     ...options,
@@ -336,7 +363,6 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
       select: !options.skirmish, // a skirmish's selection is a feature (skirmish/play.mjs)
       unitView: options.luaUI !== "barui", // BAR's info panel shows the selection
     });
-  if (run.hud && !options.skirmish) startReplayOverlays(run, page, viewer, read);
   if (options.luaUI === "barui" && !options.skirmish)
     run.panels = startReplayPanels({
       viewer,
@@ -350,6 +376,7 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
       onGameOver: () => run.live?.gameOver(),
       onMusic: (stream) => run.ui?.sound?.music.set(stream),
     });
+  if (run.hud && !options.skirmish) startReplayOverlays(run, page, viewer, read, engine);
   run.cameraKeys = options.skirmish ? PLAY_CAMERA_KEYS : CAMERA_KEYS;
   viewer.cameraKeys = run.cameraKeys;
   step("interface");
@@ -371,8 +398,9 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
 
 // A spectator's line is told from the engine's own by its sender: a spectator in the engine's
 // player table now, or ourselves (our client script names no one else).
-function feedLiveChat(run, script) {
-  const self = playerNameOf(script ?? "");
+function feedLiveChat(run, handover) {
+  const script = handover?.script;
+  const self = nameIn(handover);
   run.self = self;
   run.liveChat = [];
   run.logListeners ??= [];
@@ -416,6 +444,7 @@ async function mountUi(run, page, info) {
     sendMusic: (line) => run.panels?.channel.uiInput([line]),
     quality: viewerQuality(run.viewer, new URLSearchParams(location.search), () => run.qualityName),
     about: aboutSources(run),
+    engineData: Boolean(run.gameData),
     renderer: rendererOption(run.renderer.setting, run.renderer.choice),
     resolution: run.resolution,
     helpMode: run.live || info.options.skirmish ? null : info.options.help,
@@ -491,6 +520,7 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
   run.panelFiles = panelFilesOf(request);
   run.loadScreen = mountLoadScreen(document.body, headingOfReplay(request.info), {
     ways: [{ label: "Try again", run: () => location.reload() }],
+    filesKept: request.filesKept,
   });
   status.textContent = "";
   if (request.spectate) {
@@ -503,7 +533,8 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
     run.engineWatch = createEngineWatch();
     watchHandoverPing(request.handover, () => run.viewer?.players?.()); // for the page's life
     run.live.battle().then((battle) => run.loadScreen?.heading(headingOfBattle(battle)));
-    feedLiveChat(run, request.handover?.script);
+    feedLiveChat(run, request.handover);
+    if (request.handover) run.record = keepWatched(run, request.handover);
   }
   const ctx = { worker, status, page, statusTimer: showStatus(status, run), run, reader: null };
   ctx.harness = harness;
@@ -512,6 +543,13 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
   const late = deadline(options.deadlineSeconds, run);
   const watched = watchWorker(worker, run);
   run.removeBackdrop = mapBackdrop(page.canvas, request);
+  // Started with the engine: the device and the pipelines are ready when it is.
+  if (options.draw)
+    run.rendering = startRendering(
+      page.canvas,
+      options.renderer,
+      qualityPreset(options.quality).quality.samples,
+    );
   worker.postMessage({
     manifest: manifestUrl,
     ...request,
@@ -525,9 +563,19 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
     console.warn(`[viewer] replay file not read: ${e?.message ?? e}`);
     return null;
   });
-  const ended = await Promise.race([playAndDraw(ctx, watched, options, info), late]);
+  const ended = await Promise.race([
+    playAndDraw(ctx, watched, options, info),
+    late,
+    ...(options.draw ? [undrawable(run, worker)] : []),
+  ]);
   if (ended.result) return ended.result;
   return finish(ctx, ended, run.viewer ? run.measured : null, info);
+}
+
+// The run's end where nothing can draw it.
+async function undrawable(run, worker) {
+  const why = await rendererMissing(run.rendering, stopUndrawn(worker, run));
+  return { error: `viewer: ${why}`, cannotDraw: why };
 }
 
 async function playAndDraw(ctx, { engineReady, done }, options, info) {
@@ -541,6 +589,7 @@ async function playAndDraw(ctx, { engineReady, done }, options, info) {
   ctx.reader = reader;
   ctx.address = address;
   run.published = () => reader.publishCount;
+  run.gameFrame = gameClock(reader);
   run.engineBytes = () => engine.memory.buffer.byteLength;
   run.sleepSwitch = sleepSwitch(engine.memory, engine.sleepControl);
   if (options.speed > 0) reader.writePlayback({ speed: options.speed, paused: false });
@@ -553,7 +602,10 @@ async function playAndDraw(ctx, { engineReady, done }, options, info) {
         info,
         { memory: engine.memory, address, commands, answers, ui, gameFiles: engine.gameFiles },
         ctx.harness,
-      ).catch((e) => ({ error: `viewer: ${errorText(e)}` }))
+      ).catch((e) => {
+        run.loadFailed(errorText(e));
+        return { error: `viewer: ${errorText(e)}` };
+      })
     : Promise.resolve(null);
   if (ctx.harness?.stopWhenMeasured)
     return { result: finish(ctx, { stoppedEarly: true }, await measured, info) };

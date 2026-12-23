@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { loadShare, playerLines, playerText, reportingLoad } from "./load-room.mjs";
+import { loadShare, playerLines, playerText, progressWatch, reportingLoad } from "./load-room.mjs";
 
 const player = (name, more = {}) => ({ name, kind: "player", ready: true, ...more });
 
@@ -26,6 +26,15 @@ test("once the game runs, a player is shown with its load", () => {
   assert.equal(playerText(player("Amy", { loading: 40 }), "Tobias", true), "Amy · loading 40 %");
   assert.equal(playerText(player("Amy", { loading: 100 }), "Tobias", true), "Amy · loaded");
   assert.equal(playerText(player("Amy", { loading: 40 }), "Tobias", false), "Amy");
+});
+
+test("a room moves when a player's line changes", () => {
+  const progressed = progressWatch();
+  const moves = ["Amy · loading 5 %", "Amy · loading 5 %", "Amy · loading 10 %"];
+  assert.deepEqual(
+    moves.map((text) => progressed([{ text }])),
+    [false, false, true],
+  );
 });
 
 test("a load's share is its stages', each an equal part", () => {

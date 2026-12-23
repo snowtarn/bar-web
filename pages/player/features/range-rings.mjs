@@ -7,13 +7,14 @@ import { feature } from "./manifest.mjs";
 import { mergeRings } from "./range-merge.mjs";
 import { defenceRingsOf, onMap, selectedRings } from "./range-model.mjs";
 import { sharedRangeSettings } from "./range-settings.mjs";
-import { engineSources, guessedSources, worldOf } from "./range-sources.mjs";
+import { rangeSources, worldOf } from "./range-sources.mjs";
 
 const REFRESH_MS = 250;
 
-function create({ viewer, rings, read, gameData }) {
+function create(context) {
+  const { viewer, rings } = context;
   const settings = sharedRangeSettings();
-  const sources = gameData ? engineSources(gameData) : guessedSources(viewer, read);
+  const sources = rangeSources(context);
   let made = [];
   const refresh = () => {
     const world = worldOf(viewer, sources);

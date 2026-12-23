@@ -2,7 +2,7 @@
 // the centre where the press met the ground, the radius along the ground to the pointer, held to
 // the command's maxRadius.
 
-import { CommandId } from "../../../renderer/ts/scene/dist/index.js";
+import { CommandId, ShapeKind } from "../../../renderer/ts/scene/dist/index.js";
 
 export function areaParams(from, to, maxRadius = Number.POSITIVE_INFINITY) {
   const radius = Math.min(maxRadius, Math.hypot(to[0] - from[0], to[2] - from[2]));
@@ -31,7 +31,24 @@ const COLOURS = {
   [CommandId.UnloadUnits]: [1.0, 0.8, 0.0],
 };
 
+const coloursOf = (commandId) => COLOURS[commandId] ?? CUSTOM_AREA;
+
+const MINIMAP_ALPHA = 0.5; // (CGuiHandler::DrawMapStuff on the minimap)
+const NO_OUTLINE = { outline: [0, 0, 0, 0], width: 0 };
+
+// The area on the minimap: a flat disc in the command's colour.
+export const minimapArea = (commandId, [x, , z, radius]) => ({
+  unit: -1,
+  kind: ShapeKind.Disc,
+  x,
+  z,
+  rx: radius,
+  rz: radius,
+  fill: [...coloursOf(commandId), MINIMAP_ALPHA],
+  ...NO_OUTLINE,
+});
+
 export function areaColour(commandId, alpha = 1) {
-  const [r, g, b] = (COLOURS[commandId] ?? CUSTOM_AREA).map((c) => Math.round(c * 255));
+  const [r, g, b] = coloursOf(commandId).map((c) => Math.round(c * 255));
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }

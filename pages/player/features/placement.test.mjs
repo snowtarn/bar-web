@@ -5,6 +5,8 @@ import {
   extractorRequest,
   facingMark,
   footprintCorners,
+  givenPlaces,
+  givesLine,
   placementOf,
   placementRequest,
 } from "./placement.mjs";
@@ -70,4 +72,23 @@ test("the facing mark points out of the side the building faces", () => {
   assert.deepEqual(facingMark(at(0, 0, 3), 4, 4)[1], [-16, 0]);
   const [left, , right] = facingMark(at(0, 0), 4, 4);
   assert.equal(left[1], right[1]);
+});
+
+test("the unit under the pointer goes with the request, none leaves it out", () => {
+  assert.equal(placementRequest(7, [1, 0, 2], [3, 0, 4], 50), "placement 7 1 2 3 4 50");
+  assert.equal(placementRequest(7, [1, 0, 2], [3, 0, 4]), "placement 7 1 2 3 4");
+});
+
+test("a line gives its blocked places too, a lone place only where it can be built", () => {
+  const [free, blocked] = [{ test: 3 }, { test: 0 }];
+  assert.deepEqual(givenPlaces([free, blocked]), [free, blocked]);
+  assert.deepEqual(givenPlaces([blocked]), []);
+  assert.deepEqual(givenPlaces([free]), [free]);
+});
+
+test("Shift with a drag gives a line, and with Ctrl a click does too", () => {
+  assert.equal(givesLine({ shiftKey: true, ctrlKey: false }, true), true);
+  assert.equal(givesLine({ shiftKey: true, ctrlKey: false }, false), false);
+  assert.equal(givesLine({ shiftKey: true, ctrlKey: true }, false), true);
+  assert.equal(givesLine({ shiftKey: false, ctrlKey: true }, true), false);
 });

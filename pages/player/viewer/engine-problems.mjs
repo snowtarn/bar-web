@@ -4,7 +4,9 @@
 import { engineOf } from "../../shared/site-engines.mjs";
 import { engineMissing, needOf } from "../../ui/engine-support.mjs";
 import { STEPS } from "../replay/loading.mjs";
+import { shortageIn } from "../replay/storage-full.mjs";
 import { PageProblem, triedAnyway } from "../ui/page-problem.mjs";
+import { neededSize } from "./download-notice.mjs";
 
 // None once the visitor chose to try anyway (params: the page's).
 export function deviceProblem(device, kind = "engineMissing", arch = undefined, params = null) {
@@ -12,6 +14,18 @@ export function deviceProblem(device, kind = "engineMissing", arch = undefined, 
   const missing = engineMissing(device, arch);
   // the need's key goes in the message, which reports carry
   return missing ? new PageProblem(kind, { detail: missing, cause: needOf(missing) }) : null;
+}
+
+// Whether the browser keeps the engine's files: a private window of Firefox and blocked site data
+// refuse. A computer then holds them in memory (shared/content-store/storage-root.mjs), a phone has too little.
+export async function keepsFiles({ coarse }, storage = globalThis.navigator?.storage) {
+  try {
+    await storage.getDirectory();
+    return true;
+  } catch (error) {
+    if (coarse) throw new PageProblem("filesRefused", { cause: error });
+    return false;
+  }
 }
 
 // Anything but 404 counts, so the engine's own loader reports any other trouble.
@@ -37,8 +51,19 @@ export function otherVersion(result, site, loaded) {
   return new PageProblem("engineVersion", { detail: version });
 }
 
+// A start whose files did not fit in the browser's storage, else null.
+function shortageProblem(error) {
+  const bytes = shortageIn(error);
+  return bytes === null
+    ? null
+    : new PageProblem("storageShort", { cause: error, detail: neededSize(bytes) });
+}
+
 export function startProblem(result) {
+  if (result?.cannotDraw) return new PageProblem("cannotDraw", { cause: result.cannotDraw });
   if (!result?.error || result.viewer) return null;
+  const shortage = shortageProblem(result.error);
+  if (shortage) return shortage;
   const phase = result.phases?.at(-1)?.phase;
   const why = `${result.error}`.split("\n")[0].replace(/^Error: /, "");
   return new PageProblem("engineFailed", {

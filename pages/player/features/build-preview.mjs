@@ -1,9 +1,9 @@
 // Building placement feature: while a building is chosen, the places the engine's GUI would build
-// it at are drawn with footprint, facing mark, ghost model and range rings; a click or a Shift
-// drag (a line) gives the order. Every place comes from the engine; the page computes none.
+// it at are drawn with footprint, facing mark, ghost model and range rings; a click, a Shift drag
+// (a line) or a Shift+Ctrl click (a ring around a unit) gives the order. Every place comes from the engine; the page computes none.
 // Extractors snap to resource spots (BAR cmd_extractor_snap).
 
-import { optionsOf, TargetKind } from "../../../renderer/ts/scene/dist/index.js";
+import { optionsOf } from "../../../renderer/ts/scene/dist/index.js";
 import { canvasPoint, groundUnder, isClick } from "./ground.mjs";
 import { createLatestRequest } from "./latest-request.mjs";
 import { feature } from "./manifest.mjs";
@@ -12,6 +12,8 @@ import {
   extractorRequest,
   facingMark,
   footprintCorners,
+  givenPlaces,
+  givesLine,
   placementOf,
   placementRequest,
 } from "./placement.mjs";
@@ -123,7 +125,7 @@ function create({
   const extractors = { given: 0, missed: 0, failed: 0 };
   const showRings = createPlacementRings(rings, gameData);
   let press = null; // {down (CSS pixels), from (ground)}
-  const clicks = []; // a line's clicks waiting for room in the command ring: [def, target, options]
+  const waiting = []; // a line's orders waiting for room in the command ring: [id, params, options]
   let shown = null; // the latest placement the engine answered
   let ghosted = null;
   const showGhosts = (placement) => {
@@ -145,6 +147,9 @@ function create({
   };
   const viewport = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
   const groundAt = (at) => groundUnder(viewer, at, viewport());
+  const unitAt = (at) => viewer.pick(at[0] * viewer.pixelRatio, at[1] * viewer.pixelRatio);
+  const requestFor = (def, from, to, at, keys) =>
+    placementRequest(def, from, to, keys.shiftKey && keys.ctrlKey ? unitAt(at) : -1);
   const follow = (e) => {
     pointer.at = canvasPoint(canvas, e);
     pointer.keys = keysOf(e);
@@ -156,7 +161,10 @@ function create({
   const update = (def) => {
     const ground = pointer.at && groundAt(pointer.at);
     if (ground)
-      latest.ask(placementRequest(def, press?.from ?? ground, ground), optionsOf(pointer.keys));
+      latest.ask(
+        requestFor(def, press?.from ?? ground, ground, pointer.at, pointer.keys),
+        optionsOf(pointer.keys),
+      );
     if (shown?.def !== def) {
       showRings(null, null);
       showGhosts(null);
@@ -170,7 +178,7 @@ function create({
     });
   };
   const pump = () => {
-    while (clicks.length > 0 && channel.commandClick(...clicks[0])) clicks.shift();
+    while (waiting.length > 0 && channel.order(...waiting[0])) waiting.shift();
   };
   let frame = 0;
   const tick = () => {
@@ -187,13 +195,13 @@ function create({
   };
   frame = requestAnimationFrame(tick);
 
-  const giveLine = (def, from, to, e) => {
+  const giveLine = (def, from, to, at, e) => {
     const options = optionsOf(e);
     dataSource
-      .request(placementRequest(def, from, to), options)
+      .request(requestFor(def, from, to, at, e), options)
       .then((text) => {
-        for (const b of placementOf(text).builds)
-          clicks.push([-def, { kind: TargetKind.Ground, ground: [b.x, b.y, b.z] }, options]);
+        for (const b of givenPlaces(placementOf(text).builds))
+          waiting.push([-def, [b.x, b.y, b.z, b.facing], options]);
         pump();
         lines.given++;
       })
@@ -230,7 +238,7 @@ function create({
       const at = canvasPoint(canvas, e);
       const to = groundAt(at);
       if (shown?.def === def && shown.snap && to) giveExtractor(def, to, at, e);
-      else if (!isClick(taken.down, at) && e.shiftKey && to) giveLine(def, taken.from, to, e);
+      else if (to && givesLine(e, !isClick(taken.down, at))) giveLine(def, taken.from, to, at, e);
       else orders()?.giveAt?.(at, e);
     },
     pointerCancel() {

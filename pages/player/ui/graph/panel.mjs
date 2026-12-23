@@ -1,5 +1,6 @@
-// The graph over the playback bar: a metric label with its value, event markers that show a tip
-// and seek on a tap (merged ones open a list), and the legend the gear menu's "About" opens.
+// The graph over the playback bar: a label with the metric and its value, which opens the list of
+// metrics, the scale at the graph's right end (on a phone the label names the top), event markers that show a tip and seek on a tap (merged ones open a
+// list), and the legend the gear menu's "About" opens.
 
 import { clock } from "../../../ui/clock.mjs";
 import { element, tagTracked } from "../../../ui/dom.mjs";
@@ -7,7 +8,7 @@ import { amount } from "../../viewer/hud-model.mjs";
 import { dismissOnPress } from "../dismiss.mjs";
 import { shortcutSections } from "../shortcuts.mjs";
 import { drawGraph } from "./draw.mjs";
-import { metricById, valuesAt } from "./metrics.mjs";
+import { availableMetrics, metricById, scaleTexts, valuesAt } from "./metrics.mjs";
 import { eventText, MARKER_LABELS, markers } from "./model.mjs";
 
 const MERGE_PX = 16; // markers of a kind closer than this on screen are one
@@ -21,15 +22,22 @@ function buildPanel(bar) {
     ]),
     "graph",
   );
+  metric.setAttribute("aria-haspopup", "true");
+  metric.setAttribute("aria-expanded", "false");
+  const metrics = element("div", { className: "marker-list metric-list view", hidden: true });
   const label = element("div", { className: "graph-label" }, [metric]);
   const legend = element("div", { id: "bar-legend", className: "ui view", hidden: true });
   const tip = element("div", { className: "marker-tip", hidden: true });
   const list = element("div", { className: "marker-list view", hidden: true });
   const hoverLine = element("div", { className: "hover-line", hidden: true });
-  bar.ui.graph.append(hoverLine);
-  bar.ui.bar.append(label, tip, list);
+  const scale = element("div", { className: "graph-scale", ariaHidden: "true" }, [
+    element("span"),
+    element("span"),
+  ]);
+  bar.ui.graph.append(hoverLine, scale);
+  bar.ui.bar.append(label, tip, list, metrics);
   bar.ui.bar.parentElement.append(legend);
-  return { metric, label, legend, tip, list, hoverLine };
+  return { metric, metrics, label, legend, tip, list, hoverLine, scale };
 }
 
 function legendContent(o) {
@@ -40,8 +48,8 @@ function legendContent(o) {
     parts.push(
       element("p", {
         textContent: `${m.label}${m.per ? ` ${m.per}` : ""}, ${
-          o.spoilers() ? "one line per team" : "all teams together (spoilers off)"
-        }; a linear scale from 0 to the highest value shown. Tap its name to change it.`,
+          o.spoilers() ? "one line per team" : "all teams together"
+        }. The scale runs from 0 to the highest value shown.`,
       }),
     );
   if (stats && o.spoilers())
@@ -64,7 +72,7 @@ function legendContent(o) {
 }
 
 function marksPart() {
-  const title = element("h3", { textContent: "Marks (tap: go there; again: back)" });
+  const title = element("h3", { textContent: "Marks, press one to go there" });
   const kinds = Object.entries(MARKER_LABELS).map(([kind, text]) =>
     element("li", {}, [element("span", { className: "marker-shape", dataset: { kind } }), text]),
   );
@@ -97,7 +105,7 @@ function colourOf(o, e) {
 
 export function mountGraphPanel(bar, o) {
   const ui = buildPanel(bar);
-  const state = { markers: [], tipTimer: 0, hoverFrame: null };
+  const state = { markers: [], tipTimer: 0, hoverFrame: null, top: 0 };
   const names = { teamName: o.teamName, allyName: o.allyName, clock };
   const textOf = (e) => eventText(e, names);
 
@@ -164,50 +172,95 @@ export function mountGraphPanel(bar, o) {
   const readout = (frame) => {
     const stats = o.stats();
     const m = metricById(o.metric());
-    ui.metric.firstChild.textContent = m ? m.short : "";
+    ui.metric.firstChild.textContent = m?.label ?? "";
     if (!stats || !m) {
       ui.metric.lastChild.textContent = "";
       return;
     }
     const at = state.hoverFrame ?? frame;
     const v = valuesAt(stats, m.id, at);
-    const value = (x) => (x === null ? "–" : `${amount(x)}${m.unit}`);
-    if (o.spoilers())
-      ui.metric.lastChild.replaceChildren(
-        ...v.perAlly.map((p) =>
+    const value = (x) => (x === null ? "–" : amount(x));
+    const values = o.spoilers()
+      ? v.perAlly.map((p) =>
           element("span", {
             textContent: value(p.value),
             style: `color: ${o.allyColour(p.allyTeam)}`,
           }),
-        ),
-      );
-    else ui.metric.lastChild.textContent = value(v.total);
-    ui.metric.title = `${m.label} at ${clock(at)} (tap: another graph)`;
+        )
+      : [element("span", { textContent: value(v.total) })];
+    const top = element("span", {
+      className: "top",
+      textContent: `of ${amount(state.top)}${m.unit}`,
+    });
+    const unit = element("span", { className: "unit", textContent: m.unit });
+    ui.metric.lastChild.replaceChildren(...values, unit, top);
+    ui.metric.title = `${m.label} at ${clock(at)}`;
+  };
+
+  const showScale = () => {
+    const texts = scaleTexts(state.top, metricById(o.metric())?.unit ?? "");
+    for (const [i, text] of texts.entries()) ui.scale.children[i].textContent = text;
+  };
+
+  const setMetricsOpen = (open) => {
+    if (open === !ui.metrics.hidden) return;
+    ui.metrics.hidden = !open;
+    ui.metric.setAttribute("aria-expanded", String(open));
+    o.onMetricsOpen(open);
+  };
+
+  const metricButton = ({ id, label }) => {
+    const chosen = id === o.metric();
+    const b = tagTracked(
+      element("button", { type: "button", textContent: label, className: chosen ? "on" : "" }),
+      "graph",
+    );
+    b.setAttribute("aria-pressed", String(chosen));
+    b.addEventListener("click", () => {
+      setMetricsOpen(false);
+      if (!chosen) o.onMetric(id);
+    });
+    return b;
   };
 
   ui.metric.addEventListener("click", () => {
-    o.onMetricTap();
+    if (!ui.metrics.hidden) return setMetricsOpen(false);
+    ui.metrics.replaceChildren(...availableMetrics(o.stats()).map(metricButton));
+    setMetricsOpen(true);
   });
   document.addEventListener("pointerdown", (e) => {
     if (!ui.list.hidden && !ui.list.contains(e.target)) ui.list.hidden = true;
+    if (!ui.metrics.contains(e.target) && !ui.metric.contains(e.target)) setMetricsOpen(false);
   });
   dismissOnPress(ui.legend);
+
+  const showLegend = () => {
+    ui.legend.replaceChildren(...legendContent(o));
+    ui.legend.hidden = false;
+  };
 
   return {
     ui,
     draw() {
       drawMarkers();
-      drawGraph(bar.ui.canvas, o.stats(), {
+      const drawn = drawGraph(bar.ui.canvas, o.stats(), {
         metric: o.metric(),
         spoilers: o.spoilers(),
         allyColour: o.allyColour,
       });
+      state.top = drawn?.max ?? 0;
+      showScale();
       if (!ui.legend.hidden) ui.legend.replaceChildren(...legendContent(o));
     },
     readout,
-    showLegend() {
-      ui.legend.replaceChildren(...legendContent(o));
-      ui.legend.hidden = false;
+    get metricsOpen() {
+      return !ui.metrics.hidden;
+    },
+    closeMetrics: () => setMetricsOpen(false),
+    showLegend,
+    toggleLegend() {
+      if (ui.legend.hidden) showLegend();
+      else ui.legend.hidden = true;
     },
     hover(frame, fraction) {
       state.hoverFrame = frame;

@@ -37,7 +37,7 @@ test("each answer's size and time are kept", async () => {
       return JSON.stringify({ units: [] });
     },
   };
-  const data = createGameData(slow, () => clock);
+  const data = createGameData(slow, { now: () => clock });
   await data.units;
   assert.deepEqual(data.stats.units, { chars: 12, ms: 40 });
 });
@@ -61,4 +61,21 @@ test("another request is answered as JSON, outside the counted ones", async () =
   );
   assert.deepEqual(await data.query("marks 0"), { last: 0, marks: [] });
   assert.equal("marks 0" in data.stats, false);
+});
+
+test("the units and the spots wait until the page is ready, other requests do not", async () => {
+  const asked = [];
+  const source = {
+    request: async (request) => {
+      asked.push(request);
+      return JSON.stringify({ units: [] });
+    },
+  };
+  let ready;
+  const data = createGameData(source, { ready: new Promise((resolve) => (ready = resolve)) });
+  await data.query("shields");
+  assert.deepEqual(asked, ["shields"]);
+  ready();
+  await Promise.all([data.units, data.spots]);
+  assert.deepEqual(asked, ["shields", "units", "spots"]);
 });

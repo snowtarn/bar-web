@@ -5,7 +5,10 @@ export function dismissOnPress(view, doc = document) {
     if (!view.hidden) view.hidden = true;
   };
   doc.addEventListener("pointerdown", close);
+  // This Escape has done its work: the page's own (undo) does not see it.
   doc.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") close();
+    if (e.key !== "Escape" || view.hidden) return;
+    close();
+    e.stopPropagation();
   });
 }

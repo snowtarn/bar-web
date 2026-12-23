@@ -7,6 +7,12 @@ test("a defence has the classes of BAR's list, one per weapon", () => {
   assert.deepEqual(defenceClasses("legrampart"), ["nuke", "ground"]);
 });
 
+test("BAR's newer defences are listed", () => {
+  assert.deepEqual(defenceClasses("corobligator"), ["ground", "ground"]);
+  assert.deepEqual(defenceClasses("legperdition"), ["ground"]);
+  assert.deepEqual(defenceClasses("cormwall"), ["ground"]);
+});
+
 test("a scavenger copy has its original's classes", () => {
   assert.deepEqual(defenceClasses("corfmd_scav"), ["nuke"]);
 });

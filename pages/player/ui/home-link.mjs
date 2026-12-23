@@ -21,7 +21,13 @@ export function homeAddress(site, here) {
 function homeButton(href) {
   const link = element(
     "a",
-    { className: "home", href, title: HOME_LABEL, "aria-label": HOME_LABEL },
+    {
+      className: "home",
+      href,
+      title: HOME_LABEL,
+      "aria-label": HOME_LABEL,
+      dataset: { label: "Replays" },
+    },
     [icon("home", 18)],
   );
   return tagEvent(link, "link", { item: "home" });

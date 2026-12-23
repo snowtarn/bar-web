@@ -86,7 +86,7 @@ test("a team is an ally only of the ally team shown", () => {
 // A world of units {id, def, team, built}, a selection and the definitions' ranges: def 0 a
 // mobile unit, 1 a laser tower, 2 an anti-air tower, 3 an anti-nuke (as a guess sees it: its
 // rockets' reach), 4 a long-range plasma cannon.
-function world({ units, selection = [], sensors = {}, shownAlly = 0 }) {
+function world({ units, selection = [], sensors = {}, shownAlly = 0, hidden = [] }) {
   const byId = new Map(units.map((u) => [u.id, u]));
   return {
     units: {
@@ -114,6 +114,7 @@ function world({ units, selection = [], sensors = {}, shownAlly = 0 }) {
     sensorsOf: (def) => sensors[def] ?? null,
     allyOf: (team) => team,
     shownAlly,
+    sees: (id) => !hidden.includes(id),
   };
 }
 
@@ -150,6 +151,18 @@ test("defence rings: the enemy's by default, the ally's when asked", () => {
   assert.deepEqual(
     defenceRingsOf(w, only("allydefence")).map((r) => r.unit),
     [1],
+  );
+});
+
+test("a unit the shown team does not see has no ring", () => {
+  const units = [
+    { id: 1, def: 1, team: 1 },
+    { id: 2, def: 1, team: 1 },
+  ];
+  const w = world({ units, selection: [1, 2], hidden: [2] });
+  assert.deepEqual(
+    [...defenceRingsOf(w, all), ...selectedRings(w, all)].map((r) => r.unit),
+    [1, 1],
   );
 });
 

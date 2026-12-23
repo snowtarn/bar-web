@@ -72,6 +72,12 @@ function startShape(start) {
   };
 }
 
+// `allyTeam`'s players see where their own side starts; -1, the full view, sees every start.
+export const seenStarts = (answer, allyTeam) =>
+  allyTeam < 0
+    ? answer
+    : { ...answer, starts: answer.starts.filter((start) => start.allyTeam === allyTeam) };
+
 export function startShapes(answer) {
   const colourOf = (box) =>
     box.color ?? answer.starts.find((s) => s.allyTeam === box.allyTeam)?.color ?? WHITE;

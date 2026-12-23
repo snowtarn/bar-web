@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { teamColourChoices } from "./gear-menu.mjs";
+import { keepBarChoice, teamColourChoices } from "./gear-menu.mjs";
 import { applyTeamColours, isOn } from "./settings.mjs";
 
 const params = (query) => new URLSearchParams(query);
@@ -45,4 +45,12 @@ test("the menu's toggle switches the viewer and shows the state", () => {
 
 test("a viewer that cannot recolour gets no toggle", () => {
   assert.deepEqual(teamColourChoices({}, params(""), choice), []);
+});
+
+test("keeping the bar shown is offered on a laptop alone", () => {
+  const page = (layout) => ({ layout, keepBar: false, setKeepBar() {} });
+  const labels = (layout) => keepBarChoice(page(layout), choice).map((b) => b.label);
+  assert.deepEqual(labels("laptop"), ["Keep the bar shown"]);
+  assert.deepEqual(labels("phone"), []);
+  assert.deepEqual(labels("large"), []);
 });

@@ -16,6 +16,12 @@ function sizeCanvas(canvas) {
   return { w, h, dpr };
 }
 
+// The scale's lines: the graph's top and half of it, which the scale beside it names (panel.mjs).
+function scaleLines(ctx, w, h, dpr) {
+  ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+  for (const y of [0, Math.round(h / 2)]) ctx.fillRect(0, y, w, dpr);
+}
+
 // NaN: not simulated yet.
 function area(ctx, heights, w, h) {
   const step = w / heights.length;
@@ -50,6 +56,7 @@ export function drawGraph(canvas, stats, { metric, spoilers, allyColour }) {
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, w, h);
   if (!stats) return null;
+  scaleLines(ctx, w, h, dpr);
   const columns = Math.max(8, Math.round(w / dpr / COLUMN_PX));
   const total = graphLines(stats, metric, columns, { spoilers: false });
   ctx.fillStyle = spoilers ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.35)";

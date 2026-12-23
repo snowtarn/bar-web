@@ -42,6 +42,10 @@ function roughMb(bytes) {
 // "about 300 MB"
 export const approximate = (bytes) => `${roughMb(bytes)} MB`;
 
+// What a start that did not fit still needs; 0 bytes: not known.
+export const neededSize = (bytes) =>
+  bytes > 0 ? `about ${approximate(bytes)} more` : "more space";
+
 export const FIRST_VISIT = {
   engine: 60 * MIB,
   content: GAME_TYPICAL_BYTES,

@@ -172,6 +172,15 @@ export const SETTINGS = {
       item: "team_colours",
     },
   },
+  keepbar: {
+    values: ["0", "1"],
+    fallback: "0",
+    toggle: {
+      label: "Keep the bar shown",
+      hint: "The playback bar stays while the replay plays",
+      item: "keep_bar",
+    },
+  },
   cursors: { values: ["0", "1"], fallback: "1" },
   cursornames: { values: ["0", "1"], fallback: "1" },
 };

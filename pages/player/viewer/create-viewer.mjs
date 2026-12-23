@@ -1,18 +1,34 @@
 // The viewer (renderer v0) on the backend the browser offers: WebGPU, else WebGL2.
 
-import { Viewer } from "../../../renderer/ts/scene/dist/index.js";
+import { Viewer, waveTexture } from "../../../renderer/ts/scene/dist/index.js";
 import { startRenderer, webGpuBackend } from "../../../renderer/ts/webgpu/dist/index.js";
 import { usageHandle } from "../../usage/index.mjs";
 import { loadPart } from "../ui/load-part.mjs";
+import { PageProblem } from "../ui/page-problem.mjs";
 import { gameWebGl2 } from "./webgl2-context.mjs";
 
-// The renderer's start (its choice and WebGPU device) for a page to begin early and hand to
-// createViewer as options.started.
-export const startRendering = (renderer) => startRenderer(renderer ?? null);
+// The renderer's start (its choice, WebGPU device and pipelines, or the canvas's WebGL2 context
+// and programs) for a page to begin early and hand to createViewer as options.started, with the
+// same canvas. samples: as createViewer will be given them.
+export async function startRendering(canvas, renderer, samples) {
+  const start = await startRenderer(renderer ?? null);
+  start.pipelines?.start(samples);
+  waveTexture(); // kept for the renderer, which would hold up a frame with it
+  if (start.choice.renderer !== "webgl2") return start;
+  canvas.style.visibility = "hidden"; // black once it has its context: what is behind it stays seen
+  // One that failed is tried again by createViewer, which tells of it.
+  return { ...start, webgl2: startWebGl2(canvas).catch(() => null) };
+}
+
+// The canvas's context and its programs in the making, with the backend (loaded only when chosen).
+async function startWebGl2(canvas) {
+  const backend = await loadPart(() => import("../../../renderer/ts/webgl2/dist/index.js"));
+  return { backend, programs: new backend.GlPrograms(gameWebGl2(canvas)) };
+}
 
 // Renderer v0 drawing from `reader` into `canvas` on options.renderer ("webgpu", "webgl2"; null:
 // WebGPU when it gives an adapter, else WebGL2; renderer-start.ts). Throws with the reason in
-// words (error.choice.message) when neither can start. options.started: startRenderer's promise
+// words (error.choice.message) when neither can start. options.started: startRendering's promise
 // when the page asked for the device early. A lost device goes to options.onLost.
 export async function createViewer(canvas, reader, options = {}) {
   const start = await (options.started ?? startRenderer(options.renderer ?? null));
@@ -20,20 +36,26 @@ export async function createViewer(canvas, reader, options = {}) {
   if (choice.renderer === null) throw Object.assign(new Error(choice.message), { choice });
   const created =
     choice.renderer === "webgl2"
-      ? await webGl2Viewer(canvas, reader, options)
-      : webGpuViewer(canvas, reader, start.gpu, options);
+      ? await webGl2Viewer(canvas, reader, start, options)
+      : webGpuViewer(canvas, reader, start.gpu, await drawingParts(start, options));
   created.viewer.onLost = (lost) => options.onLost?.(lost);
   usageHandle()?.attachViewer(created.viewer, { choice }); // its render scale, speeds, lost device
   created.viewer.start();
   return { ...created, choice, gpuFailure: start.gpuFailure };
 }
 
-function webGpuViewer(canvas, reader, { adapter, device, features }, options) {
+// The device's pipelines, and its errors from now on: one that failed tells of it as it is taken.
+async function drawingParts({ gpu, pipelines }, { samples }) {
   const gpuErrors = [];
-  device.addEventListener("uncapturederror", (event) => {
+  gpu.device.addEventListener("uncapturederror", (event) => {
     if (gpuErrors.length < 10) gpuErrors.push(event.error.message);
   });
-  const viewer = new Viewer(canvas, reader, webGpuBackend(device, canvas, options));
+  return { gpuErrors, pipelines: await pipelines.take(samples) };
+}
+
+// Nothing is awaited from here until the viewer draws, so that a device lost by now stops it.
+function webGpuViewer(canvas, reader, { adapter, device, features }, { gpuErrors, pipelines }) {
+  const viewer = new Viewer(canvas, reader, webGpuBackend(device, canvas, pipelines));
   return {
     viewer,
     gpuErrors,
@@ -63,15 +85,20 @@ function glLimits(gl) {
   ];
 }
 
-// The WebGL2 backend (loaded only when chosen); options.skip: webgl2 pass names to leave
-// out, comma-separated (passes/pass-list.ts).
-async function webGl2Viewer(canvas, reader, options) {
-  const { GlBackend, passSet } = await loadPart(
-    () => import("../../../renderer/ts/webgl2/dist/index.js"),
+// options.skip: webgl2 pass names to leave out, comma-separated (passes/pass-list.ts).
+async function webGl2Viewer(canvas, reader, start, options) {
+  const { backend, programs } = (await start.webgl2) ?? (await startWebGl2(canvas));
+  const { gl } = programs;
+  const made = await programs.take().catch((cause) => {
+    throw gl.isContextLost() ? new PageProblem("gpuLost", { cause }) : cause;
+  });
+  const glOptions = { samples: options.samples, skip: backend.passSet(options.skip ?? null) };
+  const viewer = new Viewer(
+    canvas,
+    reader,
+    (frame) => new backend.GlBackend(gl, canvas, frame, made, glOptions),
   );
-  const gl = gameWebGl2(canvas);
-  const glOptions = { samples: options.samples, skip: passSet(options.skip ?? null) };
-  const viewer = new Viewer(canvas, reader, (frame) => new GlBackend(gl, canvas, frame, glOptions));
+  canvas.style.visibility = "";
   const webgl = webglRenderer();
   return {
     viewer,

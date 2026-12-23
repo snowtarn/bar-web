@@ -3,10 +3,13 @@
 // a spot. In a start draft the card says whose turn it is and clicks wait for the player's own.
 
 import { element } from "../../ui/dom.mjs";
+import { buildingAt } from "../barui/build-menu.mjs";
 import { canvasPoint, groundUnder, isClick } from "./ground.mjs";
 import { feature } from "./manifest.mjs";
+import { createScreenLayer } from "./screen-layer.mjs";
 import { screenPointAnywhere, screenPolygon } from "./screen-point.mjs";
 import {
+  BUILD_LATER_HINT,
   boxRing,
   boxView,
   insideBox,
@@ -17,40 +20,19 @@ import {
   Phase,
   panelWords,
   phaseOf,
+  whereToPlace,
 } from "./start-placing-model.mjs";
 
 const LEFT_BUTTON = 0;
 const RING_STEP = 256; // elmos between the points of a box's outline
 const VIEW_MARGIN = 1.5; // the camera shows the box with a margin
 const HINT_MS = 2500;
-const START_RADIUS = 9; // CSS pixels of the placed commander's mark
+const START_RADIUS = 13; // CSS pixels of the placed commander's mark
+const START_EDGE = 3;
 const WHITE = "255, 255, 255";
+const DARK = "0, 0, 0";
 
 const rgb = (colour) => (colour ?? [1, 1, 1]).map((c) => Math.round(c * 255)).join(", ");
-
-function layerOver(canvas) {
-  const layer = element("canvas", { className: "start-layer" });
-  Object.assign(layer.style, { position: "absolute", pointerEvents: "none", zIndex: 1 });
-  canvas.after(layer);
-  return layer;
-}
-
-// Returns the device pixel ratio.
-function fitLayer(layer, canvas) {
-  const ratio = devicePixelRatio || 1;
-  const width = Math.round(canvas.clientWidth * ratio);
-  const height = Math.round(canvas.clientHeight * ratio);
-  if (layer.width === width && layer.height === height) return ratio;
-  Object.assign(layer.style, {
-    left: `${canvas.offsetLeft}px`,
-    top: `${canvas.offsetTop}px`,
-    width: `${canvas.clientWidth}px`,
-    height: `${canvas.clientHeight}px`,
-  });
-  layer.width = width;
-  layer.height = height;
-  return ratio;
-}
 
 // CSS pixels, following the ground; only the part in front of the camera, or null.
 function screenRing(viewer, box, size) {
@@ -84,17 +66,18 @@ function drawStart(context, viewer, start, size) {
   context.arc(at[0], at[1], START_RADIUS, 0, 2 * Math.PI);
   context.fillStyle = `rgb(${rgb(start.color)})`;
   context.fill();
-  context.strokeStyle = `rgb(${WHITE})`;
-  context.lineWidth = 2;
+  // a dark line around the white one, so the mark shows on any ground
+  strokeEdge(context, `rgb(${DARK})`, START_EDGE * 2);
+  strokeEdge(context, `rgb(${WHITE})`, START_EDGE);
+}
+
+function strokeEdge(context, colour, width) {
+  context.strokeStyle = colour;
+  context.lineWidth = width;
   context.stroke();
 }
 
-function draw(layer, viewer, canvas, answer) {
-  const ratio = fitLayer(layer, canvas);
-  const context = layer.getContext("2d");
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-  if (!phaseOf(answer)) return;
+function drawStarts(context, viewer, canvas, answer) {
   const size = { width: canvas.clientWidth, height: canvas.clientHeight };
   const own = ownBox(answer);
   for (const box of answer.boxes) {
@@ -109,25 +92,26 @@ function draw(layer, viewer, canvas, answer) {
 function panelOf(onReady, touch) {
   const title = element("h2");
   const help = element("p");
+  const where = element("p", { className: "start-where" }); // in the help's stead on a phone
   const hint = element("p", { className: "start-hint" });
   const button = element("button", { type: "button", className: "button primary" });
   button.addEventListener("click", onReady);
   const root = element("section", { className: "problem-card start-panel", hidden: true }, [
-    title,
-    help,
-    hint,
+    element("div", {}, [title, help, where, hint]),
     element("div", { className: "actions" }, [button]),
   ]);
   root.setAttribute("aria-label", "Place your commander");
   return {
     root,
-    show(phase, turn) {
+    show(phase, turn, box) {
       const words = panelWords(phase, touch, turn);
       root.hidden = false;
       title.textContent = words.title;
       help.textContent = words.help;
+      where.textContent = phase === Phase.Choosing ? whereToPlace(box, touch) : "";
       button.textContent = words.button;
       button.disabled = !words.enabled;
+      button.classList.toggle("primary", !words.minor);
     },
     hide: () => (root.hidden = true),
     say(text) {
@@ -137,7 +121,7 @@ function panelOf(onReady, touch) {
 }
 
 function create({ viewer, canvas, root, gameData, host }) {
-  const layer = layerOver(canvas);
+  const layer = createScreenLayer(viewer, canvas, "start-layer");
   const sent = { placed: 0, outside: 0, ready: 0 };
   const read = () => host.part("start-boxes")?.report();
   let down = null;
@@ -197,11 +181,12 @@ function create({ viewer, canvas, root, gameData, host }) {
       if (phase !== shown || turn !== shownTurn) {
         shown = phase;
         shownTurn = turn;
-        if (phase) panel.show(phase, turn);
+        if (phase) panel.show(phase, turn, ownBox(answer));
         else panel.hide();
       }
       showBox(answer);
-      draw(layer, viewer, canvas, answer);
+      if (phase) layer.draw((context) => drawStarts(context, viewer, canvas, answer));
+      else layer.clear();
     }
     loop = requestAnimationFrame(frame);
   }
@@ -221,7 +206,10 @@ function create({ viewer, canvas, root, gameData, host }) {
       if (down && answer && isClick(down, at)) place(answer, at);
       down = null;
     },
+    // BAR's panels took the press. They show the build menu, but nothing can be built yet.
     pointerCancel() {
+      const pictures = host.part("barui")?.pictures() ?? [];
+      if (down && buildingAt(pictures, down)) hint(BUILD_LATER_HINT);
       down = null;
     },
     keyDown(e) {

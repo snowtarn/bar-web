@@ -19,15 +19,20 @@ const MOUSE = [
 ];
 
 // A recorded replay steps by keys (shortcuts.mjs), which a touch screen has none of.
-const STEP = ["Step", "J and L by 5 seconds, comma and period by 1"];
+const STEPS = [
+  ["Step", "J and L by 5 seconds, comma and period by 1"],
+  ["Next fight", "N, or the button beside play"],
+];
+const KEYS = ["All keys", "?"];
 
 const VIEWS = (touch, steps) => [
   ["Time", `${touch ? "tap" : "click"} or drag along the bar at the bottom`],
   touch ? ["Show the bar", "tap the picture"] : ["Pause", "Space"],
-  ...(steps && !touch ? [STEP] : []),
+  ...(steps && !touch ? STEPS : []),
   ["Chat", "the speech button in the bar"],
   ["Minimap", `top left: ${touch ? "tap" : "click"} to move there`],
   ["Options", "the gear: playback settings"],
+  ...(touch ? [] : [KEYS]),
 ];
 
 export function helpLines({ touch, steps = false }) {
@@ -48,7 +53,7 @@ export function helpMode(params, { automated = false } = {}) {
 
 export function helpSeen(storage) {
   try {
-    return storage?.getItem(SEEN_KEY) === "1";
+    return !storage || storage.getItem(SEEN_KEY) === "1";
   } catch {
     return true; // storage refused: never shown unasked, rather than every visit
   }

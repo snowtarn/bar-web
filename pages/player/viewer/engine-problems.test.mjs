@@ -6,6 +6,7 @@ import {
   askedEngineOrProblem,
   deviceProblem,
   engineThere,
+  keepsFiles,
   otherVersion,
   startProblem,
 } from "./engine-problems.mjs";
@@ -39,6 +40,18 @@ test("the skirmish page says what a skirmish needs, not what a replay needs", ()
   assert.match(PROBLEMS.skirmishMissing(problem.detail).title, /^A skirmish needs a browser/);
 });
 
+test("where the browser refuses its file storage a computer goes on and a phone is told", async () => {
+  const refusing = {
+    getDirectory: () =>
+      Promise.reject(new DOMException("Security error when calling GetDirectory", "SecurityError")),
+  };
+  const refused = (problem) => problem.kind === "filesRefused";
+  const phone = { ...DESKTOP, coarse: true };
+  assert.equal(await keepsFiles(DESKTOP, refusing), false);
+  await assert.rejects(keepsFiles(phone, refusing), refused);
+  assert.equal(await keepsFiles(phone, { getDirectory: async () => ({}) }), true);
+});
+
 test("a site whose engine manifest is not there has no engine", async () => {
   assert.equal(await engineThere("/m.json", answering(404)), false);
   assert.equal(await engineThere("/m.json", answering(200)), true);
@@ -57,6 +70,13 @@ test("a run that ended before drawing names the step it stopped in", () => {
   assert.equal(problem.cause.message, "content: HTTP 503");
   assert.equal(startProblem({ error: "checks failed", viewer: {} }), null);
   assert.equal(startProblem({ viewer: null }), null);
+});
+
+test("a run whose files did not fit in the storage says how much it needs", () => {
+  const problem = startProblem({ error: "StorageShort: 419430400 bytes needed\n at x" });
+  assert.equal(problem.kind, "storageShort");
+  assert.equal(problem.detail, "about 400 MB more");
+  assert.equal(startProblem({ error: "StorageShort: 0 bytes needed" }).detail, "more space");
 });
 
 const SITE = {
@@ -93,4 +113,9 @@ test("a replay of an unsupported version is the engine version problem", () => {
 test("no version move for a run that was not refused, or for the loaded version", () => {
   assert.equal(otherVersion({ error: "x" }, SITE, "2026.11.10"), null);
   assert.equal(otherVersion(refused("2026.11.10"), SITE, "2026.11.10"), null);
+});
+
+test("a page that cannot draw says so", () => {
+  const result = { error: "viewer: no WebGL2", cannotDraw: "no WebGL2", viewer: null };
+  assert.equal(startProblem(result).kind, "cannotDraw");
 });

@@ -3,7 +3,8 @@
 // taken ones; a replay guesses them from the metal map (metal-model.mjs).
 
 import { element } from "../../ui/dom.mjs";
-import { thinLabels } from "./label-thinning.mjs";
+import { knowsUnit } from "../viewer/seen.mjs";
+import { overlaps, thinLabels } from "./label-thinning.mjs";
 import { feature } from "./manifest.mjs";
 import { drawnSpots, findSpots, occupiedSpots, spotsOf } from "./metal-model.mjs";
 import { sharedRangeSettings } from "./range-settings.mjs";
@@ -25,12 +26,13 @@ function ringsOf(spots, occupied) {
   }));
 }
 
-function extractorPlaces(viewer, extractors) {
+// Those the shown team knows of: a spot taken in the fog of war looks free, as in BAR.
+export function extractorPlaces(viewer, extractors) {
   const { units } = viewer;
   const places = [];
   for (let i = 0; i < units.count; i++) {
     const id = units.id(i);
-    if (extractors.has(units.def(id))) {
+    if (extractors.has(units.def(id)) && knowsUnit(viewer, id)) {
       const [x, , z] = units.position(id);
       places.push({ x, z });
     }
@@ -63,6 +65,14 @@ export function writeLabel(label, place, written) {
     label.style.transform = written.transform = place.transform;
 }
 
+// A label over the minimap would read as a mark on it.
+export function offMinimap(label, place) {
+  if (!place || !label.at) return label;
+  const { x, y, width, height } = place;
+  const minimap = { at: [x + width / 2, y + height / 2], width, height };
+  return overlaps(label, minimap) ? { ...label, at: null } : label;
+}
+
 function placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written }) {
   const { width, height } = canvas.getBoundingClientRect();
   const placed = spots.map((s, i) => ({
@@ -75,7 +85,8 @@ function placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written }
     ...sizeOf(labels[i], sizes, i),
     rank: Number(s.text),
   }));
-  const shown = thinLabels(placed, LABEL_GAP);
+  const free = placed.map((label) => offMinimap(label, viewer.minimapPlace));
+  const shown = thinLabels(free, LABEL_GAP);
   placed.forEach(({ at }, i) => {
     const place = {
       hidden: !shown[i],

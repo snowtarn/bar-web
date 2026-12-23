@@ -45,6 +45,7 @@ test("every setting keeps its address parameter, values and default", () => {
     soundrate: "auto",
     orders: "1",
     teamcolours: "0",
+    keepbar: "0",
     cursors: "1",
     cursornames: "1",
   });

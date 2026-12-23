@@ -6,9 +6,11 @@ export function indexUnits(answer) {
   return new Map(answer.units.map((unit) => [unit.id, unit]));
 }
 
-export function createGameData(source, now = () => performance.now()) {
+// `ready`: a promise the definitions and the spots wait for, so that a load is not held up by them.
+export function createGameData(source, { now = () => performance.now(), ready = null } = {}) {
   const data = { stats: {}, error: null };
   const ask = async (request) => {
+    if (ready) await ready;
     const started = now();
     const text = await source.request(request);
     data.stats[request] = { chars: text.length, ms: Math.round(now() - started) };
@@ -19,7 +21,7 @@ export function createGameData(source, now = () => performance.now()) {
     console.error(`game data: ${error.message}`);
     throw error;
   };
-  // Not counted in `stats`.
+  // Asks the source at once and reads its answer; not counted in `stats`.
   data.query = async (request) => JSON.parse(await source.request(request));
   data.units = ask("units").then(indexUnits).catch(failed);
   data.spots = ask("spots").catch(failed);

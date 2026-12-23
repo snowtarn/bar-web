@@ -5,7 +5,7 @@ import { coverageShapes } from "./coverage-model.mjs";
 import { canvasPoint, groundUnder } from "./ground.mjs";
 import { feature } from "./manifest.mjs";
 import { sharedRangeSettings } from "./range-settings.mjs";
-import { engineSources, guessedSources, worldOf } from "./range-sources.mjs";
+import { rangeSources, worldOf } from "./range-sources.mjs";
 
 const REFRESH_MS = 250;
 
@@ -17,9 +17,9 @@ export function placingNow({ mode, viewer, canvas }, pointer) {
 }
 
 function create(context) {
-  const { viewer, shapes, canvas, read, gameData } = context;
+  const { viewer, shapes, canvas } = context;
   const settings = sharedRangeSettings();
-  const sources = gameData ? engineSources(gameData) : guessedSources(viewer, read);
+  const sources = rangeSources(context);
   let pointer = null;
   let made = [];
   const refresh = () => {

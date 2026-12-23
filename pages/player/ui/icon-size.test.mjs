@@ -4,9 +4,10 @@ import {
   ICON_SCALES,
   keepIconScale,
   keptIconScale,
+  PERCENTS,
   percentOf,
-  SLIDER,
   scaleOf,
+  stepOf,
 } from "./icon-size.mjs";
 
 function memory() {
@@ -37,8 +38,26 @@ test("a kept scale out of range is BAR's", () => {
   assert.equal(keptIconScale(storage), ICON_SCALES.bar);
 });
 
-test("the slider has BAR's 100 % as one of its steps and reaches both ends of BAR's range", () => {
-  assert.equal((100 - SLIDER.min) % SLIDER.step, 0);
-  assert.equal(scaleOf(SLIDER.min), ICON_SCALES.min);
-  assert.equal(scaleOf(SLIDER.max), ICON_SCALES.max);
+test("the slider reaches both ends of BAR's range, with 100 % as a step", () => {
+  assert.ok(PERCENTS.includes(100));
+  assert.equal(scaleOf(PERCENTS[1]), ICON_SCALES.min);
+  assert.equal(scaleOf(PERCENTS.at(-1)), ICON_SCALES.max);
+});
+
+test("the slider's lowest step is off, right below BAR's smallest", () => {
+  assert.equal(PERCENTS[0], 0);
+  assert.equal(scaleOf(0), 0);
+  assert.equal(stepOf(0), 0);
+  assert.equal(stepOf(ICON_SCALES.min), 1);
+});
+
+test("a scale is shown at its nearest step", () => {
+  assert.equal(PERCENTS[stepOf(ICON_SCALES.bar)], 100);
+  assert.equal(PERCENTS[stepOf(ICON_SCALES.max)], 265);
+});
+
+test("icons off is kept", () => {
+  const storage = memory();
+  keepIconScale(0, storage);
+  assert.equal(keptIconScale(storage), 0);
 });

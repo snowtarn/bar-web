@@ -1,8 +1,9 @@
 // A spectated battle in the viewer: a status line (how far behind the battle the engine is) and a
-// button back to the list. The lobby is the online page's: the viewer is its frame (net=parent,
+// button back to its room, or to the list for a battle watched from there. The lobby is the online page's: the viewer is its frame (net=parent,
 // spectate/handover.mjs).
 
 import { element } from "../../ui/dom.mjs";
+import { ACTIONS } from "../../ui/problems.mjs";
 import { handedOver } from "../spectate/handover.mjs";
 import {
   behindLive,
@@ -21,9 +22,14 @@ const POLL_MS = 3000;
 
 const GAME_FPS = 30;
 
+// Whether the lobby has a room to go back to: a watch from the list has none.
+const hasRoom = (state) => state?.phase !== "idle" && state?.kind !== "spectate";
+
 export function startLiveWatch(here, body, online = handedOver(new URL(here).searchParams)) {
   const { lobby } = online;
   let state;
+  const backText = () =>
+    online.game?.byLink || hasRoom(state) ? ACTIONS.room : "Back to the battles";
   let readAt = performance.now();
   const edge = liveEdge();
   let pausedBy = null; // {paused, by}
@@ -71,7 +77,7 @@ export function startLiveWatch(here, body, online = handedOver(new URL(here).sea
     textContent: "Leave battle",
   });
   button.onclick = async () => {
-    await lobby.leave().catch(() => {});
+    await lobby.leaveGame().catch(() => {});
     online.back();
   };
   body.append(button);
@@ -90,7 +96,7 @@ export function startLiveWatch(here, body, online = handedOver(new URL(here).sea
     // The status text once the spectate is over, else undefined. `stalled`: engine-watch.mjs's stop text.
     ended(stalled) {
       stopped = Boolean(stalled);
-      if (endedLive(state)) button.textContent = "Back to the battles";
+      if (endedLive(state)) button.textContent = backText();
       return over();
     },
     pause(pause) {
@@ -103,7 +109,7 @@ export function startLiveWatch(here, body, online = handedOver(new URL(here).sea
     text({ frame, fps, paused = false, sleep = null }) {
       const ended = over();
       if (ended) {
-        button.textContent = "Back to the battles";
+        button.textContent = backText();
         return ended;
       }
       return liveText(where({ frame, fps, paused, sleep }));
@@ -132,7 +138,7 @@ export function startLiveWatch(here, body, online = handedOver(new URL(here).sea
     },
     stoppedText(stopped) {
       const text = stopText(stopped, moving.live, socketClosed);
-      if (text !== stopped) button.textContent = "Back to the battles";
+      if (text !== stopped) button.textContent = backText();
       return text;
     },
     stop() {

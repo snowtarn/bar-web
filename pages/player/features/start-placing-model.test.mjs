@@ -11,6 +11,7 @@ import {
   Phase,
   panelWords,
   phaseOf,
+  whereToPlace,
   withOutline,
 } from "./start-placing-model.mjs";
 
@@ -86,6 +87,11 @@ test("each phase has words, and only Ready has no button to press", () => {
   assert.match(OUTSIDE_HINT, /outside your start box/);
 });
 
+test("Ready stands out once the commander is placed", () => {
+  assert.equal(panelWords(Phase.Choosing, false).minor, true);
+  assert.ok(!panelWords(Phase.Placed, false).minor);
+});
+
 // A triangle in the lower left half of a 1000 x 1000 map, as setup.mjs's fractions, for ally
 // team 0; ally team 1 has a rectangle (four corners: the engine's box is enough).
 const OUTLINES = [
@@ -117,6 +123,11 @@ test("a polygon box takes its outline in elmos; a rectangle stays as the engine 
   assert.equal(withOutline(rect, null, MAP), rect);
 });
 
+test("a box keeps the outline the game answered", () => {
+  const answered = { ...box, outline: [[600, 0]] };
+  assert.equal(withOutline(answered, OUTLINES, MAP), answered);
+});
+
 test("a click inside a polygon box's rectangle but outside the polygon is outside", () => {
   assert.equal(insideBox(triangle, 100, 100), true);
   assert.equal(insideBox(triangle, 400, 400), false);
@@ -129,6 +140,14 @@ test("the ring of a polygon box follows its corners", () => {
     [500, 0],
     [0, 500],
   ]);
+});
+
+test("a phone is told where to tap by the colour of the player's own box", () => {
+  assert.equal(whereToPlace({ ...box, color: [0, 0.3, 1] }, true), "Tap in the blue box");
+  assert.equal(whereToPlace({ ...box, color: [1, 0.06, 0.02] }, true), "Tap in the red box");
+  assert.equal(whereToPlace({ ...box, color: [1, 1, 1] }, true), "Tap in your start box");
+  assert.equal(whereToPlace(undefined, true), "Tap on the map");
+  assert.equal(whereToPlace(box, false), "Click in your start box");
 });
 
 test("on a touch screen the panel says tap, elsewhere click", () => {

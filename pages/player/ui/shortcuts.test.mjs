@@ -59,7 +59,7 @@ test("a game being played lists its own camera keys, and no move it has no key f
   ]);
 });
 
-const steps = shortcutsFor({ steps: true });
+const steps = shortcutsFor({ recorded: true });
 const secondsOf = (key) => shortcutOf(press(key), steps)?.seconds ?? null;
 
 test("where the playback goes back, J and L step 5 seconds and comma and period 1 second", () => {
@@ -67,6 +67,12 @@ test("where the playback goes back, J and L step 5 seconds and comma and period 
   assert.equal(secondsOf("L"), 5);
   assert.equal(secondsOf(","), -1);
   assert.equal(secondsOf("."), 1);
+});
+
+test("N goes to the next fight where the playback goes back, and ? shows the list anywhere", () => {
+  assert.equal(shortcutOf(press("n"), steps)?.id, "fight");
+  assert.equal(idOf(press("n")), null);
+  assert.equal(idOf(press("?")), "keys");
 });
 
 test("elsewhere the step keys do nothing and are not listed", () => {

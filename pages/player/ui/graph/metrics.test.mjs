@@ -4,8 +4,8 @@ import {
   availableMetrics,
   columnValues,
   graphLines,
-  nextMetric,
   scaled,
+  scaleTexts,
   totalSeries,
   valuesAt,
 } from "./metrics.mjs";
@@ -32,12 +32,10 @@ function stats(extra = {}) {
 }
 const ids = (list) => list.map((m) => m.id);
 
-test("only metrics with data are offered; the label cycles through them", () => {
+test("only metrics with data are offered", () => {
   assert.deepEqual(ids(availableMetrics(stats())), ["damage", "units"]);
   const more = stats({ series: { metalProduced: [[1], [2]], unitsKilled: [[], []] } });
   assert.deepEqual(ids(availableMetrics(more)), ["damage", "units", "metal"]);
-  assert.equal(nextMetric(more, "units"), "metal");
-  assert.equal(nextMetric(more, "metal"), "damage");
 });
 
 test("without spoilers one line of all teams together, with spoilers one per ally team", () => {
@@ -94,4 +92,9 @@ test("the value at the scrubber: the total and each ally team's", () => {
   ]);
   assert.equal(valuesAt(stats(), "damage", 500).total, null);
   assert.deepEqual([...totalSeries([[1, 2], [3]])], [4, 2]);
+});
+
+test("the scale names the graph's top and half of it, and nothing for an empty graph", () => {
+  assert.deepEqual(scaleTexts(104_000, "/s"), ["104k/s", "52k/s"]);
+  assert.deepEqual(scaleTexts(0, "/s"), ["", ""]);
 });

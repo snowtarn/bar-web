@@ -35,9 +35,11 @@ test("the defaults are BAR's: enemy defences on, own defences off, metal values 
 const replay = (query = "", storage = memory()) =>
   rangeSettings({ params: new URLSearchParams(query), storage, replay: true });
 
-test("the replay viewer starts without metal spots, the games with them", () => {
-  assert.equal(replay().isOn("metalspots"), false);
-  assert.equal(settings().isOn("metalspots"), true);
+test("the replay viewer starts without metal spots and reclaim fields, the games with them", () => {
+  for (const name of ["metalspots", "reclaimfields"]) {
+    assert.equal(replay().isOn(name), false);
+    assert.equal(settings().isOn(name), true);
+  }
 });
 
 test("the replay viewer remembers its metal spots apart from the games", () => {

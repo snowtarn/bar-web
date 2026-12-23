@@ -146,7 +146,37 @@
 #bar .hover-line[hidden] {
   display: none;
 }
-/* the graph's label at its left end: the metric (tap: another) and its value now */
+/* the moment shown, over the graph as the dot is on the line */
+#bar .playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ui-accent);
+  pointer-events: none;
+}
+/* the graph's top and half of it, beside its scale lines (graph/draw.mjs) */
+#bar .graph-scale {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 0;
+  bottom: 0;
+  color: var(--ui-dim);
+  font: 10px / 1 var(--ui-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+#bar .graph-scale span {
+  position: absolute;
+  top: 0;
+}
+#bar .graph-scale span:last-child {
+  top: 50%;
+  transform: translateY(-50%);
+}
+/* the graph's label at its left end: the metric (tap: the list of them) and its value now; a
+   phone, with no room for the scale beside the graph, has the graph's top here */
 #bar .graph-label {
   position: absolute;
   left: calc(var(--gap) + var(--safe-l));
@@ -179,6 +209,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;
+  line-height: 1.2; /* whole pixels: Safari cuts the letters' top off at half ones */
   color: var(--ui-dim);
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -194,6 +225,17 @@
 }
 :root[data-layout="phone"] #bar .graph-label .value {
   font-size: 10px;
+}
+#bar .graph-label .unit {
+  margin-left: -6px; /* right after the value */
+}
+#bar .graph-label :is(.unit, .top) {
+  color: var(--ui-dim);
+}
+:root:not([data-layout="phone"]) #bar .graph-label .top,
+:root[data-layout="phone"] #bar .graph-label .unit,
+:root[data-layout="phone"] #bar .graph-scale {
+  display: none;
 }
 #bar-legend {
   position: fixed;
@@ -243,6 +285,15 @@
 }
 #bar-legend kbd + kbd {
   margin-left: 2px;
+}
+/* until the statistics are in, or without them */
+#bar .next-fight:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* a phone's bar has no room for it */
+:root[data-layout="phone"] #bar .next-fight {
+  display: none;
 }
 :root[data-layout="phone"] #bar-legend .keys {
   display: none;
@@ -315,6 +366,23 @@
 #bar .marker-list button:hover {
   background: rgba(255, 255, 255, 0.08);
 }
+#bar .metric-list {
+  left: calc(var(--gap) + var(--safe-l)); /* the label's own */
+  max-height: calc(100dvh - var(--bar-space) - 3 * var(--gap));
+  background: var(--ui-surface);
+}
+#bar .metric-list button {
+  font-size: 13px;
+}
+#bar .metric-list button.on {
+  background: var(--ui-accent);
+}
+@media (pointer: coarse) {
+  #bar .metric-list button {
+    min-height: var(--touch);
+    padding: 4px 12px;
+  }
+}
 #bar .row {
   display: flex;
   align-items: center;
@@ -331,6 +399,20 @@
   height: var(--touch);
   font-size: 18px;
   flex: none;
+}
+/* on a phone, which shows no tooltip, the buttons at the right say what they are */
+:root[data-layout="phone"] #bar .row > [data-label] {
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 3px;
+  line-height: 1;
+}
+:root[data-layout="phone"] #bar .row > [data-label]::after {
+  content: attr(data-label);
+  /* biome-ignore lint/suspicious/noDuplicateProperties: Safari before 17.4 and Firefox before 128 take the first */
+  content: attr(data-label) / "";
+  font: 10px / 1 var(--ui-font);
+  white-space: nowrap;
 }
 /* upright, the line spans the bar over the buttons; the time takes the room between play and
    sound and the buttons at the right; speed and sharing are left to the gear menu; the graph's
@@ -349,11 +431,50 @@
     flex: 1 0 auto;
   }
   :root[data-layout="phone"] #bar .row > button.speed,
-  :root[data-layout="phone"] #bar .row > button.share {
+  :root[data-layout="phone"] #bar .row > button.share,
+  :root[data-layout="phone"] #bar .row > button.share-more {
     display: none;
   }
   :root[data-layout="phone"] #bar .graph-label {
     width: auto !important;
+    top: -11px; /* over the markers, which reach the graph's left end */
+    align-items: flex-start;
+  }
+  :root[data-layout="phone"] #bar .metric-list {
+    bottom: calc(100% + 20px); /* over the raised label */
+  }
+  :root[data-layout="phone"] #bar .graph-label .metric {
+    flex-direction: row;
+    gap: 6px;
+  }
+}
+/* a narrow phone: close enough that every button keeps to one row beside an hour's time */
+@media (orientation: portrait) and (max-width: 380px) {
+  :root[data-layout="phone"] #bar .row {
+    column-gap: 3px;
+    padding: 0 4px;
+  }
+  :root[data-layout="phone"] #bar .row > [data-label] {
+    padding: 0;
+  }
+  :root[data-layout="phone"] #bar .row > [data-label]::after {
+    font-size: 9px;
+  }
+}
+/* the share button's choices: a narrow button joined to its right side */
+#bar .row > button.share {
+  border-radius: var(--ui-radius) 0 0 var(--ui-radius);
+}
+#bar .row > button.share-more {
+  min-width: 0;
+  width: 24px;
+  margin-left: calc(-1 * var(--gap) - var(--ui-rule));
+  padding: 0;
+  border-radius: 0 var(--ui-radius) var(--ui-radius) 0;
+}
+@media (pointer: coarse) {
+  #bar .row > button.share-more {
+    width: 32px;
   }
 }
 /* the way back to the landing page: a link that looks like the bar's buttons, left of the gear */
@@ -494,6 +615,88 @@
 }
 :root:not([data-bar="hidden"]) #bar-edge {
   display: none;
+}
+
+/* the share button's menu */
+#bar-share {
+  right: calc(var(--safe-r) + var(--gap));
+  bottom: calc(var(--bar-space) + var(--gap));
+  box-sizing: border-box;
+  width: 232px;
+  padding: var(--gap);
+  color: var(--ui-text);
+  background: var(--ui-surface);
+  border: var(--ui-rule) solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  z-index: 36; /* over the toasts: a copy just before must not cover its buttons */
+}
+#bar-share h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ui-dim);
+  text-transform: uppercase;
+}
+#bar-share .blocked {
+  margin-bottom: var(--gap);
+}
+#bar-share .blocked p {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+#bar-share .blocked input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  font: 12px var(--ui-mono);
+  color: var(--ui-text);
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+#bar-share .starts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#bar-share button {
+  min-height: 36px;
+  padding: 0 8px;
+  background: var(--ui-field);
+  border-color: var(--ui-line-strong);
+}
+#bar-share button:hover {
+  background: var(--ui-hover);
+  border-color: var(--ui-text);
+}
+#bar-share .start {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#bar-share .at {
+  font: 13px var(--ui-mono);
+}
+#bar-share .lead {
+  font-size: 12px;
+  color: var(--ui-dim);
+}
+#bar-share .steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: var(--gap);
+}
+#bar-share .steps button {
+  padding: 0;
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  #bar-share button {
+    min-height: var(--touch);
+  }
 }
 
 /* the gear's menu */

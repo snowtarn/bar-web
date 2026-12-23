@@ -4,6 +4,8 @@
 // variant (KTX2) is taken as it is.
 // PNG is decoded through a 2D canvas, which premultiplies alpha and loses the colour of fully
 // transparent pixels. Only raptor (chicken) textures are PNG, and alpha below 0.5 is cut away anyway.
+// The canvas is kept in memory (willReadFrequently): reading one back from the GPU holds the page
+// until the GPU process has compiled the renderer's pipelines.
 
 import {
   ddsForUpload,
@@ -16,6 +18,11 @@ import {
   readTga,
   tgaForUpload,
 } from "../../../renderer/ts/assets/dist/index.js";
+import { JET_TABLE } from "./jet-table.mjs";
+import { ORB_TABLE } from "./orb-table.mjs";
+import { PLATE_TABLE } from "./plate-table.mjs";
+import { WAKE_TABLE } from "./wake-table.mjs";
+import { WRECK_TABLE } from "./wreck-table.mjs";
 
 export const MAX_DECODED_SIZE = 1024;
 
@@ -23,17 +30,19 @@ export async function decodePng(bytes) {
   const options = { colorSpaceConversion: "none", premultiplyAlpha: "none" };
   const bitmap = await createImageBitmap(new Blob([bytes]), options);
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", { willReadFrequently: true });
   context.drawImage(bitmap, 0, 0);
   const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height);
   return { width, height, data: new Uint8Array(data.buffer) };
 }
 
+function phoneVariant(bytes) {
+  const { format, levels } = readKtx2(bytes);
+  return { format, levels };
+}
+
 export async function parseTexture(bytes, path, bc) {
-  if (isKtx2(bytes)) {
-    const { format, levels } = readKtx2(bytes);
-    return { format, levels };
-  }
+  if (isKtx2(bytes)) return phoneVariant(bytes);
   const lower = path.toLowerCase();
   if (lower.endsWith(".dds"))
     return ddsForUpload(readDds(bytes), { bc, maxDecodedSize: MAX_DECODED_SIZE });
@@ -54,17 +63,33 @@ export function modelAssets(fetch, { bc, preview }) {
 
 // BAR's decal atlas is 4096 texels a side; the publish step stores this level and below
 // (tools/replay asset-set.ts).
-export const CRATER_ATLAS_SIZE = 1024;
+export const DECAL_ATLAS_SIZE = 1024;
 
-export function craterAssets(fetch, { bc }) {
+// The craters' and the ground plates' atlases, down to the same size, or their phone variants.
+export function decalAssets(fetch, { bc }) {
   return {
     fetch,
     parseAtlas: async (bytes) =>
-      ddsForUpload(ddsUpTo(readDds(bytes), CRATER_ATLAS_SIZE), {
-        bc,
-        maxDecodedSize: CRATER_ATLAS_SIZE,
-      }),
+      isKtx2(bytes)
+        ? phoneVariant(bytes)
+        : ddsForUpload(ddsUpTo(readDds(bytes), DECAL_ATLAS_SIZE), {
+            bc,
+            maxDecodedSize: DECAL_ATLAS_SIZE,
+          }),
   };
+}
+
+/** Draws what BAR's own widgets add: scorch marks, dark ground around buildings and wrecks, jet flames, foam. */
+export function enableDecals(viewer, fetch, { bc }) {
+  viewer.enableJets(JET_TABLE);
+  viewer.enableOrbs(ORB_TABLE);
+  viewer.enableWakes(WAKE_TABLE);
+  viewer.enableWreckPlates(WRECK_TABLE);
+  const assets = decalAssets(fetch, { bc: bc && viewer.supportsBc });
+  return Promise.all([
+    viewer.enableCraters(assets),
+    viewer.enableGroundPlates(assets, PLATE_TABLE),
+  ]);
 }
 
 export function iconAssets(fetch) {

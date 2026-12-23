@@ -131,7 +131,13 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.load-quiet {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ui-text);
+}
 .load-detail:empty,
+.load-quiet:empty,
 .load-error:empty {
   display: none;
 }
@@ -233,6 +239,12 @@
   border: var(--ui-rule) solid var(--ui-line-strong);
   border-radius: var(--ui-radius);
   cursor: pointer;
+}
+a.load-way {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  text-decoration: none;
 }
 .load-way.primary {
   background: var(--ui-accent);

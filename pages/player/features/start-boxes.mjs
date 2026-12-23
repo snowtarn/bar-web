@@ -1,12 +1,13 @@
 // Start boxes feature: the ally teams' boxes and start positions on the minimap before the game
-// starts, asked of the engine four times a second. `?startboxes=always` keeps them all game.
+// starts, asked of the engine four times a second. A replay's page opens after that, so it shows
+// them for the game's first frames (`openingFrames`). `?startboxes=always` keeps them all game.
 
 import { feature } from "./manifest.mjs";
-import { readStartAnswer, startShapes } from "./start-boxes-model.mjs";
+import { pollEvery } from "./polling.mjs";
+import { readStartAnswer, seenStarts, startShapes } from "./start-boxes-model.mjs";
 import { withOutline } from "./start-placing-model.mjs";
 
 const POLL_MS = 250;
-const KEPT_POLL_MS = 1000;
 
 const keepsThem = () =>
   new URLSearchParams(globalThis.location?.search).get("startboxes") === "always";
@@ -18,38 +19,31 @@ function outlined(answer, outlines, viewer) {
   return { ...answer, boxes: answer.boxes.map((box) => withOutline(box, outlines, map)) };
 }
 
-function create({ viewer, shapes, gameData, startOutlines = null }) {
+function create({ viewer, shapes, query, startOutlines = null, openingFrames = 0 }) {
   const keep = keepsThem();
   let seen = readStartAnswer(null);
   let stopped = false;
-  const started = () => viewer.playback.frame > 0;
-  let timer = null;
-  let slowed = false;
+  const over = () => stopped || (viewer.playback.frame > openingFrames && !keep);
   const poll = async () => {
-    if (stopped) return;
-    if (started()) {
-      seen = { ...seen, placing: false };
-      if (!keep) return end();
-      if (!slowed) {
-        slowed = true;
-        clearInterval(timer);
-        timer = setInterval(poll, KEPT_POLL_MS);
-      }
-    }
-    const answer = readStartAnswer(await gameData.query("startboxes").catch(() => null));
+    if (over()) return end();
+    if (viewer.playback.frame > 0) seen = { ...seen, placing: false };
+    const answer = readStartAnswer(await query("startboxes").catch(() => null));
+    if (over()) return end(); // the game started while the answer was on its way
     seen = outlined(answer, startOutlines, viewer);
-    shapes.set("start-boxes", startShapes(seen));
+    shapes.set("start-boxes", startShapes(seenStarts(seen, viewer.sight.allyTeam)));
+    return true;
   };
+  const stopPolling = pollEvery(POLL_MS, poll);
   function end() {
-    clearInterval(timer);
+    stopped = true;
+    seen = { ...seen, placing: false }; // else the card of start-placing.mjs stays and takes the clicks
     shapes.clear("start-boxes");
+    return false;
   }
-  poll();
-  timer = setInterval(poll, POLL_MS);
   return {
     report: () => seen,
     stop() {
-      stopped = true;
+      stopPolling();
       end();
     },
   };
@@ -57,7 +51,7 @@ function create({ viewer, shapes, gameData, startOutlines = null }) {
 
 export const startBoxes = feature({
   id: "start-boxes",
-  modes: ["skirmish"],
+  modes: ["replay", "skirmish"],
   devices: ["desktop"],
   needs: ["luaData"],
   parts: ["overlay"],

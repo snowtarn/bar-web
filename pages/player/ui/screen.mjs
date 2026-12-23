@@ -1,6 +1,6 @@
-// Full screen only from the bar's button; nothing enters it by itself or locks the orientation.
+// Full screen only from the bar's button or the phone's game menu; nothing enters it by itself or locks the orientation.
 // Safari on iPhone has no Fullscreen API for a page, and an installed app has no browser bars:
-// neither gets the button.
+// neither gets the control.
 
 export function fullscreenSupported(doc = document) {
   const e = doc.documentElement;
@@ -51,9 +51,13 @@ export async function toggleFullscreen(doc = document) {
   return isFullscreen(doc);
 }
 
-// Also fires on the system's back gesture and Escape.
+const CHANGES = ["fullscreenchange", "webkitfullscreenchange"];
+
+// Also fires on the system's back gesture and Escape. Returns what stops it.
 export function onFullscreenChange(onChange, doc = document) {
   const changed = () => onChange(isFullscreen(doc));
-  doc.addEventListener("fullscreenchange", changed);
-  doc.addEventListener("webkitfullscreenchange", changed);
+  for (const name of CHANGES) doc.addEventListener(name, changed);
+  return () => {
+    for (const name of CHANGES) doc.removeEventListener(name, changed);
+  };
 }

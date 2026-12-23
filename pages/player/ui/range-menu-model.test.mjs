@@ -12,6 +12,10 @@ test("the coverage view and the engine-only fields are not in the menu", () => {
   assert.ok(!all.includes("coverageview") && !all.includes("reclaimfields"));
 });
 
+test("the reclaim fields are in the menu where the page can ask the running game", () => {
+  assert.ok(names({ fog: false, metalSpots: false, engineData: true }).includes("reclaimfields"));
+});
+
 test("own defence needs a team's fog", () => {
   assert.ok(!names({ fog: false, metalSpots: true }).includes("allydefence"));
   assert.ok(names({ fog: true, metalSpots: true }).includes("allydefence"));

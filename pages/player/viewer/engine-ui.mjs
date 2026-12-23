@@ -5,6 +5,7 @@
 // ends: the replay ends on lastFrame() (a recorded one), where it is paused.
 // replay: a promise of the gunzipped replay file (or null: no chat, no cameras).
 // sound: false for none; else the engine's Sound events are played, each read() on first use.
+// engineData: the features can ask the running game (features/game-data.mjs).
 // about: {snapshot(), rendererLabel} (about-snapshot.mjs), or none.
 
 import { CAMERA_KEYS } from "../../../renderer/ts/scene/dist/index.js";
@@ -70,6 +71,7 @@ export function mountEngineUi({
   say = null,
   helpMode = null,
   self = null,
+  engineData = false,
 }) {
   const notice = mountRestartNotice(document.body, { restart });
   const transport = new EngineTransport(viewer, {
@@ -87,6 +89,7 @@ export function mountEngineUi({
     renderer,
     resolution,
     ...about,
+    engineData,
     transport,
     live: liveBar,
     say,

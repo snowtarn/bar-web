@@ -2,11 +2,12 @@
 // the size of what the device still lacks (download-notice.mjs). A computer, a phone that said
 // yes before, or one that has nearly all of it is not asked. Resolves when the person goes on.
 
+import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { engineDevice } from "../../ui/engine-support.mjs";
 import { clearProblem, showProblem } from "../../ui/problem.mjs";
 import { cacheEntries } from "../replay/mounts.mjs";
-import { CACHE_NAME, openCache, openContent, sortEntries } from "../replay/opfs-cache.mjs";
+import { openCache, openContent, sortEntries } from "../replay/opfs-cache.mjs";
 import { contentToDownload } from "../replay/replay-content.mjs";
 import { lookupSource } from "../replay/sources.mjs";
 import { storeFetch } from "../replay/store-fetch.mjs";

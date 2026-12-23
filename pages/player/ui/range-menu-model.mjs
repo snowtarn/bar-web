@@ -16,7 +16,8 @@ const WITHOUT_FOG = {
   defencerange: { label: "Defence", title: "Weapon range of every team's defences" },
 };
 
-const inMenu = (t) => !t.engineOnly && t.menu !== false;
+// `engineData`: the page can ask the running game (features/game-data.mjs).
+const inMenu = (t, engineData) => (!t.engineOnly || engineData === true) && t.menu !== false;
 
 function shown(t, { fog, metalSpots }) {
   if (t.name === "allydefence") return fog;
@@ -26,7 +27,7 @@ function shown(t, { fog, metalSpots }) {
 
 export function rangeMenu(toggles, state) {
   return toggles
-    .filter((t) => inMenu(t) && shown(t, state))
+    .filter((t) => inMenu(t, state.engineData) && shown(t, state))
     .map((t) => ({ ...t, ...(state.fog ? WITH_FOG : WITHOUT_FOG)[t.name] }))
     .map(({ name, label, title }) => ({ name, label, title }));
 }

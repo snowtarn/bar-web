@@ -2,7 +2,8 @@
 // chat, share, gear and fullscreen. It hides itself (bar-model.mjs) and comes back on a poke.
 //   transport: {first, last, perSecond, frame(), paused(), speed(), playingAt() (optional),
 //               setPlayback(speed, paused), seek(frame) -> Promise, rewinds (optional: a seek
-//               back is quick, so the keys step back and ahead)}
+//               back is quick, so the keys step back and ahead and
+//               a button goes to the next fight)}
 //   sound:     {silent, muted, problem, setMuted(on), volume(channel), setVolume(channel, v),
 //              onChange(f)} or null
 //   live:      {text(), title(), settled()} or null: a live battle has a read-only bar, since the
@@ -24,7 +25,7 @@ import {
   scrubAt,
 } from "./bar-model.mjs";
 import { chatMarks } from "./chat-model.mjs";
-import { DEFAULT_METRIC, nextMetric } from "./graph/metrics.mjs";
+import { DEFAULT_METRIC } from "./graph/metrics.mjs";
 import { mountGraphPanel } from "./graph/panel.mjs";
 import { fullscreenLook, isFullscreen, onFullscreenChange, toggleFullscreen } from "./screen.mjs";
 import { shortcutsFor } from "./shortcuts.mjs";
@@ -32,6 +33,7 @@ import { soundLook } from "./sound-look.mjs";
 import { allyTeamName } from "./team-name.mjs";
 
 const SWIPE_PX = 30;
+const SHARE_CHOICES = "Choose where the link starts";
 
 const percent = (fraction) => `${(fraction * 100).toFixed(3)}%`;
 
@@ -65,11 +67,19 @@ function soundGroup() {
   return { group, button, volume };
 }
 
-function buildBar(root, { withSound, withFullscreen }) {
+function buildBar(root, { withSound, withFullscreen, withFights }) {
   const play = tagTracked(button({ className: "play" }), "play");
   const sound = withSound ? soundGroup() : null;
+  const fight = withFights
+    ? tagTracked(
+        button({ className: "next-fight", title: "Next fight (N)", ariaLabel: "Next fight" }, [
+          icon("ahead", 20),
+        ]),
+        "seek",
+      )
+    : null;
   const time = element("span", { className: "time", textContent: "0:00" });
-  const speed = tagTracked(button({ className: "speed" }), "speed");
+  const speed = tagTracked(button({ className: "speed", dataset: { label: "Speed" } }), "speed");
   const fill = element("div", { className: "fill" });
   const dot = element("div", { className: "dot" });
   const chatTicks = element("div", { className: "chat-ticks" });
@@ -80,33 +90,71 @@ function buildBar(root, { withSound, withFullscreen }) {
     dot,
   ]);
   const scrub = element("div", { className: "scrub", hidden: true });
-  const chat = tagEvent(button({ className: "chat", title: "Chat" }, [icon("chat", 18)]), "panel", {
-    item: "chat",
-    read: "pressed",
-    as: "open",
-  });
+  const chat = tagEvent(
+    button({ className: "chat", title: "Chat", dataset: { label: "Chat" } }, [icon("chat", 18)]),
+    "panel",
+    {
+      item: "chat",
+      read: "pressed",
+      as: "open",
+    },
+  );
   const share = tagEvent(
-    button({ className: "share", title: "Copy a link to this moment", "aria-label": "Share" }, [
-      icon("share", 18),
-    ]),
+    button(
+      {
+        className: "share",
+        title: "Share this moment",
+        "aria-label": "Share this moment",
+        dataset: { label: "Share" },
+      },
+      [icon("share", 18)],
+    ),
     "share",
     { via: "bar" },
   );
+  const shareMore = tagEvent(
+    button({ className: "share-more", title: SHARE_CHOICES, "aria-label": SHARE_CHOICES }, [
+      icon("up", 12),
+    ]),
+    "panel",
+    { item: "share", read: "expanded", as: "open" },
+  );
   const gear = tagEvent(
-    button({ className: "gear", textContent: "⚙", title: "Settings" }),
+    button({
+      className: "gear",
+      textContent: "⚙",
+      title: "Settings",
+      dataset: { label: "Settings" },
+    }),
     "panel",
     { item: "menu", read: "active", as: "open" },
   );
   const fullscreen = withFullscreen
-    ? tagTracked(button({ className: "fullscreen" }), "fullscreen")
+    ? tagTracked(
+        button({ className: "fullscreen", dataset: { label: "Full screen" } }),
+        "fullscreen",
+      )
     : null;
   const canvas = element("canvas");
   const marks = element("div", { className: "marks" });
-  const graph = element("div", { className: "graph" }, [canvas, marks]);
+  const playhead = element("div", { className: "playhead" });
+  const graph = element("div", { className: "graph" }, [canvas, playhead, marks]);
   const row = element(
     "div",
     { className: "row" },
-    [play, sound?.group, time, track, speed, chat, share, gear, fullscreen].filter(Boolean),
+    [
+      play,
+      fight,
+      sound?.group,
+      time,
+      track,
+      speed,
+      chat,
+      share,
+      shareMore,
+      gear,
+      fullscreen,
+    ].filter(Boolean),
   );
   const bar = element("div", { id: "bar", className: "ui" }, [graph, row, scrub]);
   const menu = element("div", { id: "bar-menu", className: "ui", hidden: true });
@@ -117,6 +165,7 @@ function buildBar(root, { withSound, withFullscreen }) {
   return {
     bar,
     play,
+    fight,
     sound: sound?.button ?? null,
     volume: sound?.volume ?? null,
     speed,
@@ -128,10 +177,12 @@ function buildBar(root, { withSound, withFullscreen }) {
     dot,
     chat,
     share,
+    shareMore,
     gear,
     fullscreen,
     canvas,
     marks,
+    playhead,
     graph,
     row,
     menu,
@@ -223,11 +274,15 @@ export function mountPlaybackBar(
     onSpeed = () => {},
     onSeek = () => {},
     onEvent = () => {},
-    onShare = () => {},
+    onFight = () => {},
     onMetric = () => {},
   },
 ) {
-  const ui = buildBar(root, { withSound: sound !== null, withFullscreen: fullscreen });
+  const ui = buildBar(root, {
+    withSound: sound !== null,
+    withFullscreen: fullscreen,
+    withFights: Boolean(transport.rewinds),
+  });
   ui.bar.classList.toggle("live", live !== null);
   if (sound) wireSound(ui, sound);
   if (ui.fullscreen) wireFullscreen(ui.fullscreen);
@@ -267,8 +322,9 @@ export function mountPlaybackBar(
       allyColour,
       ...names,
       cameraKeys,
-      shortcuts: shortcutsFor({ steps: Boolean(transport.rewinds) }),
-      onMetricTap: () => setMetric(nextMetric(state.stats, state.metric)),
+      shortcuts: shortcutsFor({ recorded: Boolean(transport.rewinds) }),
+      onMetric: (id) => setMetric(id),
+      onMetricsOpen: (open) => visibility.hold("metrics", open, performance.now()),
       onEvent,
     },
   );
@@ -304,6 +360,8 @@ export function mountPlaybackBar(
     transport.setPlayback(transport.speed(), !transport.paused());
     visibility.poke(now());
   });
+  ui.fight?.addEventListener("click", onFight);
+  if (ui.fight) ui.fight.disabled = !stats;
   if (!live)
     for (const box of [ui.track, ui.graph]) {
       wireDrag(box, visibility, (e) =>
@@ -320,10 +378,6 @@ export function mountPlaybackBar(
   ui.graph.addEventListener("pointerleave", () => {
     panel.hover(null);
     state.detailFor = "";
-  });
-  ui.share.addEventListener("click", () => {
-    onShare();
-    visibility.poke(now());
   });
   ui.gear.addEventListener("click", () => {
     ui.menu.hidden = !ui.menu.hidden;
@@ -390,6 +444,7 @@ export function mountPlaybackBar(
     const line = percent(pixelFraction(fraction, size.track));
     writer.style(ui.fill, "width", line);
     writer.style(ui.dot, "left", line);
+    writer.style(ui.playhead, "left", line);
     writer.style(ui.peekFill, "width", percent(pixelFraction(fraction, size.peek)));
   };
 
@@ -444,6 +499,7 @@ export function mountPlaybackBar(
     panel,
     setStats(stats) {
       state.stats = stats;
+      if (ui.fight) ui.fight.disabled = !stats;
       state.drawnFor = "";
       state.detailFor = "";
     },

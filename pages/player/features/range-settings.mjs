@@ -62,6 +62,8 @@ export const RANGE_TOGGLES = Object.freeze([
     label: "Reclaim fields",
     engineOnly: true, // recordings have no wreck values
     fallback: true,
+    // As in BAR, where only a selected reclaimer or its key brings them up.
+    replay: { key: "reclaimfields.replay", fallback: false },
     title: "The metal and energy in wrecks",
   },
   {

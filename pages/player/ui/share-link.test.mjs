@@ -46,6 +46,12 @@ test("the graph's metric is kept in the link, and only a plain name is read", ()
   assert.equal(readLink(new URLSearchParams("graph=<x>")).graph, null);
 });
 
+test("a link to the whole map names no camera, whatever the page's address had", () => {
+  const near = linkTo("https://x/watch", { frame: 30, camera: { x: 1, z: 2, distance: 3 } });
+  const whole = linkTo(near, { frame: 30, camera: null });
+  assert.equal(new URL(whole).searchParams.has("cam"), false);
+});
+
 const paramsOf = (href) => new URL(href).searchParams;
 
 test("a team's fog and a followed player are kept in the link, and dropped when off", () => {

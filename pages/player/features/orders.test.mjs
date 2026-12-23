@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CommandId, TargetKind } from "../../../renderer/ts/scene/dist/index.js";
 import { IDLE } from "./input-mode.mjs";
-import { clickMeaning, clickTarget, createCommandBook, modeHint } from "./orders.mjs";
+import { clickMeaning, clickTarget, createCommandBook, hintBottom, modeHint } from "./orders.mjs";
 
 const attacking = { kind: "command", commandId: CommandId.Attack };
 
@@ -76,4 +76,28 @@ test("a command is described once, from the data source, and asked again after a
 test("a touch screen shows no hint while a command or a building is chosen", () => {
   assert.equal(modeHint({ kind: "command", commandId: -12 }, null, true), "");
   assert.equal(modeHint({ kind: "command", commandId: 10 }, null, true), "");
+});
+
+test("nothing is asked with no command chosen, or for a building", () => {
+  const asked = [];
+  const book = createCommandBook(async (text) => asked.push(text));
+  assert.equal(book.describe(undefined), null);
+  assert.equal(book.describe(-207), null);
+  assert.deepEqual(asked, []);
+});
+
+const pictureAt = (...rect) => ({ rect });
+const HINT = { left: 550, right: 890, height: 30 };
+
+test("the hint stands over the panels it would cover", () => {
+  assert.equal(hintBottom([], HINT, 900), 24);
+  const besideIt = pictureAt(0, 500, 320, 900);
+  assert.equal(hintBottom([besideIt], HINT, 900), 24);
+  const orderMenu = pictureAt(328, 783, 647, 900);
+  const unitGroups = pictureAt(654, 863, 846, 900);
+  assert.equal(hintBottom([unitGroups, orderMenu, besideIt], HINT, 900), 123);
+});
+
+test("a panel high above the hint does not move it", () => {
+  assert.equal(hintBottom([pictureAt(450, 0, 980, 240)], HINT, 900), 24);
 });

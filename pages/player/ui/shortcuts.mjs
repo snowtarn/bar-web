@@ -1,8 +1,12 @@
 // The keyboard shortcuts: one table that binds the page's keys (interface.mjs wireKeys) and that
 // the About list shows, with the renderer's camera keys (camera-input.ts CAMERA_KEYS), so the
 // list cannot drift from what the keys do. inFields: also while typing in a field; once: a held
-// key's repeats are dropped; seconds: a step back or ahead, only where the playback can go back
-// (a recorded replay's transport `rewinds`).
+// key's repeats are dropped; recorded: only where the playback can go back (a recorded replay's
+// transport `rewinds`); seconds: a step back or ahead.
+
+function step(key, does, seconds) {
+  return { id: "step", keys: [key], label: key.toUpperCase(), does, seconds, recorded: true };
+}
 
 export const SHORTCUTS = [
   { id: "play", keys: [" "], label: "Space", does: "Play or pause", once: true },
@@ -14,15 +18,17 @@ export const SHORTCUTS = [
     does: "Close a view, or undo the last choice",
     inFields: true,
   },
-  { id: "step", keys: ["j"], label: "J", does: "Back 5 seconds", seconds: -5 },
-  { id: "step", keys: ["l"], label: "L", does: "Ahead 5 seconds", seconds: 5 },
-  { id: "step", keys: [","], label: ",", does: "Back 1 second", seconds: -1 },
-  { id: "step", keys: ["."], label: ".", does: "Ahead 1 second", seconds: 1 },
+  { id: "keys", keys: ["?"], label: "?", does: "Show or hide this list" },
+  { id: "fight", keys: ["n"], label: "N", does: "Next fight", recorded: true, once: true },
+  step("j", "Back 5 seconds", -5),
+  step("l", "Ahead 5 seconds", 5),
+  step(",", "Back 1 second", -1),
+  step(".", "Ahead 1 second", 1),
 ];
 
-// The shortcuts a page has: steps only where the playback can go back.
-export function shortcutsFor({ steps = false } = {}) {
-  return SHORTCUTS.filter((s) => steps || s.seconds === undefined);
+// The shortcuts a page has.
+export function shortcutsFor({ recorded = false } = {}) {
+  return SHORTCUTS.filter((s) => recorded || !s.recorded);
 }
 
 const CAMERA_ROWS = [

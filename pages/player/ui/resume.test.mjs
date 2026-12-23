@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { navigationType, RESUME_DISTANCE, replayKey, startPoint } from "./resume.mjs";
+import { keepPlace, navigationType, RESUME_DISTANCE, replayKey, startPoint } from "./resume.mjs";
 
 const camera = { x: 1, z: 2, distance: 900 };
 const left = { frame: 9000, camera, view: { fog: 0 } };
@@ -62,4 +62,13 @@ test("the navigation type comes from the browser's timing, navigate by default",
   assert.equal(navigationType(perf("reload")), "reload");
   assert.equal(navigationType({ getEntriesByType: () => [] }), "navigate");
   assert.equal(navigationType(undefined), "navigate");
+});
+
+test("a replay left at its end is forgotten, so it starts anew", () => {
+  const kept = new Map([["replay:a", {}]]);
+  const store = { save: (key, entry) => kept.set(key, entry), forget: (key) => kept.delete(key) };
+  keepPlace(store, "replay:a", null, null);
+  assert.equal(kept.size, 0);
+  keepPlace(store, "replay:a", { frame: 30, camera: null }, { fog: 0 });
+  assert.deepEqual(kept.get("replay:a"), { frame: 30, camera: null, view: { fog: 0 } });
 });

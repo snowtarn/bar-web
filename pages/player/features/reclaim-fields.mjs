@@ -1,7 +1,8 @@
 // Reclaim fields feature: wrecks' metal and energy as tinted areas with their totals, as BAR's
-// Reclaim Field Highlight shows them. LuaUI gathers them once a second, the page draws each frame.
+// Reclaim Field Highlight shows them. LuaUI gathers them every two seconds, the page draws each frame.
 
 import { feature } from "./manifest.mjs";
+import { pollEvery } from "./polling.mjs";
 import { sharedRangeSettings } from "./range-settings.mjs";
 import {
   boxOf,
@@ -14,7 +15,7 @@ import {
 } from "./reclaim-model.mjs";
 import { createScreenLayer } from "./screen-layer.mjs";
 
-const POLL_MS = 1000;
+const POLL_MS = 2000; // gathering them holds the engine up
 const MIN_PIXELS_SHOWN = 14; // a field smaller than this on the screen is left out
 
 const rgba = ([r, g, b, a], alpha = 1) => `rgba(${r}, ${g}, ${b}, ${a * alpha})`;
@@ -75,12 +76,12 @@ function drawFields(context, view, answer, shown) {
       drawField(context, view, field, KINDS[kind]);
 }
 
-function create({ viewer, canvas, gameData }) {
+function create({ viewer, canvas, gameData, allFields }) {
   const settings = sharedRangeSettings();
   const layer = createScreenLayer(viewer, canvas, "reclaim-fields");
   let answer = { metal: [], energy: [] };
   let units = new Map();
-  let forced = false;
+  let forced = allFields; // a replay's toggle asks for them all, as BAR's key does
   let stopped = false;
   let frame = 0;
   gameData.units.then((found) => (units = found)).catch(() => {});
@@ -97,8 +98,7 @@ function create({ viewer, canvas, gameData }) {
     const shown = { builderSelected: builderSelected(), forced };
     layer.draw((context, project, shape) => drawFields(context, { project, shape }, answer, shown));
   };
-  const timer = setInterval(poll, POLL_MS);
-  poll();
+  const stopPolling = pollEvery(POLL_MS, poll);
   frame = requestAnimationFrame(draw);
   return {
     // BAR binds it to no key by default.
@@ -110,7 +110,7 @@ function create({ viewer, canvas, gameData }) {
     }),
     stop() {
       stopped = true;
-      clearInterval(timer);
+      stopPolling();
       cancelAnimationFrame(frame);
       layer.remove();
     },
@@ -119,7 +119,7 @@ function create({ viewer, canvas, gameData }) {
 
 export const reclaimFields = feature({
   id: "reclaim-fields",
-  modes: ["skirmish"],
+  modes: ["replay", "skirmish"],
   devices: ["desktop"],
   needs: ["luaData", "selection"],
   actions: ["reclaim_highlight"],

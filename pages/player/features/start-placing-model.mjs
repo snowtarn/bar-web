@@ -2,6 +2,8 @@
 // box's outline on the ground and the panel's words, from the "startboxes" answer
 // (start-boxes-model.mjs readStartAnswer).
 
+import { colourName } from "./colour-name.mjs";
+
 // Waiting: for the player's turn in a start draft (BAR's server games, luaui-draft.mjs).
 export const Phase = Object.freeze({
   Waiting: "waiting",
@@ -39,10 +41,11 @@ function insidePolygon(corners, x, z) {
   return inside;
 }
 
-// outlines: [x, z] fractions of the map by ally team (setup.mjs startOutlines).
+// outlines: [x, z] fractions of the map by ally team (setup.mjs startOutlines). The game's own
+// outline wins: it may have shuffled the boxes between the ally teams.
 export function withOutline(box, outlines, map) {
   const outline = outlines?.[box.allyTeam];
-  if (!outline || outline.length <= 4) return box; // a rectangle: the engine's own
+  if (box.outline || !outline || outline.length <= 4) return box; // a rectangle: the engine's own
   return { ...box, outline: outline.map(([x, z]) => [x * map.width, z * map.height]) };
 }
 
@@ -82,9 +85,10 @@ export const PANEL = Object.freeze({
   },
   [Phase.Choosing]: {
     title: "Place your commander",
-    help: "Click inside your start box to place your commander. Press Ready to let the game choose a spot and start.",
+    help: "Click inside your start box, or press Ready and the game picks a spot.",
     button: "Ready",
     enabled: true,
+    minor: true, // the click on the map comes first
   },
   [Phase.Placed]: {
     title: "Commander placed",
@@ -101,11 +105,19 @@ export const PANEL = Object.freeze({
 });
 
 export const OUTSIDE_HINT = "That is outside your start box. Click inside it.";
+export const BUILD_LATER_HINT = "You can build once the game has started.";
 export const NOT_YET_HINT = "It is not your turn to place yet.";
 
 // On a touch screen the words say tap where they say click.
 const forTouch = (text, touch) =>
   touch ? text.replace(/\bClick/g, "Tap").replace(/\bclick/g, "tap") : text;
+
+// Where to click, in the few words a phone's slim card has room for.
+export function whereToPlace(box, touch) {
+  if (!box) return forTouch("Click on the map", touch);
+  const colour = box.color && colourName(box.color);
+  return forTouch(colour ? `Click in the ${colour} box` : "Click in your start box", touch);
+}
 
 const waitingHelp = (turn) => `Your team places in turns. ${turn} places before you.`;
 

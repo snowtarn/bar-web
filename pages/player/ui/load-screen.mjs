@@ -1,7 +1,10 @@
 // The engine pages' loading screen, drawn from the load's snapshots (replay/loading.mjs): heading,
 // a bar of stages, the step and a copyable log. New log lines are appended so a selection
 // survives the redraws.
-//   `ways`: [{label, run}], the buttons shown once the load has failed.
+//   `ways`: [{label, run}], the buttons shown once the load has failed or has gone quiet.
+//   `filesKept`: false where the browser keeps none of the files (viewer/engine-problems.mjs).
+
+const NOT_KEPT = "This browser keeps no files, so they are downloaded again next time.";
 
 function element(tag, className, text) {
   const e = document.createElement(tag);
@@ -79,7 +82,7 @@ function waysRow(ways) {
   return row;
 }
 
-export function mountLoadScreen(parent, heading = {}, { ways = [] } = {}) {
+export function mountLoadScreen(parent, heading = {}, { ways = [], filesKept = true } = {}) {
   const root = element("section", "load-screen");
   root.setAttribute("aria-label", "Loading");
   const setHeading = headingParts(root);
@@ -87,9 +90,11 @@ export function mountLoadScreen(parent, heading = {}, { ways = [] } = {}) {
   const showStages = stageBar(footer);
   const step = element("div", "load-step");
   const detail = element("div", "load-detail");
+  const quiet = element("div", "load-quiet"); // load-quiet.mjs
+  const note = element("div", "load-quiet", filesKept ? "" : NOT_KEPT);
   const failure = element("div", "load-error");
   const waysOn = waysRow(ways);
-  footer.append(step, detail, failure, waysOn);
+  footer.append(step, detail, note, quiet, failure, waysOn);
   const log = logPanel(footer);
   const slot = element("div", "load-slot"); // what the page adds: a room's people and chat
   root.append(slot, footer);
@@ -104,7 +109,8 @@ export function mountLoadScreen(parent, heading = {}, { ways = [] } = {}) {
       step.textContent = snap.error ? "Did not start" : `${snap.step}  ${snap.elapsed}`;
       detail.textContent = snap.detail.join("\n");
       failure.textContent = withoutStack(snap.error ?? []).join("\n");
-      waysOn.hidden = !snap.error;
+      quiet.textContent = snap.quiet ?? "";
+      waysOn.hidden = !(snap.error || snap.quiet);
       if (history) shown = appendLines(log.text, shown, history);
     },
     remove: () => root.remove(),

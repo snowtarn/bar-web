@@ -65,12 +65,36 @@ export function modeHint(state, description = null, touch = false) {
   return `${name[0].toUpperCase()}${name.slice(1)}: ${aim} · ${WORDS.more} · ${WORDS.cancel}`;
 }
 
+const HINT_BOTTOM = 24; // over the picture's lower edge, as in skirmish.css
+const HINT_GAP = 6;
+
+// How far up the hint stands to cover none of BAR's panels: `pictures` are theirs (barui.mjs
+// picturesOf), `hint` its {left, right, height}, all in CSS pixels.
+export function hintBottom(pictures, hint, viewHeight) {
+  const beside = pictures
+    .map(({ rect }) => rect)
+    .filter(([left, , right]) => left < hint.right && right > hint.left)
+    .sort((a, b) => b[3] - a[3]);
+  let bottom = HINT_BOTTOM;
+  for (const [, top, , low] of beside)
+    if (low > viewHeight - bottom - hint.height && top < viewHeight - bottom)
+      bottom = viewHeight - top + HINT_GAP;
+  return bottom;
+}
+
+export function raiseOverPanels(hint, host, canvas) {
+  const { left, right, height } = hint.getBoundingClientRect();
+  const pictures = host?.part("barui")?.pictures?.() ?? [];
+  hint.style.bottom = `${hintBottom(pictures, { left, right, height }, canvas.clientHeight)}px`;
+}
+
 // The GUI's {type, name} of each chosen command, asked of the data source once.
 export function createCommandBook(request, onLearnt = () => {}) {
   const known = new Map();
   return {
+    // commandId is undefined with nothing chosen, negative for a building.
     describe(commandId) {
-      if (!request || commandId <= 0 || known.has(commandId)) return known.get(commandId) ?? null;
+      if (!request || !(commandId > 0) || known.has(commandId)) return known.get(commandId) ?? null;
       known.set(commandId, null);
       request(`command ${commandId}`)
         .then((text) => {
@@ -106,7 +130,7 @@ export function targetUnder(viewer, at, viewport) {
   return ground ? clickTarget(unit, feature, ground) : null;
 }
 
-function create({ viewer, channel, canvas, root, mode, minimap = null, dataSource = null }) {
+function create({ viewer, channel, canvas, root, host, mode, minimap = null, dataSource = null }) {
   viewer.rightButtonRotates = false; // the right button gives orders (BAR: alt + middle rotates)
   const sent = { orders: 0, dropped: 0, minimap: 0, last: null }; // last: the last click's target
   const hint = Object.assign(document.createElement("div"), { className: "command-hint" });
@@ -114,6 +138,8 @@ function create({ viewer, channel, canvas, root, mode, minimap = null, dataSourc
   const touch = globalThis.matchMedia?.("(pointer: coarse)").matches === true;
   const showHint = (state) => {
     hint.textContent = modeHint(state, book.describe(state.commandId), touch);
+    if (hint.textContent === "") return;
+    raiseOverPanels(hint, host, canvas);
   };
   const book = createCommandBook(dataSource?.request ?? null, (id) => {
     if (mode.state.commandId === id) showHint(mode.state);

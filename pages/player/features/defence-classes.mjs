@@ -1,11 +1,13 @@
 // Which buildings have defence rings, and each weapon's ring class (BAR gui_defenserange_gl4.lua
-// unitDefRingsNames, BAR 4e0b241e). "nuke" is what an anti-nuke covers; "lrpc" is off in BAR's
+// unitDefRingsNames, BAR bd9d324d). "nuke" is what an anti-nuke covers; "lrpc" is off in BAR's
 // defaults and settings, so never drawn here. A scavenger copy (`<name>_scav`) has its original's.
 // Anti-nuke cover is copied from the unit files, as a replay carries no unit files.
 
 const DEFENCE_WEAPONS = Object.freeze({
   // ARMADA
   armclaw: ["ground"],
+  armlwall: ["ground"],
+  armshockwave: ["ground"],
   armllt: ["ground"],
   armbeamer: ["ground"],
   armhlt: ["ground"],
@@ -20,10 +22,12 @@ const DEFENCE_WEAPONS = Object.freeze({
   armnavaldefturret: ["ground"],
   armanavaldefturret: ["ground"],
   armfrt: ["air"],
+  armfrock: ["air"],
   armfflak: ["air"],
   armatl: ["ground"],
   armkraken: ["cannon"],
   armamb: ["cannon"],
+  armbotrail: ["lrpc"],
   armpb: ["ground"],
   armanni: ["ground"],
   armflak: ["air"],
@@ -34,11 +38,15 @@ const DEFENCE_WEAPONS = Object.freeze({
   armvulc: ["lrpc"],
   // CORTEX
   cormaw: ["ground"],
+  cormwall: ["ground"],
   corexp: ["ground"],
   cormexp: ["ground", "ground"],
   corllt: ["ground"],
   corhllt: ["ground"],
   corhlt: ["ground"],
+  corhltfus: ["ground"],
+  corobligator: ["ground", "ground"],
+  corbhmth: ["cannon"],
   corpun: ["cannon"],
   corrl: ["air"],
   cormadsam: ["air"],
@@ -51,6 +59,7 @@ const DEFENCE_WEAPONS = Object.freeze({
   cortl: ["ground"],
   coratl: ["ground"],
   corfrt: ["air"],
+  corfrock: ["air"],
   corenaa: ["air"],
   corfdoom: ["cannon"],
   cortoast: ["cannon"],
@@ -66,9 +75,13 @@ const DEFENCE_WEAPONS = Object.freeze({
   legabm: ["nuke"],
   legrampart: ["nuke", "ground"],
   leglht: ["ground"],
+  legctl: ["ground"],
+  legjuno: ["ground"],
+  legrwall: ["ground"],
   legtl: ["ground"],
   legcluster: ["cannon"],
   legacluster: ["cannon"],
+  legministarfall: ["cannon"],
   legdtr: ["ground"],
   leghive: ["ground"],
   legfhive: ["ground"],
@@ -79,11 +92,13 @@ const DEFENCE_WEAPONS = Object.freeze({
   legbombard: ["ground"],
   legbastion: ["ground"],
   legrl: ["air"],
+  legfrl: ["air"],
+  leganavalaaturret: ["air"],
   leglupara: ["air"],
   legrhapsis: ["air"],
   legflak: ["air"],
   leglraa: ["air"],
-  legperdition: ["cannon"],
+  legperdition: ["ground"],
   legapopupdef: ["ground"],
   leganavaltorpturret: ["ground"],
   legstarfall: ["lrpc"],
@@ -109,7 +124,7 @@ const DEFENCE_WEAPONS = Object.freeze({
   corminibuzz: ["ground"],
 });
 
-// (BAR 4e0b241e units/**/<name>.lua), in elmos.
+// (BAR bd9d324d units/**/<name>.lua), in elmos.
 const ANTI_NUKE_COVER = Object.freeze({
   armamd: 2000,
   corfmd: 2000,

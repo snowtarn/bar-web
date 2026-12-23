@@ -30,3 +30,14 @@ test("other keys leave the view", () => {
   key(doc, "a");
   assert.equal(view.hidden, false);
 });
+
+test("an Escape that hid the view goes no further, one with nothing to hide does", () => {
+  const { doc } = shown();
+  const press = () => {
+    const e = Object.assign(new Event("keydown", { bubbles: true }), { key: "Escape" });
+    doc.dispatchEvent(e);
+    return e.cancelBubble;
+  };
+  assert.equal(press(), true);
+  assert.equal(press(), false);
+});

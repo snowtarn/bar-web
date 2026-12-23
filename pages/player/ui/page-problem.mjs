@@ -2,8 +2,11 @@
 // over the picture (problem.mjs) with the ways on that fit. Offline, the page reloads by itself
 // once the connection is back.
 
+import { conversionsPath } from "../../shared/conversions.mjs";
 import { AddressRefused } from "../../shared/own-address.mjs";
 import { readSite } from "../../shared/site-config.mjs";
+import { ASKING, askConversion } from "../../ui/ask-conversion.mjs";
+import { canTryAgain } from "../../ui/conversion-texts.mjs";
 import { showProblem } from "../../ui/problem.mjs";
 import { ACTIONS, PROBLEMS } from "../../ui/problems.mjs";
 import { homeAddress } from "./home-link.mjs";
@@ -44,23 +47,44 @@ export function anywayAddress(href) {
   return url.href;
 }
 
+// Why nothing could be drawn: a browser without Atomics fails before WebGPU or WebGL2 are
+// asked for. SharedArrayBuffer is not looked at: the watch page is not cross-origin isolated,
+// so no browser has it there.
+export const drawingFailure = (scope = globalThis) =>
+  scope.Atomics === undefined ? "browserLacks" : "noDrawing";
+
 // The way on first in actions.
 const KINDS = {
   offline: { say: () => PROBLEMS.offline("The replay"), actions: ["retry", "home"] },
   failed: { say: (p) => PROBLEMS.replayFailed(p.cause), actions: ["retry", "home"] },
   missing: { say: () => PROBLEMS.replayMissing(), actions: ["home"] },
+  // on a site that converts replays on demand; detail: the replay's id
+  unconverted: { say: () => PROBLEMS.replayUnconverted(), actions: ["convert", "home"] },
+  unconvertible: { say: (p) => PROBLEMS.replayUnconvertible(p.detail), actions: ["home"] }, // detail: why
+  // waited for until its request was given up; detail: the replay's id
+  notConverted: { say: () => PROBLEMS.replayNotConverted(), actions: ["convert", "home"] },
+  // asked for from the card, and not taken; detail: the Worker's answer
+  convertAgain: { say: (p) => PROBLEMS.conversionRefused(p.detail), actions: ["convert", "home"] },
+  convertRefused: { say: (p) => PROBLEMS.conversionRefused(p.detail), actions: ["home"] },
   refused: { say: () => PROBLEMS.linkRefused(), actions: ["home"] },
   noDrawing: { say: () => PROBLEMS.noDrawing(), actions: ["home"] },
+  cannotDraw: { say: () => PROBLEMS.cannotDraw(), actions: ["retry", "recorded"] },
+  browserLacks: { say: () => PROBLEMS.browserLacks(), actions: ["home"] },
   damaged: { say: () => PROBLEMS.damaged(), actions: ["retry", "home"] },
-  gpuLost: { say: () => PROBLEMS.gpuLost(), actions: ["reload"] },
+  gpuLost: { say: () => PROBLEMS.gpuLost(), actions: ["reload", "leave"] },
+  hostGpuLost: { say: () => PROBLEMS.hostGpuLost(), actions: ["leave"] },
   gameStopped: { say: (p) => PROBLEMS.gameStopped(firstLine(p.cause)), actions: ["play", "home"] },
   outOfMemory: { say: () => PROBLEMS.outOfMemory(), actions: ["play", "home"] },
+  gameLost: { say: () => PROBLEMS.gameLost(), actions: ["play", "home"] },
   updated: { say: () => PROBLEMS.updated(), actions: ["reload"] },
+  otherRelease: { say: () => PROBLEMS.otherRelease(), actions: ["reloadSite"] },
   engineMissing: { say: (p) => PROBLEMS.engineMissing(p.detail), actions: ["recorded", "anyway"] },
   skirmishMissing: {
     say: (p) => PROBLEMS.skirmishMissing(p.detail),
     actions: ["recorded", "anyway"],
   },
+  filesRefused: { say: () => PROBLEMS.filesRefused(), actions: ["retry", "recorded"] },
+  storageShort: { say: (p) => PROBLEMS.storageShort(p.detail), actions: ["retry", "recorded"] },
   engineOff: { say: () => PROBLEMS.engineOff(), actions: ["recorded"] },
   engineVersion: { say: (p) => PROBLEMS.engineVersion(p.detail), actions: ["recorded"] },
   engineFailed: {
@@ -69,29 +93,77 @@ const KINDS = {
   },
 };
 
+const CONVERTIBLE = new Set(["unconverted", "notConverted"]);
+
 const firstLine = (cause) => `${cause?.message ?? cause ?? ""}`.split("\n")[0].trim();
 
-// home null: no link to the landing page.
-export function problemFor(problem, { home, reload, play = null, anyway = null }) {
-  const kind = KINDS[problem.kind];
-  const action = {
-    retry: { label: ACTIONS.retry, run: reload },
-    reload: { label: ACTIONS.reload, run: reload },
-    home: home ? { label: ACTIONS.home, href: home } : null,
-    recorded: home ? { label: ACTIONS.recorded, href: home } : null,
-    play: play ? { label: ACTIONS.play, href: play } : null,
-    anyway: anyway ? { label: ACTIONS.anyway, href: anyway } : null,
-  };
-  return { ...kind.say(problem), actions: kind.actions.map((a) => action[a]).filter(Boolean) };
+/** What is wrong after the Worker's answer to a request; null: the replay is on its way. */
+export function problemAfter(answer) {
+  if (answer.state === "failed") return new PageProblem("unconvertible", { detail: answer.reason });
+  if (!answer.error) return null;
+  return new PageProblem(canTryAgain(answer) ? "convertAgain" : "convertRefused", {
+    detail: answer,
+  });
 }
 
-export async function showPageProblem(problem, env = globalThis) {
-  const home = homeAddress(await readSite(env.location.href), env.location.href);
+// "Submit it": the page opened again waits for the replay (watch/conversion-wait.mjs). Otherwise
+// the card says why not.
+function convertHere(root, { path, id, ways }) {
+  return async ({ currentTarget: button }) => {
+    button.disabled = true;
+    button.textContent = ASKING;
+    const problem = problemAfter(await askConversion(path, id));
+    if (!problem) return ways.reload();
+    showCard(root, problemFor(problem, ways)).querySelector(".button")?.focus();
+  };
+}
+
+// home null: no link to the landing page. `leave`, a game's way back to its room ({label, run}),
+// takes the place of the ways to other pages, which would open inside the room's frame.
+export function problemFor(
+  problem,
+  { home, reload, reloadSite = reload, play = null, anyway = null, leave = null, convert = null },
+) {
+  const kind = KINDS[problem.kind];
+  const action = {
+    convert: convert ? { label: ACTIONS.convert, run: convert } : null,
+    retry: { label: ACTIONS.retry, run: reload },
+    reload: { label: ACTIONS.reload, run: reload },
+    leave,
+    reloadSite: { label: ACTIONS.reload, run: reloadSite },
+    home: leave ?? (home ? { label: ACTIONS.home, href: home } : null),
+    recorded: leave ?? (home ? { label: ACTIONS.recorded, href: home } : null),
+    play: leave ?? (play ? { label: ACTIONS.play, href: play } : null),
+    anyway: anyway ? { label: ACTIONS.anyway, href: anyway } : null,
+  };
+  const actions = new Set(kind.actions.map((a) => action[a]).filter(Boolean));
+  return { ...kind.say(problem), actions: [...actions] };
+}
+
+function showCard(root, problem) {
+  const card = showProblem(root, problem, { over: true });
+  card.dataset.pageProblem = "";
+  return card;
+}
+
+// The first problem of a load stays: a later one is mostly a consequence of it, and would
+// hide what to do. Only page problems count, not the pages' other cards.
+export function showFirst(root, problem) {
+  const first = root.querySelector(".problem-card[data-page-problem]");
+  return first ?? showCard(root, problem);
+}
+
+export async function showPageProblem(problem, { env = globalThis, leave = null } = {}) {
+  const site = await readSite(env.location.href);
+  const home = homeAddress(site, env.location.href);
   const reload = () => env.location.reload();
+  const reloadSite = () => (env.parent ?? env).location.reload(); // a framed game's whole page
   const play = env.location.pathname; // the engine pages' own address: the skirmish's is Play
   const anyway = anywayAddress(env.location.href);
   if (problem.kind === "offline") env.addEventListener("online", reload, { once: true });
-  return showProblem(env.document.body, problemFor(problem, { home, reload, play, anyway }), {
-    over: true,
-  });
+  const ways = { home, reload, reloadSite, play, anyway, leave };
+  const path = conversionsPath(site);
+  if (path && CONVERTIBLE.has(problem.kind))
+    ways.convert = convertHere(env.document.body, { path, id: problem.detail, ways });
+  return showFirst(env.document.body, problemFor(problem, ways));
 }
