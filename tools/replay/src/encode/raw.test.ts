@@ -32,8 +32,14 @@ test("the header names the interface version and the block's size", () => {
     rawVersion: RAW_VERSION,
     interfaceVersion: LAYOUT_VERSION,
     blockBytes: 4096,
+    additions: 0,
   });
   assert.throws(() => parseHeader(new Uint8Array(32)), /magic/);
+});
+
+test("the header names what the block says beyond its layout version", () => {
+  const header = words(RAW_MAGIC, RAW_VERSION, LAYOUT_VERSION, 4096, 1, 0, 0, 0);
+  assert.equal(parseHeader(header).additions, 1);
 });
 
 const otherHeader = (raw: number, version: number) =>

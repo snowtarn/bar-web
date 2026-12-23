@@ -12,6 +12,7 @@ import {
 } from "node:zlib";
 import type { Source } from "../../../../renderer/ts/stream/src/fetch/source.ts";
 import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
+import { readManifest } from "../../../../renderer/ts/stream/src/format/read-manifest.ts";
 
 export class FileSource implements Source {
   private readonly dir: string;
@@ -23,9 +24,7 @@ export class FileSource implements Source {
   }
 
   async manifest(): Promise<Manifest> {
-    const manifest = JSON.parse(
-      await readFile(join(this.dir, "manifest.json"), "utf8"),
-    ) as Manifest;
+    const manifest = readManifest(await readFile(join(this.dir, "manifest.json"), "utf8"));
     this.encoding = manifest.encoding;
     return manifest;
   }

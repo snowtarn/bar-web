@@ -8,3 +8,6 @@ export const DEFAULTS = {
   compressor: "brotli-9",
   tracks: ["view", "details", "sound"],
 };
+
+/** Seconds of the game in a chunk of format 7, and so in a file. */
+export const CHUNK_SECONDS_7 = 8;

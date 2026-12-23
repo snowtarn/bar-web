@@ -15,7 +15,11 @@ const GAME_ID_AT = 280; // u8[16]
 const scriptValue = (script: string, key: string) =>
   new RegExp(`^\\s*${key}\\s*=\\s*([^;]*);`, "im").exec(script)?.[1]?.trim() ?? "";
 
-export function demoIdentity(bytes: Uint8Array, fileName: string, sha256: string): ReplayIdentity {
+export function demoIdentity(
+  bytes: Uint8Array,
+  fileName: string,
+  sha256: string,
+): Required<ReplayIdentity> {
   if (cString(bytes.subarray(0, 16)) !== MAGIC) throw new Error(`${fileName}: not a demo file`);
   const script = startScript(bytes);
   return {
@@ -28,7 +32,7 @@ export function demoIdentity(bytes: Uint8Array, fileName: string, sha256: string
   };
 }
 
-export function replayIdentity(path: string): ReplayIdentity {
+export function replayIdentity(path: string): Required<ReplayIdentity> {
   const file = readFileSync(path);
   const sha256 = sha256Hex(file);
   return demoIdentity(gunzipSync(file), basename(path), sha256);

@@ -25,6 +25,10 @@ import {
 } from "../../../../renderer/ts/scene/src/effects/craters.ts";
 import { modelPaths, texturePaths } from "../../../../renderer/ts/scene/src/models/model-loader.ts";
 import {
+  PLATE_ATLAS,
+  PLATE_ATLAS_TABLE,
+} from "../../../../renderer/ts/scene/src/overlays/ground-plates.ts";
+import {
   GROUND_NAME_BYTES,
   GroundRecord,
 } from "../../../../renderer/ts/scene/src/reader/render-interface.generated.ts";
@@ -220,7 +224,8 @@ async function listOf(recording: Recording, use: AssetUse, s: Sources): Promise<
   for (const model of projectileModels(start.replay.block, use.shots))
     for (const p of await modelFiles(model, inGame, o.content)) add(p, "models");
   add(DECAL_ATLAS_TABLE, "effects");
-  for (const atlas of [DECAL_ATLAS, DECAL_NORMALS]) addCraterAtlas(atlas, files, s);
+  add(PLATE_ATLAS_TABLE, "effects");
+  for (const atlas of [DECAL_ATLAS, DECAL_NORMALS, PLATE_ATLAS]) addAtlas(atlas, files, s);
   for (const sound of soundFiles(start.replay.block, use.soundPlays)) {
     add(sound.file, "sounds");
     const entry = files.get(sound.file);
@@ -233,16 +238,16 @@ async function listOf(recording: Recording, use: AssetUse, s: Sources): Promise<
   };
 }
 
-/** The crater atlas's largest level kept (pages/player/viewer/model-assets.mjs CRATER_ATLAS_SIZE). */
-export const CRATER_ATLAS_SIZE = 1024;
+/** The decal atlases' largest level kept (pages/player/viewer/model-assets.mjs DECAL_ATLAS_SIZE). */
+export const DECAL_ATLAS_SIZE = 1024;
 
-// One of BAR's decal atlases (4096 texels a side, 13 and 7.5 MB gzipped) as its
-// levels from CRATER_ATLAS_SIZE down, the ones the pages draw craters with.
-function addCraterAtlas(path: string, files: Map<string, AssetEntry>, s: Sources): void {
+// One of BAR's decal atlases (the craters' are 4096 texels a side, 13 and 7.5 MB gzipped, the
+// ground plates' 2048) as its levels from DECAL_ATLAS_SIZE down, the ones the pages draw with.
+function addAtlas(path: string, files: Map<string, AssetEntry>, s: Sources): void {
   const md5 = s.inGame.get(path);
   if (!md5 || files.has(path)) return;
   const atlas = gunzipSync(readFileSync(join(s.o.content, poolPath(md5))));
-  const kept = ddsBytesUpTo(new Uint8Array(atlas), CRATER_ATLAS_SIZE);
+  const kept = ddsBytesUpTo(new Uint8Array(atlas), DECAL_ATLAS_SIZE);
   files.set(path, s.store.put(path, kept, "effects"));
 }
 

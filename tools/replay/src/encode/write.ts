@@ -67,8 +67,8 @@ export interface WriteOptions {
 
 export interface ReplayIdentity {
   id: string;
-  fileName: string;
-  sha256: string;
+  fileName?: string; // a game recorded live has no file
+  sha256?: string;
   engineVersion: string;
   gameVersion: string;
   map: string;
@@ -347,7 +347,7 @@ async function writeOnThisThread(
 ): Promise<Manifest[]> {
   const pool = new CompressPool(o.compressor, o.threads);
   const writers = outputs.map((out) => new TierWriter(out, o, pool));
-  const recording = new Recording(o.stablePlayers);
+  const recording = new Recording(o.stablePlayers, false);
   const span: FrameSpan = { first: 0, last: 0, count: 0 };
   let inChunk = 0;
   const flush = async () => {

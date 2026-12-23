@@ -30,6 +30,8 @@ export interface RawHeader {
   rawVersion: number;
   interfaceVersion: number;
   blockBytes: number;
+  /** What the block says beyond what its layout version always had (additions.ts); 0: nothing. */
+  additions: number;
 }
 
 export interface Patch {
@@ -59,7 +61,12 @@ export function parseHeader(bytes: Uint8Array): RawHeader {
     throw new Error("not a raw recording (magic)");
   const rawVersion = u32(bytes, 4);
   if (rawVersion !== RAW_VERSION) throw new Error(`raw recording version ${rawVersion}`);
-  return { rawVersion, interfaceVersion: u32(bytes, 8), blockBytes: u32(bytes, 12) };
+  return {
+    rawVersion,
+    interfaceVersion: u32(bytes, 8),
+    blockBytes: u32(bytes, 12),
+    additions: u32(bytes, 16),
+  };
 }
 
 /** Fails for a recording of another interface version than this repository's. */

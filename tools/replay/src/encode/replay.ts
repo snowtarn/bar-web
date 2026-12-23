@@ -16,6 +16,7 @@ import {
   TerrainLogWord,
 } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
 import type { RegionWrite } from "../../../../renderer/ts/stream/src/format/chunk.ts";
+import type { DefNames } from "../../../../renderer/ts/stream/src/format/header.ts";
 import { wordsOf } from "../../../../renderer/ts/stream/src/format/words.ts";
 import type { DetailsFrame } from "../../../../renderer/ts/stream/src/tracks/details-track.ts";
 import type { TerrainPatch } from "../../../../renderer/ts/stream/src/tracks/terrain-track.ts";
@@ -25,10 +26,13 @@ import type {
 } from "../../../../renderer/ts/stream/src/tracks/view-track.ts";
 import { type RawFrame, type TrackEntry, TrackKind } from "./raw.ts";
 
-export interface PieceWrite {
+export interface UnitPieces {
   id: number;
-  entry: Uint32Array; // the directory entry's 4 words
   records: Uint32Array; // pieceCount records
+}
+
+export interface PieceWrite extends UnitPieces {
+  entry: Uint32Array; // the directory entry's 4 words
 }
 
 export interface SlotWrite {
@@ -41,24 +45,29 @@ export interface TableWrite {
   bytes: Uint8Array;
 }
 
-export interface Frame {
+/** What happens in a frame of the game, without how the block holds it. */
+export interface GameFrame {
   frame: number;
-  slotHeader: Uint32Array;
   unitCount: number;
   units: Uint32Array; // unitCount records, unitRecordBytes / 4 words each
-  pieces: PieceWrite[];
-  projectileHeader: Uint32Array;
+  pieces: UnitPieces[];
   projectiles: SlotWrite[];
-  eventHeader: Uint32Array;
   events: Uint32Array; // the new events, in order
-  featureHeader: Uint32Array | null; // when the table's header was written
   features: SlotWrite[];
-  tables: TableWrite[];
   regions: RegionWrite[];
   view: ViewFrame;
   details: DetailsFrame;
   terrain: TerrainPatch[]; // the heightmap's rectangles rewritten, as logged
-  defNames: { def: number; bytes: Uint8Array }[];
+  defNames: DefNames[];
+}
+
+export interface Frame extends GameFrame {
+  slotHeader: Uint32Array;
+  pieces: PieceWrite[];
+  projectileHeader: Uint32Array;
+  eventHeader: Uint32Array;
+  featureHeader: Uint32Array | null; // when the table's header was written
+  tables: TableWrite[];
 }
 
 const FLAG_DESTROYED = 2 << 24; // unit record word 1
