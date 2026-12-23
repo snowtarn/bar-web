@@ -427,7 +427,11 @@
   max-height: min(60vh, 420px);
   overflow-y: auto;
   padding: 4px;
-  background: var(--ui-surface);
+  /* a glow at the lower edge while more items lie below, as in the players list (interface.css) */
+  background:
+    linear-gradient(var(--ui-surface), var(--ui-surface)) bottom / 100% 32px no-repeat local,
+    linear-gradient(transparent, rgb(255 255 255 / 28%)) bottom / 100% 26px no-repeat scroll,
+    var(--ui-surface);
   border: var(--ui-rule) solid var(--ui-edge);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
 }
