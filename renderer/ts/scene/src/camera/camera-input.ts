@@ -109,6 +109,22 @@ function edgeAxis(at: number, size: number, fraction: number): number {
   if (toFar < band) return -(band - toFar) / band;
   return 0;
 }
+const PANEL_EDGE = 2; // pixels at the view's edges that pan under a panel too
+
+/** The edge move over a panel of the page's: only from the view's outermost pixels, so that a
+ * panel at an edge can be used without the view moving away. */
+export function panelEdgeMove(
+  move: readonly [number, number],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): [number, number] {
+  return [outermost(x, width) ? move[0] : 0, outermost(y, height) ? move[1] : 0];
+}
+
+const outermost = (at: number, size: number): boolean => at < PANEL_EDGE || at >= size - PANEL_EDGE;
+
 const WHEEL_ZOOM_PER_PIXEL = 0.001;
 
 export class CameraInput {
@@ -126,6 +142,9 @@ export class CameraInput {
   keys: CameraKeys = CAMERA_KEYS;
   /** Whether the pointer at the canvas's edges pans (edgeMove). */
   edgeScroll = false;
+  /** Whether a panel drawn in the canvas lies at a point of it (CSS pixels): panelEdgeMove. The
+   * page's elements over the canvas count as panels too. */
+  overPanel: (at: [number, number]) => boolean = () => false;
   /** How the player set the camera (replace the object to change it). */
   get settings(): CameraSettings {
     return this.current;
@@ -142,6 +161,7 @@ export class CameraInput {
   bounds: { width: number; height: number } | null = null;
   private beforeZoom: { target: Float32Array; distance: number } | null = null;
   private pointer: [number, number] | null = null; // client pixels; null: out of the window
+  private onElement = false; // the pointer is over an element of the page's that covers the canvas
   private canvas: HTMLCanvasElement | null = null;
   private readonly listening = new AbortController();
 
@@ -165,7 +185,9 @@ export class CameraInput {
     keys.addEventListener(
       "pointermove",
       (e) => {
-        if (e.pointerType !== "touch") this.pointer = [e.clientX, e.clientY];
+        if (e.pointerType === "touch") return;
+        this.pointer = [e.clientX, e.clientY];
+        this.onElement = e.target !== canvas;
       },
       { signal },
     );
@@ -218,9 +240,12 @@ export class CameraInput {
     if (!this.edgeScroll || !this.settings.edgeScroll) return;
     if (this.pointer === null || this.canvas === null) return;
     const r = this.canvas.getBoundingClientRect();
-    const [x, y] = this.pointer;
-    const band = this.settings.edgeWidth;
-    const [right, forward] = edgeMove(x - r.left, y - r.top, r.width, r.height, band);
+    const [x, y] = [this.pointer[0] - r.left, this.pointer[1] - r.top];
+    let move = edgeMove(x, y, r.width, r.height, this.settings.edgeWidth);
+    if (move[0] === 0 && move[1] === 0) return;
+    if (this.onElement || this.overPanel([x, y]))
+      move = panelEdgeMove(move, x, y, r.width, r.height);
+    const [right, forward] = move;
     if (right === 0 && forward === 0) return;
     const pan = this.panPerSecond() * dt;
     this.pan(pan * right, pan * forward);

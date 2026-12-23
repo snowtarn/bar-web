@@ -57,7 +57,7 @@ function roomOf(b: FrameBuilder) {
     b.units.others,
     b.units.bars,
     b.mirror.previous,
-    b.frame.blobs.data,
+    b.frame.shadowShapes.data,
     b.minimap.dots,
     b.frame.projectiles.data,
   ];
@@ -69,5 +69,5 @@ test("growth is the only allocation: the first build allocates the room, the res
   const growth = allocatedBy(() => b.build(NOW, camera, SIZE));
   const steady = bytesPerCall(() => b.build(NOW + 16, camera, SIZE), FRAME_CALLS);
   assert.ok(growth > 100_000, `${growth} bytes for the first build`);
-  assert.ok(steady < 320, `${steady} bytes per build afterwards`);
+  assert.ok(steady < 200, `${steady} bytes per build afterwards`);
 });

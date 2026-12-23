@@ -1,17 +1,23 @@
 import { type Growable, grown } from "../frame/growth.ts";
 import { put } from "../math/put.ts";
 import { Flags } from "../reader/layout.ts";
+import type { Casters } from "./casters.ts";
 import {
   drawnAsIcon,
   type IconRule,
   type IconShape,
   iconHalfPixels,
   iconMultiplier,
+  iconsOff,
   overlayAlpha,
 } from "./icon-rule.ts";
-import { makeRanges } from "./instance-ranges.ts";
+import { type InstanceRanges, makeRanges } from "./instance-ranges.ts";
 import { ellipsoidSpan, PickRay } from "./pick-ray.ts";
+import { ShadowRanges } from "./shadow-ranges.ts";
+import { Bar, type BarSource, MOST_REPORTED, NO_BARS } from "./unit-bars.ts";
+import { NO_STATES, type StateSource } from "./unit-states.ts";
 import { FULL_VIEW, Seen, type Visibility } from "./unit-visibility.ts";
+import { teamAndWear, type WearRule, wearOf } from "./unit-wear.ts";
 
 // Per frame, on the CPU: which units are drawn, and how. A unit outside the view
 // is skipped. A unit whose definition has a model is drawn as that model when it
@@ -36,6 +42,12 @@ import { FULL_VIEW, Seen, type Visibility } from "./unit-visibility.ts";
 //
 // In one ally team's view (unit-visibility.ts) units it cannot see are not
 // drawn, radar contacts are icons where its radar places them, ghosts get no bar.
+//
+// A paralysed or cloaked unit (unit-states.ts) in sight is drawn so, as BAR draws it: its state
+// takes the build progress's place in the instance. Cloaked units have ranges of their own, as
+// they are blended over the picture and cast no shadow.
+//
+// A damaged unit in sight is drawn worn (unit-wear.ts), packed above the team in its model instance.
 
 /** Floats per instance, in both arrays. */
 export const INSTANCE_FLOATS = 12;
@@ -52,6 +64,8 @@ export const ICON_FLOATS = 8;
  * damaged unit gets a health bar.
  */
 export const BAR_MIN_MARKERS = 4;
+/** The same for the bars the page reports, which stand over a unit for long: none from afar. */
+export const REPORTED_MIN_MARKERS = 6;
 /** The draw height of a unit that is built (no nanoframe): above any model. */
 export const UNCUT = 1e9;
 
@@ -94,6 +108,8 @@ export class DefShapes {
   hasBox: Uint8Array;
   /** 1 for a factory definition: a unit inside one is picked before the factory (the engine's rule). */
   factory: Uint8Array;
+  /** How a definition's units wear with damage (none: not at all). */
+  readonly wear: (WearRule | undefined)[] = [];
 
   constructor(count: number) {
     this.hasModel = new Uint8Array(count);
@@ -119,6 +135,15 @@ export class DefShapes {
     this.hasBox[def] = 1;
   }
 
+  /** How far a definition's model reaches sideways from its middle axis, x or z (0: no box). */
+  reachOf(def: number): number {
+    if (this.hasBox[def] !== 1) return 0;
+    const at = def * BOX_FLOATS;
+    const side = (k: number) =>
+      Math.abs(this.box[at + k] as number) + (this.box[at + 3 + k] as number);
+    return Math.max(side(0), side(2));
+  }
+
   /** Definitions it has room for. */
   get count(): number {
     return this.hasModel.length;
@@ -141,7 +166,8 @@ export class DefShapes {
   }
 }
 
-const BOX_FLOATS = 6;
+/** Floats per definition in DefShapes.box. */
+export const BOX_FLOATS = 6;
 // A model box is never thinner than this (elmos, half size), so a flat model can be hit.
 const MIN_HALF = 1;
 
@@ -155,6 +181,7 @@ export interface LodView {
   viewHeight?: number;
   iconSide?: number;
   groundDistance?: number;
+  casters?: Casters; // what beside the view is drawn for its shadow (none if absent)
   icons?: IconRule; // the icon rule's numbers (the engine's default if absent)
 }
 
@@ -180,19 +207,19 @@ const ICON = 5; // its icon alone
 const drawsModel = (kind: number) => kind === MODEL || kind === BOTH;
 const drawsOther = (kind: number) => kind >= BOTH && kind <= BOX;
 // The marker size the diameters are measured in.
-const markerOf = (view: LodView) =>
+export const markerPixelsOf = (view: LodView) =>
   view.markerPixels > 0 ? view.markerPixels : MARKER_PIXELS_FOR_BARS;
 
 export class UnitBatches implements Growable {
   /**
-   * Model instances, by definition: x y z team, orientation (4), fade, the
+   * Model instances, by definition: x y z team (with the wear, teamAndWear), orientation (4), fade, the
    * model's draw height while under construction (UNCUT once built), first piece in
-   * the palette, build progress.
+   * the palette, build progress (once built the unit's state, unitLook).
    */
   models: Float32Array;
   /** Boxes and markers: x y z team, orientation (4), definition, marker only (0/1), fade of the model, build progress. */
   others: Float32Array;
-  /** Bars: x y z (the bar's centre) value, width (world units), team, row (0 top), 1 for a build bar. */
+  /** Bars: x y z (the bar's centre) value, width (world units), team, row (0 top), Bar. */
   bars: Float32Array;
   barCount = 0;
   /** Icons: x y z (the unit's middle) team, half size (pixels), alpha, atlas cell, selected. */
@@ -202,11 +229,19 @@ export class UnitBatches implements Growable {
   showIcons = true;
   /** Whether unit `id` is selected: its icon is drawn highlighted (the frame builder's selection). */
   selected: (id: number) => boolean = () => false;
+  /** The units that are paralysed or cloaked. */
+  states: StateSource = NO_STATES;
+  /** The bars the page reports of units: shields, reloads, stockpiles, captures. */
+  reported: BarSource = NO_BARS;
   /** Off: no health bars (for comparisons). */
   showBars = true;
   /** (definition, first instance, instance count) per drawn definition. */
   readonly ranges: Uint32Array;
   rangeCount = 0;
+  /** The same of the cloaked units, whose instances follow the others'. */
+  readonly cloaked: InstanceRanges;
+  /** Those of the ranges that are drawn into the shadow map. */
+  readonly casting: ShadowRanges;
   modelCount = 0;
   otherCount = 0;
   culled = 0;
@@ -229,6 +264,7 @@ export class UnitBatches implements Growable {
   private iconHalf: Float32Array; // pixels
   private radarCell: Int32Array; // the icon cell of a radar contact
   private readonly perDef: Uint32Array;
+  private readonly cloakedPerDef: Uint32Array;
   private readonly planes = new Float32Array(24);
 
   constructor(slots: number, maxDefs: number) {
@@ -240,6 +276,8 @@ export class UnitBatches implements Growable {
     this.iconHalf = new Float32Array(slots);
     this.radarCell = new Int32Array(slots);
     this.ranges = new Uint32Array(maxDefs * 3);
+    this.cloaked = { ranges: new Uint32Array(maxDefs * 3), rangeCount: 0 };
+    this.casting = new ShadowRanges(maxDefs);
     this.kind = new Uint8Array(slots);
     this.seen = new Uint8Array(slots);
     this.fresh = new Uint32Array(slots);
@@ -248,6 +286,7 @@ export class UnitBatches implements Growable {
     this.place = new Float32Array(slots * PLACE);
     this.diameter = new Float32Array(slots);
     this.perDef = new Uint32Array(maxDefs);
+    this.cloakedPerDef = new Uint32Array(maxDefs);
   }
 
   /** Makes room for `slots` units in a frame (the instances and what is made per unit drawn). */
@@ -283,6 +322,8 @@ export class UnitBatches implements Growable {
   ): void {
     frustumPlanes(view.viewProjection, this.planes);
     this.perDef.fill(0);
+    this.cloakedPerDef.fill(0);
+    this.casting.begin();
     this.culled = 0;
     this.freshCount = 0;
     const build = ++this.builds;
@@ -296,26 +337,54 @@ export class UnitBatches implements Growable {
       let kind = seen === Seen.Hidden ? SKIP : this.classify(i, def, shapes, view);
       this.iconAlpha[i] = 0;
       if (seen === Seen.Radar) kind = this.classifyRadar(i, id, kind, def, view, icons, visibility);
-      else if (this.showIcons && kind !== SKIP && kind !== BOX && builtOf(units, id) >= 1)
+      else if (
+        this.showIcons &&
+        !iconsOff(view.icons) &&
+        kind !== SKIP &&
+        kind !== BOX &&
+        builtOf(units, id) >= 1
+      )
         kind = this.classifyIcon(i, kind, def, shapes, view, icons);
       this.kind[i] = kind;
       if (drawsModel(kind)) {
-        this.perDef[def]++;
+        this.countsFor(i, id)[def]++;
+        this.casting.add(def, (this.diameter[i] as number) * markerPixelsOf(view));
         this.stampModel(units.ids[i] as number, build);
       }
       if (drawsOther(kind)) others++;
       if (kind === SKIP) this.culled++;
     }
-    this.modelCount = makeRanges(this, this.perDef, 0);
+    const opaque = makeRanges(this, this.perDef, 0);
+    this.modelCount = makeRanges(this.cloaked, this.cloakedPerDef, 0, opaque);
+    this.casting.take(this, view.casters?.stretch ?? 1);
     this.otherCount = others;
     this.write(units, poses, shapes);
     this.barCount = this.showBars ? this.writeBars(units, shapes) : 0;
     this.iconCount = this.writeIcons(units, shapes, icons);
   }
 
+  // How far unit `id` (slot i) is drawn cloaked: only in sight, as nothing else is known of it.
+  private cloakAt(i: number, id: number): number {
+    return this.seen[i] === Seen.Visible ? this.states.cloakOf(id) : 0;
+  }
+
+  private paralysisAt(i: number, id: number): number {
+    return this.seen[i] === Seen.Visible ? this.states.paralysisOf(id) : 0;
+  }
+
+  // The counts per definition that unit `id` (slot i) is counted in when drawn as a model.
+  private countsFor(i: number, id: number): Uint32Array {
+    return this.cloakAt(i, id) > 0 ? this.cloakedPerDef : this.perDef;
+  }
+
   /** Whether the last build drew unit `id` as a model (UnitPoses poses only those). */
   has(id: number): boolean {
     return this.modelAt[id] === this.builds;
+  }
+
+  /** The definition of box or marker `n` of the last build. */
+  otherDef(n: number): number {
+    return this.others[n * INSTANCE_FLOATS + 8] as number;
   }
 
   private stampModel(id: number, build: number): void {
@@ -345,7 +414,7 @@ export class UnitBatches implements Growable {
     const cell = known ? (icons.cell[def] ?? -1) : (icons.defaultCell ?? -1);
     const shape = known ? (icons.shapes[def] ?? RADAR_SHAPE) : RADAR_SHAPE;
     const { iconSide } = view;
-    if (cell < 0 || iconSide === undefined) {
+    if (cell < 0 || iconSide === undefined || iconsOff(view.icons)) {
       this.fade[i] = 0;
       return MARKER;
     }
@@ -371,11 +440,11 @@ export class UnitBatches implements Growable {
     if (cell < 0 || !shape) return kind;
     const { iconSide, groundDistance } = view;
     if (iconSide === undefined || groundDistance === undefined) return kind;
+    this.fade[i] = 1;
     const multiplier = iconMultiplier(shape);
     const half = iconHalfPixels(iconSide, multiplier, view.icons);
     const radiusPixels = this.enginePixels(i, shape.radius, shapes.radius[def] as number, view);
     this.iconHalf[i] = half;
-    this.fade[i] = 1;
     if (drawnAsIcon(radiusPixels, half, groundDistance, multiplier, view.icons)) {
       this.iconAlpha[i] = 1;
       return ICON;
@@ -387,7 +456,7 @@ export class UnitBatches implements Growable {
   // The engine's radius of unit i on screen in pixels: its drawn diameter
   // (classify, of the model's bounds, `modelRadius`) scaled to `radius`.
   private enginePixels(i: number, radius: number, modelRadius: number, view: LodView): number {
-    const pixelsPerElmo = ((this.diameter[i] as number) * markerOf(view)) / 2 / modelRadius;
+    const pixelsPerElmo = ((this.diameter[i] as number) * markerPixelsOf(view)) / 2 / modelRadius;
     return radius * pixelsPerElmo;
   }
 
@@ -429,14 +498,18 @@ export class UnitBatches implements Growable {
     const w =
       (m[3] as number) * x + (m[7] as number) * y + (m[11] as number) * z + (m[15] as number);
     const markerRadius = (view.markerPixels * Math.max(w, 1e-3)) / view.pixelsPerUnit;
-    if (!insideFrustum(this.planes, x, y, z, Math.max(radius, markerRadius, 1))) return SKIP;
+    if (
+      !insideFrustum(this.planes, x, y, z, Math.max(radius, markerRadius, 1)) &&
+      !(radius > 0 && view.casters?.castsInto(this.planes, x, y, z, radius))
+    )
+      return SKIP;
     this.fade[i] = 0;
     this.diameter[i] = 0;
     if (radius === 0) return BOX;
     this.fade[i] = 1;
-    const diameter = (2 * radius * view.pixelsPerUnit) / Math.max(w, 1e-3) / markerOf(view);
+    const diameter = (2 * radius * view.pixelsPerUnit) / Math.max(w, 1e-3) / markerPixelsOf(view);
     this.diameter[i] = diameter;
-    if (view.markerPixels <= 0) return MODEL;
+    if (view.markerPixels <= 0 || iconsOff(view.icons)) return MODEL; // no icon-like marker
     const fade = (diameter - LOD_START) / (LOD_END - LOD_START);
     this.fade[i] = Math.min(1, Math.max(0, fade));
     if (fade >= 1) return MODEL;
@@ -455,16 +528,17 @@ export class UnitBatches implements Growable {
       const fade = this.fade[i] as number;
       const built = builtOf(units, id);
       if (drawsModel(kind)) {
-        const at = (this.perDef[def] as number) * INSTANCE_FLOATS;
-        this.perDef[def]++;
-        this.copyPlace(i, team, this.models, at);
+        const next = this.countsFor(i, id);
+        const at = (next[def] as number) * INSTANCE_FLOATS;
+        next[def]++;
+        this.copyPlace(i, this.wornTeam(i, units, shapes), this.models, at);
         put(
           this.models,
           at + 8,
           fade,
           drawHeight(shapes, def, built),
           poses.baseOf(id, def),
-          built,
+          unitLook(built, this.paralysisAt(i, id), this.cloakAt(i, id)),
         );
       }
       if (drawsOther(kind)) {
@@ -475,10 +549,20 @@ export class UnitBatches implements Growable {
     }
   }
 
+  // Unit i's team with its wear, which is known only in sight.
+  private wornTeam(i: number, units: UnitSource, shapes: DefShapes): number {
+    const id = units.ids[i] as number;
+    const team = units.team[id] as number;
+    const rule = shapes.wear[units.def[id] as number];
+    if (!rule || this.seen[i] !== Seen.Visible) return team;
+    return teamAndWear(team, wearOf(rule, units.health[id] as number, builtOf(units, id)), id);
+  }
+
   // The bars above each unit drawn as its model and at least BAR_MIN_MARKERS markers
   // across, as BAR's gui_healthbars_gl4 has them: a health bar while the unit is damaged
-  // (below HEALTH_HIDE), and under it a build bar with the percentage while the unit is
-  // being built; returns how many bars.
+  // (below HEALTH_HIDE), under it a build bar with the percentage while the unit is being
+  // built, under those a bar while it is paralysed, and then those the page reports
+  // (unit-bars.ts); returns how many bars.
   private writeBars(units: UnitSource, shapes: DefShapes): number {
     let n = 0;
     for (let i = 0; i < units.count; i++) {
@@ -489,20 +573,31 @@ export class UnitBatches implements Growable {
       const health = units.health[id] as number;
       const built = builtOf(units, id);
       const damaged = health < HEALTH_HIDE;
-      if (damaged) this.putBar(n++, i, id, units, shapes, [health, 0, 0]);
-      if (built < 1) this.putBar(n++, i, id, units, shapes, [built, damaged ? 1 : 0, 1]);
+      let row = 0;
+      if (damaged) this.putBar(n++, i, id, units, shapes, health, row++, Bar.health);
+      if (built < 1) this.putBar(n++, i, id, units, shapes, built, row++, Bar.build);
+      const paralysis = this.states.paralysisOf(id);
+      const emp = paralysis < 1 ? Bar.emp : Bar.paralysed;
+      if (paralysis > 0) this.putBar(n++, i, id, units, shapes, paralysis, row++, emp);
+      if ((this.diameter[i] as number) < REPORTED_MIN_MARKERS) continue;
+      for (const bar of this.reported.barsOf(id)) {
+        const value = this.reported.valueOf(bar);
+        if (value > 0) this.putBar(n++, i, id, units, shapes, value, row++, Bar[bar.bar]);
+      }
     }
     return n;
   }
 
-  // Bar `n` over unit `id` (slot i): [value, row (0 top), 1 for a build bar].
+  // Bar `n` over unit `id` (slot i): its value, row (0 top) and kind (Bar).
   private putBar(
     n: number,
     i: number,
     id: number,
     units: UnitSource,
     shapes: DefShapes,
-    [value, row, build]: readonly [number, number, number],
+    value: number,
+    row: number,
+    kind: number,
   ): void {
     const def = units.def[id] as number;
     const radius = shapes.radius[def] as number;
@@ -512,7 +607,15 @@ export class UnitBatches implements Growable {
     const x = this.place[p] as number;
     const z = this.place[p + 2] as number;
     put(this.bars, at, x, (this.place[p + 1] as number) + top, z, value);
-    put(this.bars, at + 4, radius * BAR_WIDTH, units.team[id] as number, row, build);
+    put(this.bars, at + 4, radius * BAR_WIDTH, units.team[id] as number, row, kind);
+  }
+
+  /** One more bar after the units', over the point `at`, `radius` being that of what it is over. */
+  addBar(at: Float32Array, radius: number, value: number, row: number, kind: number): void {
+    if (!this.showBars || this.barCount * BAR_FLOATS >= this.bars.length) return;
+    const to = this.barCount++ * BAR_FLOATS;
+    put(this.bars, to, at[0] as number, at[1] as number, at[2] as number, value);
+    put(this.bars, to + 4, radius * BAR_WIDTH, 0, row, kind);
   }
 
   /**
@@ -646,7 +749,7 @@ export class UnitBatches implements Growable {
     shapes: DefShapes,
     view: LodView,
   ): number {
-    const marker = markerOf(view);
+    const marker = markerPixelsOf(view);
     if (drawsModel(kind) && shapes.hasBox[def] === 1)
       return Math.max(PICK_PIXELS, kind === BOTH ? marker / 2 : 0);
     const modelHalf = ((this.diameter[i] as number) * marker) / 2;
@@ -657,7 +760,7 @@ export class UnitBatches implements Growable {
   // sphere on screen (at least half a marker).
   private drawnHalf(i: number, view: LodView): number {
     if (this.kind[i] === ICON) return this.iconHalf[i] as number;
-    const marker = markerOf(view);
+    const marker = markerPixelsOf(view);
     return Math.max(((this.diameter[i] as number) * marker) / 2, marker / 2, PICK_PIXELS);
   }
 
@@ -675,10 +778,10 @@ export const PICK_PIXELS = 4;
 // Floats per unit in `place`: x, y, z and the orientation quaternion (and one spare).
 const PLACE = 8;
 // Health bars: how high above the model's centre (in radii) and how wide (in radii).
-const BAR_ABOVE = 1.1;
-// BAR hides a health bar at 99% (gui_healthbars_gl4 hidethreshold); a unit has a health and a build bar.
+export const BAR_ABOVE = 1.1;
+// BAR hides a health bar at 99% (gui_healthbars_gl4 hidethreshold); a unit has at most a health, a build and a paralysis bar of its own.
 const HEALTH_HIDE = 0.99;
-const BARS_PER_UNIT = 2;
+const BARS_PER_UNIT = 3 + MOST_REPORTED;
 const BAR_WIDTH = 1.2;
 // The marker size that decides health bars when markers are off (models at any size).
 const MARKER_PIXELS_FOR_BARS = 6;
@@ -688,6 +791,20 @@ function builtOf(units: UnitSource, id: number): number {
   return (units.flags[id] as number) & Flags.BeingBuilt
     ? Math.min(1, units.built[id] as number)
     : 1;
+}
+
+/** Added to a cloaked unit's level in `unitLook` (a ghost's are 0 to 2, model.wgsl). */
+const CLOAKED = 3;
+// More paralysis than this looks the same (BAR's shader).
+const MOST_PARALYSIS = 1.1;
+
+/**
+ * An instance's last float, by which the model shader draws the unit's state: under 1 its build
+ * progress, from 1 on 1 + its paralysis, and for the cloaked ones CLOAKED + how far they are.
+ */
+export function unitLook(built: number, paralysis: number, cloak: number): number {
+  if (cloak > 0) return CLOAKED + cloak;
+  return built < 1 ? built : 1 + Math.min(paralysis, MOST_PARALYSIS);
 }
 
 /**

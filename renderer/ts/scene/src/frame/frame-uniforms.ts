@@ -1,5 +1,5 @@
 // The frame uniforms as plain data: the floats of webgpu's shaders/include/frame.wgsl `struct Frame`
-// (a view-projection matrix and twenty-four vec4s), packed on the CPU. Every
+// (a view-projection matrix, twenty-four vec4s, the shadow map's matrix and two vec4s), packed on the CPU. Every
 // backend uploads them as they are (or maps them to its own block); nothing
 // here knows a GPU API.
 
@@ -8,9 +8,10 @@ import type { ViewCopy } from "../reader/view-copy.ts";
 import type { Surroundings } from "../terrain/map-surroundings.ts";
 import type { WaterLook } from "../terrain/water-look.ts";
 import { effectBits, type Quality } from "../viewer/quality.ts";
+import { type Direction, type ShadowView, shadowSun } from "./shadow-view.ts";
 
 /** Floats of the frame uniforms (webgpu's shaders/include/frame.wgsl `struct Frame`). */
-export const UNIFORM_FLOATS = 16 + 24 * 4;
+export const UNIFORM_FLOATS = 16 + 24 * 4 + 16 + 4 + 4;
 
 // Offsets (in floats) of the uniforms after the view-projection matrix, in the
 // order of webgpu's shaders/include/frame.wgsl `struct Frame` (webgpu's shaders/wgsl.test.ts checks they agree).
@@ -39,6 +40,9 @@ export const U = {
   outside: 100,
   ui: 104,
   sky: 108,
+  shadow: 112,
+  shadowLook: 128,
+  lights: 132,
 } as const;
 
 export const Mode = { Colour: 0, Classes: 1 } as const;
@@ -63,7 +67,13 @@ export const DEFAULT_LIGHTING: Lighting = {
   modelSpecular: [0.7, 0.7, 0.7],
   specularExponent: 100,
 };
+/** How much of the sunlight a shadow takes (the engine's default density; the interface has no map's own). */
+const SHADOW_DARKNESS = 0.8;
+/** How far a surface is moved along its normal before the shadow map is read, in texels. */
+const SHADOW_OFFSET = 1.5;
 const TERRAIN_AMBIENT = 0.35;
+/** The ground's sunlight on a map that sets none (the engine's groundDiffuseColor). */
+const GROUND_SUN = [0.5, 0.5, 0.5];
 
 export interface Heightmap {
   heights: Float32Array;
@@ -74,12 +84,15 @@ export interface Heightmap {
 
 export class FrameUniforms {
   readonly data = new Float32Array(UNIFORM_FLOATS);
+  /** The direction towards the sun that shadows fall along (shadow-view.ts). */
+  shadowSun: Direction = [0, 1, 0];
   private readonly modes: Uint32Array;
 
   constructor(heightmap: Heightmap) {
     this.modes = new Uint32Array(this.data.buffer, U.mode * 4, 4);
     this.setTerrain(heightmap);
     this.setLighting(DEFAULT_LIGHTING);
+    this.setGroundSun(GROUND_SUN);
     this.setMarkers(true);
     this.setBars(1, 1);
     this.setLooks(DEFAULT_SELECTION_ALPHA, 1);
@@ -156,9 +169,15 @@ export class FrameUniforms {
     const [x = 0, y = 1, z = 0] = light.sunDirection;
     const length = Math.hypot(x, y, z) || 1;
     u.set([x / length, y / length, z / length, TERRAIN_AMBIENT], U.sun);
+    this.shadowSun = shadowSun(x / length, y / length, z / length);
     u.set([...light.modelAmbient.slice(0, 3), light.specularExponent], U.modelAmbient);
     u.set([...light.modelDiffuse.slice(0, 3), 0], U.modelDiffuse);
     u.set([...light.modelSpecular.slice(0, 3), 0], U.modelSpecular);
+  }
+
+  // The strength of the sun's light on the ground (the brightness of its colour), for the scorch marks.
+  setGroundSun([r = 0, g = 0, b = 0]: readonly number[]): void {
+    this.data[U.terrainScale + 3] = 0.299 * r + 0.587 * g + 0.114 * b;
   }
 
   // The quality settings' shader effects.
@@ -220,9 +239,30 @@ export class FrameUniforms {
     this.data[U.ui + 3] = fogStrength;
   }
 
+  /**
+   * The shadow map's matrix, how dark its shadows are, how far a surface is moved out of its
+   * own shadow (elmos) and a texel's share of the map's side; null: no shadow map.
+   */
+  setShadow(view: ShadowView | null, size: number): void {
+    const u = this.data;
+    u[U.shadowLook] = view ? 1 : 0;
+    if (!view) return;
+    u.set(view.matrix, U.shadow);
+    u[U.shadowLook + 1] = SHADOW_DARKNESS;
+    u[U.shadowLook + 2] = view.texel(size) * SHADOW_OFFSET;
+    u[U.shadowLook + 3] = 1 / size;
+  }
+
+  /** The ground the light map covers (LightView.area); null: nothing is lit. */
+  setLights(area: Float32Array | null): void {
+    if (area) this.data.set(area, U.lights);
+    else this.data.fill(0, U.lights, U.lights + 4);
+  }
+
   // The camera's position, for the models' highlights.
   setEye(eye: Float32Array): void {
-    this.data.set(eye.subarray(0, 3), U.eye);
+    // By element: a view of the three would be allocated each frame.
+    for (let k = 0; k < 3; k++) this.data[U.eye + k] = eye[k] as number;
   }
 
   // Canvas size in pixels, marker size in pixels and the camera's vertical field of view.

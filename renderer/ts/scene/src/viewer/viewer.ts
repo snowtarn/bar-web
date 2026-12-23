@@ -9,19 +9,27 @@ import { CameraInput, type CameraKeys, type CameraSettings } from "../camera/cam
 import { type Viewport, viewRay } from "../camera/camera-touch.ts";
 import { groundHit, heightmapTerrain } from "../camera/ground-hit.ts";
 import { aimHeight, OrbitCamera } from "../camera/orbit-camera.ts";
+import { WholeMap } from "../camera/whole-map.ts";
 import { FrameStats } from "../diagnostics/frame-stats.ts";
 import type { PixelImage } from "../diagnostics/pixel-census.ts";
 import type { ReadProfile } from "../diagnostics/read-profile.ts";
+import type { JetTable } from "../effects/jets.ts";
+import type { OrbTable } from "../effects/orbs.ts";
+import type { UnitsAt } from "../effects/past-wakes.ts";
 import { effectCensus, type ShotStats } from "../effects/shot-instances.ts";
+import type { WakeTable } from "../effects/wakes.ts";
 import type { Backend, BackendFactory, Lost } from "../frame/backend.ts";
 import { type Colour, type Frame, SKY_COLOUR } from "../frame/frame.ts";
 import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
 import { type Lighting, Mode } from "../frame/frame-uniforms.ts";
 import type { LoaderStats, ModelAssets, ModelStats } from "../models/model-loader.ts";
 import type { Ghost } from "../overlays/ghosts.ts";
+import type { PlateTable } from "../overlays/ground-plates.ts";
 import { dotsInterval, type MinimapPlace } from "../overlays/minimap.ts";
 import type { MinimapShape } from "../overlays/minimap-shapes.ts";
 import type { RangeRing } from "../overlays/range-rings.ts";
+import type { UnitMark } from "../overlays/unit-marks.ts";
+import type { WreckTable } from "../overlays/wreck-plates.ts";
 import { AssetChannel } from "../reader/asset-channel.ts";
 import type { InterfaceReader, Playback, PlaybackState } from "../reader/interface-reader.ts";
 import type {
@@ -41,8 +49,11 @@ import { heightAt, interpolatedHeight } from "../terrain/heights.ts";
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { WaterLook } from "../terrain/water-look.ts";
 import type { IconRule } from "../units/icon-rule.ts";
+import type { UnitBar } from "../units/unit-bars.ts";
 import type { DefShapes } from "../units/unit-batches.ts";
 import type { PoseStats } from "../units/unit-poses.ts";
+import type { UnitState } from "../units/unit-states.ts";
+import type { WreckBar } from "../units/wreck-bars.ts";
 import {
   AssetLoading,
   type CraterAssets,
@@ -50,6 +61,7 @@ import {
   type IconAssets,
 } from "./asset-loading.ts";
 import { type Benchmark, benchmark } from "./benchmark.ts";
+import { CameraWatch, DrawRest } from "./draw-rest.ts";
 import { type GpuMemory, gpuMemory } from "./gpu-memory.ts";
 import { DEFAULT_PRESET, preset, type Quality } from "./quality.ts";
 import type { RenderScale } from "./render-scale.ts";
@@ -100,7 +112,13 @@ export class Viewer {
   private readonly reader: InterfaceReader;
   private readonly input: CameraInput;
   private readonly size: ViewSize = { width: 1, height: 1, pixelRatio: 1, screenSide: 0 };
+  private readonly rest = new DrawRest();
+  private readonly cameraWatch = new CameraWatch();
+  private readonly wholeMap = new WholeMap();
+  private readonly listening = new AbortController();
+  private publishSeen = -1;
   private lastNow = 0;
+  private lastDrawn = false; // the last animation frame was drawn, not left out
   private running = false;
   private capture: PendingCapture | null = null;
   private scale: RenderScale | null = null; // null: the screen's own pixel ratio
@@ -119,6 +137,7 @@ export class Viewer {
     this.loading = new AssetLoading(this.builder, {
       models: this.backend.models,
       setIconCell: (cell, pixels) => this.backend.setIconCell(cell, pixels),
+      setPlateAtlas: (atlas) => this.backend.setPlateAtlas(atlas),
       setCraterAtlas: (colour, normals) => this.backend.setCraterAtlas(colour, normals),
     });
     this.builder.listener = this.loading;
@@ -128,6 +147,7 @@ export class Viewer {
     this.input = new CameraInput(this.camera);
     this.input.bounds = this.mapSize();
     this.input.attach(canvas, window);
+    this.rest.listen(window, this.listening.signal);
     this.setQuality(this.qualitySet);
     this.fitMap();
   }
@@ -412,6 +432,7 @@ export class Viewer {
   dispose(): void {
     this.stop();
     this.input.detach();
+    this.listening.abort();
     this.loading.dispose();
     this.backend.dispose();
   }
@@ -424,9 +445,13 @@ export class Viewer {
 
   // Looks at the whole map.
   fitMap(): void {
-    const { width, height } = this.mapSize();
-    this.camera.fit(0, 0, width, height, 0, this.aspect());
+    this.wholeMap.fit(this.camera, this.mapSize(), this.aspect());
     this.input.changed = true;
+  }
+
+  /** Whether the camera shows the whole map, as fitMap left it. */
+  get showsWholeMap(): boolean {
+    return this.wholeMap.shownBy(this.camera);
   }
 
   // Looks at the area the units are in (the whole map if there are none).
@@ -557,6 +582,36 @@ export class Viewer {
     return this.loading.enableCraters(assets);
   }
 
+  /** Draws the dark ground around buildings, once BAR's atlas of it is read through `assets`. */
+  enableGroundPlates(assets: CraterAssets, table: PlateTable): Promise<void> {
+    return this.loading.enableGroundPlates(assets, table);
+  }
+
+  /** Draws the dark ground under wrecks and rocks (wreck-plates.ts). */
+  enableWreckPlates(table: WreckTable): void {
+    this.builder.setWreckPlates(table);
+  }
+
+  /** Draws the foam behind ships, hovercraft and wading units (wakes.ts). */
+  enableWakes(table: WakeTable): void {
+    this.builder.setWakes(table);
+  }
+
+  /** Asks `source` after each jump in time where units were before it: the foam behind them is laid from that. */
+  followUnitsBefore(source: () => readonly UnitsAt[]): void {
+    this.builder.setUnitsBefore(source);
+  }
+
+  /** Draws the jet flames of aircraft (jets.ts). */
+  enableJets(table: JetTable): void {
+    this.builder.setJets(table);
+  }
+
+  /** Draws the glowing orbs in reactors, junos and shield generators (orbs.ts). */
+  enableOrbs(table: OrbTable): void {
+    this.builder.setOrbs(table);
+  }
+
   // Whether every icon image asked for so far is loaded (or failed).
   async iconsSettled(): Promise<void> {
     await this.loading.iconsSettled();
@@ -600,6 +655,11 @@ export class Viewer {
    */
   setMinimapPlace(place: MinimapPlace | null): void {
     this.builder.minimap.place = place && { ...place };
+  }
+
+  /** Where the minimap is drawn, for what is drawn over the picture; null: nowhere. */
+  get minimapPlace(): MinimapPlace | null {
+    return this.builder.minimap.place;
   }
 
   /** Frames drawn with the minimap shown so far. */
@@ -660,6 +720,12 @@ export class Viewer {
     this.input.edgeScroll = on;
   }
 
+  /** Tells whether a panel of the page's lies at a point of the canvas (CSS pixels): over one, only
+   * the outermost pixels scroll. */
+  set edgePanels(overPanel: (at: [number, number]) => boolean) {
+    this.input.overPanel = overPanel;
+  }
+
   /** How the player has set the camera: speeds, reverse scrolling, inverted tilt, the edge. */
   get cameraSettings(): CameraSettings {
     return this.input.settings;
@@ -692,6 +758,27 @@ export class Viewer {
   /** Draws these range rings (replacing the last), each round its unit or its place. */
   setRangeRings(rings: readonly RangeRing[]): void {
     this.builder.frame.ranges.set(rings);
+  }
+
+  /** Draws these units paralysed or cloaked, and no others (until the next report). */
+  setUnitStates(states: readonly UnitState[]): void {
+    this.builder.unitStates.set(states);
+  }
+
+  /** Draws these bars over their units, and no others (until the next report). */
+  setUnitBars(bars: readonly UnitBar[]): void {
+    this.builder.unitBars.set(bars);
+  }
+
+  /** Draws these bars over their wrecks, and no others (until the next report). */
+  setWreckBars(bars: readonly WreckBar[]): void {
+    this.builder.wreckBars.set(bars);
+  }
+
+  /** Draws these marks over their units, and no others (until the next report). */
+  setUnitMarks(marks: readonly UnitMark[]): void {
+    this.builder.frame.marks.set(marks);
+    this.loading.askForMarks(marks);
   }
 
   /** Draws these buildings as translucent models (replacing the last); their models are loaded as needed. */
@@ -772,6 +859,7 @@ export class Viewer {
   // Asks the engine side for a playback speed and pause state.
   setPlayback(playback: Playback): void {
     this.reader.writePlayback(playback);
+    this.rest.stir(performance.now());
   }
 
   // The sequence of the last playback request (this.playback.requestSequence
@@ -897,13 +985,33 @@ export class Viewer {
   private readonly tick = (now: number): void => {
     if (!this.running) return;
     const started = performance.now();
-    if (this.lastNow > 0) {
-      this.frameTimes.add(now - this.lastNow);
-      this.scale?.frame(now, now - this.lastNow);
-    }
-    this.input.update(this.lastNow > 0 ? (now - this.lastNow) / 1000 : 0);
+    const interval = this.lastNow > 0 ? now - this.lastNow : 0;
     this.lastNow = now;
-    this.resize();
+    this.input.update(interval / 1000);
+    if (this.resize() || this.changed()) this.rest.stir(now);
+    if (this.rest.due(now, this.playback.paused)) this.draw(now, interval, started);
+    else this.lastDrawn = false;
+    requestAnimationFrame(this.tick);
+  };
+
+  // Whether there is something new to draw that no input told of: the camera moved, a simulation
+  // frame came (a seek), a picture is asked for, models are loading (each frame takes a share) or the
+  // last frame left something out.
+  private changed(): boolean {
+    const { publishCount } = this.reader;
+    const published = publishCount !== this.publishSeen;
+    this.publishSeen = publishCount;
+    const moved = this.cameraWatch.moved(this.camera);
+    const { unfinished } = this.backend;
+    return moved || published || unfinished || this.capture !== null || this.loading.busy;
+  }
+
+  private draw(now: number, interval: number, started: number): void {
+    if (this.lastDrawn && interval > 0) {
+      this.frameTimes.add(interval);
+      this.scale?.frame(now, interval);
+    }
+    this.lastDrawn = true;
     const capture = this.capture;
     this.capture = null;
     if (capture) this.drawCapture(capture, now);
@@ -911,8 +1019,7 @@ export class Viewer {
     this.framesDrawn++;
     this.loading.frameDrawn();
     this.cpuTimes.add(performance.now() - started);
-    requestAnimationFrame(this.tick);
-  };
+  }
 
   // Builds this frame, publishes the camera if it moved and uploads the frame.
   private prepare(now: number): Frame {
@@ -950,11 +1057,16 @@ export class Viewer {
     readback.then(resolve, reject);
   }
 
-  private resize(): void {
+  // Whether the size changed: that empties the canvas. A whole map stays whole.
+  private resize(): boolean {
+    const { width: oldWidth, height: oldHeight } = this.canvas;
     const ratio = this.pixelRatio;
     const width = Math.max(1, Math.round(this.canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(this.canvas.clientHeight * ratio));
     this.backend.resize(width, height);
+    const changed = this.canvas.width !== oldWidth || this.canvas.height !== oldHeight;
+    if (changed && this.showsWholeMap) this.fitMap();
+    return changed;
   }
 
   /** Samples per pixel drawn (4: multisampled). */

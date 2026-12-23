@@ -4,6 +4,7 @@
 // seen (growth.ts); InterfaceReader.readView fills them when their sequences
 // change, and again after they grew.
 import { type Growable, grown } from "../frame/growth.ts";
+import { clamp } from "../math/clamp.ts";
 import { NO_ALLY_TEAM, ViewFlags } from "./layout.ts";
 
 export class ViewCopy implements Growable {
@@ -16,7 +17,9 @@ export class ViewCopy implements Growable {
   flagsFrame = -1;
   flagsAllyTeam = NO_ALLY_TEAM;
   /** Cells, rows along z (GridBits). */
-  readonly grid: Uint8Array;
+  grid: Uint8Array;
+  /** Where the next grid is copied: it becomes `grid` once it is whole (takeGrid). */
+  nextGrid: Uint8Array;
   readonly gridWidth: number;
   readonly gridHeight: number;
   readonly gridCellSize: number;
@@ -37,6 +40,7 @@ export class ViewCopy implements Growable {
   constructor(slots: number, gridWidth: number, gridHeight: number, gridCellSize: number) {
     this.flags = new Uint8Array(slots);
     this.grid = new Uint8Array(gridWidth * gridHeight);
+    this.nextGrid = new Uint8Array(gridWidth * gridHeight);
     this.gridWidth = gridWidth;
     this.gridHeight = gridHeight;
     this.gridCellSize = gridCellSize;
@@ -52,6 +56,12 @@ export class ViewCopy implements Growable {
     this.radarStamp = grown(this.radarStamp, slots);
     this.flagsSequence = 0;
     this.radarSequence = 0;
+  }
+
+  /** `nextGrid` holds a whole grid: it is the grid from now on. */
+  takeGrid(): void {
+    [this.grid, this.nextGrid] = [this.nextGrid, this.grid];
+    this.gridCopies++;
   }
 
   /** Whether a view is shown and its unit flags are for it. */
@@ -74,11 +84,10 @@ export class ViewCopy implements Growable {
     return true;
   }
 
-  /** The grid cell at world (x, z), 0 outside the map. */
+  /** The grid cell at world (x, z); off the map the nearest one, as the engine has it (LosMap.h). */
   cellAt(x: number, z: number): number {
-    const i = Math.floor(x / this.gridCellSize);
-    const j = Math.floor(z / this.gridCellSize);
-    if (i < 0 || j < 0 || i >= this.gridWidth || j >= this.gridHeight) return 0;
+    const i = clamp(Math.floor(x / this.gridCellSize), 0, this.gridWidth - 1);
+    const j = clamp(Math.floor(z / this.gridCellSize), 0, this.gridHeight - 1);
     return this.grid[j * this.gridWidth + i] as number;
   }
 }

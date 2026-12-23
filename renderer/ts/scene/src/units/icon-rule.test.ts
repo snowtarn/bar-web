@@ -8,6 +8,7 @@ import {
   iconHalfPixels,
   iconMultiplier,
   iconSide,
+  iconsOff,
   overlayAlpha,
 } from "./icon-rule.ts";
 
@@ -22,10 +23,10 @@ test("a radius-adjusted type scales with the unit's radius over 30, the default 
   assert.equal(iconMultiplier({ ...ship, radiusAdjust: true, isDefault: true }), 1.75);
 });
 
-test("the half size is half of 1/200 of the long side, times BAR's 1.05 and the multiplier", () => {
+test("the half size is half of 1/200 of the long side, times BAR's 1.15 and the multiplier", () => {
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
-  near(iconHalfPixels(2400, 1), 6.3);
-  near(iconHalfPixels(2400, 2), 12.6);
+  near(iconHalfPixels(2400, 1), 6.9);
+  near(iconHalfPixels(2400, 2), 13.8);
 });
 
 test("the long side is the view's when it is the largest", () => {
@@ -59,10 +60,16 @@ test("BAR's icon over a model appears at once, in full, at FADE_START", () => {
 });
 
 test("the icon scale grows the icon, the fade distances move where icons begin", () => {
-  const big = { ...DEFAULT_ICON_RULE, scale: 2.1 };
+  const big = { ...DEFAULT_ICON_RULE, scale: 2 * DEFAULT_ICON_RULE.scale };
   assert.equal(iconHalfPixels(2400, 1, big), 2 * iconHalfPixels(2400, 1));
   const near = { ...DEFAULT_ICON_RULE, fadeStart: 1000, fadeVanish: 1000 };
   assert.equal(drawnAsIcon(5, 6, 1500, 1), false);
   assert.equal(drawnAsIcon(5, 6, 1500, 1, near), true);
   assert.equal(overlayAlpha(1500, 1, near), 1);
+});
+
+test("only a scale of 0 turns the icons off", () => {
+  assert.equal(iconsOff(), false);
+  assert.equal(iconsOff({ ...DEFAULT_ICON_RULE, scale: 0.85 }), false);
+  assert.equal(iconsOff({ ...DEFAULT_ICON_RULE, scale: 0 }), true);
 });

@@ -112,3 +112,11 @@ test("a pixel spans the view's height at the target over the pixels", () => {
   camera.fovY = Math.PI / 2; // the view is 2000 world units high at the target
   assert.ok(Math.abs(camera.perPixel(500) - 4) < 1e-9);
 });
+
+test("a camera that is not grounded keeps looking at the point in the air it was put at", () => {
+  const camera = new OrbitCamera();
+  camera.target.set([100, 330, 200]);
+  camera.grounded = false;
+  camera.settle(() => 20);
+  assert.equal(camera.target[1], 330);
+});

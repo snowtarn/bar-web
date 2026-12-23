@@ -47,3 +47,12 @@ test("without a view (or before its flags arrive) every unit is visible", () => 
   assert.equal(teamView.active, false);
   assert.equal(teamView.modeOf(2, 0), Seen.Visible);
 });
+
+test("all that a team does is shown in its ally team's view, and in none's", () => {
+  const { teamView } = view(1);
+  assert.deepEqual(
+    [0, 1].map((team) => teamView.owns(team)),
+    [false, true],
+  );
+  assert.equal(view(-1).teamView.owns(0), true);
+});

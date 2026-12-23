@@ -3,7 +3,8 @@
 // own file is in: with the engine's stand-in textures (a full team colour mask)
 // until its textures arrive, which then replace them. A texture with a preview
 // (a smaller copy of it, ModelAssets.preview) is drawn with that first and
-// fetched whole after every model and preview asked for so far. `concurrency`
+// fetched whole after every model and preview asked for so far. Models asked for as in view
+// come before the others, and so do their textures' previews. `concurrency`
 // files are in flight at a time (one by default: the engine's asset channel
 // answers one request at a time). Files are found as the engine finds them,
 // parsed by the functions it is given (the page wires renderer/ts/assets'
@@ -109,9 +110,11 @@ export function normalTextureNames(tex1: string): string[] {
 
 const now = () => performance.now();
 
-// The loader's work: first the models and what draws them first, then the rest.
-const NOW = 0;
-const LATER = 1;
+// The loader's work: first the models in view and what draws them, then the other models and
+// what draws those, then the rest.
+const IN_VIEW = 0;
+const NOW = 1;
+const LATER = 2;
 type Task = () => Promise<void>;
 
 interface Shown {
@@ -147,7 +150,7 @@ export class ModelLoader {
   private readonly asked = new Set<number>();
   private readonly texturesAsked = new Set<string>(); // by key
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
-  private readonly tasks: [Task[], Task[]] = [[], []]; // NOW, LATER
+  private readonly tasks: [Task[], Task[], Task[]] = [[], [], []]; // IN_VIEW, NOW, LATER
   private workers = 0;
   private busySince = 0;
   private waiting: (() => void)[] = [];
@@ -167,14 +170,18 @@ export class ModelLoader {
     this.concurrency = Math.max(1, concurrency);
   }
 
-  /** Asks for a definition's model (once; later calls are ignored), drawn with `surface`. */
-  want(def: number, modelName: string, surface: Surface = Surface.textured): void {
+  /**
+   * Asks for a definition's model (once; later calls are ignored), drawn with `surface`;
+   * `inView`: before those that are not.
+   */
+  want(def: number, modelName: string, surface: Surface = Surface.textured, inView = false): void {
     if (this.asked.has(def)) return;
     this.asked.add(def);
     this.stats.wanted++;
     this.stats.firstWantedAt ??= now();
-    this.push(NOW, () =>
-      this.loadModel(def, modelName, surface).catch((error: unknown) => {
+    const priority = inView ? IN_VIEW : NOW;
+    this.push(priority, () =>
+      this.loadModel(def, modelName, surface, priority).catch((error: unknown) => {
         this.stats.failed.push({ def, file: modelName, reason: String(error) });
       }),
     );
@@ -215,7 +222,12 @@ export class ModelLoader {
     return this.tasks.find((queue) => queue.length > 0)?.shift();
   }
 
-  private async loadModel(def: number, name: string, surface: Surface): Promise<void> {
+  private async loadModel(
+    def: number,
+    name: string,
+    surface: Surface,
+    priority: number,
+  ): Promise<void> {
     if (name === "") throw new Error("the definition names no model");
     const found = await this.find(modelPaths(name));
     if (!found) throw new Error("not found");
@@ -223,8 +235,8 @@ export class ModelLoader {
     const model = this.assets.parseModel(found.bytes);
     const mesh = bakeMesh(model);
     const textures: Shown["textures"] = [
-      this.texture(def, model.textures[0]),
-      this.texture(def, model.textures[1]),
+      this.texture(def, model.textures[0], priority),
+      this.texture(def, model.textures[1], priority),
     ];
     const shown = { def, mesh, textures, surface };
     this.show(shown, null);
@@ -242,25 +254,32 @@ export class ModelLoader {
 
   // The key of a texture on the GPU, its loading asked for (once); null without one. Until it
   // is loaded, materials that name it draw with the stand-in.
-  private texture(def: number, name: string): string | null {
+  private texture(def: number, name: string, priority: number): string | null {
     const key = name.toLowerCase();
     if (key === "") return null;
     if (!this.texturesAsked.has(key)) {
       this.texturesAsked.add(key);
-      this.push(NOW, () => this.loadTexture(def, name, key));
+      this.push(priority, () => this.loadTexture(def, name, key, priority));
     }
     return key;
   }
 
-  // Its preview now and the file later, or the file now.
-  private async loadTexture(def: number, name: string, key: string): Promise<void> {
+  // Its preview now and the file later; without one the file, but no large file goes before a
+  // model.
+  private async loadTexture(
+    def: number,
+    name: string,
+    key: string,
+    priority: number,
+  ): Promise<void> {
     const preview = await this.findPreview(texturePaths(name));
     if (preview && (await this.upload(key, preview).catch(() => false))) {
       this.stats.previews++;
       this.push(LATER, () => this.loadWhole(def, name, key));
       return;
     }
-    await this.loadWhole(def, name, key);
+    if (priority === IN_VIEW) this.push(NOW, () => this.loadWhole(def, name, key));
+    else await this.loadWhole(def, name, key);
   }
 
   private async loadWhole(def: number, name: string, key: string): Promise<void> {

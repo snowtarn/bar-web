@@ -8,6 +8,7 @@ export interface TestUnit {
   team?: number;
   def?: number;
   x: number;
+  y?: number;
   heading?: number;
   flags?: number;
   health?: number; // 0..65535
@@ -23,6 +24,7 @@ export function frameOf(frame: number, units: TestUnit[]): FrameCopy {
     copy.words[w + UnitWord.defTeamFlags] =
       ((u.flags ?? 0) << 24) | ((u.team ?? 0) << 16) | (u.def ?? 7);
     copy.floats[w + UnitWord.x] = u.x;
+    copy.floats[w + UnitWord.x + 1] = u.y ?? 0;
     const [xy, zw] = packOrientation(headingQuaternion(u.heading ?? 0));
     copy.words[w + UnitWord.orientationXY] = xy;
     copy.words[w + UnitWord.orientationZW] = zw;

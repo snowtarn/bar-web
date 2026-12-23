@@ -166,3 +166,12 @@ test("a click picks the drawn feature under it nearest the camera", () => {
   assert.equal(b.pickAt(live, shapes(), v, 100, 100), 3);
   assert.equal(b.pickAt(live, shapes(), v, 2, 2), -1);
 });
+
+test("a feature a few pixels across is drawn without a shadow", () => {
+  const casts = (z: number) => {
+    const b = built([{ id: 1, def: 1, z }]);
+    return [b.rangeCount, b.casting.rangeCount];
+  };
+  assert.deepEqual(casts(-10), [1, 1]); // 20 pixels
+  assert.deepEqual(casts(-50), [1, 0]); // 4 pixels
+});

@@ -47,6 +47,8 @@ import {
   UNIT_RECORD_WORDS,
   UnitWord,
   unitDefId,
+  ViewPart,
+  ViewStatus,
 } from "./layout.ts";
 import { EventCopy, ProjectileCopy } from "./shot-copies.ts";
 import { ViewCopy } from "./view-copy.ts";
@@ -828,11 +830,47 @@ test("the view: ally team, unit flags, grid and radar errors, each copied once",
   assert.deepEqual([view.flags[1], view.flags[3]], [6, 31]);
   assert.deepEqual(Array.from(view.grid), [7, 12]);
   assert.equal(view.cellAt(70, 10), 12);
+  assert.deepEqual([view.cellAt(-200, 10), view.cellAt(200, 90)], [7, 12]); // off the map: the nearest cell
   const error = new Float32Array(3);
   assert.equal(view.radarError(1, error, 0), true);
   assert.deepEqual(Array.from(error), [6, 0.5, -3]);
   assert.equal(view.radarError(3, error, 0), false);
   assert.equal(reader.readView(view), false); // nothing new
+});
+
+// The view's grid in the block at `offset`, written as the engine writes it: under its sequence.
+function gridPart(buffer: ArrayBufferLike, offset: number) {
+  const word = (at: number) => new DataView(buffer).getUint32(at, true);
+  const view = offset + word(offset + Header.viewOffset);
+  const at = view + word(view + ViewStatus.gridOffset);
+  const write = (cells: number[]) => {
+    new Uint8Array(buffer).set(cells, at + ViewPart.bytes);
+    new DataView(buffer).setUint32(at, word(at) + 2, true);
+  };
+  return { write };
+}
+
+test("a grid written again while it is copied is not shown half new: the last whole one stays", () => {
+  const { reader, buffer, offset } = fixtureReader();
+  const size = reader.viewGrid();
+  const view = new ViewCopy(reader.maxUnits, size.width, size.height, size.cellSize);
+  reader.readView(view);
+  const grid = gridPart(buffer, offset);
+  grid.write([1, 1]);
+  // the engine starts on the next grid just after this one's cells were copied
+  const { nextGrid } = view;
+  const set = nextGrid.set.bind(nextGrid);
+  nextGrid.set = (cells) => {
+    set(cells);
+    grid.write([2, 2]);
+  };
+  reader.readView(view);
+  assert.deepEqual([...view.grid], [7, 12]);
+  assert.equal(view.gridCopies, 1);
+  nextGrid.set = set;
+  reader.readView(view);
+  assert.deepEqual([...view.grid], [2, 2]);
+  assert.equal(view.gridCopies, 2);
 });
 
 test("reading a view that has not changed allocates nothing", () => {

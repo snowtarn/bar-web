@@ -18,11 +18,14 @@ export {
   type PixelImage,
   teamMaskedColour,
 } from "./diagnostics/pixel-census.ts";
+export { BEAM_FLOATS, BeamFloat, type BeamInstances } from "./effects/beams.ts";
 export {
   type CloudInstances,
   GROUND_CAPACITY,
   GROUND_CELLS,
+  type GroundParticles,
   PARTICLE_CAPACITY,
+  SMALL_GROUND_CELLS,
 } from "./effects/clouds.ts";
 export {
   CRATER_FLOATS,
@@ -31,7 +34,13 @@ export {
   DECAL_ATLAS_TABLE,
   DECAL_NORMALS,
 } from "./effects/craters.ts";
+export { FIRE_CAPACITY, FIRE_FLOATS } from "./effects/fire-particles.ts";
+export type { Fires } from "./effects/fires.ts";
+export { JET_FLOATS, type Jet, Jets, type JetTable } from "./effects/jets.ts";
+export { LIGHT_FLOATS, type LightInstances } from "./effects/lights.ts";
+export { ORB_FLOATS, ORB_RINGS, ORB_SIDES, type Orb, Orbs, type OrbTable } from "./effects/orbs.ts";
 export { FLAT, PARTICLE_FLOATS, ParticleFloat, Shape } from "./effects/particle-systems.ts";
+export { SHARD_FLOATS, SHARD_VERTICES, type ShardInstances } from "./effects/shards.ts";
 export {
   EFFECT_CAPACITY,
   EFFECT_FLOATS,
@@ -42,6 +51,11 @@ export {
   type ProjectileInstances,
 } from "./effects/shot-instances.ts";
 export { TRAIL_CAPACITY, TRAIL_FLOATS, type TrailInstances } from "./effects/smoke-trails.ts";
+export { SNOW_FLAKES, SNOW_FLOATS, type Snow } from "./effects/snow.ts";
+export { SPARK_FLOATS, SPARK_PIECES, SPARK_STREAKS, SparkInstances } from "./effects/sparks.ts";
+export type { Beat, Wake, WakeTable } from "./effects/wakes.ts";
+export { WATER_PARTICLE_FLOATS, type WaterParticles } from "./effects/water-particles.ts";
+export { WRECK_BEAM_FLOATS, type WreckBeams } from "./effects/wreck-beams.ts";
 export { FOG_TEXELS_PER_CELL, fogFieldSize } from "./fog/fog-field.ts";
 export type {
   Backend,
@@ -67,12 +81,19 @@ export {
 export { MESH_VERTEX_FLOATS, type ModelMesh, meshBytes } from "./models/model-mesh.ts";
 export { PALETTE_FLOATS, type PaletteStore } from "./models/palette-store.ts";
 export {
-  BLOB_FLOATS,
   DEFAULT_SELECTION_ALPHA,
   type Discs,
   RING,
   RING_FLOATS,
 } from "./overlays/discs.ts";
+export {
+  PLATE_ATLAS,
+  PLATE_ATLAS_TABLE,
+  PLATE_CELLS,
+  PLATE_FLOATS,
+  type PlateTable,
+  plateRects,
+} from "./overlays/ground-plates.ts";
 export { DOT_FLOATS, MINIMAP_UNIFORM_FLOATS, type Minimap } from "./overlays/minimap.ts";
 export {
   type MinimapShape,
@@ -82,6 +103,9 @@ export {
 } from "./overlays/minimap-shapes.ts";
 export { ORDER_SEGMENTS, type OrderLines, SEGMENT_FLOATS } from "./overlays/order-lines.ts";
 export { RANGE_RING, RANGE_RING_FLOATS, RangeRings } from "./overlays/range-rings.ts";
+export { SHADOW_SHAPE_CELLS, SHADOW_SHAPE_FLOATS } from "./overlays/shadow-shapes.ts";
+export type { UnitMark, UnitMarks } from "./overlays/unit-marks.ts";
+export type { WreckPlate, WreckTable } from "./overlays/wreck-plates.ts";
 export { type Answer, AnswerChannel, AnswerStatus } from "./reader/answer-channel.ts";
 export { compactBlockCopy } from "./reader/block-copy.ts";
 export {
@@ -111,6 +135,7 @@ export { EventCopy, ProjectileCopy, projectileAt } from "./reader/shot-copies.ts
 export type { TeamStatistics } from "./reader/statistics-records.ts";
 export { UiChannelReader } from "./reader/ui-channel.ts";
 export type { ViewCopy } from "./reader/view-copy.ts";
+export type { EdgeView } from "./terrain/edge-view.ts";
 export {
   GROUND_UNIFORM_BYTES,
   GroundBlock,
@@ -121,7 +146,7 @@ export {
 } from "./terrain/ground-data.ts";
 export { groundLevelSetting, steppedDown } from "./terrain/ground-level.ts";
 export { groundNormals, groundNormalsIn } from "./terrain/ground-normals.ts";
-export { EDGE_CELLS } from "./terrain/map-edge.ts";
+export { GroundShade } from "./terrain/ground-shade.ts";
 export { type TerrainPatches, TILE_LEVELS, TILE_WORDS, terrainPatches } from "./terrain/terrain.ts";
 export { boundsOf, grownRect, TerrainCopy, type TerrainRect } from "./terrain/terrain-copy.ts";
 export { TerrainLod } from "./terrain/terrain-lod.ts";
@@ -147,6 +172,7 @@ export {
   cellLevels,
   cellOrigin,
 } from "./units/icon-atlas.ts";
+export type { UnitBar } from "./units/unit-bars.ts";
 export {
   BAR_FLOATS,
   BAR_VERTICES,
@@ -154,6 +180,9 @@ export {
   INSTANCE_FLOATS,
   type UnitBatches,
 } from "./units/unit-batches.ts";
+export type { UnitState } from "./units/unit-states.ts";
+export { Seen } from "./units/unit-visibility.ts";
+export type { WreckBar } from "./units/wreck-bars.ts";
 export {
   type Measured,
   ProfileWatch,
@@ -168,6 +197,7 @@ export {
   PRESETS,
   preset,
   type Quality,
+  type ShadowKind,
 } from "./viewer/quality.ts";
 export { renderScaleFor, scaleSetting } from "./viewer/render-scale.ts";
 export {

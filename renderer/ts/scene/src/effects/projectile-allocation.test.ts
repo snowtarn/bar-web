@@ -27,6 +27,7 @@ const SHELL: ModelMesh = {
   bounds: { min: [-4, -4, -4], max: [4, 4, 4], centre: [0, 0, 0], radius: 4 },
   parents: Int32Array.of(-1),
   offsets: new Float32Array(3),
+  pieceNames: [""],
   drawRadius: 4,
 };
 

@@ -115,3 +115,11 @@ test("after a restart the same frame again is applied as it is", () => {
   assert.equal(xAt(mirror, 2, 0), 41);
   assert.equal(mirror.alive(2), true);
 });
+
+test("knows how many frames lie between the two it holds", () => {
+  const mirror = new UnitMirror(8);
+  mirror.apply(frameOf(5, []));
+  assert.equal(mirror.step, 1);
+  mirror.apply(frameOf(8, []));
+  assert.equal(mirror.step, 3);
+});

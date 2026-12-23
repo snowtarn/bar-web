@@ -77,7 +77,7 @@ function forcedWebGpu(webgpu: WebGpuStatus, webgl2: boolean): Choice {
     renderer: null,
     webgpu,
     webgl2,
-    message: `${why} The WebGPU renderer was asked for; choose automatic or WebGL2 in the settings.`,
+    message: `${why} The WebGPU renderer was asked for. Choose automatic or WebGL2 in the settings.`,
   };
 }
 
@@ -89,7 +89,7 @@ function forcedWebGl2(webgpu: WebGpuStatus, webgl2: boolean): Choice {
     webgpu,
     webgl2,
     message:
-      "This browser does not offer WebGL2. The WebGL2 renderer was asked for; choose automatic or WebGPU in the settings.",
+      "This browser does not offer WebGL2. The WebGL2 renderer was asked for. Choose automatic or WebGPU in the settings.",
   };
 }
 

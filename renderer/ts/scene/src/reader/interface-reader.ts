@@ -622,8 +622,12 @@ export class InterfaceReader {
   // Copies the heights of the rectangles logged since the last call into
   // `into` (all of them if the log no longer holds every one) and notes each
   // as a change; false if nothing was new or the engine side was writing
-  // (copied again next time).
-  readTerrain(into: TerrainCopy): boolean {
+  // (copied again next time). `shown` says which of them to copy now; `lost`
+  // tells it that the log no longer holds every one.
+  readTerrain(
+    into: TerrainCopy,
+    shown: (rects: TerrainRect[], lost: boolean) => TerrainRect[] = (rects) => rects,
+  ): boolean {
     const log = this.word(Header.terrainOffset) / 4;
     const sequence = Atomics.load(this.u32, log + TerrainLog.sequence / 4);
     if ((sequence & 1) !== 0) return false;
@@ -632,14 +636,27 @@ export class InterfaceReader {
     if (missed === 0) return false;
     const capacity = this.u32[log + TerrainLog.capacity / 4] as number;
     const records = log + (this.u32[log + TerrainLog.recordsOffset / 4] as number) / 4;
-    const rects: TerrainRect[] =
-      missed > capacity ? [into.all] : this.terrainRects(records, capacity, into.read, written);
+    const lost = missed > capacity;
+    const rects = shown(
+      lost ? [into.all] : this.terrainRects(records, capacity, into.read, written),
+      lost,
+    );
     const heights = this.heights();
     for (const r of rects) copyRect(heights, into.heights, into.width, r);
     if (Atomics.load(this.u32, log + TerrainLog.sequence / 4) !== sequence) return false;
     into.read = written;
     for (const r of rects) into.changed(r);
     return true;
+  }
+
+  // Copies the heights of `rects` as they are now into `into`, noting each as a change. (What the
+  // engine side is writing meanwhile is logged, and read then.)
+  copyTerrain(into: TerrainCopy, rects: readonly TerrainRect[]): void {
+    const heights = this.heights();
+    for (const r of rects) {
+      copyRect(heights, into.heights, into.width, r);
+      into.changed(r);
+    }
   }
 
   private terrainRects(records: number, capacity: number, from: number, to: number): TerrainRect[] {
@@ -960,13 +977,12 @@ export class InterfaceReader {
     if (before === 0) return false;
     const frame = this.i32[at + ViewPart.frame / 4] as number;
     const allyTeam = this.i32[at + ViewPart.allyTeam / 4] as number;
-    into.grid.set(
-      new Uint8Array(this.buffer, this.blockOffset + at * 4 + ViewPart.bytes, into.grid.length),
-    );
+    const bytes = this.blockOffset + at * 4 + ViewPart.bytes;
+    into.nextGrid.set(new Uint8Array(this.buffer, bytes, into.nextGrid.length));
     if (!this.partHolds(at, before)) return false;
     into.gridFrame = frame;
     into.gridAllyTeam = allyTeam;
-    into.gridCopies++;
+    into.takeGrid();
     into.gridSequence = before;
     return true;
   }

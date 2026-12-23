@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { WEAPON_FLOATS, weaponData } from "../frame/tables.ts";
-import { EventType, PROJECTILE_RECORD_WORDS, ProjectileWord, ShotKind } from "../reader/layout.ts";
+import {
+  EventType,
+  PROJECTILE_RECORD_WORDS,
+  ProjectileWord,
+  ShotKind,
+  WeaponDef,
+} from "../reader/layout.ts";
 import { parseWeaponDefs } from "../reader/records.ts";
 import { livePositions, ProjectileCopy } from "../reader/shot-copies.ts";
 import { ringRuns } from "./shot-instances.ts";
@@ -42,6 +48,8 @@ test("weapon data holds colour and size, then thickness, radius, kind and harmle
       present: true,
       harmless: false,
       nuclear: false,
+      paralyser: false,
+      damage: 0,
       kind: ShotKind.Laser,
       colour: [1, 0.5, 0],
       size: 3,
@@ -63,6 +71,8 @@ test("a harmless weapon (a walker's footstep) is marked so that its events draw 
     present: true,
     harmless: true,
     nuclear: false,
+    paralyser: false,
+    damage: 0,
     kind: ShotKind.Cannon,
     colour: [1, 1, 1] as [number, number, number],
     size: 2.5,
@@ -74,6 +84,7 @@ test("a harmless weapon (a walker's footstep) is marked so that its events draw 
   };
   assert.equal(weaponData([footstep])[7], 1);
   assert.equal(weaponData([{ ...footstep, harmless: false }])[7], 0);
+  assert.equal(weaponData([{ ...footstep, harmless: false, name: "treefire_large" }])[7], 1);
 });
 
 test("a live projectile is where its keyframe's motion rule puts it", () => {
@@ -111,9 +122,10 @@ test("a Titan's footstep, as the engine exported it, draws no effect", () => {
     ),
   );
   const count = fixture.weaponId + 1;
-  const table = new Uint8Array(16 + count * 64);
-  new Uint32Array(table.buffer, 0, 4).set([0, count, 64, 16]);
-  table.set(Buffer.from(fixture.record, "hex"), 16 + fixture.weaponId * 64);
+  const { bytes } = WeaponDef;
+  const table = new Uint8Array(16 + count * bytes);
+  new Uint32Array(table.buffer, 0, 4).set([0, count, bytes, 16]);
+  table.set(Buffer.from(fixture.record, "hex"), 16 + fixture.weaponId * bytes);
   const defs = parseWeaponDefs(table);
   const footstep = defs[fixture.weaponId];
   assert.equal(footstep?.name, "armbanth_banthfootstep");
@@ -129,6 +141,8 @@ test("weapon data holds a missile's look after its sizes", () => {
     present: true,
     harmless: false,
     nuclear: false,
+    paralyser: false,
+    damage: 0,
     kind: ShotKind.Missile,
     colour: [1, 0.5, 0] as [number, number, number],
     size: 2,

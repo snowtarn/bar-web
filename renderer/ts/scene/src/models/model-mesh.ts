@@ -13,6 +13,7 @@ export const MESH_VERTEX_FLOATS = 9;
 /** The parts of a parsed model this needs (renderer/ts/assets' S3oModel fits). */
 export interface ModelSource {
   pieces: readonly {
+    name?: string;
     parent: number;
     offset: readonly [number, number, number];
     firstVertex: number;
@@ -45,6 +46,8 @@ export interface ModelMesh {
   parents: Int32Array;
   /** Each piece's offset from its parent (3 floats per piece): the rest pose. */
   offsets: Float32Array;
+  /** Each piece's name, by which BAR's tables call it ("": none given). */
+  pieceNames: string[];
   /** The engine's draw radius: the file's, else half the box's diagonal (S3OParser). */
   drawRadius: number;
 }
@@ -95,6 +98,7 @@ export function bakeMesh(model: ModelSource): ModelMesh {
     drawRadius: given > 0.01 ? given : bounds.radius,
     parents: Int32Array.from(model.pieces, (p) => p.parent),
     offsets: Float32Array.from(model.pieces.flatMap((p) => [...p.offset])),
+    pieceNames: model.pieces.map((p) => p.name ?? ""),
   };
 }
 

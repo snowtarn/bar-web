@@ -12,11 +12,11 @@
 // missile's puffs. Other starburst rockets get none here.
 import { ShotKind } from "../reader/layout.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
-import { type ParticleSystem, Shape, systemSpan } from "./particle-systems.ts";
+import { type ParticleSystem, type Ready, ready, Shape, systemSpan } from "./particle-systems.ts";
 
 /** What a launch emits each frame while low: on the ground below the rocket. */
 export interface GroundEmission {
-  systems: readonly ParticleSystem[];
+  systems: readonly Ready<ParticleSystem>[];
   /** Above the ground at launch: every frame up to `every`, every other frame up to `odd`. */
   every: number;
   odd: number;
@@ -29,7 +29,7 @@ export interface LaunchLook {
   dust: GroundEmission;
   fire: GroundEmission;
   /** Emitted at the rocket each frame of its vertical rise, backwards along its motion. */
-  puffs: readonly ParticleSystem[];
+  puffs: readonly Ready<ParticleSystem>[];
   /** Frames a particle of each part lives at most. */
   dustSpan: number;
   fireSpan: number;
@@ -51,7 +51,7 @@ const SMOKE_AND_FIRE = [
 ];
 
 // BAR's missilegroundhuge-liftoff, -liftoff-fire and nuketrail-starburst (effects/missiletrail.lua).
-const HUGE: Omit<LaunchLook, "dustSpan" | "fireSpan" | "puffSpan"> = {
+const HUGE: LaunchParts = {
   name: "nuclear missile",
   ground: 0,
   dust: {
@@ -158,7 +158,7 @@ const HUGE: Omit<LaunchLook, "dustSpan" | "fireSpan" | "puffSpan"> = {
 };
 
 // BAR's missilegroundlarge-liftoff, -liftoff-fire and cruisemissiletrail-starburst.
-const LARGE: Omit<LaunchLook, "dustSpan" | "fireSpan" | "puffSpan"> = {
+const LARGE: LaunchParts = {
   name: "tactical nuclear missile",
   ground: 15,
   dust: {
@@ -265,8 +265,26 @@ const LARGE: Omit<LaunchLook, "dustSpan" | "fireSpan" | "puffSpan"> = {
 const spanOf = (systems: readonly ParticleSystem[]): number =>
   Math.max(0, ...systems.map(systemSpan));
 
-const look = (parts: Omit<LaunchLook, "dustSpan" | "fireSpan" | "puffSpan">): LaunchLook => ({
+/** A launch look as written here: its systems without the fields that change nothing. */
+interface LaunchParts {
+  name: string;
+  ground: number;
+  dust: GroundParts;
+  fire: GroundParts;
+  puffs: readonly ParticleSystem[];
+}
+type GroundParts = Omit<GroundEmission, "systems"> & { systems: readonly ParticleSystem[] };
+
+const emission = (parts: GroundParts): GroundEmission => ({
   ...parts,
+  systems: parts.systems.map(ready),
+});
+
+const look = (parts: LaunchParts): LaunchLook => ({
+  ...parts,
+  dust: emission(parts.dust),
+  fire: emission(parts.fire),
+  puffs: parts.puffs.map(ready),
   dustSpan: spanOf(parts.dust.systems),
   fireSpan: spanOf(parts.fire.systems),
   puffSpan: spanOf(parts.puffs),

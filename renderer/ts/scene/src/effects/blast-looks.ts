@@ -10,23 +10,31 @@
 // nuclear blasts look like `newnuke`; other blasts of at least 560 elmos like
 // `afusexpl`, from 300 like `shockwaveceg`, from 150 like `fusexpl`; each is
 // scaled by its radius over the radius of the explosion it was fitted to.
-// Smaller explosions, starburst rockets that are not nuclear (an anti-nuke's
-// hit, a Juno's pulse), missiles and anything under water keep the plain flash.
+// Those of paralysing weapons have BAR's blue ones at any size (emp-blasts.ts).
+// Under water every explosion that does damage is pale froth and bubbles (underwater-blasts.ts).
+// Other smaller explosions, starburst rockets that are not nuclear (an anti-nuke's
+// hit, a Juno's pulse) and missiles keep the plain flash.
 //
 // Each look is a short list of the CEG's particle systems (particle-systems.ts)
 // with BAR's own numbers: the ones that make its picture (flashes, flares,
 // fireballs, smoke and dust); sparks, shards and the systems drawn with
 // BAR's randomdots texture (sparse specks) are left out.
 
-import { ShotKind } from "../reader/layout.ts";
+import { ExplosionEventFlags, ShotKind } from "../reader/layout.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
-import { type ParticleSystem, Shape, systemSpan } from "./particle-systems.ts";
+import { DEBRIS_BURST } from "./debris-burst.ts";
+import { EMP_HUGE, EMP_LARGE, EMP_SMALL } from "./emp-blasts.ts";
+import { type ParticleSystem, type Ready, ready, Shape, systemSpan } from "./particle-systems.ts";
+import { isParalyser } from "./spark-looks.ts";
+import { UNDERWATER_LARGE, UNDERWATER_SMALL } from "./underwater-blasts.ts";
 
 export interface BlastLook {
   name: string;
-  /** The damage radius the look was fitted at (its scale is the radius over this). */
+  /** The damage radius the look was fitted at (blastScale). */
   radius: number;
-  systems: readonly ParticleSystem[];
+  /** Its size grows with this power of the radius. */
+  power: number;
+  systems: readonly Ready<ParticleSystem>[];
   /** Frames until its last particle is gone. */
   span: number;
 }
@@ -36,6 +44,15 @@ export const UNDER_WATER = -10;
 
 /** A flat flare lies at least this far above the explosion's centre (no flicker with the ground). */
 const FLAT_LIFT = 4;
+
+/** Flares and waves lower than this follow the ground, which would cut them off as soon as it rises. */
+const LOW = 60;
+
+const lyingAt = (height: number): Partial<ParticleSystem> => ({
+  flat: true,
+  ground: height < LOW,
+  height: Math.max(height, FLAT_LIFT),
+});
 
 // BAR's colour maps, reused by several looks.
 const FIREBALL = [
@@ -80,6 +97,14 @@ const flash = (size: number, growth: number, life: number, colours: number[]): P
   colours,
 });
 
+// BAR's groundflash_quick: the one ground flash of a large blast that only those in sight of it see.
+const quickFlash = (
+  size: number,
+  growth: number,
+  life: number,
+  colours: number[],
+): ParticleSystem => ({ ...flash(size, growth, life, colours), onlyInSight: true });
+
 // A CBitmapMuzzleFlame pointing up with only a front texture (BAR's flares):
 // the front square lies across its direction, so it is a flat glow at its
 // height; its size is the square's half width. BAR's flares placed under the
@@ -92,12 +117,12 @@ const flare = (
   colours: number[],
 ): ParticleSystem => ({
   shape: Shape.flare,
-  flat: true,
+  onlyInSight: true,
   count: 1,
   life,
   size,
   growth,
-  height: Math.max(height, FLAT_LIFT),
+  ...lyingAt(height),
   colours,
 });
 
@@ -110,12 +135,12 @@ const BLAST_WAVE = [
 ];
 const blastWave = (size: number, growth: number, life: number, height: number): ParticleSystem => ({
   shape: Shape.ring,
-  flat: true,
+  onlyInSight: true,
   count: 1,
   life,
   size,
   growth: (size * growth) / life,
-  height: Math.max(height, FLAT_LIFT),
+  ...lyingAt(height),
   colours: BLAST_WAVE,
 });
 
@@ -123,6 +148,7 @@ const blastWave = (size: number, growth: number, life: number, height: number): 
 // a widening ring): a ring that grows past its size over its life.
 const shockRing = (size: number, life: number, colours: number[]): ParticleSystem => ({
   shape: Shape.ring,
+  onlyInSight: true,
   ground: true,
   adds: true,
   count: 1,
@@ -142,7 +168,7 @@ const extra = (system: ParticleSystem): ParticleSystem => ({ ...system, extra: t
 const NUKE: readonly ParticleSystem[] = [
   flash(1200, 0, 145, [1, 0.9, 0.75, 0.45, 0, 0, 0, 0.01]),
   extra(flash(900, -2, 250, ORANGE_FLASH)),
-  extra(flash(200, 18, 250, [1, 0.93, 0.75, 0.3, 0, 0, 0, 0.01])),
+  extra(quickFlash(200, 18, 250, [1, 0.93, 0.75, 0.3, 0, 0, 0, 0.01])),
   extra(
     flare(
       3800,
@@ -214,6 +240,7 @@ const NUKE: readonly ParticleSystem[] = [
   {
     shape: Shape.smoke,
     smoke: true,
+    onlyInSight: true,
     count: 5,
     life: 100,
     size: 170,
@@ -320,7 +347,7 @@ const NUKE: readonly ParticleSystem[] = [
 const AFUS: readonly ParticleSystem[] = [
   flash(170, 5, 80, WHITE_FLASH),
   extra(flash(50, 12, 80, ORANGE_FLASH)),
-  extra(flash(80, 28, 60, [1, 0.93, 0.75, 0.3, 0, 0, 0, 0.01])),
+  extra(quickFlash(80, 28, 60, [1, 0.93, 0.75, 0.3, 0, 0, 0, 0.01])),
   extra(blastWave(8, 29, 32, 0)),
   extra(blastWave(4.8, 47, 12, 0)),
   extra(flare(1200, 0.4, 8, 0, [0.7, 0.68, 0.48, 0.5, 0.3, 0.25, 0.2, 0.5, 0, 0, 0, 0])),
@@ -516,7 +543,7 @@ const COMMANDER_CLOUD: readonly ParticleSystem[] = [
 const COMMANDER: readonly ParticleSystem[] = [
   flash(950, 0, 90, [1, 0.9, 0.75, 0.45, 0, 0, 0, 0.01]),
   extra(flash(700, -1, 80, ORANGE_FLASH)),
-  extra(flash(50, 2, 30, [1, 0.93, 0.75, 0.2, 0.3, 0.2, 0.15, 0.06, 0, 0, 0, 0.01])),
+  extra(quickFlash(50, 2, 30, [1, 0.93, 0.75, 0.2, 0.3, 0.2, 0.15, 0.06, 0, 0, 0, 0.01])),
   extra(shockRing(450, 70, SHOCK_RING)),
   extra(flare(2800, 0.4, 16, 180, [1, 0.96, 0.8, 0.4, 0.35, 0.28, 0.18, 0.1, 0, 0, 0, 0.01])),
   {
@@ -552,6 +579,7 @@ const COMMANDER: readonly ParticleSystem[] = [
   {
     shape: Shape.smoke,
     smoke: true,
+    onlyInSight: true,
     count: 6,
     life: 95,
     lifeSpread: 30,
@@ -594,7 +622,7 @@ const COMMANDER: readonly ParticleSystem[] = [
 const FUSION: readonly ParticleSystem[] = [
   flash(110, 0, 80, WHITE_FLASH),
   extra(flash(80, 12, 65, ORANGE_FLASH)),
-  extra(flash(80, 32, 45, [1, 0.93, 0.75, 0.3, 0.5, 0.46, 0.32, 0.05, 0, 0, 0, 0.01])),
+  extra(quickFlash(80, 32, 45, [1, 0.93, 0.75, 0.3, 0.5, 0.46, 0.32, 0.05, 0, 0, 0, 0.01])),
   extra(blastWave(7, 29, 30, 25)),
   extra(blastWave(4.5, 45, 11, 45)),
   extra(flare(300, 0.6, 7, 180, [0.9, 0.84, 0.7, 0.5, 0.35, 0.28, 0.18, 0.5, 0, 0, 0, 0])),
@@ -663,10 +691,16 @@ const FUSION: readonly ParticleSystem[] = [
   },
 ];
 
-const look = (name: string, radius: number, systems: readonly ParticleSystem[]): BlastLook => ({
+const look = (
+  name: string,
+  radius: number,
+  systems: readonly ParticleSystem[],
+  power = 1,
+): BlastLook => ({
   name,
   radius,
-  systems,
+  power,
+  systems: systems.map(ready),
   span: Math.max(...systems.map(systemSpan)),
 });
 
@@ -676,16 +710,68 @@ export const BLAST_LOOKS: readonly BlastLook[] = [
   look("advanced fusion", 640, AFUS),
   look("commander", 350, COMMANDER),
   look("fusion", 240, FUSION),
+  look("small EMP", 75, EMP_SMALL),
+  look("large EMP", 100, EMP_LARGE),
+  look("huge EMP", 156, EMP_HUGE),
+  look("landing debris", 1, DEBRIS_BURST),
+  look("small under water", 16, UNDERWATER_SMALL, 0.5),
+  look("large under water", 170, UNDERWATER_LARGE, 0.5),
 ];
 
-export const BlastLookIndex = { nuke: 0, afus: 1, commander: 2, fusion: 3 } as const;
+export const BlastLookIndex = {
+  nuke: 0,
+  afus: 1,
+  commander: 2,
+  fusion: 3,
+  smallEmp: 4,
+  largeEmp: 5,
+  hugeEmp: 6,
+  debris: 7,
+  smallUnderwater: 8,
+  largeUnderwater: 9,
+} as const;
 
 /** From these damage radii (elmos) an explosion that is not nuclear is drawn as a blast. */
 export const BLAST_RADIUS = { afus: 560, commander: 300, fusion: 150 } as const;
 
+/** From these damage radii (elmos) a paralysing explosion has the larger looks. */
+const EMP_RADIUS = { large: 90, huge: 140 } as const;
+
+// Paralysing explosions of any size have looks of their own; beams have none, only their sparks.
+const isEmpBlast = (def: WeaponDefInfo | undefined): boolean =>
+  def?.present === true && !def.harmless && def.kind !== ShotKind.Beam && isParalyser(def);
+
+function empBlast(radius: number): number {
+  if (radius >= EMP_RADIUS.huge) return BlastLookIndex.hugeEmp;
+  return radius >= EMP_RADIUS.large ? BlastLookIndex.largeEmp : BlastLookIndex.smallEmp;
+}
+
+/** From this damage radius (elmos) an explosion under water has the larger look. */
+const LARGE_UNDER_WATER = 90;
+
+// A torpedo is under water also where it hits a ship's hull at the surface.
+function isUnderWater(def: WeaponDefInfo, y: number): boolean {
+  return y < UNDER_WATER || (def.kind === ShotKind.Torpedo && y < 0);
+}
+
+function underwaterBlast(def: WeaponDefInfo, radius: number): number {
+  if (def.harmless || def.kind === ShotKind.Beam) return -1;
+  return radius < LARGE_UNDER_WATER
+    ? BlastLookIndex.smallUnderwater
+    : BlastLookIndex.largeUnderwater;
+}
+
+/** How many times its look's own size a blast with damage radius `radius` is. */
+export function blastScale(look: number, radius: number): number {
+  const { radius: fitted, power } = BLAST_LOOKS[look] as BlastLook;
+  return (radius / fitted) ** power;
+}
+
 /** The look of an explosion of weapon `def` with damage radius `radius` at height `y`, or -1 (a plain flash). */
 export function blastLook(def: WeaponDefInfo | undefined, radius: number, y: number): number {
-  if (y < UNDER_WATER || radius < blastRadiusOf(def)) return -1;
+  if (def?.present && isUnderWater(def, y)) return underwaterBlast(def, radius);
+  if (radius < blastRadiusOf(def)) return -1;
+  if (isEmpBlast(def)) return empBlast(radius);
   if (def?.nuclear && radius >= BLAST_RADIUS.commander) return BlastLookIndex.nuke;
   if (radius >= BLAST_RADIUS.afus) return BlastLookIndex.afus;
   if (radius >= BLAST_RADIUS.commander) return BlastLookIndex.commander;
@@ -693,13 +779,56 @@ export function blastLook(def: WeaponDefInfo | undefined, radius: number, y: num
 }
 
 /**
- * The smallest damage radius at which weapon `def`'s explosions are blasts
- * (Infinity: never): not for harmless weapons, missiles or starburst rockets
+ * The smallest damage radius at which weapon `def`'s explosions over water are blasts
+ * (Infinity: never; 0: always, for a paralysing one): not for harmless weapons, missiles or starburst rockets
  * that are not nuclear.
  */
 export function blastRadiusOf(def: WeaponDefInfo | undefined): number {
+  if (isEmpBlast(def)) return 0;
   if (!def?.present || def.harmless || def.kind === ShotKind.Missile)
     return Number.POSITIVE_INFINITY;
   if (def.kind === ShotKind.Starburst && !def.nuclear) return Number.POSITIVE_INFINITY;
   return BLAST_RADIUS.fusion;
+}
+
+/**
+ * The weapons besides the nuclear ones whose explosion generator's systems are mostly
+ * `alwaysvisible` in BAR (newnuke, afusexpl, fusexpl, shockwaveceg and their variants):
+ * their blasts show through the fog of war. The generic building and unit explosions do not.
+ */
+const SEEN_BY_ALL = new Set([
+  "commanderexplosion",
+  "oldcommanderexplosion",
+  "advancedfusionexplosion",
+  "advancedfusionexplosionselfd",
+  "advgeo",
+  "customfusionexplo",
+  "nukebuildingselfd",
+  "nukesub",
+  "fusionexplosion",
+  "fusionexplosionselfd",
+  "minifusionexplosion",
+  "korgexplosion",
+  "korgexplosionselfd",
+  "corsktlselfd",
+  "juggernautselfd",
+  "corgolt4_corlevlr_weapon",
+  "corves_corlevlr_weapon",
+  "crawl_blastsmlscavboss",
+  "scavcombossexplo",
+  "scavcomexplosion",
+  "mistexploxl",
+  "mistexploxxl",
+  "meteor_weapon",
+  "queen_death",
+  "dodo_death1",
+]);
+
+/**
+ * Whether BAR has all players see a blast of weapon `def`, in their sight or not: as its event's
+ * `flags` say, or by the weapon in older recordings, which do not know its damage either.
+ */
+export function seenByAll(def: WeaponDefInfo | undefined, flags: number): boolean {
+  if (def === undefined || def.damage > 0) return (flags & ExplosionEventFlags.SeenByAll) !== 0;
+  return def.nuclear || SEEN_BY_ALL.has(def.name);
 }

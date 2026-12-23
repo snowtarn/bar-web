@@ -9,8 +9,9 @@ import { OrbitCamera } from "../camera/orbit-camera.ts";
 import { PROJECTILE_FLOATS, ProjectileFloat } from "../effects/shot-instances.ts";
 import type { ModelMesh } from "../models/model-mesh.ts";
 import { InterfaceReader } from "../reader/interface-reader.ts";
-import { preset } from "../viewer/quality.ts";
+import { preset, type ShadowKind } from "../viewer/quality.ts";
 import { FrameBuilder, type ViewSize } from "./frame-builder.ts";
+import { U } from "./frame-uniforms.ts";
 
 const DUMP = new URL("../../../../../tests/fixtures/conformance/cbb8.block.gz", import.meta.url);
 const SIZE: ViewSize = { width: 640, height: 360, pixelRatio: 1 };
@@ -43,6 +44,14 @@ test("without models every unit seen is a box or a marker, or culled", () => {
   assert.equal(units.modelCount, 0);
   assert.equal(units.otherCount + units.culled, 128);
   assert.ok(units.otherCount > 0);
+});
+
+test("with icons off a unit without its model is a box at its size, not a square marker", () => {
+  const b = builder();
+  b.iconRule.scale = 0;
+  assert.equal(b.build(NOW, mapCamera(b), SIZE).uniforms.markers, false);
+  b.iconRule.scale = 1;
+  assert.equal(b.build(NOW, mapCamera(b), SIZE).uniforms.markers, true);
 });
 
 test("the view-projection matrix is the camera's for the view's aspect", () => {
@@ -124,6 +133,7 @@ function oneModel(): ModelMesh {
     bounds: { min: [-20, -10, -20], max: [20, 30, 20], centre: [0, 10, 0], radius: 20 },
     parents: Int32Array.of(-1),
     offsets: new Float32Array(3),
+    pieceNames: ["thrust"],
     drawRadius: 20,
   };
 }
@@ -141,45 +151,92 @@ function closeCamera(b: FrameBuilder, id: number): OrbitCamera {
   return camera;
 }
 
-test("a unit whose definition has a model is drawn as it; a mobile one casts a blob shadow", () => {
+// A frame with a unit's model in view, drawn with these shadows.
+function frameWith(shadows: ShadowKind) {
   const b = builder();
+  b.setQuality({ ...preset("medium"), shadows });
   b.build(NOW, mapCamera(b), SIZE);
-  const id = mobileUnit(b);
-  const def = b.mirror.def[id] as number;
-  b.addModel(def, oneModel());
-  const frame = b.build(NOW + 16, closeCamera(b, id), SIZE);
-  assert.ok(frame.units.modelCount > 0);
-  assert.ok(frame.blobs.count > 0);
-  assert.equal(frame.blobs.count, countCasting(b));
-});
-
-test("without blob shadows in the quality settings there are none", () => {
-  const b = builder();
-  b.build(NOW, mapCamera(b), SIZE);
-  const id = mobileUnit(b);
+  const id = b.mirror.ids[0] as number;
   b.addModel(b.mirror.def[id] as number, oneModel());
-  b.setQuality({ ...preset("low") });
   const frame = b.build(NOW + 16, closeCamera(b, id), SIZE);
   assert.ok(frame.units.modelCount > 0);
-  assert.equal(frame.blobs.count, 0);
+  return frame;
+}
+
+test("with a shadow map no shadow shapes are written", () => {
+  const frame = frameWith("map");
+  assert.equal(frame.shadowMapSize, preset("medium").shadowMapSize);
+  assert.equal(frame.shadowShapes.count, 0);
 });
 
-// The first unit of a mobile definition (one that casts a blob shadow).
-function mobileUnit(b: FrameBuilder): number {
-  const casts = b.frame.tables.blobCasts;
-  for (let i = 0; i < b.mirror.count; i++) {
-    const id = b.mirror.ids[i] as number;
-    if (casts[b.mirror.def[id] as number] === 1) return id;
-  }
-  throw new Error("no mobile unit in the dump");
+test("with shadow shapes each unit drawn as its model has a shadow shape", () => {
+  const frame = frameWith("shapes");
+  assert.equal(frame.shadowMapSize, 0);
+  assert.equal(frame.shadowShapes.count, frame.units.modelCount);
+});
+
+test("hills throw shadows only where there is a shadow map", () => {
+  assert.equal(frameWith("map").groundShaded, true);
+  assert.equal(frameWith("shapes").groundShaded, false);
+});
+
+test("without shadows there is neither", () => {
+  const frame = frameWith("none");
+  assert.equal(frame.shadowMapSize, 0);
+  assert.equal(frame.shadowShapes.count, 0);
+});
+
+// How many jet flames are drawn at a unit looked at from close by, whose model has one, after `change`.
+function flamesAfter(change: (b: FrameBuilder, id: number) => void): number {
+  const b = builder();
+  b.build(NOW, mapCamera(b), SIZE);
+  const id = b.mirror.ids[0] as number;
+  const def = b.mirror.def[id] as number;
+  const name = b.unitDefs[def]?.name as string;
+  b.setJets({ [name]: [["thrust", 7, 50, 0.7, 0.4, 0.1]] });
+  b.addModel(def, oneModel());
+  change(b, id);
+  const { jets } = b.build(NOW + 16, closeCamera(b, id), SIZE);
+  return jets.count;
 }
 
-// The model instances of casting definitions in the last build.
-function countCasting(b: FrameBuilder): number {
-  const { units } = b;
-  const casts = b.frame.tables.blobCasts;
-  let n = 0;
-  for (let r = 0; r < units.rangeCount; r++)
-    if (casts[units.ranges[r * 3] as number] === 1) n += units.ranges[r * 3 + 2] as number;
-  return n;
+test("a unit drawn as its model has its jet flame", () => {
+  assert.ok(flamesAfter(() => {}) > 0);
+});
+
+test("a cloaked unit has no jet flame", () => {
+  const cloakAll = (b: FrameBuilder) =>
+    b.unitStates.set([...b.mirror.ids].map((id) => ({ id, paralysis: 0, cloaked: true })));
+  assert.equal(flamesAfter(cloakAll), 0);
+});
+
+test("in a team's view units it does not see have no jet flame", () => {
+  const asNobody = (b: FrameBuilder) => {
+    b.view.allyTeam = b.view.flagsAllyTeam = 9; // of no team, and no flag says it sees a unit
+  };
+  assert.equal(flamesAfter(asNobody), 0);
+});
+
+// The dump's shots, drawn with a light map this large.
+function litFrame(lightMapSize: number, showShots = true) {
+  const b = builder();
+  b.setQuality({ ...preset("medium"), lightMapSize });
+  b.showShots = showShots;
+  return b.build(NOW, mapCamera(b), SIZE);
 }
+
+const LIGHTS = U.lights + 2; // one over half the light map's side along x
+
+test("shots in view have a light map, and the shaders are told where it is", () => {
+  const frame = litFrame(512);
+  assert.ok(frame.lights.count > 0);
+  assert.equal(frame.lightMapSize, 512);
+  assert.ok((frame.uniforms.data[LIGHTS] as number) > 0);
+});
+
+test("with nothing shooting, or lights off, there is no light map to draw or read", () => {
+  for (const frame of [litFrame(512, false), litFrame(0)]) {
+    assert.equal(frame.lightMapSize, 0);
+    assert.equal(frame.uniforms.data[LIGHTS], 0);
+  }
+});

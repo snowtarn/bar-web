@@ -54,3 +54,13 @@ test("the low preset draws the terrain with half the cells of the others", () =>
   assert.equal(PRESETS.high.terrainCells, 512 * 512);
   assert.equal(PRESETS.low.terrainCells, 256 * 512);
 });
+
+test("hills throw shadows in medium and high, not in low", () => {
+  assert.equal(PRESETS.low.groundShade, false);
+  assert.ok(PRESETS.medium.groundShade && PRESETS.high.groundShade);
+});
+
+test("shots light the ground in medium and high, not in low", () => {
+  assert.equal(PRESETS.low.lightMapSize, 0);
+  assert.ok(PRESETS.medium.lightMapSize > 0 && PRESETS.high.lightMapSize > 0);
+});

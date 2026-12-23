@@ -13,6 +13,7 @@ import { FEATURE_RECORD_WORDS, FeatureWord } from "../reader/layout.ts";
 import { unpackOrientation } from "../reader/orientation.ts";
 import type { FeatureDefInfo } from "../reader/records.ts";
 import { makeRanges, setRestBases } from "./instance-ranges.ts";
+import { ShadowRanges } from "./shadow-ranges.ts";
 import {
   type DefShapes,
   frustumPlanes,
@@ -105,6 +106,8 @@ export class FeatureBatches implements Growable {
   /** (model key, first instance, instance count) per drawn definition. */
   readonly ranges: Uint32Array;
   rangeCount = 0;
+  /** Those of the ranges that are drawn into the shadow map. */
+  readonly casting: ShadowRanges;
   modelCount = 0;
   otherCount = 0;
   culled = 0;
@@ -126,6 +129,7 @@ export class FeatureBatches implements Growable {
     this.ranges = new Uint32Array(Math.max(1, defCount) * 3);
     this.kind = new Uint8Array(slots);
     this.perDef = new Uint32Array(Math.max(1, defCount));
+    this.casting = new ShadowRanges(Math.max(1, defCount));
     this.restBase = new Float32Array(Math.max(1, defCount));
     this.placed = new Float32Array(slots * PLACED);
     this.defOf = new Uint16Array(slots);
@@ -163,6 +167,13 @@ export class FeatureBatches implements Growable {
     this.dirty = true;
   }
 
+  /** Turns feature `id` to `orientation` until its slot is next refreshed. */
+  turn(id: number, orientation: Float32Array): void {
+    if (id >= this.defOf.length) return;
+    this.placed.set(orientation, id * PLACED + 4);
+    this.dirty = true;
+  }
+
   /**
    * Rebuilds the instances of the live features. shapes: per feature
    * definition, the model's sphere (hasModel) or, for shapes, the size;
@@ -177,6 +188,7 @@ export class FeatureBatches implements Growable {
   ): void {
     frustumPlanes(view.viewProjection, this.planes);
     this.perDef.fill(0);
+    this.casting.begin();
     this.culled = 0;
     let others = 0;
     for (let i = 0; i < live.count; i++) {
@@ -189,6 +201,7 @@ export class FeatureBatches implements Growable {
       else this.culled++;
     }
     this.modelCount = makeRanges(this, this.perDef, this.keyBase);
+    this.casting.take(this, view.casters?.stretch ?? 1, this.keyBase);
     setRestBases(this, this.keyBase, poses, this.restBase);
     this.otherCount = others;
     this.write(live);
@@ -256,14 +269,20 @@ export class FeatureBatches implements Growable {
     const y = (this.placed[p + 1] as number) + (shapes.centreY[def] as number);
     const z = this.placed[p + 2] as number;
     const radius = Math.max(shapes.radius[def] as number, 1);
-    if (!insideFrustum(this.planes, x, y, z, radius)) return SKIP;
+    if (
+      !insideFrustum(this.planes, x, y, z, radius) &&
+      !(model && view.casters?.castsInto(this.planes, x, y, z, radius))
+    )
+      return SKIP;
     const m = view.viewProjection;
     const w =
       (m[3] as number) * x + (m[7] as number) * y + (m[11] as number) * z + (m[15] as number);
     if (w > this.drawDistance) return SKIP;
     const pixels = (2 * radius * view.pixelsPerUnit) / Math.max(w, 1e-3);
     if (pixels < MIN_FEATURE_PIXELS) return SKIP;
-    return model ? MODEL : SHAPE;
+    if (!model) return SHAPE;
+    this.casting.add(def, pixels);
+    return MODEL;
   }
 
   private write(live: LiveFeatures): void {

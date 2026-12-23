@@ -68,6 +68,8 @@ export interface Backend {
   /** Bytes of the ground's textures on the GPU; whether they are drawn. */
   readonly groundBytes: number;
   showGround: boolean;
+  /** Whether the last frame drawn left something out that one of the next will have. */
+  readonly unfinished: boolean;
   /** Called once if the device or context is lost; nothing is drawn after. */
   onLost: ((lost: Lost) => void) | null;
 
@@ -77,6 +79,8 @@ export interface Backend {
   setGround(ground: GroundTextures | null): void;
   /** One icon's pixels (CELL × CELL RGBA8) into its cell of the atlas. */
   setIconCell(cell: number, pixels: Uint8Array): void;
+  /** The ground plates' atlas (overlays/ground-plates.ts). */
+  setPlateAtlas(atlas: TextureData): void;
   /** The crater atlases (BAR's decal atlas and its normals, effects/craters.ts). */
   setCraterAtlas(colour: TextureData, normals: TextureData): void;
   /** The quality settings' device parts (samplers' anisotropy). */

@@ -16,7 +16,7 @@
 //   under FADE_VANISH, with alpha from 64/255 at FADE_VANISH to 1 at FADE_START.
 //
 // BAR's settings are used, as it sets them for every player (luaintro/springconfig.lua):
-// UnitIconScaleUI 1.05 and UnitIconFadeStart 3000, with UnitIconFadeVanish made
+// UnitIconScaleUI 1.15 and UnitIconFadeStart 3300, with UnitIconFadeVanish made
 // equal to it, so an icon is never drawn faded over a model: it is there in full from
 // FADE_START on (the engine's own defaults are 1, 3000 and 1000). A player's own
 // changes in BAR's options (the icon scale, the icon distance) reach the rules as an IconRule
@@ -27,9 +27,9 @@
 // as at least the screen's long side and at least MIN_SIDE CSS pixels, so an icon is as large as
 // in BAR full screen on the same screen, and never smaller than in BAR full screen at 1920 px.
 
-export const ICON_SCALE = 1.05;
-export const FADE_START = 3000;
-export const FADE_VANISH = 3000;
+export const ICON_SCALE = 1.15;
+export const FADE_START = 3300;
+export const FADE_VANISH = 3300;
 /** The three numbers a player can change (UnitIconScaleUI, UnitIconFadeStart and ...Vanish). */
 export interface IconRule {
   scale: number;
@@ -42,6 +42,12 @@ export const DEFAULT_ICON_RULE: IconRule = {
   fadeStart: FADE_START,
   fadeVanish: FADE_VANISH,
 };
+
+/**
+ * A scale of 0 draws no icons: each unit is its model, whatever its size on screen, or a box of
+ * its size while it has no model. A radar contact stays a marker, having nothing else to draw.
+ */
+export const iconsOff = (rule: IconRule = DEFAULT_ICON_RULE): boolean => rule.scale <= 0;
 
 /** The least long side, in CSS pixels, the icon size is a fraction of (BAR full screen at 1920). */
 export const MIN_SIDE = 1920;

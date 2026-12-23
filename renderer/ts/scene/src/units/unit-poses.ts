@@ -13,6 +13,7 @@
 // Each piece's last record and its decoded transform are kept, so that only
 // records that changed are decoded again.
 import { type Growable, grown, MIN_SLOTS } from "../frame/growth.ts";
+import { copyFew } from "../math/copy.ts";
 import { PALETTE_FLOATS, type PaletteStore } from "../models/palette-store.ts";
 import { composePieces, decodePiece, restPiece, TRANSFORM_FLOATS } from "../models/pieces.ts";
 import { PieceCopy } from "../reader/interface-reader.ts";
@@ -286,7 +287,7 @@ export class UnitPoses implements Growable {
       kept[w + 3] === words[r + 3]
     )
       return;
-    kept.set(words.subarray(r, r + PIECE_RECORD_WORDS), w);
+    copyFew(words, r, kept, w, PIECE_RECORD_WORDS);
     decodePiece(words, p, this.local, at * TRANSFORM_FLOATS);
   }
 
@@ -314,9 +315,10 @@ export class UnitPoses implements Growable {
     for (let p = 0; p < parents.length; p++) {
       const at = (base + p) * PALETTE_FLOATS;
       const from = p * TRANSFORM_FLOATS;
-      if (both) data.set(this.composed.subarray(from, from + TRANSFORM_FLOATS), at);
-      else data.copyWithin(at, at + TRANSFORM_FLOATS, at + PALETTE_FLOATS);
-      data.set(this.composed.subarray(from, from + TRANSFORM_FLOATS), at + TRANSFORM_FLOATS);
+      const current = at + TRANSFORM_FLOATS;
+      if (both) copyFew(this.composed, from, data, at, TRANSFORM_FLOATS);
+      else copyFew(data, current, data, at, TRANSFORM_FLOATS);
+      copyFew(this.composed, from, data, current, TRANSFORM_FLOATS);
     }
     this.palette.touch(base, parents.length);
   }

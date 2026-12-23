@@ -5,6 +5,7 @@
 // goes (the target's middle, or the place terraformed), the action and the
 // target's radius. The shader (BUILD_SHADER) makes the particles.
 import { type Growable, grown, MIN_SLOTS } from "../frame/growth.ts";
+import { rotate } from "../math/rotate.ts";
 import type { BuilderCopy } from "../reader/interface-reader.ts";
 import { BUILDER_RECORD_WORDS, BuilderWord, NO_NANO_PIECE } from "../reader/layout.ts";
 
@@ -81,27 +82,10 @@ export class BuildStreams implements Growable {
       this.piece[1] = units.middle(id);
       this.piece[2] = 0;
     }
-    rotate(p, this.piece, this.data, out);
+    rotate(p, 3, this.piece, this.data, out);
     // Not a loop: in a loop V8 boxes a number per builder and frame here.
     this.data[out] = (this.data[out] as number) + (p[0] as number);
     this.data[out + 1] = (this.data[out + 1] as number) + (p[1] as number);
     this.data[out + 2] = (this.data[out + 2] as number) + (p[2] as number);
   }
-}
-
-// out[at..at+3) = q · v (q = place[3..7), a unit quaternion x y z w).
-function rotate(place: Float32Array, v: Float32Array, out: Float32Array, at: number): void {
-  const qx = place[3] as number;
-  const qy = place[4] as number;
-  const qz = place[5] as number;
-  const qw = place[6] as number;
-  const vx = v[0] as number;
-  const vy = v[1] as number;
-  const vz = v[2] as number;
-  const cx = qy * vz - qz * vy;
-  const cy = qz * vx - qx * vz;
-  const cz = qx * vy - qy * vx;
-  out[at] = vx + 2 * (qw * cx + (qy * cz - qz * cy));
-  out[at + 1] = vy + 2 * (qw * cy + (qz * cx - qx * cz));
-  out[at + 2] = vz + 2 * (qw * cz + (qx * cy - qy * cx));
 }

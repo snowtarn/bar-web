@@ -7,13 +7,21 @@
 import { atlasRects, DECAL_ATLAS, DECAL_ATLAS_TABLE, DECAL_NORMALS } from "../effects/craters.ts";
 import { PROJECTILE_FLOATS, ProjectileFloat } from "../effects/shot-instances.ts";
 import type { FrameBuilder, FrameListener } from "../frame/frame-builder.ts";
-import { featureSurface } from "../models/feature-surface.ts";
+import { featureSurface, Surface } from "../models/feature-surface.ts";
 import {
   type LoaderStats,
   type ModelAssets,
   ModelLoader,
   type ModelSink,
 } from "../models/model-loader.ts";
+import { digitImage } from "../overlays/digit-image.ts";
+import {
+  PLATE_ATLAS,
+  PLATE_ATLAS_TABLE,
+  type PlateTable,
+  plateRects,
+} from "../overlays/ground-plates.ts";
+import { digitPicture, pictureOf, type UnitMark } from "../overlays/unit-marks.ts";
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { IconImage } from "../units/icon-atlas.ts";
 import { LoadBudget } from "./load-budget.ts";
@@ -24,7 +32,7 @@ export interface IconAssets {
   decode(bytes: Uint8Array, path: string): Promise<IconImage>;
 }
 
-/** How the crater atlas is read: fetch(path) gives a file's bytes or null; parse makes a texture of the atlas. */
+/** How a decal atlas (the craters', the ground plates') is read: fetch(path) gives a file's bytes or null; parse makes a texture of the atlas. */
 export interface CraterAssets {
   fetch(path: string): Promise<Uint8Array | null>;
   parseAtlas(bytes: Uint8Array): Promise<TextureData>;
@@ -35,6 +43,8 @@ export interface AssetSinks {
   models: ModelSink;
   /** Writes one icon's pixels into its cell of the atlas. */
   setIconCell(cell: number, pixels: Uint8Array): void;
+  /** The ground plates' atlas (ground-plates.ts). */
+  setPlateAtlas(atlas: TextureData): void;
   /** The crater atlases (BAR's decal atlas and its normals, craters.ts). */
   setCraterAtlas(colour: TextureData, normals: TextureData): void;
 }
@@ -115,6 +125,11 @@ export class AssetLoading implements FrameListener {
     this.askForIcons();
   }
 
+  /** Models asked for are still loading. */
+  get busy(): boolean {
+    return this.loader !== null && !this.loader.idle;
+  }
+
   get loaderStats(): LoaderStats | null {
     return this.loader?.stats ?? null;
   }
@@ -142,6 +157,21 @@ export class AssetLoading implements FrameListener {
     if (this.disposed) return;
     this.sinks.setCraterAtlas(...textures);
     this.builder.frame.craters.setAtlas(atlasRects(new TextDecoder().decode(table)));
+  }
+
+  /**
+   * Loads the ground plates' atlas and its table through `assets`; the buildings' plates (`table`)
+   * are drawn once both are in. Resolves when they are (or failed: then none are drawn).
+   */
+  async enableGroundPlates(assets: CraterAssets, table: PlateTable): Promise<void> {
+    const [rects, file] = await Promise.all(
+      [PLATE_ATLAS_TABLE, PLATE_ATLAS].map((path) => assets.fetch(path)),
+    );
+    if (!rects || !file) return;
+    const atlas = await assets.parseAtlas(file);
+    if (this.disposed) return;
+    this.sinks.setPlateAtlas(atlas);
+    this.builder.frame.groundPlates.setPlates(table, plateRects(new TextDecoder().decode(rects)));
   }
 
   /** A frame was drawn: the loader may take its share of files. */
@@ -175,18 +205,22 @@ export class AssetLoading implements FrameListener {
     this.askForLiveFeatureModels();
   }
 
-  // Asks the loader for the model of each definition seen for the first time.
+  // Asks the loader for the model of each definition seen for the first time, those the last
+  // picture shows as boxes first.
   private askForModels(): void {
     const { loader } = this;
-    const { mirror, unitDefs } = this.builder;
+    const { mirror, units } = this.builder;
     if (!loader) return;
-    for (let i = 0; i < mirror.count; i++) {
-      const def = mirror.def[mirror.ids[i] as number] as number;
-      if (def >= this.defsSeen.length || this.defsSeen[def] === 1) continue;
-      this.defsSeen[def] = 1;
-      this.definitionsSeen++;
-      loader.want(def, unitDefs[def]?.model ?? "");
-    }
+    for (let i = 0; i < units.otherCount; i++) this.askForModel(loader, units.otherDef(i), true);
+    for (let i = 0; i < mirror.count; i++)
+      this.askForModel(loader, mirror.def[mirror.ids[i] as number] as number, false);
+  }
+
+  private askForModel(loader: ModelLoader, def: number, inView: boolean): void {
+    if (def >= this.defsSeen.length || this.defsSeen[def] === 1) return;
+    this.defsSeen[def] = 1;
+    this.definitionsSeen++;
+    loader.want(def, this.builder.unitDefs[def]?.model ?? "", Surface.textured, inView);
   }
 
   /** Loads the models of these unit definitions (buildings being placed), once each. */
@@ -239,6 +273,24 @@ export class AssetLoading implements FrameListener {
     }
   }
 
+  /** Asks for the pictures of these marks (unit-marks.ts), and for the digits of those that count. */
+  askForMarks(marks: readonly UnitMark[]): void {
+    const assets = this.iconAssets;
+    if (!assets) return;
+    for (const mark of marks) {
+      this.askForIcon(assets, pictureOf(mark));
+      if (mark.count !== undefined) this.addDigits();
+    }
+  }
+
+  private addDigits(): void {
+    if (this.iconsAsked.has(digitPicture(0))) return;
+    for (let digit = 0; digit < 10; digit++) {
+      this.iconsAsked.add(digitPicture(digit));
+      this.place(digitPicture(digit), digitImage(digit));
+    }
+  }
+
   // Asks for the icon image of each definition among the units drawn
   // whose image is neither loaded nor asked for; one file at a time.
   private askForIcons(): void {
@@ -262,7 +314,11 @@ export class AssetLoading implements FrameListener {
   private async loadIcon(assets: IconAssets, bitmap: string): Promise<void> {
     const bytes = await assets.fetch(bitmap);
     if (!bytes) throw new Error(`icon ${bitmap}: not found`);
-    const placed = this.builder.icons.add(bitmap, await assets.decode(bytes, bitmap));
+    this.place(bitmap, await assets.decode(bytes, bitmap));
+  }
+
+  private place(bitmap: string, image: IconImage): void {
+    const placed = this.builder.icons.add(bitmap, image);
     if (placed && !this.disposed) this.sinks.setIconCell(placed.cell, placed.pixels);
   }
 }

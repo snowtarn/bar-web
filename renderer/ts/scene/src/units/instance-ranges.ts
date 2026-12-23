@@ -11,22 +11,27 @@ export interface InstanceRanges {
 /**
  * Makes the ranges of the instances counted per key in `counts` (key + keyBase
  * in the ranges); each count becomes where its key's next instance goes.
- * Returns how many instances the ranges hold.
+ * The instances start at `first`; returns where they end.
  */
-export function makeRanges(into: InstanceRanges, counts: Uint32Array, keyBase: number): number {
-  let first = 0;
+export function makeRanges(
+  into: InstanceRanges,
+  counts: Uint32Array,
+  keyBase: number,
+  first = 0,
+): number {
+  let next = first;
   into.rangeCount = 0;
   for (let k = 0; k < counts.length; k++) {
     const count = counts[k] as number;
     if (count === 0) continue;
     const r = into.rangeCount++ * 3;
     into.ranges[r] = keyBase + k;
-    into.ranges[r + 1] = first;
+    into.ranges[r + 1] = next;
     into.ranges[r + 2] = count;
-    counts[k] = first;
-    first += count;
+    counts[k] = next;
+    next += count;
   }
-  return first;
+  return next;
 }
 
 /** Writes where each range's model has its rest pose into restBase[key - keyBase]. */

@@ -23,7 +23,7 @@ const PHONE: DeviceHints = {
 const MAC: DeviceHints = {
   cores: 12,
   memoryGb: 8,
-  gpu: "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)",
+  gpu: "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
   timerQuery: true,
   screen: MAC_SCREEN,
 };
@@ -49,7 +49,7 @@ test("the phone starts low, for its GPU and its memory", () => {
   ]);
 });
 
-test("the Mac starts standard; a software renderer starts low", () => {
+test("a Mac starts standard; a software renderer starts low", () => {
   assert.equal(startingProfile(MAC).name, "standard");
   assert.equal(startingProfile({ ...MAC, gpu: "SwiftShader Device (Subzero)" }).name, "low");
 });

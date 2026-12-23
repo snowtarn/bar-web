@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  colourAt,
   type Emitter,
   FLAT,
   PARTICLE_FLOATS,
   ParticleFloat,
   type ParticleSystem,
   placeParticle,
+  ready,
   Shape,
   sizeAfter,
   systemSpan,
@@ -15,7 +15,15 @@ import {
   UP,
 } from "./particle-systems.ts";
 
-const at = (x = 0, y = 0, z = 0, scale = 1): Emitter => ({ x, y, z, dir: UP, scale, seed: 1 });
+const at = (x = 0, y = 0, z = 0, scale = 1): Emitter => ({
+  x,
+  y,
+  z,
+  dir: UP,
+  scale,
+  seed: 1,
+  age: 0,
+});
 
 const rising: ParticleSystem = {
   shape: Shape.smoke,
@@ -29,7 +37,7 @@ const rising: ParticleSystem = {
 
 function place(system: ParticleSystem, age: number, emitter = at()): Float32Array | null {
   const out = new Float32Array(PARTICLE_FLOATS);
-  return placeParticle(system, emitter, 7, age, out, 0) ? out : null;
+  return placeParticle(ready(system), { ...emitter, age }, 7, out, 0) ? out : null;
 }
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-4, `${a} is not ${b}`);
@@ -50,11 +58,10 @@ test("the size grows by its growth and by its modulation each frame", () => {
 });
 
 test("the colour map is spread evenly over the life", () => {
-  const out = new Float32Array(4);
-  colourAt([1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1], 0.25, out, 0);
-  assert.deepEqual([...out], [0.5, 0.5, 0.5, 0.5]);
-  colourAt([1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1], 1, out, 0);
-  assert.deepEqual([...out], [0, 0, 1, 1]);
+  const colourAt = (age: number) =>
+    place({ ...rising, life: 8, colours: [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1] }, age)?.slice(4, 8);
+  assert.deepEqual(colourAt(2), Float32Array.of(0.5, 0.5, 0.5, 0.5));
+  assert.deepEqual(colourAt(6), Float32Array.of(0, 0, 0.5, 0.5));
 });
 
 test("a particle rises along the emit vector and grows", () => {

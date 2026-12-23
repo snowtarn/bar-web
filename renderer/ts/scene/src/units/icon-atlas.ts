@@ -175,6 +175,11 @@ export class IconAtlas {
     return this.nextCell;
   }
 
+  /** The cell of a picture, -1 while it is not loaded. */
+  cellOf(bitmap: string): number {
+    return this.cellOfBitmap.get(bitmap) ?? -1;
+  }
+
   /** Whether the image of `bitmap` is in the atlas already. */
   has(bitmap: string): boolean {
     return this.cellOfBitmap.has(bitmap);

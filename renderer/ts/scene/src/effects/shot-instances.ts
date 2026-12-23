@@ -3,6 +3,7 @@
 // shader knows the interface's words. The projectiles' arrays grow with the
 // table's slots in use (growth.ts); a read decodes only the projectile slots
 // that changed and the new events.
+
 import { type Growable, grown, MIN_SLOTS } from "../frame/growth.ts";
 import {
   EVENT_RECORD_WORDS,
@@ -13,6 +14,7 @@ import {
   ProjectileWord,
 } from "../reader/layout.ts";
 import type { EventCopy, ProjectileCopy } from "../reader/shot-copies.ts";
+import { isLaserBeam } from "./beams.ts";
 
 export const EFFECT_CAPACITY = 8192; // effects kept on the GPU (the latest events)
 
@@ -57,6 +59,11 @@ export const EffectFloat = {
   duration: 11,
 } as const;
 
+/** Which events of the latest read are splashes, and so no explosions (splashes.ts). */
+export interface Splashed {
+  took(event: number): boolean;
+}
+
 /** Which explosions another pass draws (clouds.ts: the large ones). */
 export interface Blasts {
   isBlast(weapon: number, radius: number, y: number): boolean;
@@ -89,6 +96,11 @@ export class ProjectileInstances implements Growable {
     this.data = grown(this.data, slots, PROJECTILE_FLOATS);
     if (this.words.buffer !== this.data.buffer) this.words = new Uint32Array(this.data.buffer);
     this.team = grown(this.team, slots);
+  }
+
+  /** Time did not follow on: none is drawn until the next read. */
+  restart(): void {
+    this.slots = 0;
   }
 
   /** Decodes the slots that changed in the latest read of `copy`. */
@@ -153,8 +165,13 @@ export class EffectInstances {
   /** Where the latest read wrote: runCount runs of (event taken, ring index, length). */
   readonly runs = new Int32Array(6);
   runCount = 0;
-  /** Explosions drawn as blasts elsewhere (clouds.ts): kept in the ring as type None, not drawn. */
+  /**
+   * Explosions drawn as blasts elsewhere (clouds.ts): kept in the ring as type
+   * None, not drawn, as the laser beams are (beams.ts).
+   */
   blasts: Blasts | null = null;
+  /** Explosions drawn as splashes (splashes.ts): kept as type None too. */
+  splashes: Splashed | null = null;
 
   constructor(capacity: number) {
     this.capacity = Math.max(1, capacity);
@@ -203,9 +220,12 @@ export class EffectInstances {
     const radius = floats[from + EventWord.radius] as number;
     out[to + EffectFloat.radius] = radius;
     const y = floats[from + EventWord.position + 1] as number;
+    const splash = this.splashes?.took(i) ?? false;
     const blast = type === EventType.Explosion && this.blasts?.isBlast(packed >>> 16, radius, y);
-    this.words[to + EffectFloat.type] = blast ? EventType.None : type;
-    this.words[to + EffectFloat.kind] = (packed >>> 8) & 0xff;
+    const kind = (packed >>> 8) & 0xff;
+    this.words[to + EffectFloat.type] =
+      blast || splash || isLaserBeam(type, kind) ? EventType.None : type;
+    this.words[to + EffectFloat.kind] = kind;
     this.words[to + EffectFloat.weapon] = packed >>> 16;
     out[to + EffectFloat.duration] = (words[from + EventWord.teamFlagsDuration] as number) >>> 16;
   }

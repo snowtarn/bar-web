@@ -114,3 +114,11 @@ test("the sky colour is off until a map sets one, and then comes with a 1", () =
   u.setSky(null);
   assert.deepEqual([...u.data.subarray(U.sky, U.sky + 4)], [0, 0, 0, 0]);
 });
+
+test("the sun's strength on the ground is its colour's brightness, the engine's default until set", () => {
+  const u = uniforms();
+  const strength = () => u.data[U.terrainScale + 3] as number;
+  assert.ok(Math.abs(strength() - 0.5) < 1e-6);
+  u.setGroundSun([1, 0, 0]);
+  assert.ok(Math.abs(strength() - 0.299) < 1e-6);
+});

@@ -30,14 +30,14 @@ export function lookAt(out: Mat4, eye: Vec3, target: Vec3, up: Vec3): Mat4 {
   let zx = eye[0] - target[0];
   let zy = eye[1] - target[1];
   let zz = eye[2] - target[2];
-  const zl = Math.hypot(zx, zy, zz) || 1;
+  const zl = Math.sqrt(zx * zx + zy * zy + zz * zz) || 1; // Math.hypot allocates
   zx /= zl;
   zy /= zl;
   zz /= zl;
   let xx = up[1] * zz - up[2] * zy;
   let xy = up[2] * zx - up[0] * zz;
   let xz = up[0] * zy - up[1] * zx;
-  const xl = Math.hypot(xx, xy, xz) || 1;
+  const xl = Math.sqrt(xx * xx + xy * xy + xz * xz) || 1;
   xx /= xl;
   xy /= xl;
   xz /= xl;

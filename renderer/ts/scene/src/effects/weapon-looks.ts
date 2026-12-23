@@ -58,6 +58,11 @@ const NUCLEAR_SMOKE_OPACITY = 0.95;
 /** A missile up to this size is one of BAR's anti-air missiles (light trail, long flame). */
 const SMALL_MISSILE = 2.1;
 
+/** A burning tree's own small explosions (BAR's treefire_* weapons), which spread its fire. */
+export function isTreeFire(def: WeaponDefInfo): boolean {
+  return def.name.startsWith("treefire_");
+}
+
 /** The look of weapon definition `def`'s projectiles. */
 export function weaponLook(def: WeaponDefInfo): WeaponLook {
   if (!def.present) return NONE;

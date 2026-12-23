@@ -15,7 +15,7 @@ No module here names a WebGPU type or global (`src/webgpu-free.test.ts`), so bot
 - `src/frame/`: the frame builder, the `Frame` a backend draws, the frame uniforms, the backend interface (`backend.ts`), growth of the per-slot arrays, the playback clock.
 - `src/units/`, `src/models/`: unit and feature instances, poses, icons, nano streams; models and piece transforms.
 - `src/effects/`: shots, explosions, launch clouds, smoke trails, particles.
-- `src/overlays/`: the minimap, order lines, selection rings, blob shadows and ghosts (buildings being placed, drawn as translucent models).
+- `src/overlays/`: the minimap, order lines, selection rings, shadow shapes and ghosts (buildings being placed, drawn as translucent models).
 - `src/terrain/`, `src/fog/`: the ground's data and textures, water, the line-of-sight fog.
 - `src/camera/`, `src/math/`: the orbit and touch cameras, matrices.
 - `src/viewer/`: the viewer (reader, builder and backend tied to a canvas, the asset loading and the loop), quality, render scale, device profile, the renderer's choice.

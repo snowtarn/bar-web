@@ -136,15 +136,27 @@ test("the edge move is the engine's: full at the edge, fading across 2 % of the 
 // Where the camera's target is after the pointer at client (x, y) over a 1000 by 600 canvas
 // for the frames `dts` (seconds), with the edge move on or off.
 function edgeAfter(x: number, y: number, dts: number[], on = true, leave = false): number[] {
+  return edgeWith(x, y, dts, leave, { edgeScroll: on });
+}
+
+function edgeWith(
+  x: number,
+  y: number,
+  dts: number[],
+  leave: boolean,
+  set: Partial<CameraInput>,
+  onElement = false,
+): number[] {
   const camera = new OrbitCamera();
   camera.distance = 1000;
-  const input = new CameraInput(camera);
-  input.edgeScroll = on;
+  const input = Object.assign(new CameraInput(camera), set);
   const rect = { left: 0, top: 0, width: 1000, height: 600 };
   const canvas = Object.assign(new EventTarget(), { getBoundingClientRect: () => rect });
   const window = new EventTarget();
   input.attach(canvas as unknown as HTMLCanvasElement, window as Window);
-  window.dispatchEvent(Object.assign(new Event("pointermove"), { clientX: x, clientY: y }));
+  const move = Object.assign(new Event("pointermove"), { clientX: x, clientY: y });
+  Object.defineProperty(move, "target", { value: onElement ? new EventTarget() : canvas });
+  window.dispatchEvent(move);
   if (leave) window.dispatchEvent(Object.assign(new Event("pointerout"), { relatedTarget: null }));
   for (const dt of dts) input.update(dt);
   input.detach();
@@ -229,6 +241,22 @@ test("the zoom speed scales the wheel, reverse scrolling turns it", () => {
   assert.ok(distanceAfter({ zoomSpeed: 2 }) < normal, "faster: nearer");
   assert.ok(distanceAfter({ zoomSpeed: 0.5 }) > normal, "slower: not so near");
   assert.ok(distanceAfter({ reverseZoom: true }) > 1500, "reversed: a turn up zooms out");
+});
+
+test("over a panel only the outermost two pixels of the view pan the camera", () => {
+  const overPanel = ([x]: [number, number]) => x > 900;
+  const at = (x: number, y: number) =>
+    edgeWith(x, y, [0.1], false, { edgeScroll: true, overPanel });
+  assert.deepEqual(at(990, 5), [0, 0]); // a button in the corner
+  assert.deepEqual(at(998, 5), edgeAfter(998, 300, [0.1])); // sideways alone
+  assert.deepEqual(at(950, 1), edgeAfter(950, 1, [0.1]));
+  assert.deepEqual(at(500, 5), edgeAfter(500, 5, [0.1])); // beside the panel
+});
+
+test("over an element of the page only the outermost two pixels pan the camera", () => {
+  const at = (x: number, y: number) => edgeWith(x, y, [0.1], false, { edgeScroll: true }, true);
+  assert.deepEqual(at(990, 5), [0, 0]);
+  assert.deepEqual(at(998, 300), edgeAfter(998, 300, [0.1]));
 });
 
 test("a narrower edge band leaves the pointer near the edge still", () => {

@@ -27,27 +27,11 @@ export const Shape = {
 } as const;
 export type Shape = (typeof Shape)[keyof typeof Shape];
 
-/** A flag beside the shape: the particle lies flat on the ground (a ground flash). */
+/** A flag beside the shape: the particle lies flat at its own height, not on the ground itself. */
 export const FLAT = 0x100;
 
-export interface ParticleSystem {
-  shape: Shape;
-  /** Smoke and dust: left out when the clouds are thinned (low preset). */
-  smoke?: boolean;
-  /** Left out when the clouds are thinned, though not smoke (a second flash, a flare). */
-  extra?: boolean;
-  /** A square lying flat at its height (a flare pointing up), not facing the camera. */
-  flat?: boolean;
-  /**
-   * Lying on the ground and following it (the engine draws ground flashes on
-   * the terrain): drawn by the clouds' ground pass, its height only a lift.
-   */
-  ground?: boolean;
-  /**
-   * Added to what is behind by its alpha, hiding nothing: the engine draws
-   * ground flashes with (source alpha, one), not premultiplied.
-   */
-  adds?: boolean;
+/** How the particles of a system start, move, grow and change colour. */
+export interface ParticleMotion {
   count: number;
   /** Frames after the source before the particles start. */
   delay?: number;
@@ -76,13 +60,77 @@ export interface ParticleSystem {
   colours: readonly number[];
 }
 
+export interface ParticleSystem extends ParticleMotion {
+  shape: Shape;
+  /** Smoke and dust: left out when the clouds are thinned (low preset). */
+  smoke?: boolean;
+  /** Left out when the clouds are thinned, though not smoke (a second flash, a flare). */
+  extra?: boolean;
+  /** A square lying flat at its height (a flare pointing up), not facing the camera. */
+  flat?: boolean;
+  /**
+   * Lying on the ground and following it (the engine draws ground flashes on
+   * the terrain): drawn by the clouds' ground pass, with `flat` at its height above it.
+   */
+  ground?: boolean;
+  /**
+   * Added to what is behind by its alpha, hiding nothing: the engine draws
+   * ground flashes with (source alpha, one), not premultiplied.
+   */
+  adds?: boolean;
+  /** Drawn only in sight, also of a blast that all players see (BAR's alwaysvisible is off). */
+  onlyInSight?: boolean;
+}
+
+/**
+ * A system to place particles from: its numbers in arrays (`Motion` says where). Read from the fields of
+ * objects, of which some have some fields and some others, a number is a new object at each read.
+ */
+export type Ready<System extends ParticleMotion> = System & {
+  readonly motion: Float64Array;
+  readonly shades: Float64Array;
+};
+
+const MOTION = [
+  ["delay", 0],
+  ["life", 0],
+  ["lifeSpread", 0],
+  ["size", 0],
+  ["sizeSpread", 0],
+  ["growth", 0],
+  ["sizeMod", 1],
+  ["speed", 0],
+  ["speedSpread", 0],
+  ["drag", 1],
+  ["rot", 0],
+  ["rotSpread", 0],
+  ["gravity", 0],
+  ["height", 0],
+  ["heightSpread", 0],
+  ["spread", 0],
+] as const satisfies readonly (readonly [keyof ParticleMotion, otherwise: number])[];
+type MotionName = (typeof MOTION)[number][0];
+const Motion = Object.fromEntries(MOTION.map(([name], i) => [name, i])) as Record<
+  MotionName,
+  number
+>;
+
+export const ready = <System extends ParticleMotion>(system: System): Ready<System> => ({
+  ...system,
+  motion: Float64Array.from(MOTION, ([name, otherwise]) => system[name] ?? otherwise),
+  shades: Float64Array.from(system.colours),
+});
+
 /** Floats per particle drawn: position (3), half width, colour (4), shape word, 3 unused. */
 export const PARTICLE_FLOATS = 12;
 export const ParticleFloat = { position: 0, size: 3, colour: 4, shape: 8 } as const;
 
 export const UP: readonly [number, number, number] = [0, 1, 0];
 
-/** Where a source emits from: its place, its emit vector, a size scale and a seed. */
+/**
+ * Where a source emits from: its place, its emit vector, a size scale and a seed, and how many frames
+ * ago it did. (The age is in here, not an argument: a fraction passed to a function is an object.)
+ */
 export interface Emitter {
   x: number;
   y: number;
@@ -90,17 +138,36 @@ export interface Emitter {
   dir: readonly [number, number, number];
   scale: number;
   seed: number;
+  age: number;
 }
 
 /** How many frames at most a particle of `system` shows after its source. */
-export function systemSpan(system: ParticleSystem): number {
+export function systemSpan(system: ParticleMotion): number {
   return (system.delay ?? 0) + system.life + (system.lifeSpread ?? 0);
 }
 
-// The i-th random number of particle `seed`, in [0, 1).
-function random(seed: number, i: number): number {
-  return unit(hash(seed * 16 + i));
+/** Random numbers of a particle: 0 to 8 are used here, the rest are for who places it. */
+export const RANDOMS = 12;
+
+/**
+ * The random numbers in [0, 1) of the particle placed last (rollParticle). In an array: returned one
+ * by one from a function each would be an object of its own.
+ */
+export const randoms = new Float64Array(RANDOMS);
+
+/** The seed of particle `n` of a source: small enough for V8 to pass it without an object. */
+export function particleSeed(n: number): number {
+  return hash(n) & 0xfffffff; // all that rollParticle uses of it
 }
+
+/** Fills `randoms` from number `from` on with those of particle `seed`: the same for a seed each time. */
+function rollParticle(seed: number, from: number, to: number): void {
+  for (let i = from; i < to; i++) randoms[i] = unit(hash(seed * 16 + i));
+}
+
+/** Of the particle placed last: the frames it has lived, and which share of its life that is. */
+export const lived = new Float64Array(2);
+export const Lived = { frames: 0, share: 1 } as const;
 
 /** The sum of d^k for k in [0, n) (n frames of drag d), n may be fractional. */
 function dragSum(d: number, n: number): number {
@@ -121,63 +188,109 @@ export function sizeAfter(size: number, growth: number, mod: number, n: number):
   return size * m + (growth * (1 - m)) / (1 - mod);
 }
 
-/** The colour map at life share t (0..1) into out[at..at+4], as the engine's CColorMap. */
-export function colourAt(
-  colours: readonly number[],
-  t: number,
-  out: Float32Array,
-  at: number,
-): void {
-  const steps = colours.length / 4;
-  const x = Math.min(Math.max(t, 0), 1) * (steps - 1);
-  const i = Math.min(Math.floor(x), steps - 2);
-  const f = steps < 2 ? 0 : x - i;
-  for (let c = 0; c < 4; c++) {
-    const a = colours[i * 4 + c] as number;
-    const b = steps < 2 ? a : (colours[(i + 1) * 4 + c] as number);
-    out[at + c] = a + (b - a) * f;
-  }
-}
-
 /**
- * Writes particle `seed` of `system` from `emitter`, `age` frames after the
- * source, at out[at..]: false if it has not started or is gone.
+ * Writes particle `seed` of `system` from `emitter` at out[at..]: false if it
+ * has not started or is gone.
  */
 export function placeParticle(
-  system: ParticleSystem,
+  system: Ready<ParticleSystem>,
   emitter: Emitter,
   seed: number,
-  age: number,
   out: Float32Array,
   at: number,
 ): boolean {
-  const n = age - (system.delay ?? 0);
-  const life = system.life + random(seed, 0) * (system.lifeSpread ?? 0);
-  if (n < 0 || n >= life) return false;
-  const k = emitter.scale;
-  const speed = ((system.speed ?? 0) + random(seed, 1) * (system.speedSpread ?? 0)) * k;
-  const rot = ((system.rot ?? 0) + random(seed, 2) * (system.rotSpread ?? 0)) * (Math.PI / 180);
-  const azimuth = random(seed, 3) * Math.PI * 2;
-  const drag = system.drag ?? 1;
-  const along = travelled(speed, 0, drag, n);
-  const rise = travelled(0, (system.gravity ?? 0) * k, drag, n);
-  emitDirection(emitter.dir, rot, azimuth, direction);
-  const spread = (system.spread ?? 0) * k;
-  const start = ((system.height ?? 0) + random(seed, 4) * (system.heightSpread ?? 0)) * k;
-  out[at] = emitter.x + direction[0] * along + (random(seed, 5) * 2 - 1) * spread;
-  out[at + 1] = emitter.y + direction[1] * along + start + rise;
-  out[at + 2] = emitter.z + direction[2] * along + (random(seed, 6) * 2 - 1) * spread;
-  const size = (system.size + random(seed, 7) * (system.sizeSpread ?? 0)) * k;
-  out[at + ParticleFloat.size] = Math.max(
-    0,
-    sizeAfter(size, (system.growth ?? 0) * k, system.sizeMod ?? 1, n),
-  );
-  colourAt(system.colours, n / life, out, at + ParticleFloat.colour);
+  if (!moveParticle(system, emitter, seed, out, at)) return false;
   if (system.adds) addOnly(out, at + ParticleFloat.colour);
-  shapeWords[0] = system.shape | (system.flat ? FLAT : 0);
-  out[at + ParticleFloat.shape] = shapeFloat[0] as number;
-  out[at + ParticleFloat.shape + 1] = random(seed, 8);
+  writeShape(system.shape | (system.flat ? FLAT : 0), out, at);
   return true;
+}
+
+/** Writes the latest particle's shape word and its own random number (for the shape's noise). */
+export function writeShape(word: number, out: Float32Array, at: number): void {
+  shapeWords[0] = word;
+  out[at + ParticleFloat.shape] = shapeFloat[0] as number;
+  out[at + ParticleFloat.shape + 1] = randoms[8] as number;
+}
+
+/**
+ * Writes the place, half width and colour of particle `seed` of `system` at out[at..]: false if it has
+ * not started or is gone. Each step leaves its numbers in an array for the next: see Emitter.
+ */
+export function moveParticle(
+  { motion, shades }: Ready<ParticleMotion>,
+  emitter: Emitter,
+  seed: number,
+  out: Float32Array,
+  at: number,
+): boolean {
+  rollParticle(seed, 0, 1);
+  if (!lives(motion, emitter)) return false;
+  rollParticle(seed, 1, RANDOMS);
+  aim(motion, emitter);
+  writePlace(motion, emitter, out, at);
+  writeSize(motion, emitter, out, at + ParticleFloat.size);
+  writeColour(shades, out, at + ParticleFloat.colour);
+  return true;
+}
+
+// Whether the particle rolled lives now; `lived` says how long.
+function lives(motion: Float64Array, emitter: Emitter): boolean {
+  const n = emitter.age - (motion[Motion.delay] as number);
+  const life =
+    (motion[Motion.life] as number) +
+    (randoms[0] as number) * (motion[Motion.lifeSpread] as number);
+  lived[Lived.frames] = n;
+  lived[Lived.share] = n / life;
+  return n >= 0 && n < life;
+}
+
+function writePlace(
+  motion: Float64Array,
+  { x, y, z, scale }: Emitter,
+  out: Float32Array,
+  at: number,
+): void {
+  const n = lived[Lived.frames] as number;
+  const drag = motion[Motion.drag] as number;
+  const speed =
+    ((motion[Motion.speed] as number) +
+      (randoms[1] as number) * (motion[Motion.speedSpread] as number)) *
+    scale;
+  const along = travelled(speed, 0, drag, n);
+  const rise = travelled(0, (motion[Motion.gravity] as number) * scale, drag, n);
+  const spread = (motion[Motion.spread] as number) * scale;
+  const start =
+    ((motion[Motion.height] as number) +
+      (randoms[4] as number) * (motion[Motion.heightSpread] as number)) *
+    scale;
+  out[at] = x + (direction[0] as number) * along + ((randoms[5] as number) * 2 - 1) * spread;
+  out[at + 1] = y + (direction[1] as number) * along + start + rise;
+  out[at + 2] = z + (direction[2] as number) * along + ((randoms[6] as number) * 2 - 1) * spread;
+}
+
+function writeSize(motion: Float64Array, { scale }: Emitter, out: Float32Array, at: number): void {
+  const size =
+    ((motion[Motion.size] as number) +
+      (randoms[7] as number) * (motion[Motion.sizeSpread] as number)) *
+    scale;
+  const growth = (motion[Motion.growth] as number) * scale;
+  out[at] = Math.max(
+    0,
+    sizeAfter(size, growth, motion[Motion.sizeMod] as number, lived[Lived.frames] as number),
+  );
+}
+
+// The colour map at the share of its life the particle has lived, as the engine's CColorMap.
+function writeColour(shades: Float64Array, out: Float32Array, at: number): void {
+  const steps = shades.length / 4;
+  const x = Math.min(Math.max(lived[Lived.share] as number, 0), 1) * (steps - 1);
+  const i = Math.min(Math.floor(x), steps - 2);
+  const f = steps < 2 ? 0 : x - i;
+  for (let c = 0; c < 4; c++) {
+    const a = shades[i * 4 + c] as number;
+    const b = steps < 2 ? a : (shades[(i + 1) * 4 + c] as number);
+    out[at + c] = a + (b - a) * f;
+  }
 }
 
 // A colour (r, g, b, a) at out[at..] as one added by its alpha: (r a, g a, b a, 0).
@@ -191,14 +304,16 @@ const direction = new Float32Array(3);
 const shapeFloat = new Float32Array(1);
 const shapeWords = new Uint32Array(shapeFloat.buffer);
 
-// The engine's emit direction: `rot` from the emit vector `up`, turned by `azimuth` around it.
-function emitDirection(
-  up: readonly [number, number, number],
-  rot: number,
-  azimuth: number,
-  out: Float32Array,
-): void {
-  const [ux, uy, uz] = up;
+// The engine's emit direction, into `direction`: the particle's emit angle from the emit vector, turned
+// around it at random.
+function aim(motion: Float64Array, { dir }: Emitter): void {
+  const degrees =
+    (motion[Motion.rot] as number) + (randoms[2] as number) * (motion[Motion.rotSpread] as number);
+  const rot = degrees * (Math.PI / 180);
+  const azimuth = (randoms[3] as number) * Math.PI * 2;
+  const ux = dir[0];
+  const uy = dir[1];
+  const uz = dir[2];
   // right = up × (up.y, up.z, -up.x); forward = up × right
   const rx = uy * -ux - uz * uz;
   const ry = uz * uy - ux * -ux;
@@ -213,8 +328,8 @@ function emitDirection(
   const x = ux * c - (rx * ca - fx * sa) * s;
   const y = uy * c - (ry * ca - fy * sa) * s;
   const z = uz * c - (rz * ca - fz * sa) * s;
-  const length = Math.hypot(x, y, z) || 1;
-  out[0] = x / length;
-  out[1] = y / length;
-  out[2] = z / length;
+  const length = Math.sqrt(x * x + y * y + z * z) || 1;
+  direction[0] = x / length;
+  direction[1] = y / length;
+  direction[2] = z / length;
 }

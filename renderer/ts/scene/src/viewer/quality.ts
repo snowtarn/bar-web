@@ -15,7 +15,8 @@ export const Effect = {
   normalMaps: 64, // the models' normal maps (loaded when ModelLoader.normals is on)
   groundNormals: 128, // the ground lit by the full heightmap's normals (else its grid's vertex normals)
   waterWaves: 256, // the water's surface rippled by moving waves (the engine's bump-mapped water)
-  waterRefraction: 512, // what is under water seen through the waves, displaced (WebGPU: a copy of the picture before the water)
+  waterRefraction: 512, // what is under water seen through the waves, displaced (a copy of the picture before the water)
+  unitStateNoise: 1024, // the lightning over paralysed units and the lines over cloaked ones (else a plain tint)
 } as const;
 
 export type EffectName = keyof typeof Effect;
@@ -26,8 +27,17 @@ export interface Quality {
   tileAnisotropy: number;
   /** Of the models' textures. */
   modelAnisotropy: number;
-  /** A dark soft disc on the ground under each unit drawn as its model. */
-  blobShadows: boolean;
+  /** How the sun's shadows are drawn. */
+  shadows: ShadowKind;
+  /** The shadow map's side in texels (with shadows "map"). */
+  shadowMapSize: number;
+  /** With shadows "map": hills throw shadows too, on the ground and the models (ground-shade.ts). */
+  groundShade: boolean;
+  /**
+   * The light map's side in texels (0: none): shots, beams and explosions light the ground, units
+   * and wrecks around them (lights.ts).
+   */
+  lightMapSize: number;
   /** Scorch marks where explosions hit the ground (craters.ts), as BAR's decal widget leaves them. */
   craters: boolean;
   /** Missiles' smoke trails and torpedoes' bubbles (smoke-trails.ts): CPU work and a pass. */
@@ -48,6 +58,13 @@ export interface Quality {
   terrainCells: number;
 }
 
+/**
+ * none; shapes: each unit's box throws a simple shadow on the ground (shadow-shapes.ts);
+ * map: units, buildings, wrecks and trees throw their own, on the ground and each other,
+ * through a shadow map (shadow-view.ts).
+ */
+export type ShadowKind = "none" | "shapes" | "map";
+
 export type PresetName = "low" | "medium" | "high";
 
 /**
@@ -56,6 +73,12 @@ export type PresetName = "low" | "medium" | "high";
  * phone draws the streaks alone.
  */
 export const PROJECTILE_MODEL_PIXELS = { standard: 2, low: 6 } as const;
+
+/** BAR's own is 2,265 at its medium shadow quality on a 1,920 x 1,080 screen. */
+const SHADOW_MAP_SIZE = 2048;
+
+/** Texels of some 2 elmos close up and 10 from far; the smallest lights are 26 elmos in radius. */
+const LIGHT_MAP_SIZE = 512;
 
 const NO_EFFECTS: Record<EffectName, boolean> = {
   skyLight: false,
@@ -67,6 +90,7 @@ const NO_EFFECTS: Record<EffectName, boolean> = {
   groundNormals: false,
   waterWaves: false,
   waterRefraction: false,
+  unitStateNoise: false,
 };
 
 // The water's sky term: in every preset (0.01 to 0.04 ms; without it the
@@ -85,12 +109,13 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   // the water's waves: four reads of a precomputed normal texture (water-over.wgsl), some 0.2 ms
   // at 2,880 x 1,800 on an M4 Pro (0.85 ms when they were noise in the shader)
   waterWaves: true,
+  unitStateNoise: true, // costs only the pixels of units in these states
 };
 
 /**
  * What each preset turns on. Low is the plain picture: no effects but the
  * water's sky, no shadows;
- * medium adds what costs next to nothing, and the water's waves; high adds what costs GPU time or
+ * medium adds what costs next to nothing, the water's waves and true shadows; high adds what costs GPU time or
  * memory (multisampling, the normal maps' textures), the haze and the water's
  * refraction.
  */
@@ -99,7 +124,10 @@ export const PRESETS: Record<PresetName, Quality> = {
     effects: { ...LOW_EFFECTS },
     tileAnisotropy: 1,
     modelAnisotropy: 4,
-    blobShadows: false,
+    shadows: "none", // shapes cost a phone 2 to 7 % of a frame's GPU time
+    shadowMapSize: SHADOW_MAP_SIZE,
+    groundShade: false,
+    lightMapSize: 0,
     craters: true,
     smokeTrails: false,
     smokeClouds: false,
@@ -111,7 +139,10 @@ export const PRESETS: Record<PresetName, Quality> = {
     effects: MEDIUM_EFFECTS,
     tileAnisotropy: 16,
     modelAnisotropy: 4,
-    blobShadows: true,
+    shadows: "map",
+    shadowMapSize: SHADOW_MAP_SIZE,
+    groundShade: true,
+    lightMapSize: LIGHT_MAP_SIZE,
     craters: true,
     smokeTrails: true,
     smokeClouds: true,
@@ -130,7 +161,10 @@ export const PRESETS: Record<PresetName, Quality> = {
     },
     tileAnisotropy: 16,
     modelAnisotropy: 16,
-    blobShadows: true,
+    shadows: "map",
+    shadowMapSize: SHADOW_MAP_SIZE,
+    groundShade: true,
+    lightMapSize: LIGHT_MAP_SIZE,
     craters: true,
     smokeTrails: true,
     smokeClouds: true,

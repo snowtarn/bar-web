@@ -10,6 +10,8 @@ function weapon(kind: number, size: number, nuclear: boolean): WeaponDefInfo {
     present: true,
     harmless: false,
     nuclear,
+    paralyser: false,
+    damage: 0,
     kind,
     colour: [1, 1, 1],
     size,

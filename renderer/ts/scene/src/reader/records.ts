@@ -102,6 +102,8 @@ export interface WeaponDefInfo {
   present: boolean;
   harmless: boolean; // damages nothing: an effect such as a footstep, not a hit
   nuclear: boolean; // customParams.nuclear
+  paralyser: boolean; // it only paralyses; known where its damage is
+  damage: number; // the highest to an armour class; 0: not known (older recordings)
   kind: number; // ShotKind
   colour: [number, number, number]; // 0..1
   size: number;
@@ -258,6 +260,8 @@ function parseWeaponDef(record: Uint8Array): WeaponDefInfo {
     present: (view.getUint32(WeaponDef.flags, true) & WeaponFlags.Present) !== 0,
     harmless: (view.getUint32(WeaponDef.flags, true) & WeaponFlags.Harmless) !== 0,
     nuclear: (view.getUint32(WeaponDef.flags, true) & WeaponFlags.Nuclear) !== 0,
+    paralyser: (view.getUint32(WeaponDef.flags, true) & WeaponFlags.Paralyser) !== 0,
+    damage: view.getFloat32(WeaponDef.damage, true),
     kind: view.getUint32(WeaponDef.kind, true),
     colour: rgb(view.getUint32(WeaponDef.colour, true)),
     size: view.getFloat32(WeaponDef.size, true),

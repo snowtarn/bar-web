@@ -232,6 +232,23 @@ test("models first, a texture's preview before it is loaded whole after everythi
   assert.deepEqual([run.loader.stats.previews, run.loader.stats.textures], [2, 4]);
 });
 
+test("a model in view and its textures' previews come before the other models, no whole texture does", async () => {
+  const { assets, fetched } = fakeAssets({ ...ARM, ...COR }, PREVIEWS);
+  const loader = new ModelLoader(assets, fakeSink().sink, () => {});
+  loader.want(5, "units/armpw.s3o");
+  loader.want(7, "units/armck.s3o");
+  loader.want(6, "units/corak.s3o", undefined, true);
+  await loader.settled();
+  assert.deepEqual(fetched.slice(0, 5), [
+    "objects3d/units/armpw.s3o", // under way when the one in view was asked for
+    "objects3d/units/corak.s3o",
+    "preview:unittextures/cor_color.dds",
+    "objects3d/units/armck.s3o",
+    "preview:unittextures/Arm_color.dds",
+  ]);
+  assert.equal(loader.stats.textures, 4);
+});
+
 test("a preview that cannot be read: the texture is loaded whole at once", async () => {
   const run = load(ARM, [[5, "units/armpw.s3o"]], {
     previews: { "unittextures/arm_color.dds": "bad" },

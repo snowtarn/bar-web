@@ -54,6 +54,7 @@ export {
   DetailsRequest,
   DetailsStatus,
   EventType,
+  ExplosionEventFlags,
   FeatureDefFlags,
   FeatureEventFlags,
   FeatureFlags,

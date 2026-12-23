@@ -92,6 +92,24 @@ test("an event is decoded into the renderer's layout, in order", () => {
   assert.equal(e[EffectFloat.duration], 30);
 });
 
+test("laser beams and their hits are not effects, lightning and other hits are", () => {
+  const copy = new EventCopy(4);
+  const { Beam, Explosion } = EventType;
+  [
+    [Beam, ShotKind.Beam],
+    [Explosion, ShotKind.Beam],
+    [Beam, ShotKind.Lightning],
+    [Explosion, ShotKind.Cannon],
+  ].forEach(([type = 0, kind = 0], i) => {
+    copy.words[i * EVENT_RECORD_WORDS + EventWord.typeKindWeapon] = type | (kind << 8);
+  });
+  copy.count = 4;
+  const effects = new EffectInstances(4);
+  effects.decode(copy, 0);
+  const types = [0, 1, 2, 3].map((i) => effects.words[i * EFFECT_FLOATS + EffectFloat.type]);
+  assert.deepEqual(types, [EventType.None, EventType.None, Beam, Explosion]);
+});
+
 // A read of explosions at `frames`, published in `epoch`.
 function explosions(frames: number[], epoch = 1): EventCopy {
   const copy = new EventCopy(16);

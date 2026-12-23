@@ -75,10 +75,14 @@ export class TeamView implements Visibility {
     return this.allyOfTeam[team] === this.view.allyTeam;
   }
 
+  /** Whether all that team `team` does is shown: it is of the ally team shown, or no view is. */
+  owns(team: number): boolean {
+    return !this.view.active || this.allied(team);
+  }
+
   modeOf(id: number, team: number): number {
     if (!this.view.active) return Seen.Visible;
-    const allied = this.allyOfTeam[team] === this.view.allyTeam;
-    return seenAs(this.view.flags[id] as number, allied);
+    return seenAs(this.view.flags[id] as number, this.allied(team));
   }
 
   radarError(id: number, out: Float32Array, at: number): boolean {

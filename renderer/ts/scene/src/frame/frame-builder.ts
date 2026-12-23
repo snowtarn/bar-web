@@ -5,32 +5,51 @@
 // view; then it places the camera and builds the frame at the time the
 // playback clock gives (from the source's speed, pause and seek
 // epoch; a new epoch resets, in `restart`, what carries over between frames):
-// uniforms, culled and sorted unit instances, health bars, icons, blob
-// shadows, selection rings, nano streams and (when they or the camera
+// uniforms, culled and sorted unit instances, health bars, icons, shadow
+// shapes, selection rings, nano streams and (when they or the camera
 // changed) the features. A backend uploads and draws the result.
 
 import type { OrbitCamera } from "../camera/orbit-camera.ts";
 import { ReadProfile } from "../diagnostics/read-profile.ts";
 import { CloudInstances } from "../effects/clouds.ts";
+import { DebrisTrails } from "../effects/debris-trails.ts";
+import { FelledTrees } from "../effects/felled-trees.ts";
+import { Fires } from "../effects/fires.ts";
+import { hidesAt } from "../effects/hiding.ts";
+import type { JetTable, JetUnits } from "../effects/jets.ts";
+import { LightInstances } from "../effects/lights.ts";
+import type { OrbTable, OrbUnits } from "../effects/orbs.ts";
+import { PastWakes, type UnitsAt } from "../effects/past-wakes.ts";
 import { ProjectileModels } from "../effects/projectile-models.ts";
+import { addReclaimShards } from "../effects/reclaim-shards.ts";
+import { ShardInstances } from "../effects/shards.ts";
 import {
   EFFECT_CAPACITY,
   EffectInstances,
   ProjectileInstances,
   type ShotStats,
 } from "../effects/shot-instances.ts";
+import { type ShownSight, SightWatch } from "../effects/sight-watch.ts";
 import { TRAIL_CAPACITY, TrailInstances } from "../effects/smoke-trails.ts";
+import { Snow } from "../effects/snow.ts";
+import { Splashes } from "../effects/splashes.ts";
+import { TreeFires } from "../effects/tree-fires.ts";
+import { pieceSpots, Wakes, type WakeTable } from "../effects/wakes.ts";
+import { WreckFires } from "../effects/wreck-fires.ts";
 import { FogBlend } from "../fog/fog-blend.ts";
 import { clipW, project } from "../math/mat4.ts";
 import type { Bounds, ModelMesh } from "../models/model-mesh.ts";
 import { PaletteStore } from "../models/palette-store.ts";
-import { DEFAULT_SELECTION_ALPHA, writeBlobs } from "../overlays/discs.ts";
+import { DEFAULT_SELECTION_ALPHA } from "../overlays/discs.ts";
 import type { QueuedBuilds } from "../overlays/ghosts.ts";
 import { Minimap, type MinimapUnits } from "../overlays/minimap.ts";
 import { MAX_ORDER_UNITS, OrderBook } from "../overlays/order-book.ts";
 import type { QueueSource } from "../overlays/order-lines.ts";
 import { FrameOrderWorld } from "../overlays/order-world.ts";
 import { Selection } from "../overlays/selection.ts";
+import { writeShadowShapes } from "../overlays/shadow-shapes.ts";
+import type { MarkUnits, MarkView } from "../overlays/unit-marks.ts";
+import type { WreckTable } from "../overlays/wreck-plates.ts";
 import { DetailsRequest } from "../reader/details-request.ts";
 import { FeatureCopy } from "../reader/feature-copies.ts";
 import {
@@ -40,7 +59,7 @@ import {
   newPlaybackState,
   type PlaybackState,
 } from "../reader/interface-reader.ts";
-import { FEATURE_RECORD_WORDS, FeatureWord, GridBits } from "../reader/layout.ts";
+import { FEATURE_RECORD_WORDS, FeatureWord, GridBits, NO_ALLY_TEAM } from "../reader/layout.ts";
 import type {
   FeatureDefInfo,
   IconTypeInfo,
@@ -52,26 +71,35 @@ import type {
 import { EventCopy, ProjectileCopy } from "../reader/shot-copies.ts";
 import { type TableWatches, tableWatches } from "../reader/table-watch.ts";
 import { ViewCopy } from "../reader/view-copy.ts";
+import { EdgeView } from "../terrain/edge-view.ts";
 import { surroundings } from "../terrain/map-surroundings.ts";
-import type { TerrainCopy } from "../terrain/terrain-copy.ts";
+import type { TerrainCopy, TerrainRect } from "../terrain/terrain-copy.ts";
 import { TerrainLod } from "../terrain/terrain-lod.ts";
 import { TerrainTiles } from "../terrain/terrain-tiles.ts";
+import { UnseenTerrain } from "../terrain/unseen-terrain.ts";
 import { type MapTerms, type WaterLook, waterLook } from "../terrain/water-look.ts";
 import { BuildStreams, type StreamUnits } from "../units/build-streams.ts";
+import { Casters } from "../units/casters.ts";
 import { FeatureBatches, LiveFeatures } from "../units/feature-batches.ts";
 import { IconAtlas } from "../units/icon-atlas.ts";
-import { DEFAULT_ICON_RULE, type IconRule, iconSide } from "../units/icon-rule.ts";
+import { DEFAULT_ICON_RULE, type IconRule, iconSide, iconsOff } from "../units/icon-rule.ts";
 import { streamUnits } from "../units/stream-units.ts";
+import { UnitBars } from "../units/unit-bars.ts";
 import { DefShapes, type LodView, UnitBatches } from "../units/unit-batches.ts";
 import { UnitMirror } from "../units/unit-mirror.ts";
 import { UnitPoses } from "../units/unit-poses.ts";
+import { UnitStates } from "../units/unit-states.ts";
 import { NO_UNITS, Seen, TeamView, type Visibility } from "../units/unit-visibility.ts";
-import { DEFAULT_PRESET, preset, type Quality } from "../viewer/quality.ts";
+import { wearRule } from "../units/unit-wear.ts";
+import { WreckBars, type WreckSource } from "../units/wreck-bars.ts";
+import { DEFAULT_PRESET, preset, type Quality, type ShadowKind } from "../viewer/quality.ts";
 import { oneColourPerAllyTeam } from "./ally-colours.ts";
 import { Frame } from "./frame.ts";
 import { FrameUniforms, type Heightmap } from "./frame-uniforms.ts";
 import { MIN_SLOTS } from "./growth.ts";
+import { LightView } from "./light-view.ts";
 import { frameEpoch, PlaybackClock } from "./playback-clock.ts";
+import { ShadowView } from "./shadow-view.ts";
 import { DrawTables } from "./tables.ts";
 
 // The haze starts this many camera distances (to the point looked at)
@@ -101,6 +129,8 @@ export interface FrameListener {
   featureDefsRead(): void;
 }
 
+const NO_COLOUR = [1, 1, 1]; // of a team that is not known
+
 export class FrameBuilder {
   readonly frame: Frame;
   readonly uniforms: FrameUniforms;
@@ -113,8 +143,10 @@ export class FrameBuilder {
   readonly terrain: TerrainCopy;
   /** The terrain's tiles: their bounds and errors, kept current with the heights. */
   private readonly terrainTiles: TerrainTiles;
+  private readonly unseenTerrain: UnseenTerrain;
   /** The tiles drawn and their levels, chosen for each frame's camera. */
   private readonly terrainLod: TerrainLod;
+  private readonly edgeView: EdgeView;
   readonly playback: PlaybackState = newPlaybackState();
   /** The time drawn, from the source's playback status. */
   readonly clock = new PlaybackClock();
@@ -131,6 +163,12 @@ export class FrameBuilder {
   readonly poses: UnitPoses;
   readonly units: UnitBatches;
   readonly shapes: DefShapes;
+  /** The units that are paralysed or cloaked, by their records and as the page reports them. */
+  readonly unitStates = new UnitStates();
+  /** The bars of shields, reloads, stockpiles and captures, as the page reports them. */
+  readonly unitBars = new UnitBars();
+  /** The bars of wrecks reclaimed and resurrected, as the page reports them. */
+  readonly wreckBars = new WreckBars();
   readonly projectiles: ProjectileCopy; // the projectile table as last read
   readonly events: EventCopy; // the events of the latest read
   readonly shotStats: ShotStats = {
@@ -180,7 +218,12 @@ export class FrameBuilder {
   fogStrength = 1;
   simFramesSeen = 0;
   private featuresShown = true;
-  private blobShadows = preset(DEFAULT_PRESET).blobShadows;
+  private shadows: ShadowKind = preset(DEFAULT_PRESET).shadows;
+  private shadowMapSize = preset(DEFAULT_PRESET).shadowMapSize;
+  private readonly shadowView = new ShadowView();
+  private lightMapSize = preset(DEFAULT_PRESET).lightMapSize;
+  private readonly lightView = new LightView();
+  private readonly casters: Casters;
   private smokeTrails = preset(DEFAULT_PRESET).smokeTrails;
   private readonly featureAsShape: Uint8Array; // drawn as a shape when it has no model
   private readonly lastViewProjection = new Float32Array(16);
@@ -191,6 +234,14 @@ export class FrameBuilder {
   private readonly streams: BuildStreams;
   private readonly streamUnits: StreamUnits;
   private readonly minimapUnits: MinimapUnits;
+  private readonly jetUnits: JetUnits;
+  private readonly orbUnits: OrbUnits;
+  private readonly splashes: Splashes;
+  private readonly wakes: Wakes;
+  private readonly pastWakes: PastWakes;
+  private readonly cloaked = (id: number) => this.unitStates.cloakOf(id) !== 0;
+  private readonly markUnits: MarkUnits;
+  private readonly markView: MarkView;
 
   // slots: the units, features and projectiles the arrays have room for to
   // begin with (they grow with the game).
@@ -200,21 +251,31 @@ export class FrameBuilder {
     this.view = new ViewCopy(slots, grid.width, grid.height, grid.cellSize);
     this.teamView = new TeamView(this.view);
     this.terrain = reader.terrainCopy();
+    this.unseenTerrain = new UnseenTerrain(
+      reader.heightmapWidth,
+      reader.heightmapHeight,
+      reader.squareSize,
+    );
     this.heightmap = {
       heights: this.terrain.heights,
       width: reader.heightmapWidth,
       height: reader.heightmapHeight,
       squareSize: reader.squareSize,
     };
+    this.debrisTrails = new DebrisTrails(this.heightmap);
     this.uniforms = new FrameUniforms(this.heightmap);
+    this.casters = new Casters(this.heightmap);
     this.terrainTiles = new TerrainTiles(this.heightmap, this.terrain.revision);
     this.terrainLod = new TerrainLod(this.terrainTiles, reader.squareSize);
+    this.edgeView = new EdgeView(this.terrainTiles, this.heightmap);
     this.map = reader.mapInfo();
     this.ownWater = reader.water();
     this.setWaterLook(null);
     const around = surroundings(this.map);
     this.uniforms.setSurroundings(around);
     this.uniforms.setLighting(reader.lighting());
+    const ground = reader.ground();
+    if (ground) this.uniforms.setGroundSun(ground.diffuse);
     this.projectiles = new ProjectileCopy(slots);
     this.events = new EventCopy(EFFECT_CAPACITY);
     this.features = new FeatureCopy(slots);
@@ -234,6 +295,8 @@ export class FrameBuilder {
     this.builders = new BuilderCopy(slots);
     this.selection = new Selection(slots);
     this.units.selected = (id) => this.selection.has(id);
+    this.units.states = this.unitStates;
+    this.units.reported = this.unitBars;
     this.details = new DetailsRequest(reader);
     this.orders = new OrderBook(reader, reader.maxUnits);
     this.orderWorld = new FrameOrderWorld(
@@ -252,7 +315,9 @@ export class FrameBuilder {
       iconSide: 1,
       groundDistance: 0,
       icons: this.iconRule,
+      casters: this.casters,
     };
+    this.markView = { viewProjection: this.lod.viewProjection, pixelsPerUnit: 1, pixelRatio: 1 };
     this.tables = tableWatches(reader);
     const s = reader.squareSize;
     this.minimap = new Minimap(
@@ -261,9 +326,11 @@ export class FrameBuilder {
       (reader.heightmapHeight - 1) * s,
     );
     this.frame = new Frame({
+      snow: new Snow(this.map.name),
       heightmap: this.heightmap,
       terrain: this.terrain,
       terrainLod: this.terrainLod,
+      edgeView: this.edgeView,
       uniforms: this.uniforms,
       units: this.units,
       features: this.featureBatches,
@@ -273,6 +340,9 @@ export class FrameBuilder {
       effects: new EffectInstances(EFFECT_CAPACITY),
       trails: new TrailInstances(TRAIL_CAPACITY, slots),
       clouds: new CloudInstances(this.heightmap, slots),
+      fires: new Fires([this.treeFires, this.wreckFires, this.debrisTrails]),
+      lights: new LightInstances(this.heightmap, this.lightView),
+      shards: new ShardInstances(),
       view: this.view,
       fog: this.fog,
       minimap: this.minimap,
@@ -280,6 +350,10 @@ export class FrameBuilder {
       tables: new DrawTables(),
     });
     this.frame.effects.blasts = this.frame.clouds;
+    this.splashes = new Splashes(this.heightmap, EFFECT_CAPACITY);
+    this.frame.effects.splashes = this.splashes;
+    this.wakes = new Wakes(this.heightmap, this.map.hasWater);
+    this.pastWakes = new PastWakes(this.wakes);
     this.frame.ghosts.follow(this.queuedBuilds);
     this.frame.mapEdge = around.extension;
     this.streamUnits = streamUnits({
@@ -289,6 +363,23 @@ export class FrameBuilder {
       palette,
       shown: (id) => this.showUnits && this.isSeen(id),
     });
+    this.jetUnits = {
+      mirror: this.mirror,
+      poses: this.poses,
+      palette,
+      shown: (id) => this.units.has(id) && this.isSeen(id) && this.unitStates.cloakOf(id) === 0,
+    };
+    this.orbUnits = {
+      mirror: this.mirror,
+      shown: this.jetUnits.shown,
+      colourOf: this.colourOf,
+    };
+    this.markUnits = {
+      mirror: this.mirror,
+      shapes: this.shapes,
+      shown: (id) => this.units.has(id) && this.isSeen(id),
+      cellOf: (picture) => this.icons.cellOf(picture),
+    };
     this.minimapUnits = {
       mirror: this.mirror,
       alpha: 1,
@@ -308,17 +399,27 @@ export class FrameBuilder {
     this.uniforms.setWater(this.map.hasWater, waterLook(this.map.waterSurfaceColour, terms));
   }
 
-  /** The quality settings' parts that are frame data: shader effects, blob shadows, trails. */
+  /** The quality settings' parts that are frame data: shader effects, shadows, trails. */
   setQuality(quality: Quality): void {
     this.uniforms.setQuality(quality);
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
-    this.blobShadows = quality.blobShadows;
+    this.shadows = quality.shadows;
+    this.shadowMapSize = quality.shadowMapSize;
+    this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
+    this.lightMapSize = quality.lightMapSize;
+    this.featureBatches.dirty = true; // which are drawn for their shadow
     if (this.smokeTrails && !quality.smokeTrails) this.frame.trails.restart();
     this.smokeTrails = quality.smokeTrails;
     this.frame.clouds.full = quality.smokeClouds;
+    this.frame.fires.full = quality.smokeClouds;
+    this.frame.water.full = quality.smokeClouds;
+    this.frame.snow.full = quality.smokeClouds;
+    this.frame.shards.full = quality.smokeClouds;
     this.frame.showCraters = quality.craters;
   }
+
+  private readonly felledTrees = new FelledTrees((def) => this.featureDefs[def]?.height ?? 0);
 
   // Whether features are drawn.
   get showFeatures(): boolean {
@@ -327,8 +428,16 @@ export class FrameBuilder {
 
   set showFeatures(on: boolean) {
     this.featuresShown = on;
+    this.frame.wreckBeams.dirty = true;
     this.featureBatches.dirty = true;
   }
+
+  private get shownFeatures(): LiveFeatures {
+    return this.featuresShown ? this.liveFeatures : NO_FEATURES;
+  }
+
+  private readonly colourOf = (team: number): ArrayLike<number> =>
+    this.teams[team]?.colour ?? NO_COLOUR;
 
   // How far from the camera features are drawn (world units).
   get featureDistance(): number {
@@ -367,6 +476,8 @@ export class FrameBuilder {
       this.readShots();
       profile.mark();
       this.readFeatures();
+      this.felledTrees.read(this.events, this.epoch, this.features);
+      this.wreckFires.read(this.events, this.epoch, this.sight);
       profile.mark();
       this.reader.readBuilders(this.builders);
       this.streams.reserve(this.builders.count);
@@ -378,10 +489,11 @@ export class FrameBuilder {
       profile.frames--;
       this.reader.readPlayback(this.playback);
     }
+    this.pastWakes.lay(this.copy);
     this.clock.setPlayback(this.playback, now);
-    this.reader.readTerrain(this.terrain);
-    this.terrainTiles.update(this.terrain);
     this.reader.readView(this.view);
+    this.followSight();
+    this.readTerrain();
     this.uniforms.setView(this.view);
     this.fog.update(this.view, now);
     this.uniforms.setFogBlend(this.fog.t);
@@ -394,7 +506,8 @@ export class FrameBuilder {
   private growUnits(): void {
     const slots = this.copy.unitCount;
     const ids = this.copy.idLimit();
-    for (const perUnit of [this.units, this.frame.blobs, this.frame.rings, this.minimap])
+    const { shadowShapes, groundPlates, rings } = this.frame;
+    for (const perUnit of [this.units, shadowShapes, groundPlates, rings, this.minimap])
       perUnit.reserve(slots);
     for (const perId of [this.mirror, this.poses, this.selection, this.view]) perId.reserve(ids);
     this.units.reserveIds(ids);
@@ -407,8 +520,13 @@ export class FrameBuilder {
     const restart = epoch !== this.epoch;
     this.epoch = epoch;
     if (restart) this.restart();
+    if (restart) this.pastWakes.jumped(this.copy.frame);
     this.clock.frameRead(this.copy.frame, now, restart);
     this.mirror.apply(this.copy);
+    this.unitStates.read(this.mirror);
+    this.frame.orbs.reserveFor(this.mirror);
+    this.wakes.advance(this.mirror, this.cloaked);
+    this.frame.jets.reserveFor(this.mirror);
   }
 
   // Time did not follow on (a seek, a restart, a jump while paused):
@@ -420,10 +538,25 @@ export class FrameBuilder {
     this.selection.restart(this.mirror); // before the mirror forgets the definitions
     this.mirror.restart(); // no unit continues: each starts where the frame has it
     this.poses.restart(); // so does each unit's pose
+    this.unitStates.restart();
+    this.unitBars.restart();
+    this.wreckBars.restart();
+    this.frame.marks.restart();
     this.projectiles.restart(); // every projectile slot is read again
+    this.frame.projectiles.restart();
     this.frame.effects.restart(); // the effects drawn go; only the epoch's events are taken
     this.frame.trails.restart(); // so do the trails; each projectile's starts again
+    this.frame.beams.restart(); // and the laser beams
+    this.frame.sparks.restart(); // and their sparks
+    this.frame.lights.restart(); // and the lights of explosions
     this.frame.clouds.restart(); // and the blasts and launch clouds
+    this.splashes.restart(); // and the splashes
+    this.wakes.restart(); // and wakes
+    this.felledTrees.restart(); // the trees that fall or burn
+    this.wreckFires.restart(); // and the wrecks that do
+    this.groundKnown = true;
+    this.frame.fires.restart();
+    this.sightWatch.restart(this.view);
     this.frame.craters.restart();
     this.fog.restart(); // the fog is shown at once, and the next grid
     this.details.restart(); // the unit's details are asked again, for the time now
@@ -439,21 +572,66 @@ export class FrameBuilder {
     camera.viewProjection(u.data, width / height);
     const markerPixels = this.markerPixels * pixelRatio;
     u.setViewport(width, height, markerPixels, camera.fovY);
+    // Icons off: a unit still without its model stays a box at its size, not a square marker.
+    u.setMarkers(!iconsOff(this.iconRule));
     u.setBars(this.barScale, this.barHeight);
     u.setLooks(this.selectionAlpha, this.fogStrength);
     u.setEye(camera.eye);
     const distance = camera.distance;
     u.setHaze(distance * HAZE_START, distance * HAZE_RANGE, HAZE_MOST);
     this.lod.pixelsPerUnit = height / 2 / Math.tan(camera.fovY / 2);
-    this.lod.markerPixels = u.markers ? markerPixels : 0;
+    this.lod.markerPixels = markerPixels;
     this.lod.viewWidth = width;
     this.lod.viewHeight = height;
     this.lod.iconSide = iconSide(width, height, pixelRatio, screenSide);
     this.lod.groundDistance = camera.distance;
+    this.placeShadows(camera);
+    this.placeLights(camera);
     this.terrainLod.choose(this.lod.viewProjection, camera.eye, this.lod.pixelsPerUnit);
+    this.edgeView.choose(this.lod.viewProjection);
     this.orderWorld.pixelsPerUnit = this.lod.pixelsPerUnit;
     this.orderWorld.eye.set(camera.eye);
     this.frame.orders.pixelRatio = pixelRatio;
+    this.markView.pixelsPerUnit = this.lod.pixelsPerUnit;
+    this.markView.pixelRatio = pixelRatio;
+  }
+
+  // The shadow map's view of the ground the camera sees, and what beside the picture casts into it.
+  private placeShadows(camera: OrbitCamera): void {
+    const mapped = this.shadows === "map";
+    const sun = this.uniforms.shadowSun;
+    this.frame.shadowMapSize = mapped ? this.shadowMapSize : 0;
+    this.casters.follow(mapped ? sun : null);
+    if (mapped) {
+      const ground = camera.target[1] as number;
+      const { viewProjection } = this.lod;
+      this.shadowView.look(viewProjection, camera, ground, sun, this.shadowMapSize);
+    }
+    this.uniforms.setShadow(mapped ? this.shadowView : null, this.shadowMapSize);
+  }
+
+  // The light map's view of the ground the camera sees.
+  private placeLights(camera: OrbitCamera): void {
+    if (this.lightMapSize === 0) return;
+    const ground = camera.target[1] as number;
+    this.lightView.look(this.lod.viewProjection, camera, ground, this.lightMapSize);
+  }
+
+  // The lights in view; with none there is no light map to draw, nor to read.
+  private buildLights(shotTime: number): void {
+    const { lights, projectiles, beams } = this.frame;
+    const on = this.lightMapSize > 0;
+    lights.build(on ? shotTime : Number.NEGATIVE_INFINITY, projectiles, beams, this.shownSight);
+    this.frame.lightMapSize = lights.count > 0 ? this.lightMapSize : 0;
+    this.uniforms.setLights(lights.count > 0 ? this.lightView.area : null);
+  }
+
+  // What shows at the water's surface.
+  private buildWater(shotTime: number): void {
+    const { water } = this.frame;
+    water.clear();
+    this.wakes.build(shotTime, this.foamSight, this.lod, water, this.hides);
+    this.splashes.build(shotTime, this.shownSight, this.lod, water);
   }
 
   // The instances at the time drawn.
@@ -465,24 +643,42 @@ export class FrameBuilder {
     this.uniforms.setPieceAlpha(alpha);
     this.uniforms.setShotTime(this.showShots ? frame.drawnFrame : Number.NEGATIVE_INFINITY);
     this.uniforms.setWaterTime(frame.drawnFrame);
+    this.unitStates.advance(frame.drawnFrame);
+    this.unitBars.advance(frame.drawnFrame);
     this.units.build(mirror, alpha, this.shapes, this.lod, this.poses, this.icons, visibility);
+    this.wreckBars.write(this.wrecksSeen, this.lod, this.units);
     this.poses.catchUp(mirror, this.units.fresh, this.units.freshCount);
-    const casts = frame.tables.blobCasts;
-    frame.blobs.count = this.blobShadows
-      ? writeBlobs(this.units, this.shapes, casts, frame.blobs.data)
-      : 0;
+    frame.shadowShapes.count =
+      this.shadows === "shapes"
+        ? writeShadowShapes(this.units, this.shapes, frame.shadowShapes.data)
+        : 0;
+    frame.groundPlates.write(this.units);
+    frame.jets.build(this.jetUnits, alpha);
+    frame.orbs.build(this.orbUnits, alpha);
+    frame.marks.build(this.markUnits, this.markView, alpha);
     this.selection.writeRings(frame.rings, mirror, this.teamView, this.shapes, alpha);
     frame.ranges.write(mirror, this.teamView, alpha);
     frame.ghosts.build(this.poses);
     frame.shapes.write(mirror, this.teamView, alpha);
     if (this.showBuilds) this.streams.build(this.builders, this.streamUnits, alpha);
     else this.streams.count = 0;
+    this.felledTrees.turnFalling(frame.drawnFrame, this.turnFeature);
     if (this.buildFeatures()) frame.featureBuilds++;
+    frame.wreckBeams.update(this.features, this.shownFeatures, this.colourOf);
     this.buildOrders(alpha);
     const shotTime = this.showShots ? frame.drawnFrame : Number.NEGATIVE_INFINITY;
     this.projectileModels.build(frame.projectiles, shotTime, this.lod, this.sight, this.poses);
     if (this.smokeTrails) frame.trails.update(frame.projectiles, shotTime);
-    frame.clouds.build(shotTime);
+    frame.beams.build(shotTime, this.shownSight);
+    frame.sparks.build(shotTime, frame.beams, this.shownSight);
+    frame.shards.build(frame.projectiles, shotTime, this.shownSight);
+    if (this.showBuilds)
+      addReclaimShards(frame.shards, this.builders, shotTime, this.shownSight, this.leftByUnit);
+    this.buildLights(shotTime);
+    frame.clouds.build(shotTime, this.shownSight);
+    this.buildWater(shotTime);
+    frame.snow.build(shotTime);
+    frame.fires.update(shotTime);
     frame.craters.update(frame.drawnFrame);
   }
 
@@ -517,7 +713,8 @@ export class FrameBuilder {
         : 0;
     },
     idAt: (i: number): number => builder.selection.idAt(i),
-    queueOf: (id: number) => builder.orders.queueOf(id),
+    queueOf: (id: number) =>
+      builder.teamView.owns(builder.mirror.team[id] as number) ? builder.orders.queueOf(id) : null,
     teamOf: (id: number): number => builder.mirror.team[id] as number,
   }))(this);
 
@@ -529,10 +726,93 @@ export class FrameBuilder {
     return true;
   };
 
+  private readonly wrecksSeen: WreckSource = ((builder: FrameBuilder) => ({
+    get shapes(): DefShapes {
+      return builder.featureShapes;
+    },
+    place: (id: number, out: Float32Array) =>
+      builder.featurePlace(id, out) && builder.sight(out[0] as number, out[2] as number),
+    def: (id: number) => builder.features.def(id),
+  }))(this);
+
+  private readonly turnFeature = (id: number, orientation: Float32Array): void =>
+    this.featureBatches.turn(id, orientation);
+
+  // A tree's size: its model's, once loaded; until then a guess from its definition's height.
+  private readonly treeSize = (def: number): { height: number; radius: number } => {
+    const reach = this.featureShapes.reachOf(def);
+    if (reach > 0) {
+      const { top, bottom } = this.featureShapes;
+      return { height: (top[def] as number) - (bottom[def] as number), radius: reach };
+    }
+    const height = this.featureDefs[def]?.height || 20;
+    return { height, radius: Math.max(6, height * 0.2) };
+  };
+
+  private readonly treeFires = new TreeFires(this.felledTrees, this.treeSize);
+  private readonly wreckFires = new WreckFires();
+  private readonly debrisTrails: DebrisTrails;
+  private readonly leftByUnit = (feature: number): boolean =>
+    this.features.live(feature) && this.wreckFires.ofUnit(this.features.def(feature));
+  private readonly sightWatch = new SightWatch();
+  // The ground is shown as it is, seen or not: when another view is shown, and from a jump to its first grid.
+  private groundKnown = true;
+
+  // Another view, or the first grid after a jump: which wrecks' fires and which craters are
+  // seen is looked at again, and the fires laid anew.
+  private followSight(): void {
+    if (!this.sightWatch.changed(this.view)) return;
+    this.wreckFires.lookAgain(this.sight);
+    this.frame.craters.lookAgain(this.shownSight);
+    this.groundKnown = true;
+    this.frame.fires.restart();
+  }
+
   // Whether the shown team sees world point (x, z): its grid's line of
   // sight, as the shots' shader tests it; everywhere without a team view.
   private readonly sight = (x: number, z: number): boolean =>
     !this.view.gridActive || (this.view.cellAt(x, z) & (GridBits.Los | GridBits.AirLos)) !== 0;
+
+  private readonly shownSight: ShownSight = ((builder: FrameBuilder) => ({
+    get allyTeam(): number {
+      return builder.view.gridActive ? builder.view.allyTeam : NO_ALLY_TEAM;
+    },
+    sees: builder.sight,
+    owns: (team: number) => builder.teamView.owns(team),
+  }))(this);
+
+  // The same for what units leave on the water: not where only aircraft are seen.
+  private readonly inLos = (x: number, z: number): boolean =>
+    !this.view.gridActive || (this.view.cellAt(x, z) & GridBits.Los) !== 0;
+
+  private readonly foamSight = { sees: this.inLos, owns: this.shownSight.owns };
+
+  // Whether unit `id` is there but hidden from the shown team (cloaked, or so it must be).
+  private readonly hides = (id: number): boolean => {
+    if (!this.mirror.alive(id) || this.isSeen(id)) return false;
+    const { current } = this.mirror;
+    const x = current[id * 4] as number;
+    const z = current[id * 4 + 2] as number;
+    return this.cloaked(id) || hidesAt(this.inLos, x, z);
+  };
+
+  // The ground as it was when the view was shown, or right after a jump, is known.
+  private readonly groundSight = (x: number, z: number): boolean =>
+    this.groundKnown || this.sight(x, z);
+
+  private readonly shownTerrain = (rects: TerrainRect[], lost: boolean): TerrainRect[] =>
+    this.unseenTerrain.shown(rects, this.groundSight, lost);
+
+  // The terrain's changes the shown team sees, and those it did not see when they were made.
+  // (A read the engine side's writing broke off is made again, the ground as well known as before.)
+  private readTerrain(): void {
+    const { reader, terrain } = this;
+    reader.readTerrain(terrain, this.shownTerrain);
+    const seen = this.unseenTerrain.seen(this.groundSight);
+    if (seen.length > 0) reader.copyTerrain(terrain, seen);
+    if (terrain.read === reader.terrainWritten) this.groundKnown = this.sightWatch.awaitsGrid;
+    this.terrainTiles.update(terrain);
+  }
 
   // The minimap, if the page shows one: its dots and the camera's outline.
   private buildMinimap(
@@ -559,8 +839,14 @@ export class FrameBuilder {
     for (let k = 0; k < 16; k++) moved = moved || view[k] !== this.lastViewProjection[k];
     if (!moved && !this.featureBatches.dirty) return false;
     this.lastViewProjection.set(view);
-    const live = this.featuresShown ? this.liveFeatures : NO_FEATURES;
-    this.featureBatches.build(live, this.featureShapes, this.featureAsShape, this.lod, this.poses);
+    this.featureBatches.build(
+      this.shownFeatures,
+      this.featureShapes,
+      this.featureAsShape,
+      this.lod,
+      this.poses,
+    );
+    this.frame.wreckPlates.write(this.featureBatches, this.featureBatches.keyBase);
     return true;
   }
 
@@ -571,7 +857,9 @@ export class FrameBuilder {
     this.liveFeatures.reserve(ids);
     this.featureBatches.reserveIds(ids);
     this.liveFeatures.update(this.features);
+    this.frame.wreckBeams.dirty = true;
     this.featureBatches.reserve(this.liveFeatures.count);
+    this.frame.wreckPlates.reserve(this.liveFeatures.count);
     this.featureBatches.refresh(this.features);
     this.listener?.featuresChanged(this.features.changed, this.features.changedCount);
   }
@@ -584,11 +872,17 @@ export class FrameBuilder {
     frame.trails.reserve(this.projectiles.capacity);
     frame.clouds.reserve(this.projectiles.capacity);
     this.projectileModels.reserve(this.projectiles.capacity);
+    frame.clouds.takeLandings(frame.projectiles, this.projectiles, this.reader.latestFrame());
     frame.projectiles.decode(this.projectiles);
+    this.debrisTrails.follow(frame.projectiles);
     this.reader.readEvents(this.events);
+    this.splashes.takeEvents(this.events, this.epoch, this.copy);
     frame.effects.decode(this.events, this.epoch);
-    frame.clouds.takeEvents(this.events, this.epoch);
-    frame.craters.takeEvents(this.events, this.epoch);
+    frame.beams.takeEvents(this.events, this.epoch);
+    frame.sparks.takeEvents(this.events, this.epoch);
+    frame.lights.takeEvents(this.events, this.epoch);
+    frame.clouds.takeEvents(this.events, this.epoch, this.splashes);
+    frame.craters.takeEvents(this.events, this.epoch, this.shownSight);
     frame.clouds.follow(frame.projectiles, this.reader.latestFrame());
     this.onEvents?.(this.events, this.epoch);
     shotStats.slotsDrawn = frame.projectiles.slots;
@@ -609,21 +903,29 @@ export class FrameBuilder {
   layTrailsThrough(earlier: readonly InterfaceReader[]): void {
     const { trails, clouds, craters } = this.frame;
     trails.restart();
+    let last = new ProjectileInstances();
     for (const reader of earlier) {
       const copy = new ProjectileCopy(this.projectiles.capacity);
       reader.readProjectiles(copy);
       const shots = new ProjectileInstances(copy.capacity);
       shots.decode(copy);
+      clouds.takeLandings(last, copy, reader.latestFrame());
+      last = shots;
       trails.reserve(copy.capacity);
       trails.update(shots, reader.latestFrame());
       const events = new EventCopy(EFFECT_CAPACITY);
       reader.readEvents(events);
       clouds.reserve(copy.capacity);
-      clouds.takeEvents(events, this.epoch);
-      craters.takeEvents(events, this.epoch);
+      const units = new FrameCopy();
+      reader.readLatest(units);
+      this.splashes.takeEvents(events, this.epoch, units);
+      clouds.takeEvents(events, this.epoch, this.splashes);
+      craters.takeEvents(events, this.epoch, this.shownSight);
       clouds.follow(shots, reader.latestFrame());
     }
+    clouds.takeLandings(last, this.projectiles, this.reader.latestFrame());
     clouds.follow(this.frame.projectiles, this.reader.latestFrame()); // the turns since
+    this.pastWakes.layThrough([...earlier, this.reader].map(latestUnits));
   }
 
   /** Starts a new window for the shots' peaks (liveMax, eventsMax). */
@@ -641,6 +943,13 @@ export class FrameBuilder {
       this.unitDefs = defs;
       tables.setUnitDefs(defs);
       this.setFootprints(defs);
+      this.frame.groundPlates.setDefs(defs);
+      this.frame.jets.setDefs(defs);
+      this.frame.orbs.setDefs(defs);
+      this.splashes.setUnitDefs(defs);
+      this.wakes.setDefs(defs);
+      this.pastWakes.again();
+      this.frame.marks.setDefs(defs);
     }
     const icons = this.tables.iconTypes.poll();
     if (icons) this.iconTypes = icons;
@@ -651,11 +960,19 @@ export class FrameBuilder {
       tables.setWeaponDefs(weapons);
       this.projectileModels.setWeapons(weapons);
       this.frame.trails.setWeapons(weapons);
-      this.frame.clouds.setWeapons(weapons);
+      this.frame.beams.setWeapons(weapons);
+      this.frame.sparks.setWeapons(weapons);
+      this.frame.lights.setWeapons(weapons);
+      this.frame.clouds.setWeapons(weapons, this.map.hasWater);
+      this.splashes.setWeapons(weapons, this.map.hasWater);
+      this.felledTrees.setWeapons(weapons);
       this.frame.craters.setWeapons(weapons, this.map.voidWater);
     }
     const features = this.tables.featureDefs.poll();
     if (features) this.setFeatureDefs(features);
+    if (defs || features) this.frame.wreckBeams.setDefs(this.featureDefs, this.unitDefs);
+    if (defs || weapons || features)
+      this.wreckFires.setDefs(this.featureDefs, this.unitDefs, this.weaponDefs);
     const teams = this.tables.teams.poll();
     if (teams) this.setTeams(teams);
   }
@@ -680,12 +997,14 @@ export class FrameBuilder {
     this.readTeams = teams;
     this.teams = this.allyColours ? oneColourPerAllyTeam(teams) : teams;
     this.frame.tables.setTeamColours(this.teams.map((t) => t.colour));
+    this.frame.wreckBeams.dirty = true;
     this.teamView.setAllyTeams(teams.map((t) => t.allyTeam));
   }
 
   private setFeatureDefs(defs: FeatureDefInfo[]): void {
     this.featureDefs = defs;
     this.frame.tables.setFeatureDefs(defs);
+    this.frame.wreckPlates.setDefs(defs);
     defs.forEach((def, id) => {
       if (id >= this.featureAsShape.length) return;
       this.featureAsShape[id] = def.present && def.tree && !def.notDrawn ? 1 : 0;
@@ -715,13 +1034,48 @@ export class FrameBuilder {
       if (def >= this.featureShapes.count || !this.poses.addModel(key, mesh.parents, mesh.offsets))
         return;
       this.featureShapes.set(def, bounds.centre, bounds.radius, true, bounds.min[1], bounds.max[1]);
+      this.featureShapes.setBox(def, bounds.min, bounds.max);
+      this.treeFires.sizesChanged();
       this.featureBatches.dirty = true;
       return;
     }
     if (key >= this.shapes.count || !this.poses.addModel(key, mesh.parents, mesh.offsets)) return;
     this.shapes.set(key, bounds.centre, bounds.radius, true, bounds.min[1], bounds.max[1]);
     this.shapes.setBox(key, bounds.min, bounds.max, selectionScale(this.unitDefs[key]));
+    this.shapes.wear[key] = wearRule(this.unitDefs[key]?.name ?? "");
     this.poses.adopt(this.mirror, key);
+    this.frame.jets.modelLoaded(key, mesh.pieceNames);
+    if (this.wakes.modelLoaded(key, pieceSpots(mesh))) this.pastWakes.again();
+    this.frame.jets.reserveFor(this.mirror);
+  }
+
+  /** What ships and hovercraft leave on the water; no unit leaves foam before. */
+  setWakes(table: WakeTable): void {
+    this.wakes.setTable(table);
+    this.pastWakes.again();
+  }
+
+  /** Where units were before each jump in time (past-wakes.ts), if the source of the frames knows. */
+  setUnitsBefore(source: () => readonly UnitsAt[]): void {
+    if (this.map.hasWater) this.pastWakes.source = source;
+  }
+
+  /** Which aircraft have which jet flames; none is drawn before. */
+  setJets(table: JetTable): void {
+    this.frame.jets.setTable(table);
+    this.frame.jets.reserveFor(this.mirror);
+  }
+
+  /** Which units have which orbs; none is drawn before. */
+  setOrbs(table: OrbTable): void {
+    this.frame.orbs.setTable(table);
+    this.frame.orbs.reserveFor(this.mirror);
+  }
+
+  /** How dark the ground is under which wreck; it is as it was before. */
+  setWreckPlates(table: WreckTable): void {
+    this.frame.wreckPlates.setPlates(table);
+    this.featureBatches.dirty = true;
   }
 
   /** The unit definitions that are factories: a click on a unit inside one picks the unit. */
@@ -737,8 +1091,7 @@ export class FrameBuilder {
 
   /** The feature drawn at canvas pixel (x, y) in the last frame (nearest the camera), or -1. */
   pickFeature(x: number, y: number): number {
-    const live = this.featuresShown ? this.liveFeatures : NO_FEATURES;
-    return this.featureBatches.pickAt(live, this.featureShapes, this.lod, x, y);
+    return this.featureBatches.pickAt(this.shownFeatures, this.featureShapes, this.lod, x, y);
   }
 
   /** The units drawn in the last frame with their middle in the canvas box (pixels). */
@@ -774,4 +1127,10 @@ function selectionScale(def: UnitDefInfo | undefined): number {
 // The radius of a sphere about the model's origin that holds the bounds' sphere.
 function meshExtent({ centre, radius }: Bounds): number {
   return Math.hypot(centre[0], centre[1], centre[2]) + radius;
+}
+
+function latestUnits(reader: InterfaceReader): FrameCopy {
+  const units = new FrameCopy();
+  reader.readLatest(units);
+  return units;
 }

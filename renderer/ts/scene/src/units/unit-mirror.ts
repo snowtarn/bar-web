@@ -25,6 +25,8 @@ export class UnitMirror implements Growable {
   ids: Uint32Array; // the live units, ids[0 .. count)
   count = 0;
   frame = -1;
+  /** Frames between the two it holds: 1 unless the reader skipped some. */
+  step = 1;
   private lastSeen: Int32Array; // frame each id was last in
 
   constructor(slots = MIN_SLOTS) {
@@ -79,6 +81,7 @@ export class UnitMirror implements Growable {
       this.ids[count++] = id;
     }
     this.count = count;
+    this.step = this.frame < 0 ? 1 : Math.max(1, copy.frame - this.frame);
     this.frame = copy.frame;
   }
 

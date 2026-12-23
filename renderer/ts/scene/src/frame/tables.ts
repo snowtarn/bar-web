@@ -2,7 +2,7 @@
 // interface's tables (definitions, teams, weapons). Each carries a version
 // that changes when it is replaced, so a backend uploads it only then.
 
-import { weaponLook } from "../effects/weapon-looks.ts";
+import { isTreeFire, weaponLook } from "../effects/weapon-looks.ts";
 import type { FeatureDefInfo, UnitDefInfo, WeaponDefInfo } from "../reader/records.ts";
 import { shapeSizes } from "../units/feature-batches.ts";
 import { TEAM_COLOURS } from "./palette.ts";
@@ -32,7 +32,7 @@ export function unitSizes(defs: readonly UnitDefInfo[]): Float32Array {
 }
 
 // Colour and sizes per weapon definition id: rgb, size; thickness, damage radius,
-// kind, and 1 for a harmless weapon, whose events draw no effect; then its look
+// kind, and 1 for a harmless weapon, whose events draw no effect, or a burning tree's (tree-fires.ts draws it); then its look
 // (weapon-looks.ts): flame length, flame half width, glow size, trail; smoke
 // time, smoke growth, smoke tone, smoke opacity.
 export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
@@ -48,7 +48,7 @@ export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
         def.thickness,
         def.areaOfEffect,
         def.kind,
-        def.harmless ? 1 : 0,
+        def.harmless || isTreeFire(def) ? 1 : 0,
         look.flameLength,
         look.flameWidth,
         look.glowSize,
@@ -98,11 +98,8 @@ export class DrawTables {
   readonly featureSizes = new Versioned<Float32Array>(new Float32Array(4));
   /** Colour and sizes by weapon definition (weaponData). */
   readonly weapons = new Versioned<Float32Array>(weaponData([]));
-  /** 1 for the unit definitions whose units cast a blob shadow: the mobile ones. */
-  blobCasts = new Uint8Array(0);
 
   setUnitDefs(defs: readonly UnitDefInfo[]): void {
-    this.blobCasts = Uint8Array.from(defs, (d) => (d?.present && !d.building ? 1 : 0));
     this.unitSizes.set(unitSizes(defs));
   }
 

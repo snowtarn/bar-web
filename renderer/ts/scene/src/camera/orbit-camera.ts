@@ -28,6 +28,8 @@ export class OrbitCamera {
   distance = 4000;
   /** How close the camera may come to its target (elmos). */
   minDistance = MIN_DISTANCE;
+  /** Whether the target is kept on the surface (settle); false: it stays where it is put, as a point in the air. */
+  grounded = true;
   fovY = Math.PI / 4;
   private readonly up = Float32Array.of(0, 1, 0);
   private readonly view: Mat4 = mat4();
@@ -102,6 +104,7 @@ export class OrbitCamera {
   /** Puts the target on the surface under it (`surface`: the height looked at over x, z), so the
    * eye, above the target, stays above the ground it looks at however close it comes. */
   settle(surface: (x: number, z: number) => number): void {
+    if (!this.grounded) return;
     this.target[1] = surface(this.target[0] as number, this.target[2] as number);
   }
 

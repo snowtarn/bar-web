@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { lookAt, mat4, multiply, perspective } from "../math/mat4.ts";
 import { Flags } from "../reader/layout.ts";
 import { bytesPerCall, NO_ALLOCATION } from "../testing/alloc-meter.ts";
+import { DEFAULT_ICON_RULE } from "./icon-rule.ts";
+import { Bar, UnitBars } from "./unit-bars.ts";
 import {
   BAR_FLOATS,
   DefShapes,
@@ -17,6 +19,7 @@ import {
   type UnitSource,
 } from "./unit-batches.ts";
 import { Seen, type Visibility } from "./unit-visibility.ts";
+import { teamAndWear, wearRule } from "./unit-wear.ts";
 
 interface Unit {
   def: number;
@@ -208,18 +211,23 @@ test("with markers off, a unit is a model at any size and bars are measured in 6
 });
 
 // Icons: definition 1's icon is in cell 7, of size 1; a 2000 x 2000 view
-// gives icons a half size of 5.25 pixels (BAR's scale 1.05), so a unit of radius 1
-// is an icon beyond a distance of 100 / (0.9 · 5.25).
+// gives icons a half size of 5.75 pixels (BAR's scale 1.15), so a unit of radius 1
+// is an icon beyond a distance of 100 / (0.9 · 5.75).
 const SHAPE = { size: 1, radiusAdjust: false, isDefault: false, radius: 1 };
 const ICONS = { cell: Int32Array.of(-1, 7, -1), shapes: [null, SHAPE, null] };
 
-function withIcons(units: Unit[], groundDistance: number, icons = ICONS): UnitBatches {
+function withIcons(
+  units: Unit[],
+  groundDistance: number,
+  icons = ICONS,
+  rule = DEFAULT_ICON_RULE,
+): UnitBatches {
   const b = new UnitBatches(16, 3);
   b.build(
     source(units),
     1,
     shapes(),
-    { ...view(), viewWidth: 2000, viewHeight: 2000, iconSide: 2000, groundDistance },
+    { ...view(), viewWidth: 2000, viewHeight: 2000, iconSide: 2000, groundDistance, icons: rule },
     undefined,
     icons,
   );
@@ -233,7 +241,7 @@ const icon = (b: UnitBatches, i: number) => [
 test("a far, small unit is drawn as its icon alone: team, half size, alpha, cell", () => {
   const b = withIcons([{ def: 1, z: -40, team: 3 }], 5000);
   assert.deepEqual([b.modelCount, b.otherCount, b.iconCount], [0, 0, 1]);
-  assert.deepEqual(icon(b, 0), [3, 5.25, 1, 7]);
+  assert.deepEqual(icon(b, 0), [3, 5.75, 1, 7]);
 });
 
 test("a selected unit's icon is marked to be drawn highlighted, another's not", () => {
@@ -263,9 +271,9 @@ test("a selected unit's icon is marked to be drawn highlighted, another's not", 
 
 test("the engine's radius decides when a unit is an icon, not its model's bounds", () => {
   const smaller = { ...ICONS, shapes: [null, { ...SHAPE, radius: 0.5 }, null] };
-  assert.equal(withIcons([{ def: 1, z: -20 }], 5000).iconCount, 1); // its model, the icon over it
-  assert.equal(withIcons([{ def: 1, z: -20 }], 5000).modelCount, 1);
-  assert.equal(withIcons([{ def: 1, z: -20 }], 5000, smaller).modelCount, 0);
+  assert.equal(withIcons([{ def: 1, z: -18 }], 5000).iconCount, 1); // its model, the icon over it
+  assert.equal(withIcons([{ def: 1, z: -18 }], 5000).modelCount, 1);
+  assert.equal(withIcons([{ def: 1, z: -18 }], 5000, smaller).modelCount, 0);
 });
 
 test("a unit larger on screen than its icon is its model, with the icon over it", () => {
@@ -301,6 +309,24 @@ test("icons off: the marker rule", () => {
     ICONS,
   );
   assert.deepEqual([b.iconCount, b.otherCount], [0, 1]);
+});
+
+test("an icon scale of 0: models whatever their size, also while built, and no icon", () => {
+  const off = { ...DEFAULT_ICON_RULE, scale: 0 };
+  const units = [
+    { def: 1, z: -10 },
+    { def: 1, z: -40 },
+    { def: 1, z: -40, flags: Flags.BeingBuilt, built: 0.5 },
+  ];
+  const b = withIcons(units, 5000, ICONS, off);
+  assert.deepEqual([b.modelCount, b.otherCount, b.iconCount], [3, 0, 0]);
+});
+
+test("an icon scale of 0: a small unit is its model also where its icon is not loaded", () => {
+  const off = { ...DEFAULT_ICON_RULE, scale: 0 };
+  const noIcon = { ...ICONS, cell: Int32Array.of(-1, -1, -1) };
+  const b = withIcons([{ def: 1, z: -40 }], 5000, noIcon, off);
+  assert.deepEqual([b.modelCount, b.otherCount], [1, 0]);
 });
 
 test("the units drawn as models are known, and those new to it since the last build listed", () => {
@@ -468,4 +494,107 @@ test("a box's half sizes are enlarged by the selection scale", () => {
   const s = new DefShapes(2);
   s.setBox(1, [-10, 0, -2], [10, 4, 2], 1.5);
   assert.deepEqual(Array.from(s.box.subarray(6, 12)), [0, 2, 0, 15, 3, 3]);
+});
+
+const instanceAt = (b: UnitBatches, i: number) =>
+  b.models.subarray(i * INSTANCE_FLOATS, (i + 1) * INSTANCE_FLOATS);
+const lookOf = (b: UnitBatches, i: number) => instanceAt(b, i)[11] as number;
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+
+// Units with these paralyses, and those cloaked, drawn as `seen` says.
+function stateBatch(
+  units: Unit[],
+  { paralysis = {}, cloak = {} }: Record<string, Record<number, number>>,
+  seen: number = Seen.Visible,
+  s: DefShapes = shapes(),
+): UnitBatches {
+  const b = new UnitBatches(16, 3);
+  b.states = { paralysisOf: (id) => paralysis[id] ?? 0, cloakOf: (id) => cloak[id] ?? 0 };
+  const visibility = { modeOf: () => seen, radarError: () => false, knowsType: () => true };
+  b.build(source(units), 1, s, view(), undefined, undefined, visibility);
+  return b;
+}
+
+const UNIT = { def: 1, z: -2 };
+const barsOf = (b: UnitBatches) =>
+  Array.from({ length: b.barCount }, (_, i) => {
+    const at = i * BAR_FLOATS;
+    return [b.bars[at + 3], b.bars[at + 6], b.bars[at + 7]];
+  });
+
+test("a unit's paralysis follows the 1 of a built unit in its instance", () => {
+  const b = stateBatch([UNIT, UNIT, UNIT], { paralysis: { 1: 0.5, 2: 9 } });
+  near(lookOf(b, 0), 1);
+  near(lookOf(b, 1), 1.5);
+  near(lookOf(b, 2), 2.1);
+});
+
+test("cloaked units have ranges of their own, after the others", () => {
+  const b = stateBatch([UNIT, UNIT, UNIT], { cloak: { 0: 0.5 } });
+  assert.deepEqual([...b.ranges.subarray(0, 3)], [1, 0, 2]);
+  assert.deepEqual([b.rangeCount, b.cloaked.rangeCount, b.modelCount], [1, 1, 3]);
+  assert.deepEqual([...b.cloaked.ranges.subarray(0, 3)], [1, 2, 1]);
+  near(lookOf(b, 2), 3.5);
+});
+
+test("a ghost shows neither its unit's cloak nor its paralysis", () => {
+  const b = stateBatch([UNIT, UNIT], { cloak: { 0: 1 }, paralysis: { 1: 2 } }, Seen.Ghost);
+  assert.deepEqual([b.cloaked.rangeCount, lookOf(b, 0), lookOf(b, 1)], [0, 1, 1]);
+  assert.equal(b.barCount, 0);
+});
+
+test("a paralysed unit has a bar under its health, of another kind once it is stunned", () => {
+  const b = stateBatch([{ ...UNIT, health: 0.5 }, UNIT], { paralysis: { 0: 0.5, 1: 1.5 } });
+  assert.deepEqual(barsOf(b), [
+    [0.5, 0, Bar.health],
+    [0.5, 1, Bar.emp],
+    [1.5, 0, Bar.paralysed],
+  ]);
+});
+
+test("a damaged unit is worn only in sight, and only if its definition wears", () => {
+  const damaged = { ...UNIT, team: 3, health: 0.5 };
+  const worn = shapes();
+  worn.wear[1] = wearRule("armstump");
+  const teamOf = (seen: number, s: DefShapes) =>
+    instanceAt(stateBatch([damaged], {}, seen, s), 0)[3];
+  assert.equal(teamOf(Seen.Visible, worn), teamAndWear(3, 0.5, 0));
+  assert.equal(teamOf(Seen.Ghost, worn), 3);
+  assert.equal(teamOf(Seen.Visible, shapes()), 3);
+});
+
+test("a unit a few pixels across is drawn without a shadow", () => {
+  const casts = (z: number) => {
+    const b = new UnitBatches(16, 3);
+    b.build(source([{ def: 1, z }]), 1, shapes(), { ...view(), markerPixels: 0 });
+    return [b.rangeCount, b.casting.rangeCount];
+  };
+  assert.deepEqual(casts(-10), [1, 1]); // 20 pixels
+  assert.deepEqual(casts(-50), [1, 0]); // 4 pixels
+});
+
+// The bars of a damaged unit `distance` away with a shield, a reload that is over and a stockpile.
+function reportedBars(distance: number): number[][] {
+  const reported = new UnitBars();
+  reported.set([
+    { id: 0, bar: "shield", value: 0.5 },
+    { id: 0, bar: "reload", value: [0, 0] },
+    { id: 0, bar: "stockpile", value: 2.5 },
+  ]);
+  const b = new UnitBatches(16, 3);
+  b.reported = reported;
+  b.build(source([{ def: 1, z: -distance, health: 0.5 }]), 1, shapes(), view());
+  return barsOf(b);
+}
+
+test("the bars the page reports follow the unit's own, those with a value of 0 left out", () => {
+  assert.deepEqual(reportedBars(3), [
+    [0.5, 0, Bar.health],
+    [0.5, 1, Bar.shield],
+    [2.5, 2, Bar.stockpile],
+  ]);
+});
+
+test("from further off a unit has its health bar alone", () => {
+  assert.deepEqual(reportedBars(4), [[0.5, 0, Bar.health]]);
 });

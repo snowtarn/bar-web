@@ -38,7 +38,7 @@ export class FrameOrderWorld implements OrderWorld {
   ownerAt(id: number, out: Float32Array): boolean {
     if (!this.mirror.alive(id)) return false;
     const team = this.mirror.team[id] as number;
-    if (this.view.active && !this.view.allied(team)) return false;
+    if (!this.view.owns(team)) return false;
     this.middle(id, out);
     return true;
   }

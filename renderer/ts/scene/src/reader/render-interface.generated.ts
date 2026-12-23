@@ -29,6 +29,13 @@ export const Flags = {
   Destroyed: 2,
   /** the unit is under construction (the engine's `beingBuilt`) */
   BeingBuilt: 4,
+  /**
+   * paralysed: its paralysis damage is above its maximum health (not a unit that is only carried
+   * by a transport, which the engine stuns too)
+   */
+  Stunned: 8,
+  /** the unit is cloaked (the engine's `isCloaked`) */
+  Cloaked: 16,
 } as const;
 
 /**
@@ -608,6 +615,8 @@ export const WeaponFlags = {
    * pose
    */
   Model: 8,
+  /** it paralyses and does no other damage (the definition's `paralyzer`) */
+  Paralyser: 16,
   /** a string was cut */
   Truncated: 0x80000000,
 } as const;
@@ -643,6 +652,8 @@ export const WeaponDefRecord = {
    */
   model: 64,
   modelBytes: 96,
+  /** the highest of its damages to the armour classes; a paralyser's paralysis */
+  damage: 160,
   bytes: 192,
 } as const;
 
@@ -771,6 +782,15 @@ export const FeatureEventFlags = {
   Removed: 2,
 } as const;
 
+/** An Explosion event's `flags`. */
+export const ExplosionEventFlags = {
+  /**
+   * every player sees it, or a part of it, in sight or not (`alwaysVisible` of the weapon or of an
+   * effect its explosion makes there)
+   */
+  SeenByAll: 1,
+} as const;
+
 /** no unit */
 export const NO_UNIT = 0xffffffff;
 
@@ -815,7 +835,10 @@ export const EventRecord = {
   unitId: 36,
   /** the unit's team (the feature's); `NO_TEAM`: none */
   team: 40,
-  /** Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else 0 */
+  /**
+   * Explosion: `ExplosionEventFlags`; Feature: `FeatureEventFlags`; Sound: `SoundEventFlags`; else
+   * 0
+   */
   flags: 41,
   /** Beam: frames the line is shown (the projectile's time to live, at least 1); else 0 */
   duration: 42,
@@ -1128,6 +1151,8 @@ export const TeamStateHeader = {
   recordBytes: 12,
   /** from the table's start (32) */
   recordsOffset: 16,
+  /** the wind of that frame (`Spring.GetWind`'s vector: direction times strength) */
+  wind: 20,
   bytes: 32,
 } as const;
 
@@ -2116,6 +2141,319 @@ export const FRAME_SLOTS = 2;
 /** unit records a frame slot holds per unit: every unit, and as many removed in the frame */
 export const SLOT_RECORDS_PER_UNIT = 2;
 
+/**
+ * The block's regions after its header, in their order: `head` bytes, then the product of `count`
+ * elements of `element` bytes; `copies` of that, each aligned. A region begins where the one before
+ * it ends, at the next multiple of REGION_ALIGNMENT unless it is `packed`.
+ */
+export const BlockRegions = [
+  // the renderer's camera
+  {
+    name: "cameraIn",
+    head: 64,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the last camera the engine side read
+  {
+    name: "cameraEcho",
+    head: 64,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the renderer's playback request
+  {
+    name: "playbackIn",
+    head: 32,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the playback status
+  {
+    name: "playbackStatus",
+    head: 32,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the renderer's asset request
+  {
+    name: "assetRequest",
+    head: 256,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the asset response
+  {
+    name: "assetResponse",
+    head: 32,
+    element: 0,
+    count: [],
+    packed: true,
+  },
+  // the map description
+  {
+    name: "mapInfo",
+    head: 256,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the lighting record
+  {
+    name: "lighting",
+    head: 64,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the current heights, row by row (the terrain log names rewrites)
+  {
+    name: "heightmap",
+    head: 0,
+    element: 4,
+    count: ["heightmapWidth", "heightmapHeight"],
+    packed: false,
+  },
+  // the unit definition table
+  {
+    name: "unitDefs",
+    head: 16,
+    element: 256,
+    count: ["unitDefCount"],
+    packed: false,
+  },
+  // the team table
+  {
+    name: "teams",
+    head: 16,
+    element: 64,
+    count: ["teamCount"],
+    packed: false,
+  },
+  // the frame slots
+  {
+    name: "frameSlot",
+    head: 32,
+    element: 32,
+    count: [2, "maxUnits"],
+    copies: 2,
+    packed: false,
+  },
+  // the piece directory: an entry per unit id
+  {
+    name: "pieceDirectory",
+    head: 0,
+    element: 16,
+    count: ["maxUnits"],
+    packed: false,
+  },
+  // the piece pool
+  {
+    name: "piecePool",
+    head: 0,
+    element: 16,
+    count: ["pieceCapacity"],
+    packed: false,
+  },
+  // the weapon definition table
+  {
+    name: "weaponDefs",
+    head: 16,
+    element: 192,
+    count: ["weaponDefCount"],
+    packed: false,
+  },
+  // the projectile table
+  {
+    name: "projectiles",
+    head: 32,
+    element: 64,
+    count: ["projectileCapacity"],
+    packed: false,
+  },
+  // the event ring
+  {
+    name: "events",
+    head: 32,
+    element: 48,
+    count: ["eventCapacity"],
+    packed: false,
+  },
+  // the feature definition table
+  {
+    name: "featureDefs",
+    head: 16,
+    element: 256,
+    count: ["featureDefCount"],
+    packed: false,
+  },
+  // the feature table
+  {
+    name: "features",
+    head: 32,
+    element: 32,
+    count: ["featureCapacity"],
+    packed: false,
+  },
+  // the icon type table
+  {
+    name: "iconTypes",
+    head: 16,
+    element: 128,
+    count: ["iconTypeCount"],
+    packed: false,
+  },
+  // the builder list
+  {
+    name: "builders",
+    head: 32,
+    element: 32,
+    count: ["builderCapacity"],
+    packed: false,
+  },
+  // the ground record
+  {
+    name: "ground",
+    head: 1152,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the team state table
+  {
+    name: "teamStates",
+    head: 32,
+    element: 64,
+    count: ["teamCount"],
+    packed: false,
+  },
+  // the player table
+  {
+    name: "players",
+    head: 16,
+    element: 64,
+    count: ["playerCount"],
+    packed: false,
+  },
+  // the renderer's view request
+  {
+    name: "viewRequest",
+    head: 32,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the view's status (where its parts are)
+  {
+    name: "view",
+    head: 64,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the view's unit flags: a byte per unit id
+  {
+    name: "viewUnitFlags",
+    head: 16,
+    element: 1,
+    count: ["maxUnits"],
+    packed: true,
+  },
+  // the view's grid: a byte per cell
+  {
+    name: "viewGrid",
+    head: 16,
+    element: 1,
+    count: ["gridWidth", "gridHeight"],
+    packed: false,
+  },
+  // the view's radar errors
+  {
+    name: "viewRadar",
+    head: 16,
+    element: 16,
+    count: ["maxUnits"],
+    packed: false,
+  },
+  // the renderer's details request
+  {
+    name: "detailsRequest",
+    head: 32,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the details answer
+  {
+    name: "details",
+    head: 4096,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the team statistics table
+  {
+    name: "teamStatistics",
+    head: 32,
+    element: 80,
+    count: ["teamCount"],
+    packed: false,
+  },
+  // the game event log
+  {
+    name: "gameEvents",
+    head: 32,
+    element: 16,
+    count: ["gameEventCapacity"],
+    packed: false,
+  },
+  // the sound item table
+  {
+    name: "soundItems",
+    head: 16,
+    element: 256,
+    count: ["soundItemCount"],
+    packed: false,
+  },
+  // the water record
+  {
+    name: "water",
+    head: 128,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the renderer's orders request
+  {
+    name: "ordersRequest",
+    head: 288,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the orders answer
+  {
+    name: "orders",
+    head: 66624,
+    element: 0,
+    count: [],
+    packed: false,
+  },
+  // the terrain log: the heightmap's rectangles rewritten
+  {
+    name: "terrain",
+    head: 32,
+    element: 16,
+    count: ["terrainChangeCapacity"],
+    packed: false,
+  },
+] as const;
+
 /** Every record, by name. */
 export const Records = {
   Header,
@@ -2360,6 +2698,7 @@ export const FieldTypes = {
     range: "f32",
     name: "char",
     model: "char",
+    damage: "f32",
   },
   ProjectileTableHeader: {
     slotsInUse: "u32",
@@ -2480,6 +2819,7 @@ export const FieldTypes = {
     count: "u32",
     recordBytes: "u32",
     recordsOffset: "u32",
+    wind: "f32",
   },
   TeamStateRecord: {
     flags: "u32",

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PALETTE_FLOATS, PaletteStore } from "../models/palette-store.ts";
 import type { PieceCopy } from "../reader/interface-reader.ts";
+import { bytesPerCall, NO_ALLOCATION } from "../testing/alloc-meter.ts";
 import { type LiveUnits, type PieceSource, UnitPoses } from "./unit-poses.ts";
 
 // A model of two pieces: a root, and a child 5 above it.
@@ -362,4 +363,28 @@ test("after a restart a unit whose pieces did not change holds its pose", () => 
     [2, 6, 0],
     [2, 6, 0],
   ]);
+});
+
+test("posing a unit whose pieces move allocates nothing", () => {
+  const { palette } = setup();
+  const words = new Uint32Array(8);
+  const source: PieceSource = {
+    pieceSequence: () => words[0] as number,
+    readPieces: (_, into) => {
+      into.words.set(words);
+      into.sequence = words[0] as number;
+      into.count = 2;
+      into.unitDefId = DEF;
+      return true;
+    },
+  };
+  const poses = new UnitPoses(source, palette, 16);
+  poses.addModel(DEF, PARENTS, OFFSETS);
+  const one = units([1]);
+  const move = () => {
+    words[0] = ((words[0] as number) + 2) & 0xffff; // the sequence, and both pieces' records
+    words[4] = words[0] as number;
+    poses.update(one);
+  };
+  assert.ok(bytesPerCall(move) < NO_ALLOCATION);
 });

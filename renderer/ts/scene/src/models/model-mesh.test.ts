@@ -13,7 +13,7 @@ import {
 type Offset = [number, number, number];
 
 // A model whose pieces each hold one triangle at their own origin.
-function model(pieces: { parent: number; offset: Offset }[]): ModelSource {
+function model(pieces: { name?: string; parent: number; offset: Offset }[]): ModelSource {
   const vertices = new Float32Array(pieces.length * 3 * SOURCE_VERTEX_FLOATS);
   const indices: number[] = [];
   pieces.forEach((_, p) => {
@@ -108,6 +108,14 @@ test("a model without triangles has a point for bounds", () => {
 test("a piece listed before its parent is refused", () => {
   const broken = model([{ parent: 1, offset: [0, 0, 0] }]);
   assert.throws(() => bakeMesh(broken));
+});
+
+test("the pieces keep their names, empty where none is given", () => {
+  const named = model([
+    { name: "base", parent: -1, offset: [0, 0, 0] },
+    { parent: 0, offset: [0, 0, 0] },
+  ]);
+  assert.deepEqual(bakeMesh(named).pieceNames, ["base", ""]);
 });
 
 test("meshBytes counts both buffers", () => {
