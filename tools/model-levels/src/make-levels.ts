@@ -1,9 +1,10 @@
 // The levels of detail of a model: its triangles merged as far as each error allows, piece by piece
 // (pieces move against each other), into meshes of their own.
 import { MeshoptEncoder } from "meshoptimizer/encoder";
-import { MeshoptSimplifier } from "meshoptimizer/simplifier";
+import { type Flags, MeshoptSimplifier } from "meshoptimizer/simplifier";
 import type { LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
 import { LEVEL_VERTEX_WORDS } from "../../../renderer/ts/assets/src/level-file.ts";
+import { splitByMark } from "./parts.ts";
 import { elmosPerUv } from "./surface.ts";
 
 export interface MadeLevel extends LevelMesh {
@@ -21,7 +22,7 @@ const WORTH_IT = 0.7;
 // What a wrong normal or texture coordinate counts for, in elmos the surface is off: a normal by its
 // difference (a flat plate next to a merged bevel would else be shaded as if it were round), a
 // texture coordinate by how far it moves the picture on the surface.
-const NORMAL_WEIGHT = 2;
+const NORMAL_WEIGHT = 4;
 const TEXTURE_WEIGHT = 0.3;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
@@ -95,26 +96,63 @@ function columns(
   return out;
 }
 
-// The triangles left of a piece, by the mesh's vertices.
+// The triangles left of a piece, by the mesh's vertices. Small parts go once they are smaller than
+// the error, but not the ones that make the piece as large as it is.
 function simplified(piece: Piece, error: number): Uint32Array {
-  const { source, indices, positions, attributes } = piece;
+  const { source, indices, positions } = piece;
   if (error === 0) return indices.map((i) => source[i] as number);
-  const scale = MeshoptSimplifier.getScale(positions, 3); // what its errors are relative to
+  const held = outermost(positions);
+  const { marked, rest } = splitByMark(indices, positions, held);
+  const left = joined([
+    merged(piece, marked, held, error, []),
+    merged(piece, rest, held, error, ["Prune"]),
+  ]);
+  return left.map((i) => source[i] as number);
+}
+
+function merged(
+  piece: Piece,
+  indices: Uint32Array,
+  held: Uint8Array,
+  error: number,
+  flags: Flags[],
+): Uint32Array {
+  if (indices.length === 0) return indices;
+  const scale = MeshoptSimplifier.getScale(piece.positions, 3); // what its errors are relative to
   const normal = NORMAL_WEIGHT / scale;
   const texture = (TEXTURE_WEIGHT * elmosPerUv(piece)) / scale;
   const [left] = MeshoptSimplifier.simplifyWithAttributes(
     indices,
-    positions,
+    piece.positions,
     3,
-    attributes,
+    piece.attributes,
     5,
     [normal, normal, normal, texture, texture],
-    null,
+    held,
     0,
     error / scale,
-    ["Prune"],
+    flags,
   );
-  return left.map((i) => source[i] as number);
+  return left;
+}
+
+/**
+ * Marks a vertex on each of the six sides of the box around these positions. They stay in every
+ * level: no piece vanishes, and a barrel reaches as far as the point its shots leave from.
+ */
+export function outermost(positions: Float32Array): Uint8Array {
+  const marks = new Uint8Array(positions.length / 3);
+  for (let axis = 0; axis < 3; axis++)
+    for (const side of [-1, 1]) marks[farthest(positions, axis, side)] = 1;
+  return marks;
+}
+
+function farthest(positions: Float32Array, axis: number, side: number): number {
+  let best = 0;
+  for (let i = 1; i < positions.length / 3; i++)
+    if (side * (positions[i * 3 + axis] as number) > side * (positions[best * 3 + axis] as number))
+      best = i;
+  return best;
 }
 
 function joined(parts: readonly Uint32Array[]): Uint32Array {

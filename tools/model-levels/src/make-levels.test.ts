@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LEVEL_VERTEX_WORDS, type LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
-import { makeLevels, piecesOf, ready } from "./make-levels.ts";
+import { makeLevels, outermost, piecesOf, ready } from "./make-levels.ts";
 import { elmosPerUv } from "./surface.ts";
 
 const RADIUS = 10;
@@ -76,4 +76,19 @@ test("a picture laid once over a surface covers its size", () => {
   const [piece] = piecesOf(domes(1));
   const scale = elmosPerUv(piece as never);
   assert.ok(scale > RADIUS && scale < RADIUS * 1.2, `${scale}`);
+});
+
+test("a coarse level reaches as far as the full model on every side", () => {
+  const box = ({ vertices }: LevelMesh) =>
+    [0, 1, 2].flatMap((axis) => {
+      const values = vertices.filter((_, i) => i % LEVEL_VERTEX_WORDS === axis);
+      return [Math.min(...values), Math.max(...values)];
+    });
+  const [coarse] = makeLevels(domes(1), [2 * RADIUS]);
+  assert.deepEqual(box(coarse as LevelMesh), box(domes(1)));
+});
+
+test("one vertex on each side of the box is marked", () => {
+  const cross = [0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1];
+  assert.deepEqual([...outermost(Float32Array.from(cross))], [0, 1, 1, 1, 1, 1, 1]);
 });
