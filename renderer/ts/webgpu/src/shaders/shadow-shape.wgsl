@@ -22,6 +22,20 @@ struct Out {
   @location(0) local: vec2f, // from the middle of the shadow, along the box's sides
   @location(1) @interpolate(flat) sweep: vec2f, // half the way the footprint is swept, along them
   @location(2) @interpolate(flat) half: vec2f,  // the footprint's half sizes
+  @location(3) @interpolate(flat) ground: f32,  // 1 on the ground, 0 for what flies
+}
+
+// The look that grounds units: a halo of shade around the foot. With no shadow map it leans
+// away from the sun.
+const HALO = 0.8; // how far it reaches, in half sizes
+const HALO_DARKNESS = 1.35; // over DARKNESS
+fn leaning(height: f32) -> f32 {
+  return select(0.45 * height, 0.0, frame.shadowLook.x == 1.0);
+}
+
+fn halo(p: vec2f, half: vec2f) -> f32 {
+  let near = 1.0 - clamp((length(p / half) - 0.7) / HALO, 0.0, 1.0);
+  return near * near * (3.0 - 2.0 * near);
 }
 
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -30,19 +44,20 @@ struct Out {
   let half = shape.sides.zw * FILLED;
   let fall = -frame.sun.xz / max(frame.sun.y, f32(SCENE_LOWEST_SUN)); // per elmo of height
   let above = max(place.y - groundAt(place.x, place.z), 0.0);
-  let sweep = fall * place.w * FILLED / 2.0;
-  let middle = place.xz + fall * above + sweep;
+  let sweep = select(1.0, 0.0, look(LOOK_UNITS)) * fall * place.w * FILLED / 2.0;
+  let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_UNITS)) + sweep;
   // A square around the shadow, along the light.
   let along = select(vec2f(1.0, 0.0), normalize(sweep), dot(sweep, sweep) > 0.0);
-  let reach = length(half) + SOFT;
+  let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_UNITS)) + SOFT;
   let corner = gridCorner(index) * vec2f(reach + length(sweep), reach);
   let offset = along * corner.x + vec2f(-along.y, along.x) * corner.y;
   let p = middle + offset;
   var out: Out;
-  out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y, 1.0);
+  out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_UNITS)), p.y, 1.0);
   out.local = alongSides(offset, shape.sides.xy);
   out.sweep = alongSides(sweep, shape.sides.xy);
   out.half = half;
+  out.ground = HALO_DARKNESS * (1.0 - smoothstep(5.0, 30.0, above));
   return out;
 }
 
@@ -70,7 +85,8 @@ fn outside(p: vec2f, half: vec2f, sweep: vec2f) -> f32 {
 }
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-  let shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
+  var shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
+  if (look(LOOK_UNITS)) { shade = in.ground * halo(in.local, in.half); }
   if (frame.mode.x == 1u || shade <= 0.0) { discard; }
   return vec4f(0.0, 0.0, 0.0, DARKNESS * shade);
 }

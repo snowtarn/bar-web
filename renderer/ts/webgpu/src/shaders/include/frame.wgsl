@@ -16,7 +16,7 @@ struct Frame {
   modelAmbient: vec4f, // models: ambient light (rgb), specular exponent (w)
   modelDiffuse: vec4f, // models: sun light (rgb)
   modelSpecular: vec4f, // models: specular light (rgb)
-  pieces: vec4f,       // models: how far the pieces are from their previous towards their current pose (x)
+  pieces: vec4f,       // models: how far the pieces are from their previous towards their current pose (x), the map's tone: its lift (y), middle (z) and contrast (w) (map-tone.ts)
   shots: vec4f,        // shots: the simulation time drawn, in frames (x)
   view: vec4f,         // one ally team's view: shown (x 1), grid width, height, cell size (elmos)
   quality: vec4u,      // effect bits (quality.ts Effect), the looks tried out (Quality.look)
@@ -61,6 +61,8 @@ fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
 }
 
+#include "looks.wgsl"
+
 fn effect(bit: u32) -> bool {
   return (frame.quality.x & bit) != 0u;
 }
@@ -80,7 +82,7 @@ fn hazeAt(p: vec3f) -> f32 {
 
 // A colour at world point p faded towards the haze.
 fn hazed(colour: vec3f, p: vec3f) -> vec3f {
-  return mix(colour, HAZE_COLOUR, hazeAt(p));
+  return mix(toned(colour), HAZE_COLOUR, hazeAt(p));
 }
 
 const CLASS_TERRAIN = 1u;

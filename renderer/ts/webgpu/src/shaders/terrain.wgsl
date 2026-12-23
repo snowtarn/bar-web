@@ -166,7 +166,7 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; } // the engine's SMF_VOID_WATER
   if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
   let colour = fogged(groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), in.world);
-  let seen = hazed(colour, vec3f(in.world.x, height, in.world.y));
+  let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
   return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }
 
@@ -192,7 +192,7 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
   if (ground.flags.x == 0u) {
     // The minimap alone: it has the map's own lighting baked in; add only a little relief.
     let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-    return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+    return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, f32(height < 0.0))) + lightsAt(place, surface, minimap);
   }
   let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
   let diffuse = mix(minimap, tile, near);
@@ -209,8 +209,8 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
   }
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-  let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
+  let shade = (ground.ambient.rgb * ambientTint() + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+  return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 
 // The sun's highlight on the ground, on the detail normals, as the engine's

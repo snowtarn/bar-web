@@ -68,6 +68,13 @@ fn waterOver(v: vec3f, n: vec3f, shallow: f32) -> vec4f {
   return vec4f(colour, 1.0 - below);
 }
 
+// A premultiplied colour toned as the ground is.
+fn tonedOver(c: vec4f) -> vec4f {
+  if (!look(LOOK_TONE)) { return c; }
+  let a = max(c.a, 1e-3);
+  return vec4f(toned(c.rgb / a) * a, c.a);
+}
+
 // The water at surface point (x, 0, z) over ground `depth` elmos below it, `cover`
 // of the pixel: its premultiplied colour, hazed (the haze over what is below too).
 fn waterAt(world: vec2f, depth: f32, cover: f32, footprint: f32) -> vec4f {
@@ -78,6 +85,6 @@ fn waterAt(world: vec2f, depth: f32, cover: f32, footprint: f32) -> vec4f {
 fn waterWith(world: vec2f, n: vec3f, depth: f32, cover: f32) -> vec4f {
   let p = vec3f(world.x, 0.0, world.y);
   let v = normalize(frame.eye.xyz - p);
-  let c = waterOver(v, n, shallowScale(depth, v)) * cover;
+  let c = tonedOver(waterOver(v, n, shallowScale(depth, v))) * cover;
   return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
 }

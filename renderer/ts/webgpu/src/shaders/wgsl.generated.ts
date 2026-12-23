@@ -1,6 +1,54 @@
 // Generated from the shader files in this folder; do not edit.
 // After changing a shader file: npm --prefix renderer/ts/shader-gen run generate
 
+/** include/looks.wgsl */
+export const LOOKS_WGSL = `const LOOK_LIGHT = 16u;
+const LOOK_TONE = 32u;
+const LOOK_UNITS = 64u;
+const LOOK_SOFT = 128u;
+const WARM = vec3f(1.13, 1.01, 0.80);
+const COOL = vec3f(0.72, 0.98, 1.48);
+const SUN_GAIN = 1.07;
+const SHEEN = 0.055;
+const CONTRAST = 1.2;
+fn skyTint() -> vec3f {
+let own = frame.sky.rgb / max(dot(frame.sky.rgb, LUMA), 0.05);
+return mix(COOL, clamp(own, vec3f(0.6), vec3f(1.6)), 0.3 * frame.sky.w);
+}
+fn sunTint(sunlight: f32) -> vec3f {
+if (!look(LOOK_LIGHT)) { return vec3f(1.0); }
+return mix(skyTint(), WARM * SUN_GAIN, sunlight);
+}
+fn ambientTint() -> vec3f {
+if (!look(LOOK_LIGHT)) { return vec3f(1.0); }
+return skyTint();
+}
+fn skySheen(light: f32) -> vec3f {
+if (!look(LOOK_LIGHT)) { return vec3f(0.0); }
+return skyTint() * SHEEN * (1.0 - clamp(light, 0.0, 1.0));
+}
+fn toned(colour: vec3f) -> vec3f {
+if (!look(LOOK_TONE) || frame.pieces.y == 0.0) { return colour; }
+let peak = mix(dot(colour, LUMA), max(colour.r, max(colour.g, colour.b)), 0.5);
+if (peak <= 1e-4 || peak >= 1.0) { return colour; }
+let lifted = 1.0 - pow(1.0 - peak, frame.pieces.y);
+let away = lifted - frame.pieces.z;
+let steep = lifted + frame.pieces.w * away * select(1.0, 0.45, away < 0.0) * 4.0 * lifted * (1.0 - lifted);
+return colour * clamp(steep, 0.3 * peak, 1.0) / peak;
+}
+const DARKER = vec3f(0.91, 1.0, 1.13);
+const BRIGHTER = vec3f(1.05, 1.0, 0.92);
+fn groundTone(colour: vec3f) -> vec3f {
+if (!look(LOOK_TONE)) { return colour; }
+let top = max(colour.r, max(colour.g, colour.b));
+let saturation = (top - min(colour.r, min(colour.g, colour.b))) / max(top, 1e-3);
+let calm = mix(vec3f(dot(colour, LUMA)), colour, 1.2 - 0.38 * smoothstep(0.3, 0.95, saturation));
+let middle = 1.0 - pow(1.0 - frame.pieces.z, 1.0 / max(frame.pieces.y, 1.0));
+let bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
+return calm * mix(DARKER, BRIGHTER, bright);
+}
+`;
+
 /** include/frame.wgsl */
 export const FRAME_WGSL = `struct Frame {
 viewProjection: mat4x4f,
@@ -53,6 +101,7 @@ const GROUND_BELOW = vec3f(0.66, 0.62, 0.56);
 fn look(bit: u32) -> bool {
 return (frame.quality.y & bit) != 0u;
 }
+${LOOKS_WGSL}
 fn effect(bit: u32) -> bool {
 return (frame.quality.x & bit) != 0u;
 }
@@ -65,7 +114,7 @@ if (!effect(FX_HAZE)) { return 0.0; }
 return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
 }
 fn hazed(colour: vec3f, p: vec3f) -> vec3f {
-return mix(colour, HAZE_COLOUR, hazeAt(p));
+return mix(toned(colour), HAZE_COLOUR, hazeAt(p));
 }
 const CLASS_TERRAIN = 1u;
 const CLASS_WATER = 2u;
@@ -812,7 +861,7 @@ let luma = dot(minimap, LUMA);
 let dimmed = minimap - (luma - min(1.0, luma * f32(SCENE_EDGE_BRIGHTNESS)));
 let lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3f(0.0), vec3f(1.0));
 let p = vec3f(in.world.x, in.height, in.world.y);
-let seen = hazed(lit, p);
+let seen = hazed(groundTone(lit), p);
 return vec4f(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
 }
 `;
@@ -1161,7 +1210,7 @@ return out;
 if (frame.mode.x == 1u) { discard; }
 let plate = textureSample(atlas, atlasSampler, in.uv);
 let glow = max(-0.2, sin(frame.waterFresnel.z * 2.0 / 30.0)) + 1.2;
-return vec4f(plate.rgb * glow, plate.a * in.alpha);
+return vec4f(toned(groundTone(plate.rgb * glow)), plate.a * in.alpha);
 }
 `;
 
@@ -1465,7 +1514,8 @@ export const GROUND_SHADE_WGSL = `const SHADE_EDGE = 6.0;
 fn sunOverHills(world: vec3f) -> f32 {
 let size = vec2f(textureDimensions(groundShade));
 let uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
-return 1.0 - smoothstep(0.0, SHADE_EDGE, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
+let edge = select(SHADE_EDGE, 4.0 * SHADE_EDGE, look(LOOK_SOFT));
+return 1.0 - smoothstep(0.0, edge, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
 }
 `;
 
@@ -1521,15 +1571,44 @@ return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1
 /** include/sunlight.wgsl */
 export const SUNLIGHT_WGSL = `${GROUND_SHADE_WGSL}
 fn sunlightAt(world: vec3f, normal: vec3f) -> f32 {
-let look = frame.shadowLook;
-if (look.x == 0.0) { return 1.0; }
-let at = frame.shadow * vec4f(world + normal * look.z, 1.0);
+let shadows = frame.shadowLook;
+if (shadows.x == 0.0) { return 1.0; }
+let at = frame.shadow * vec4f(world + normal * shadows.z, 1.0);
 let uv = vec2f(0.5 + 0.5 * at.x, 0.5 - 0.5 * at.y);
-let near = look.w * 0.75;
-let lit = shadowRead(uv + vec2f(-near, -near), at.z) + shadowRead(uv + vec2f(near, -near), at.z)
-+ shadowRead(uv + vec2f(-near, near), at.z) + shadowRead(uv + vec2f(near, near), at.z);
+let lit = shadowEdge(uv, at.z);
 let reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
-return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), look.y);
+return mix(1.0, min(mix(1.0, lit, reached), sunOverHills(world)), shadows.y);
+}
+fn shadowEdge(uv: vec2f, depth: f32) -> f32 {
+if (look(LOOK_SOFT)) { return softEdge(uv, depth); }
+return fourReads(uv, depth, frame.shadowLook.w * 0.75) / 4.0;
+}
+fn fourReads(uv: vec2f, depth: f32, near: f32) -> f32 {
+return shadowRead(uv + vec2f(-near, -near), depth) + shadowRead(uv + vec2f(near, -near), depth)
++ shadowRead(uv + vec2f(-near, near), depth) + shadowRead(uv + vec2f(near, near), depth);
+}
+const SUN_WIDTH = 0.04;
+const WIDEST = 8.0;
+fn softEdge(uv: vec2f, depth: f32) -> f32 {
+let elmo = 0.5 * length(vec3f(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
+let deep = length(vec3f(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
+let texel = frame.shadowLook.w;
+let size = 1.0 / texel;
+var sum = 0.0;
+var found = 0.0;
+for (var i = 0; i < 8; i++) {
+let angle = f32(i) * 2.399963;
+let offset = vec2f(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / 8.0) * WIDEST * elmo;
+let there = textureLoad(shadowMap, vec2i(clamp(uv + offset, vec2f(0.0), vec2f(1.0 - texel)) * size), 0);
+if (there < depth) { sum += depth - there; found += 1.0; }
+}
+if (found == 0.0) { return 1.0; }
+let wide = clamp(sum / found / deep * SUN_WIDTH, 0.0, WIDEST) * elmo;
+let near = max(wide * 0.35, texel * 0.75);
+let far = max(wide * 0.75, texel * 0.75) * 1.4142;
+let ring = shadowRead(uv + vec2f(far, 0.0), depth) + shadowRead(uv - vec2f(far, 0.0), depth)
++ shadowRead(uv + vec2f(0.0, far), depth) + shadowRead(uv - vec2f(0.0, far), depth);
+return (fourReads(uv, depth, near) + ring) / 8.0;
 }
 fn shadowRead(uv: vec2f, depth: f32) -> f32 {
 return textureSampleCompareLevel(shadowMap, shadowSampler, uv, depth);
@@ -1710,13 +1789,18 @@ colour += frame.waterSpecular.rgb * highlight;
 }
 return vec4f(colour, 1.0 - below);
 }
+fn tonedOver(c: vec4f) -> vec4f {
+if (!look(LOOK_TONE)) { return c; }
+let a = max(c.a, 1e-3);
+return vec4f(toned(c.rgb / a) * a, c.a);
+}
 fn waterAt(world: vec2f, depth: f32, cover: f32, footprint: f32) -> vec4f {
 return waterWith(world, waveNormal(world, footprint), depth, cover);
 }
 fn waterWith(world: vec2f, n: vec3f, depth: f32, cover: f32) -> vec4f {
 let p = vec3f(world.x, 0.0, world.y);
 let v = normalize(frame.eye.xyz - p);
-let c = waterOver(v, n, shallowScale(depth, v)) * cover;
+let c = tonedOver(waterOver(v, n, shallowScale(depth, v))) * cover;
 return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
 }
 `;
@@ -2024,7 +2108,37 @@ const LIGHTS_ON_MODELS = 1.6;
 const ENV_ZENITH = vec3f(0.70, 0.66, 0.58);
 const ENV_HORIZON = vec3f(0.62, 0.58, 0.50);
 const ENV_GROUND = vec3f(0.30, 0.27, 0.22);
+const BRIGHT_ZENITH = vec3f(1.10, 1.14, 1.22);
+const BRIGHT_HORIZON = vec3f(0.74, 0.72, 0.68);
+const BRIGHT_GROUND = vec3f(0.16, 0.14, 0.12);
+fn brightEnvironment(r: vec3f, roughness: f32) -> vec3f {
+let sky = mix(BRIGHT_HORIZON, BRIGHT_ZENITH, smoothstep(0.0, 0.7, r.y));
+let sharp = select(mix(BRIGHT_HORIZON, BRIGHT_GROUND, smoothstep(0.0, 0.3, -r.y)), sky, r.y >= 0.0);
+return mix(sharp, (BRIGHT_ZENITH + BRIGHT_HORIZON + BRIGHT_GROUND) / 3.0, roughness);
+}
+const RIM = 0.35;
+const TEAM_GLOW = 0.14;
+fn standingOut(colour: vec3f, team: vec3f, mask: f32, n: vec3f, v: vec3f) -> vec3f {
+if (FEATURES || !look(LOOK_UNITS)) { return colour; }
+let up = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+let shaped = colour * mix(0.62, 1.22, up * up) + team * mask * mask * TEAM_GLOW;
+let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * up * RIM * vec3f(0.80, 0.95, 1.15);
+return shoulder(shaped + rim);
+}
+fn hazedModel(colour: vec3f, p: vec3f) -> vec3f {
+return mix(mix(colour, toned(colour), 0.5), HAZE_COLOUR, hazeAt(p));
+}
+fn shoulder(c: vec3f) -> vec3f {
+let peak = max(c.r, max(c.g, c.b));
+if (peak <= 0.7) { return c; }
+let over = peak - 0.7;
+return c * (0.7 + 0.3 * over / (over + 0.3)) / peak;
+}
+fn unitTint(tint: vec3f) -> vec3f {
+return select(mix(vec3f(1.0), tint, 0.5), tint, FEATURES);
+}
 fn environment(r: vec3f, roughness: f32) -> vec3f {
+if (!FEATURES && look(LOOK_UNITS)) { return brightEnvironment(r, roughness); }
 let sharp = select(mix(ENV_HORIZON, ENV_GROUND, smoothstep(0.0, 0.4, -r.y)), mix(ENV_HORIZON, ENV_ZENITH, smoothstep(0.0, 0.8, r.y)), r.y >= 0.0);
 return mix(sharp, (ENV_ZENITH + ENV_HORIZON + ENV_GROUND) / 3.0, roughness);
 }
@@ -2062,12 +2176,12 @@ let d = (nDotH * r4 - nDotH) * nDotH + 1.0;
 let distribution = r4 / (d * d);
 let diffuseSun = frame.modelDiffuse.rgb;
 let specularSun = frame.modelSpecular.rgb;
-let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA));
+let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA)) * unitTint(sunTint(sunlight));
 let highlight = fresnel * visibility * distribution * sun * nDotL * shadow * compensation;
 let direct = sun * ((1.0 - fresnel) * (1.0 - metal) * albedo) * nDotL * shadow + highlight;
 let fresnelAmbient = f0 + (max(f90 - vec3f(roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
 let kD = (1.0 - fresnelAmbient) * (1.0 - metal);
-let ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n);
+let ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n) * unitTint(ambientTint());
 let rv = mix(reflect(-v, n), n, r4);
 let reflection = environment(rv, roughness) * (1.0 - roughness);
 let specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0, 1.0);
@@ -2199,26 +2313,27 @@ let perPixel = fwidth(in.world);
 let v = normalize(frame.eye.xyz - in.world);
 let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
 var lit = barShading(albedo, material, n, v, in.ao, sunlightAt(in.world, facing));
+lit = standingOut(lit, teams[in.team].rgb, mask, n, v);
 if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
 if (GHOST && in.built > CLOAKED) {
 let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);
-return vec4f(hazed(look.rgb, in.world), look.a);
+return vec4f(hazedModel(look.rgb, in.world), look.a);
 }
 if (GHOST) {
 var tint = select(GHOST_FREE, GHOST_BLOCKED, in.built > 0.5);
 tint = select(tint, GHOST_QUEUED, in.built > 1.5);
-return vec4f(hazed(lit, in.world) * tint.rgb, tint.a);
+return vec4f(hazedModel(lit, in.world) * tint.rgb, tint.a);
 }
 if (building) {
 let h = clamp(in.model.y / in.drawHeight, 0.0, 1.0);
 let line = gridLine(in.world, perPixel);
 let built = nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL, in.model, line);
-return vec4f(hazed(built, in.world), 1.0);
+return vec4f(hazedModel(built, in.world), 1.0);
 }
 if (!FEATURES && in.built > 1.0) {
-return vec4f(hazed(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
+return vec4f(hazedModel(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
 }
-return vec4f(hazed(lit, in.world), 1.0);
+return vec4f(hazedModel(lit, in.world), 1.0);
 }
 `;
 
@@ -2547,6 +2662,16 @@ struct Out {
 @location(0) local: vec2f,
 @location(1) @interpolate(flat) sweep: vec2f,
 @location(2) @interpolate(flat) half: vec2f,
+@location(3) @interpolate(flat) ground: f32,
+}
+const HALO = 0.8;
+const HALO_DARKNESS = 1.35;
+fn leaning(height: f32) -> f32 {
+return select(0.45 * height, 0.0, frame.shadowLook.x == 1.0);
+}
+fn halo(p: vec2f, half: vec2f) -> f32 {
+let near = 1.0 - clamp((length(p / half) - 0.7) / HALO, 0.0, 1.0);
+return near * near * (3.0 - 2.0 * near);
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let shape = shapes[instance];
@@ -2554,18 +2679,19 @@ let place = shape.place;
 let half = shape.sides.zw * FILLED;
 let fall = -frame.sun.xz / max(frame.sun.y, f32(SCENE_LOWEST_SUN));
 let above = max(place.y - groundAt(place.x, place.z), 0.0);
-let sweep = fall * place.w * FILLED / 2.0;
-let middle = place.xz + fall * above + sweep;
+let sweep = select(1.0, 0.0, look(LOOK_UNITS)) * fall * place.w * FILLED / 2.0;
+let middle = place.xz + fall * select(above, leaning(place.w), look(LOOK_UNITS)) + sweep;
 let along = select(vec2f(1.0, 0.0), normalize(sweep), dot(sweep, sweep) > 0.0);
-let reach = length(half) + SOFT;
+let reach = length(half) * select(1.0, 1.0 + HALO, look(LOOK_UNITS)) + SOFT;
 let corner = gridCorner(index) * vec2f(reach + length(sweep), reach);
 let offset = along * corner.x + vec2f(-along.y, along.x) * corner.y;
 let p = middle + offset;
 var out: Out;
-out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y, 1.0);
+out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + select(LIFT, LIFT + 0.08 * reach, look(LOOK_UNITS)), p.y, 1.0);
 out.local = alongSides(offset, shape.sides.xy);
 out.sweep = alongSides(sweep, shape.sides.xy);
 out.half = half;
+out.ground = HALO_DARKNESS * (1.0 - smoothstep(5.0, 30.0, above));
 return out;
 }
 fn gridCorner(index: u32) -> vec2f {
@@ -2584,7 +2710,8 @@ let across = vec2f(-sweep.y, sweep.x) / max(length(sweep), 1e-3);
 return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(half, abs(across)));
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-let shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
+var shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
+if (look(LOOK_UNITS)) { shade = in.ground * halo(in.local, in.half); }
 if (frame.mode.x == 1u || shade <= 0.0) { discard; }
 return vec4f(0.0, 0.0, 0.0, DARKNESS * shade);
 }
@@ -2925,7 +3052,7 @@ let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTe
 if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; }
 if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
 let colour = fogged(groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), in.world);
-let seen = hazed(colour, vec3f(in.world.x, height, in.world.y));
+let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
 return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }
 fn underWater(seen: vec3f, in: Out, depth: f32, cover: f32, footprint: f32) -> vec3f {
@@ -2945,7 +3072,7 @@ let place = vec3f(in.world.x, height, in.world.y);
 let sunlight = sunlightAt(place, surface);
 if (ground.flags.x == 0u) {
 let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, f32(height < 0.0))) + lightsAt(place, surface, minimap);
 }
 let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
 let diffuse = mix(minimap, tile, near);
@@ -2962,8 +3089,8 @@ if (ground.flags.w == 1u) { detail = clamp(splat.a, -1.0, 1.0); }
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
 }
 let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
+let shade = (ground.ambient.rgb * ambientTint() + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 fn groundSpecular(in: Out, height: f32, normal: vec3f, spec: vec4f) -> vec3f {
 if (!effect(FX_GROUND_SPECULAR)) { return vec3f(0.0); }

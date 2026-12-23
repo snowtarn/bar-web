@@ -36,5 +36,5 @@ struct Out {
   let plate = textureSample(atlas, atlasSampler, in.uv);
   // The few that glow do so as the widget has it.
   let glow = max(-0.2, sin(frame.waterFresnel.z * 2.0 / 30.0)) + 1.2;
-  return vec4f(plate.rgb * glow, plate.a * in.alpha);
+  return vec4f(toned(groundTone(plate.rgb * glow)), plate.a * in.alpha);
 }
