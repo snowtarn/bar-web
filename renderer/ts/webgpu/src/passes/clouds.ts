@@ -32,7 +32,9 @@ class GroundGpu {
   private readonly device: GPUDevice;
   private readonly particles: GPUBuffer;
   private readonly pipeline: GPURenderPipeline;
-  private readonly group: GPUBindGroup;
+  private readonly uniforms: GPUBuffer;
+  private readonly heights: GPUBuffer;
+  private group: GPUBindGroup | null = null;
   private vertices = 0;
   private count = 0;
 
@@ -46,7 +48,13 @@ class GroundGpu {
     this.device = device;
     this.particles = gpuBuffer(device, bytes, GPUBufferUsage.STORAGE);
     this.pipeline = pipeline;
-    this.group = bindGroup(device, pipeline, [uniforms, heights, this.particles]);
+    this.uniforms = uniforms;
+    this.heights = heights;
+  }
+
+  bind(map: GPUTextureView, sampler: GPUSampler): void {
+    const { device, pipeline, uniforms, heights, particles } = this;
+    this.group = bindGroup(device, pipeline, [uniforms, heights, particles, map, sampler]);
   }
 
   get bytes(): number {
@@ -61,7 +69,7 @@ class GroundGpu {
   }
 
   draw(pass: GPURenderPassEncoder): void {
-    if (this.count === 0) return;
+    if (this.count === 0 || !this.group) return;
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.group);
     pass.draw(this.vertices, this.count);
@@ -74,7 +82,9 @@ export class CloudGpu {
   private readonly ground: GroundGpu;
   private readonly smallGround: GroundGpu;
   private readonly pipeline: GPURenderPipeline;
-  private readonly group: GPUBindGroup;
+  private readonly uniforms: GPUBuffer;
+  private readonly heights: GPUBuffer;
+  private group: GPUBindGroup | null = null;
   private count = 0;
   private builds = 0;
 
@@ -90,7 +100,16 @@ export class CloudGpu {
     this.ground = new GroundGpu(device, pipelines.cloudsOnGround, uniforms, heights);
     this.smallGround = new GroundGpu(device, pipelines.cloudsOnGround, uniforms, heights);
     this.pipeline = pipelines.clouds;
-    this.group = bindGroup(device, this.pipeline, [uniforms, heights, this.particles]);
+    this.uniforms = uniforms;
+    this.heights = heights;
+  }
+
+  /** The map's picture, whose colour the dust has. */
+  bind(map: GPUTextureView, sampler: GPUSampler): void {
+    const { device, pipeline, uniforms, heights, particles } = this;
+    this.group = bindGroup(device, pipeline, [uniforms, heights, particles, map, sampler]);
+    this.ground.bind(map, sampler);
+    this.smallGround.bind(map, sampler);
   }
 
   get bytes(): number {
@@ -110,7 +129,7 @@ export class CloudGpu {
   draw(pass: GPURenderPassEncoder): void {
     this.ground.draw(pass);
     this.smallGround.draw(pass);
-    if (this.count > 0) {
+    if (this.count > 0 && this.group) {
       pass.setPipeline(this.pipeline);
       pass.setBindGroup(0, this.group);
       pass.draw(6, this.count);

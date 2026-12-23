@@ -51,6 +51,7 @@ fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
   var out: Out;
   out.pixelClass = CLASS_EFFECT;
   out.round = 0u;
+  if (type_ == EXPLOSION && look(LOOK_BLASTS)) { out.position = HIDDEN; return out; } // clouds.ts draws them
   let flash = type_ == EXPLOSION || type_ == FIRED;
   if (type_ == 0u || age < 0.0 || age > life || (flash && weaponHarmless(weapon))) {
     out.position = HIDDEN;
@@ -78,5 +79,11 @@ fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
   flashCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
   out.round = select(ROUND, SHAPED, type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES));
   out.colour = vec4f(colour, fade);
+  if (type_ == FIRED && look(LOOK_SHOTS)) { // a muzzle flash as large as the shot
+    let shot = weaponSize(weapon);
+    flashCorner(p, visibleWidth(24.0 + 14.0 * min(shot.x, 6.0), p, 11.0), index, &out);
+    out.round = HALO;
+    out.colour = vec4f(vec3f(2.4, 1.8, 1.0), fade);
+  }
   return out;
 }

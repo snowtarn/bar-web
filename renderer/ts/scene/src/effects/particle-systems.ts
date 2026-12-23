@@ -24,6 +24,9 @@ export const Shape = {
   soft: 5, // graysmoke: a soft grey ball
   flare: 6, // exploflare: bright in the middle, covering most at a fifth out
   ring: 7, // a shock wave's thin edge
+  spark: 8, // a hot streak along its motion
+  billow: 9, // lumpy smoke lit by the sun, its colour the fire in it
+  dust: 10, // the same in the ground's own colour
 } as const;
 export type Shape = (typeof Shape)[keyof typeof Shape];
 
@@ -202,6 +205,7 @@ export function placeParticle(
   if (!moveParticle(system, emitter, seed, out, at)) return false;
   if (system.adds) addOnly(out, at + ParticleFloat.colour);
   writeShape(system.shape | (system.flat ? FLAT : 0), out, at);
+  if (system.shape === Shape.spark) writeStreak(system.motion, emitter, out, at);
   return true;
 }
 
@@ -210,6 +214,29 @@ export function writeShape(word: number, out: Float32Array, at: number): void {
   shapeWords[0] = word;
   out[at + ParticleFloat.shape] = shapeFloat[0] as number;
   out[at + ParticleFloat.shape + 1] = randoms[8] as number;
+}
+
+/** Frames of its way a spark's streak shows. */
+const STREAK = 1.7;
+
+// The streak of the particle placed last, behind it (x, y, z, in place of its random number).
+function writeStreak(
+  motion: Float64Array,
+  { scale }: Emitter,
+  out: Float32Array,
+  at: number,
+): void {
+  const n = lived[Lived.frames] as number;
+  const drag = motion[Motion.drag] as number;
+  const speed =
+    ((motion[Motion.speed] as number) +
+      (randoms[1] as number) * (motion[Motion.speedSpread] as number)) *
+    scale *
+    drag ** n;
+  const fall = (motion[Motion.gravity] as number) * scale * dragSum(drag, n);
+  const to = at + ParticleFloat.shape + 1;
+  for (let c = 0; c < 3; c++)
+    out[to + c] = ((direction[c] as number) * speed + (c === 1 ? fall : 0)) * STREAK;
 }
 
 /**

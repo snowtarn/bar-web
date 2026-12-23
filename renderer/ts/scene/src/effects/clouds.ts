@@ -44,6 +44,7 @@ import {
   UNDER_WATER,
 } from "./blast-looks.ts";
 import { emitsAt, LAUNCH_LOOKS, type LaunchLook, launchLook } from "./launch-looks.ts";
+import { ordinaryLook } from "./ordinary-blasts.ts";
 import {
   type Emitter,
   PARTICLE_FLOATS,
@@ -69,7 +70,9 @@ import type { ShownSight } from "./sight-watch.ts";
 export const BLAST_CAPACITY = 256;
 /** Landings and torpedoes' explosions kept at once, after those. */
 export const SMALL_CAPACITY = 768;
-const SOURCE_CAPACITY = BLAST_CAPACITY + SMALL_CAPACITY;
+/** Ordinary explosions kept at once, after those. */
+export const ORDINARY_CAPACITY = 1024;
+const SOURCE_CAPACITY = BLAST_CAPACITY + SMALL_CAPACITY + ORDINARY_CAPACITY;
 /** Particles drawn at most (the oldest sources' last). */
 export const PARTICLE_CAPACITY = 16384;
 /** A particle on the ground is drawn as this many cells a side, following the terrain. */
@@ -143,9 +146,12 @@ export class CloudInstances implements Growable {
   builds = 0;
   /** Smoke, dust and launch clouds are drawn (off: thinned). */
   full = true;
+  /** Ordinary explosions are drawn as particles here (a look being tried out). */
+  ordinary = false;
 
   private readonly sources = new Float32Array(SOURCE_CAPACITY * SOURCE_FLOATS);
   private blasts = 0; // taken since the last restart, with the launches
+  private ordinaries = 0;
   private small = 0; // landings and torpedoes' explosions
   private launchOf = new Int8Array(0);
   private looks: (WeaponDefInfo | undefined)[] = [];
@@ -206,6 +212,7 @@ export class CloudInstances implements Growable {
     this.sources.fill(NONE);
     this.blasts = 0;
     this.small = 0;
+    this.ordinaries = 0;
     this.bornOf.fill(Number.NaN);
     this.clear();
     this.builds++;
@@ -226,7 +233,7 @@ export class CloudInstances implements Growable {
   private takeBlast(copy: EventCopy, at: number, weapon: number): void {
     const radius = copy.floats[at + EventWord.radius] as number;
     const y = copy.floats[at + EventWord.position + 1] as number;
-    const look = this.lookOf(weapon, radius, y);
+    const look = this.takenLook(weapon, radius, y);
     if (look < 0) return;
     const frame = (copy.words[at + EventWord.frame] as number) | 0;
     const x = copy.floats[at + EventWord.position] as number;
@@ -236,7 +243,9 @@ export class CloudInstances implements Growable {
     const s =
       look === BlastLookIndex.smallUnderwater
         ? this.nextSmall(look, frame, seed)
-        : this.nextSource(BLAST, look, frame, seed);
+        : look >= BlastLookIndex.ordinary
+          ? this.nextOrdinary(look, frame, seed)
+          : this.nextSource(BLAST, look, frame, seed);
     this.sources[s + S.x] = x;
     this.sources[s + S.y] = y;
     this.sources[s + S.z] = z;
@@ -244,6 +253,14 @@ export class CloudInstances implements Growable {
     this.sources[s + S.team] = teamFlags & 0xff;
     this.sources[s + S.forAll] = seenByAll(this.looks[weapon], (teamFlags >>> 8) & 0xff) ? 1 : 0;
     this.sources[s + S.scale] = blastScale(look, radius);
+  }
+
+  // The look of a blast or an ordinary explosion, or -1.
+  private takenLook(weapon: number, radius: number, y: number): number {
+    const blast = this.lookOf(weapon, radius, y);
+    if (blast >= 0) return blast;
+    const ordinary = ordinaryLook(this.looks[weapon], radius);
+    return ordinary < 0 ? -1 : BlastLookIndex.ordinary + ordinary;
   }
 
   private hasBlast(frame: number, x: number, z: number): boolean {
@@ -384,7 +401,9 @@ export class CloudInstances implements Growable {
   }
 
   private buildBlast(s: number, time: number, sight: ShownSight): void {
-    const look = BLAST_LOOKS[this.sources[s + S.look] as number];
+    const index = this.sources[s + S.look] as number;
+    if (index >= BlastLookIndex.ordinary && !this.ordinary) return;
+    const look = BLAST_LOOKS[this.lookDrawn(index)];
     const age = time - (this.sources[s + S.frame] as number);
     if (!look || age < 0 || age > look.span) return;
     const x = this.sources[s + S.x] as number;
@@ -392,7 +411,13 @@ export class CloudInstances implements Growable {
     const shown = sight.sees(x, z) || sight.owns(this.sources[s + S.team] as number);
     if (!shown && this.sources[s + S.forAll] === 0) return;
     this.setEmitter(s, x, this.sources[s + S.y] as number, z, UP);
+    if (this.lookDrawn(index) !== index) this.emitter.scale = 2 * this.emitter.scale ** 0.75;
     this.emitAll(look.systems, 0, 0, age, shown);
+  }
+
+  // Ordinary explosions tried out, a building's is as they are.
+  private lookDrawn(index: number): number {
+    return this.ordinary && index === BlastLookIndex.fusion ? BlastLookIndex.large : index;
   }
 
   private buildLaunch(s: number, time: number, sight: ShownSight): void {
@@ -504,6 +529,12 @@ export class CloudInstances implements Growable {
   // The next of the landings and torpedoes' explosions: its first float.
   private nextSmall(look: number, frame: number, seed: number): number {
     const at = BLAST_CAPACITY + (this.small++ % SMALL_CAPACITY);
+    return this.writeSource(at, BLAST, look, frame, seed);
+  }
+
+  // The next of the ordinary explosions: its first float.
+  private nextOrdinary(look: number, frame: number, seed: number): number {
+    const at = BLAST_CAPACITY + SMALL_CAPACITY + (this.ordinaries++ % ORDINARY_CAPACITY);
     return this.writeSource(at, BLAST, look, frame, seed);
   }
 

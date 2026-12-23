@@ -54,6 +54,10 @@ const LOOK_BEYOND = 256u;
 const LOOK_CLOUDS = 512u;
 const LOOK_WATER = 1024u;
 const LOOK_AIR = 2048u;
+const LOOK_BLASTS = 4096u;
+const LOOK_SHOTS = 8192u;
+const LOOK_GLOW = 16384u;
+const LOOK_SMOKE = 32768u;
 fn look(bit: u32) -> bool {
 return (frame.quality.y & bit) != 0u;
 }
@@ -153,6 +157,7 @@ struct Out {
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 const LEAST_WIDTH = 0.0018;
 const GLOW_WIDTH = 8.0;
+const WIDE_GLOW = 13.0;
 const PULSE_WIDTH = 2.0;
 const FLARE = -1.0;
 const HIT = -2.0;
@@ -188,9 +193,14 @@ let toEye = frame.eye.xyz - (b.start + b.end) * 0.5;
 let away = length(toEye);
 let pixel = away / frame.viewport.w;
 let width = b.width * b.strength;
-let least = max(LEAST_WIDTH * away, pixel);
-let across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
-let y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
+var least = max(LEAST_WIDTH * away, pixel);
+var across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
+var y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
+if (look(LOOK_SHOTS)) {
+least *= 1.35;
+across = max(width * WIDE_GLOW, max(width, least) * PULSE_WIDTH);
+y = select(-width * WIDE_GLOW, len + width * WIDE_GLOW, along > 0.0);
+}
 let right = squareTo(cross(forward, toEye), vec3f(1.0, 0.0, 0.0));
 out.position = frame.viewProjection * vec4f(b.start + forward * y + right * side * across, 1.0);
 out.place = vec2f(side * across, y);
@@ -258,14 +268,34 @@ let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, 
 light += in.colour * pulse * 3.3 * coverage * in.light.x;
 }
 let past = y - clamp(y, 0.0, len);
+if (look(LOOK_SHOTS)) {
+let wide = max(1.0 - length(vec2f(x, past)) / (in.size.y * WIDE_GLOW), 0.0);
+light += in.colour * pow(wide, 1.8) * 0.4 * in.light.z;
+} else {
 let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
 light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
+}
 return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
+}
+`;
+
+/** include/noise.wgsl */
+export const NOISE_WGSL = `fn cell(i: vec2f) -> f32 {
+return fract(sin(dot(i, vec2f(127.1, 311.7))) * 43758.5453);
+}
+fn noise(p: vec2f) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+let a = mix(cell(i), cell(i + vec2f(1.0, 0.0)), u.x);
+let b = mix(cell(i + vec2f(0.0, 1.0)), cell(i + vec2f(1.0, 1.0)), u.x);
+return mix(a, b, u.y);
 }
 `;
 
 /** include/shot-common.wgsl */
 export const SHOT_COMMON_WGSL = `${FRAME_WGSL}
+${NOISE_WGSL}
 @group(0) @binding(1) var<storage, read> weapons: array<vec4f>;
 struct Out {
 @builtin(position) position: vec4f,
@@ -273,6 +303,7 @@ struct Out {
 @location(1) local: vec2f,
 @location(2) @interpolate(flat) pixelClass: u32,
 @location(3) @interpolate(flat) round: u32,
+@location(4) place: vec3f,
 }
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 fn visibleWidth(width: f32, p: vec3f, minPixels: f32) -> f32 {
@@ -346,6 +377,8 @@ const FLAME = 3u;
 const GLOW = 4u;
 const SMOKE = 5u;
 const BUBBLE = 6u;
+const HALO = 8u;
+const BLAZE = 9u;
 const BOLT = 7u;
 const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
@@ -367,10 +400,27 @@ let d = abs(local.x);
 let a = colour.a * (1.0 - smoothstep(0.2, 1.0, d));
 return vec4f(colour.rgb * a, a);
 }
+fn trailSmoke(in: Out) -> vec4f {
+let at = in.place / 9.0;
+let n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+let d = abs(in.local.x) + 0.7 * (n - 0.5);
+let thick = 1.0 - smoothstep(0.2, 0.9, d);
+let round = 0.55 + 0.45 * n - 0.35 * in.local.x * sign(frame.sun.x);
+let tone = mix(0.22, 0.8, in.colour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round, 0.0));
+let a = in.colour.a * thick;
+return vec4f(tone * a, a);
+}
 fn boltColour(d: f32, colour: vec3f) -> vec3f {
 let edge = 1.0 - d * d;
 let core = 1.0 - smoothstep(0.1, 0.4, d);
 return (colour + core) * edge * edge;
+}
+fn blazeColour(at: vec2f, colour: vec4f) -> vec4f {
+let n = noise(at * 1.8 + colour.b * 97.0) * 0.65 + noise(at * 4.4 + colour.b * 31.0) * 0.35;
+let thick = 1.0 - smoothstep(0.15, 0.95, length(at) + 0.9 * (n - 0.5));
+let h = thick * colour.r;
+let fire = vec3f(1.3 * smoothstep(0.05, 0.5, h), 0.85 * smoothstep(0.2, 0.95, h), 0.5 * smoothstep(0.6, 1.2, h));
+return vec4f(fire * colour.a, 0.45 * thick * colour.a);
 }
 fn bubbleColour(d: f32, alpha: f32) -> vec4f {
 let rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
@@ -385,20 +435,23 @@ return (vec3f(1.0, 0.95, 0.85) * core + colour * (ring * 0.9 + fill)) * fade;
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 var d = abs(in.local.x);
-let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE;
+let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
 if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
 if (d > 1.0) { discard; }
 let glow = (1.0 - d * d) * in.colour.a;
-let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW;
+let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO;
 if (frame.mode.x == 1u) {
 if (glow < 0.25 || trail) { discard; }
 return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
 }
+if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
 if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
 if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
 if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
 if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
 if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
+if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour); }
 if (in.round == BOLT) { return vec4f(boltColour(d, in.colour.rgb), 0.0); }
 return vec4f(in.colour.rgb * glow, 0.0);
 }
@@ -438,20 +491,6 @@ out.round = 1u;
 out.pixelClass = CLASS_BUILD;
 out.colour = vec4f(teams[u32(origin.w) % 256u].rgb, 0.9 * sin(3.14159 * phase));
 return out;
-}
-`;
-
-/** include/noise.wgsl */
-export const NOISE_WGSL = `fn cell(i: vec2f) -> f32 {
-return fract(sin(dot(i, vec2f(127.1, 311.7))) * 43758.5453);
-}
-fn noise(p: vec2f) -> f32 {
-let i = floor(p);
-let f = fract(p);
-let u = f * f * (3.0 - 2.0 * f);
-let a = mix(cell(i), cell(i + vec2f(1.0, 0.0)), u.x);
-let b = mix(cell(i + vec2f(0.0, 1.0)), cell(i + vec2f(1.0, 1.0)), u.x);
-return mix(a, b, u.y);
 }
 `;
 
@@ -538,9 +577,11 @@ size: f32,
 colour: vec4f,
 shape: u32,
 seed: f32,
-unused: vec2f,
+streak: vec2f,
 }
 @group(0) @binding(2) var<storage, read> particles: array<Particle>;
+@group(0) @binding(3) var mapTexture: texture_2d<f32>;
+@group(0) @binding(4) var mapSampler: sampler;
 struct Out {
 @builtin(position) position: vec4f,
 @location(0) colour: vec4f,
@@ -548,6 +589,8 @@ struct Out {
 @location(2) @interpolate(flat) shape: u32,
 @location(3) @interpolate(flat) seed: f32,
 @location(4) world: vec3f,
+@location(5) @interpolate(flat) sun: vec3f,
+@location(6) @interpolate(flat) ground: vec3f,
 }
 const SHAPE_SMOKE = 0u;
 const SHAPE_PUFF = 1u;
@@ -557,7 +600,21 @@ const SHAPE_FLASH = 4u;
 const SHAPE_SOFT = 5u;
 const SHAPE_FLARE = 6u;
 const SHAPE_RING = 7u;
+const SHAPE_SPARK = 8u;
+const SHAPE_BILLOW = 9u;
+const SHAPE_DUST = 10u;
 const SHAPE_FLAT = 0x100u;
+fn groundTone(p: vec3f) -> vec3f {
+return textureSampleLevel(mapTexture, mapSampler, clamp(p.xz / mapSize(), vec2f(0.0), vec2f(1.0)), 2.0).rgb;
+}
+fn sparkCorner(p: Particle, sx: f32, sy: f32) -> vec3f {
+let streak = vec3f(p.seed, p.streak);
+let toEye = frame.eye.xyz - p.position;
+let across = cross(streak, toEye);
+let half = max(min(p.size, 1.4), 0.8 * length(toEye) / frame.viewport.w);
+let side = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-6);
+return p.position - streak * (0.5 - 0.5 * sy) + side * sx * half;
+}
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let p = particles[instance];
 let c = index % 6u;
@@ -569,7 +626,12 @@ right = select(vec3f(1.0, 0.0, 0.0), normalize(right), dot(right, right) > 1e-6)
 let up = cross(toEye, right);
 let above = p.position.y - groundAt(p.position.x, p.position.z);
 var out: Out;
-if ((p.shape & SHAPE_FLAT) != 0u) {
+out.sun = vec3f(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), dot(frame.sun.xyz, toEye));
+out.ground = groundTone(p.position);
+if (p.shape == SHAPE_SPARK) {
+out.world = sparkCorner(p, sx, sy);
+out.position = clipNearer(out.world, p.size);
+} else if ((p.shape & SHAPE_FLAT) != 0u) {
 out.world = p.position + vec3f(sx, 0.0, sy) * p.size;
 out.position = frame.viewProjection * vec4f(out.world, 1.0);
 } else {
@@ -602,6 +664,8 @@ let climb = CLIMB_LEAST + CLIMB * p.size;
 let middle = groundAt(p.position.x, p.position.z) + GROUND_LIFT;
 let above = select(0.0, max(p.position.y - middle, 0.0), (p.shape & SHAPE_FLAT) != 0u);
 var out: Out;
+out.sun = frame.sun.xyz;
+out.ground = groundTone(p.position);
 out.world = vec3f(x, ground + above, z);
 out.position = clipNearer(out.world, GROUND_NEARER * p.size * 2.0 / f32(cells));
 out.colour = p.colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
@@ -631,10 +695,52 @@ fn overGround(world: vec3f) -> f32 {
 let place = mirroredOnMap(world.xz);
 return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
 }
+const SMOKE_TONE = vec3f(0.2, 0.19, 0.185);
+const DUST_TONE = 1.15;
+fn lump(at: vec2f, seed: f32) -> f32 {
+let coarse = noise(at * 1.7 + seed * 97.0);
+let fine = noise(at * 4.3 + seed * 41.0 + coarse);
+let ragged = length(at) + 0.75 * (coarse - 0.5) + 0.35 * (fine - 0.5);
+return 1.0 - smoothstep(0.15, 0.85, ragged);
+}
+fn lumpLight(at: vec2f, thick: f32, seed: f32, sun: vec3f) -> vec3f {
+let step = 0.12;
+let slope = vec2f(thick - lump(at + vec2f(step, 0.0), seed), thick - lump(at + vec2f(0.0, step), seed));
+let round = vec3f(at * 0.9 + slope * 1.6, sqrt(max(1.0 - dot(at, at), 0.0)) * 0.8 + 0.2);
+let facing = dot(normalize(round), sun) * 0.65 + 0.35;
+return frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(facing, 0.0) * 1.25;
+}
+fn sparkGlow(local: vec2f, colour: vec3f) -> vec4f {
+let across = 1.0 - abs(local.x);
+return vec4f(colour * across * (0.5 + 0.5 * local.y), 0.0);
+}
+fn burning(heat: f32) -> vec3f {
+let h = clamp(heat, 0.0, 1.2);
+return vec3f(1.35 * smoothstep(0.08, 0.6, h), 1.0 * smoothstep(0.22, 0.95, h), 0.75 * smoothstep(0.6, 1.1, h));
+}
+fn lumpColour(in: Out, shape: u32) -> vec4f {
+let seed = in.seed;
+let thick = lump(in.local, seed);
+let a = in.colour.a * thick;
+let light = lumpLight(in.local, thick, seed, in.sun);
+let tone = select(SMOKE_TONE, in.ground * DUST_TONE, shape == SHAPE_DUST);
+let billows = noise(in.local * 2.6 + seed * 13.0);
+let veins = 0.6 * billows + 0.4 * noise(in.local * 6.3 + seed * 53.0 + billows);
+let heat = in.colour.r * thick * (0.6 + 0.65 * veins);
+return vec4f(tone * light * a + burning(heat) * a, a);
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+if (in.shape == SHAPE_SPARK) {
+if (frame.mode.x == 1u) { discard; }
+return sparkGlow(in.local, in.colour.rgb);
+}
 let r = length(in.local);
 if (r >= 1.0) { discard; }
 let shape = in.shape & 0xffu;
+if (shape == SHAPE_BILLOW || shape == SHAPE_DUST) {
+if (frame.mode.x == 1u) { discard; }
+return lumpColour(in, shape);
+}
 var n = 0.5;
 if (uneven(shape)) { n = noise(in.local * 2.5 + in.seed * 97.0) * 0.6 + noise(in.local * 5.0 + in.seed * 41.0) * 0.4; }
 var t = texel(shape, r, n);
@@ -645,7 +751,13 @@ if (frame.mode.x == 1u) {
 if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_SOFT) { discard; }
 return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 }
-return vec4f(in.colour.rgb * t.x, a);
+var colour = in.colour.rgb * t.x;
+if (look(LOOK_SMOKE) && a > 0.0 && uneven(shape) && shape != SHAPE_FIRE) { colour = litSmoke(in, colour, a); }
+return vec4f(colour, a);
+}
+fn litSmoke(in: Out, colour: vec3f, a: f32) -> vec3f {
+let light = lumpLight(in.local, lump(in.local, in.seed), in.seed, in.sun);
+return max(colour, SMOKE_TONE * a) * light;
 }
 `;
 
@@ -945,6 +1057,7 @@ let life = lifetime(type_, radius, duration);
 var out: Out;
 out.pixelClass = CLASS_EFFECT;
 out.round = 0u;
+if (type_ == EXPLOSION && look(LOOK_BLASTS)) { out.position = HIDDEN; return out; }
 let flash = type_ == EXPLOSION || type_ == FIRED;
 if (type_ == 0u || age < 0.0 || age > life || (flash && weaponHarmless(weapon))) {
 out.position = HIDDEN;
@@ -971,6 +1084,12 @@ colour = mix(vec3f(1.0, 0.5, 0.15), vec3f(1.0, 0.95, 0.8), fade);
 flashCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
 out.round = select(ROUND, SHAPED, type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES));
 out.colour = vec4f(colour, fade);
+if (type_ == FIRED && look(LOOK_SHOTS)) {
+let shot = weaponSize(weapon);
+flashCorner(p, visibleWidth(24.0 + 14.0 * min(shot.x, 6.0), p, 11.0), index, &out);
+out.round = HALO;
+out.colour = vec4f(vec3f(2.4, 1.8, 1.0), fade);
+}
 return out;
 }
 `;
@@ -1685,6 +1804,10 @@ let facing = clamp(dot(normal, towards) / away, 0.0, 1.0);
 let large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
 let tint = mix(vec3f(1.0), 2.0 * max(albedo, vec3f(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
 let light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+if (look(LOOK_GLOW)) {
+let more = light * mix(1.8, 1.5, large);
+return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(1.5, 0.6, large));
+}
 let excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
 return light / sqrt(1.0 + excess * excess);
 }
@@ -2023,6 +2146,7 @@ struct Out {
 @location(0) ground: vec2f,
 @location(1) @interpolate(flat) light: u32,
 }
+fn reachOf(light: Light) -> f32 { return light.radius * select(1.0, 1.6, look(LOOK_GLOW)); }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let light = lights[instance];
 let line = light.end.xz - light.start.xz;
@@ -2030,7 +2154,7 @@ let reach = length(line);
 let along = select(vec2f(1.0, 0.0), line / max(reach, 1e-3), reach > 1e-3);
 let side = vec2f(-along.y, along.x);
 let corner = array(vec2f(0, -1), vec2f(1, -1), vec2f(0, 1), vec2f(0, 1), vec2f(1, -1), vec2f(1, 1))[index];
-let ground = mix(light.start.xz - along * light.radius, light.end.xz + along * light.radius, corner.x) + side * corner.y * light.radius;
+let ground = mix(light.start.xz - along * reachOf(light), light.end.xz + along * reachOf(light), corner.x) + side * corner.y * reachOf(light);
 let across = (ground - frame.lights.xy) * frame.lights.zw;
 return Out(vec4f(across.x, -across.y, 0.0, 1.0), ground, instance);
 }
@@ -2044,10 +2168,10 @@ let line = light.end - light.start;
 let t = clamp(dot(in.ground - light.start.xz, line.xz) / max(dot(line.xz, line.xz), 1e-3), 0.0, 1.0);
 let nearest = light.start + line * t;
 let towards = nearest.xz - in.ground;
-let strength = mix(light.startStrength, light.endStrength, t) * lightFalloff(length(towards) / light.radius);
+let strength = mix(light.startStrength, light.endStrength, t) * lightFalloff(length(towards) / reachOf(light));
 let colour = light.colour * strength;
 let weight = dot(colour, LUMA);
-return Sums(vec4f(colour, light.radius * weight), vec4f(towards.x, nearest.y, towards.y, 1.0) * weight);
+return Sums(vec4f(colour, reachOf(light) * weight), vec4f(towards.x, nearest.y, towards.y, 1.0) * weight);
 }
 `;
 
@@ -2633,10 +2757,26 @@ default: { return 1.5; }
 fn isRocket(kind: u32) -> bool {
 return kind == 5u || kind == 6u;
 }
+const CANNON = 1u;
+const FLAMES = 8u;
 const LASER = 3u;
 const DEBRIS = 12u;
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
+fn halo(weapon: u32, kind: u32, at: vec3f, corner: u32, out: ptr<function, Out>) {
+let size = weaponSize(weapon);
+let across = clamp(max(size.x, 2.0 * size.y) * 11.0, 22.0, 90.0);
+discCorner(at, visibleWidth(across, at, 14.0), corner, out);
+(*out).round = HALO;
+(*out).colour = vec4f(weaponColour(weapon, kind), 0.6);
+}
+const BLAZE_LIFE = 30.0;
+fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
+let t = clamp(age / BLAZE_LIFE, 0.0, 1.0);
+discCorner(at, mix(10.0, 58.0, sqrt(t)), corner, out);
+(*out).round = BLAZE;
+(*out).colour = vec4f(mix(1.5, 0.75, t), 0.0, fract(f32(slot) * 0.618), 1.0 - 0.5 * t * t);
+}
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
 let p = slots[slot];
 let kind = p.kindWeapon & 0xffffu;
@@ -2667,7 +2807,14 @@ out.round = FLAME;
 out.colour = vec4f(1.0);
 return out;
 }
-if (index >= 6u) { return out; }
+if (look(LOOK_SHOTS) && kind == FLAMES) {
+if (index < 6u) { blaze(slot, head, now - p.born, corner, &out); }
+return out;
+}
+if (index >= 6u) {
+if (look(LOOK_SHOTS) && kind != TORPEDO) { halo(weapon, kind, head, corner, &out); }
+return out;
+}
 let size = weaponSize(weapon);
 var width = clamp(size.x, 1.5, 6.0) * 1.5;
 var colour = weaponColour(weapon, kind);
@@ -2679,6 +2826,7 @@ if (kind == LASER && size.y > 0.0) {
 width = 2.0 * size.y;
 out.round = BOLT;
 }
+if (look(LOOK_SHOTS) && (kind == CANNON || kind == LASER || kind == 4u)) { width *= 1.5; out.round = BOLT; }
 segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
 out.colour = vec4f(colour, 1.0);
 return out;
@@ -3264,7 +3412,9 @@ dir = select(vec3f(0.0, 1.0, 0.0), normalize(dir), dot(dir, dir) > 1e-8);
 let e = normalize(end - frame.eye.xyz);
 var across = cross(e, dir);
 across = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-8);
-let half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+var half = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
+if (look(LOOK_SMOKE)) { half = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5; }
+(*out).place = end + across * side * half;
 (*out).position = frame.viewProjection * vec4f(end + across * side * half, 1.0);
 (*out).local = vec2f(side, select(0.0, 1.0, newer));
 var fade = smokeFade(t, e, dir) * smoke.w;

@@ -24,6 +24,7 @@ import { ExplosionEventFlags, ShotKind } from "../reader/layout.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
 import { DEBRIS_BURST } from "./debris-burst.ts";
 import { EMP_HUGE, EMP_LARGE, EMP_SMALL } from "./emp-blasts.ts";
+import { FLAME_HIT, LARGE, ORDINARY, ORDINARY_RADIUS, SMALL_HIT } from "./ordinary-blasts.ts";
 import { type ParticleSystem, type Ready, ready, Shape, systemSpan } from "./particle-systems.ts";
 import { isParalyser } from "./spark-looks.ts";
 import { UNDERWATER_LARGE, UNDERWATER_SMALL } from "./underwater-blasts.ts";
@@ -716,6 +717,10 @@ export const BLAST_LOOKS: readonly BlastLook[] = [
   look("landing debris", 1, DEBRIS_BURST),
   look("small under water", 16, UNDERWATER_SMALL, 0.5),
   look("large under water", 170, UNDERWATER_LARGE, 0.5),
+  look("ordinary", ORDINARY_RADIUS, ORDINARY, 0.8),
+  look("small hit", ORDINARY_RADIUS, SMALL_HIT, 0.75),
+  look("flame hit", ORDINARY_RADIUS, FLAME_HIT, 0.6),
+  look("large", ORDINARY_RADIUS, LARGE, 0.75),
 ];
 
 export const BlastLookIndex = {
@@ -729,6 +734,8 @@ export const BlastLookIndex = {
   debris: 7,
   smallUnderwater: 8,
   largeUnderwater: 9,
+  ordinary: 10, // and the two after it (ordinary-blasts.ts ordinaryLook)
+  large: 13,
 } as const;
 
 /** From these damage radii (elmos) an explosion that is not nuclear is drawn as a blast. */

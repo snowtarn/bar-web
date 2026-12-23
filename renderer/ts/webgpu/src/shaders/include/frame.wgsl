@@ -62,6 +62,10 @@ const LOOK_WATER = 1024u; // depth colour, foam at the shore, livelier light
 const LOOK_AIR = 2048u; // haze tuned to the tilted view
 
 // Whether a look being tried out is on (a bit of Quality.look).
+const LOOK_BLASTS = 4096u;
+const LOOK_SHOTS = 8192u;
+const LOOK_GLOW = 16384u;
+const LOOK_SMOKE = 32768u;
 fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
 }
