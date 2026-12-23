@@ -7,10 +7,10 @@ import { parseTime } from "../../shared/link-time.mjs";
 import { leaveEarly } from "./early-files.mjs";
 import { readLinkAddresses } from "./link-addresses.mjs";
 
-// The URLs to fetch after the manifest, from a share link's time (t=) or the start.
+// The files to fetch after the manifest, from a share link's time (t=) or the start.
 export function earlyFiles(manifest, rec, params) {
   const frame = parseTime(params.get("t")) ?? manifest.frames.first;
-  return firstFiles(manifest, rec, frame).map((f) => f.url);
+  return firstFiles(manifest, rec, frame);
 }
 
 const read = (response) => (response.ok ? response.blob() : null);
@@ -22,20 +22,23 @@ const minimapOf = async (url, fetchFn) => {
   return bytes ? { url, bytes } : null;
 };
 
+// The files of the recording in the folder `rec`; the page reports what fails when it asks itself.
+export async function fetchRecording({ rec }, params, { fetchFn = fetch } = {}) {
+  try {
+    const manifest = await (await fetchFn(new URL("manifest.json", rec))).json();
+    const files = earlyFiles(manifest, rec, params);
+    await Promise.allSettled(files.map(({ url }) => fetchFn(url).then(read)));
+  } catch {
+    // no manifest
+  }
+}
+
 // Failures and refused addresses are left to the page.
-export async function fetchEarly(params, base, fetchFn = fetch) {
+export async function fetchEarly(params, base, { fetchFn = fetch } = {}) {
   const reading = readLinkAddresses(base, fetchFn).catch(() => null);
   const minimapFile = reading.then((a) => (a?.minimap ? minimapOf(a.minimap, fetchFn) : null));
   leaveEarly("minimap", minimapFile); // the page takes it (watch.mjs)
   const addresses = await reading;
-  if (!addresses) return [];
-  const { rec } = addresses;
-  const jobs = [minimapFile];
-  try {
-    const manifest = await (await fetchFn(new URL("manifest.json", rec))).json();
-    jobs.push(...earlyFiles(manifest, rec, params).map((url) => fetchFn(url).then(read)));
-  } catch {
-    // the page reports what fails when it asks itself
-  }
-  return Promise.allSettled(jobs);
+  if (!addresses) return;
+  await Promise.allSettled([minimapFile, fetchRecording(addresses, params, { fetchFn })]);
 }

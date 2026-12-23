@@ -4,10 +4,10 @@ import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { fakeDirectory } from "../../../tests/fixtures/player/fake-opfs.mjs";
+import { aliveLock, evict } from "../../shared/content-store/content-items.mjs";
+import { holdWhileAlive } from "../../shared/content-store/file-locks.mjs";
 import { LoadError } from "./download.mjs";
-import { holdWhileAlive } from "./file-locks.mjs";
 import {
-  aliveLock,
   DEFAULT_CONCURRENCY,
   encodePath,
   forEachLimited,
@@ -490,6 +490,41 @@ test("a store gives the files of those entries it already holds, and downloads n
   );
   assert.deepEqual(await bytesOf(stored[0].file), files[0].bytes);
   assert.equal(requests(), 0);
+});
+
+// --- content removed to make room (content-items.mjs) ---
+
+test("what a load asked for is not removed while its tab lives", async () => {
+  const dir = fakeDirectory("asked-for");
+  await sync(dir, [singles[0], ...files]);
+  assert.equal(await evict(dir, 2 ** 30), 0);
+  assert.equal((await openCached(dir, entriesOf(files))).length, files.length);
+});
+
+test("a pack another tab removed since is downloaded again", async () => {
+  const dir = fakeDirectory("removed-since");
+  const store = await openStore(dir, { limits: LIMITS });
+  await syncFiles(dir, [bundleEntry()], { limits: LIMITS });
+  dir.dirs.get("packs").files.clear();
+  const file = await store.get(entriesOf(files)[0]);
+  assert.deepEqual(await bytesOf(file), files[0].bytes);
+});
+
+test("a store the browser emptied is filled again", async () => {
+  const dir = fakeDirectory("emptied");
+  await sync(dir, [singles[0], ...files]);
+  dir.dirs.clear();
+  const again = await sync(dir, [singles[0], ...files]);
+  assert.equal(again.downloadedFiles, files.length + 1);
+  assert.equal((await openCached(dir, entriesOf(files))).length, files.length);
+});
+
+test("two loads of a bundle at once download it once", async () => {
+  hits.clear();
+  const dir = fakeDirectory("bundle-twice");
+  const both = [1, 2].map(() => syncFiles(dir, [bundleEntry()], { limits: LIMITS }));
+  await Promise.all(both);
+  assert.equal(requests(), 1);
 });
 
 // A pool file kept one file each, as the store did before packs.

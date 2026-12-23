@@ -6,27 +6,44 @@
 //   when its file is replaced. Pool, package, map and replay paths name their content; a
 //   manifest's files are stored under by-stamp/<stamp>/<path>; one without a stamp stays in
 //   tmp/<context>/files/<path>.
+//   Content nobody uses may be removed (content-items.mjs): sortEntries holds what it is asked
+//   for, for this context's life, before it looks.
 // - One exclusive Web Lock per file (file-locks.mjs) while it is written. A killed tab frees its
 //   locks, and the next context removes its temporary files (sweepDeadContexts).
 // - Reading is getFile(), no lock. A synchronous access handle is opened only on a temporary
 //   file, in the context that made it.
 // - Pool files are kept many to a stored file (pack-store.mjs), written PACK_BYTES at a time.
 //   A bundle (data/bundles.mjs) is stored as the pack of its hash.
+// Where the browser refuses the file system the files are in memory (storage-root.mjs).
 // Runs in a worker: it writes through synchronous access handles.
 
+import {
+  BY_STAMP,
+  CONTENT,
+  LOOSE_POOL,
+  MARK,
+  PACKS,
+  stampDir,
+  TMP,
+  USED,
+  USES,
+  WRITERS_LOCK,
+} from "../../shared/content-store/cache-layout.mjs";
+import {
+  aliveLock,
+  holdItems,
+  newContextId,
+  packItem,
+} from "../../shared/content-store/content-items.mjs";
+import { BUSY, holdWhileAlive, withLock } from "../../shared/content-store/file-locks.mjs";
+import { noteStampsUsed, removeUnusedStamps } from "../../shared/content-store/stamp-cleanup.mjs";
+import { storageRoot } from "../../shared/content-store/storage-root.mjs";
 import { poolPath } from "../data/rapid.mjs";
-import { BY_STAMP, stampDir, USES, WRITERS_LOCK } from "./cache-layout.mjs";
 import { downloadFile } from "./download.mjs";
-import { BUSY, holdWhileAlive, withLock } from "./file-locks.mjs";
-import { createPackIndex, createPackWriter, PACKS, packable, storePack } from "./pack-store.mjs";
-import { noteStampsUsed, removeUnusedStamps } from "./stamp-cleanup.mjs";
+import { createPackIndex, createPackWriter, packable, storePack } from "./pack-store.mjs";
 import { bundleProblem, problemWith } from "./verify-file.mjs";
 
-export const CACHE_NAME = "bar-web-content-v2";
 const LEGACY_CACHES = ["bar-web-content"];
-const TMP = "tmp";
-const LOOSE_POOL = "pool"; // where pool files were kept before packs
-const MARK = ".ok"; // marks a file kept in place where there is no move()
 
 // File names contain spaces.
 export function encodePath(path) {
@@ -51,12 +68,12 @@ export async function forEachLimited(items, limit, fn) {
 }
 
 export async function openCache(name) {
-  const root = await navigator.storage.getDirectory();
+  const root = await storageRoot();
   for (const old of LEGACY_CACHES) await root.removeEntry(old, { recursive: true }).catch(() => {});
   return root.getDirectoryHandle(name, { create: true });
 }
 
-export const openContent = (cache) => cache.getDirectoryHandle("content", { create: true });
+export const openContent = (cache) => cache.getDirectoryHandle(CONTENT, { create: true });
 
 const names = async (dir) => {
   const found = [];
@@ -111,12 +128,11 @@ const isAbsent = (error) => error?.name === "NotFoundError" || error?.name === "
 // --- this context, and the files of contexts that ended ---
 
 let contextPromise;
-export const aliveLock = (id) => `bar-web-content:alive:${id}`;
 
 // Its temporary files are tmp/<id>. It holds a lock for as long as it lives.
 function contextId() {
   contextPromise ??= (async () => {
-    const id = crypto.randomUUID();
+    const id = newContextId();
     await holdWhileAlive(aliveLock(id));
     return id;
   })();
@@ -214,8 +230,28 @@ async function storedSize({ base, path }) {
 const isComplete = (entry, size) =>
   size !== null && size > 0 && (entry.size === undefined || entry.size === size);
 
+// The item (content-items.mjs) of an entry that is not in a pack. Engine files and files without
+// a stamp have cleanups of their own.
+const loneItem = (entry) =>
+  entry.stamp === undefined || entry.byStamp || entry.bundle || packable(entry) ? null : entry.path;
+
+function packIdOf(packs, entry) {
+  if (entry.bundle) return entry.bundle.sha256;
+  return packable(entry) ? packs.find(entry.md5)?.id : undefined;
+}
+
+// Holds the entries' items. A pack removed before it was held is looked for again.
+async function heldPacks(dir, entries) {
+  await holdItems(dir, entries.map(loneItem).filter(Boolean));
+  for (;;) {
+    const packs = await packsOf(dir);
+    const ids = new Set(entries.map((entry) => packIdOf(packs, entry)).filter(Boolean));
+    if (!(await holdItems(dir, [...ids].map(packItem)))) return packs;
+  }
+}
+
 export async function sortEntries(dir, entries, concurrency = 64) {
-  const packs = await packsOf(dir);
+  const packs = await heldPacks(dir, entries);
   const packed = (entry) => {
     if (entry.bundle) return packs.has(entry.bundle.sha256) ? entry.size : null;
     return packable(entry) ? (packs.find(entry.md5)?.length ?? null) : null;
@@ -257,7 +293,10 @@ async function opfsStore(dir, at, { full }) {
       access.truncate(0);
       return {
         write(chunk) {
-          end += access.write(chunk, { at: end });
+          const written = access.write(chunk, { at: end });
+          end += written;
+          if (written < chunk.length)
+            throw new DOMException("the browser's storage is full", "QuotaExceededError");
         },
         finish() {
           access.flush();
@@ -306,8 +345,8 @@ const emptyStats = (files) => ({
 
 // BUSY without waiting when another context holds the lock. Once held, a file the other made is reused.
 async function fetchOne(entry, run, { wait }) {
-  const { dir, stats } = run;
-  if (entry.bundle) return fetchBundle(entry, run);
+  const { dir } = run;
+  if (entry.bundle) return fetchBundle(entry, run, { wait });
   if (run.writer && packable(entry)) return fetchPacked(entry, run);
   const at = await place(dir, entry);
   const reused = await withLock(
@@ -320,6 +359,12 @@ async function fetchOne(entry, run, { wait }) {
     },
     { ifAvailable: !wait },
   );
+  return counted(reused, run);
+}
+
+// `reused`: the bytes found stored, null for a file downloaded, or BUSY.
+function counted(reused, run) {
+  const { stats } = run;
   if (reused === BUSY) return BUSY;
   if (reused !== null) {
     stats.reusedFiles++;
@@ -338,14 +383,26 @@ async function fetchPacked(entry, run) {
   return null;
 }
 
-async function fetchBundle(entry, run) {
+async function fetchBundle(entry, run, { wait }) {
+  const { sha256 } = entry.bundle;
+  const reused = await withLock(
+    lockName(run.dir, { path: packItem(sha256) }),
+    async () => {
+      if ((await packsOf(run.dir)).has(sha256)) return entry.size;
+      await downloadBundle(entry, run);
+      return null;
+    },
+    { ifAvailable: !wait },
+  );
+  return counted(reused, run);
+}
+
+async function downloadBundle(entry, run) {
   const store = memoryStore(run);
   await fetchInto(entry, store, run);
   const { sha256, members } = entry.bundle;
   const rows = members.map(([md5, offset, length]) => [poolPath(md5), md5, offset, length]);
   await storePack(run.dir, await packsOf(run.dir), sha256, [store.bytes()], rows);
-  run.onProgress(run.stats);
-  return null;
 }
 
 async function fetchInto(entry, store, { stats, limits, onProgress, onNote, fetchFn }) {
@@ -463,7 +520,8 @@ async function keepStamps(dir, entries, onNote) {
     entries.filter((e) => e.byStamp && e.stamp !== undefined).map((e) => stampDir(e.stamp)),
   );
   if (stamps.size === 0) return;
-  await noteStampsUsed(dir, stamps);
+  // under the lock a clearing holds alone (stored-files.mjs): it is over before the files are looked for
+  await withLock(WRITERS_LOCK, () => noteStampsUsed(dir, stamps), { mode: "shared" });
   const removed = await removeUnusedStamps(dir);
   if (removed > 0) onNote(`${removed} files of engine versions not used for a while removed`);
 }
@@ -543,7 +601,7 @@ export async function storedPaths(dir) {
   const walk = async (at, prefix) => {
     for await (const [name, handle] of at.entries()) {
       if (handle.kind === "directory") {
-        if (prefix !== "" || ![TMP, BY_STAMP, USES, PACKS, LOOSE_POOL].includes(name))
+        if (prefix !== "" || ![TMP, BY_STAMP, USES, USED, PACKS, LOOSE_POOL].includes(name))
           await walk(handle, `${prefix}${name}/`);
       } else found.add(`${prefix}${name}`);
     }

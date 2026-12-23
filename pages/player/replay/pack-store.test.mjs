@@ -8,6 +8,7 @@ import {
   packable,
   packLayout,
   packPlace,
+  storePack,
 } from "./pack-store.mjs";
 
 const member = (md5, text) => ({
@@ -117,4 +118,29 @@ test("a file a pack gives knows its place in the pack", async () => {
 
 test("a file not from a pack has no place", () => {
   assert.equal(packPlace(new File(["x"], "x")), null);
+});
+
+test("a pack that was removed is forgotten, and a file it shared is found in another", async () => {
+  const dir = fakeDirectory();
+  const index = createPackIndex(dir);
+  const shared = member("aa11", "one");
+  const row = [shared.path, shared.md5, 0, shared.bytes.length];
+  await storePack(dir, index, "first", [shared.bytes], [row]);
+  await storePack(dir, index, "second", [shared.bytes], [row]);
+  assert.equal(index.find("aa11").id, "first");
+  for (const name of ["first.json", "first.pack"]) dir.dirs.get("packs").files.delete(name);
+  await index.refresh();
+  assert.equal(index.has("first"), false);
+  assert.equal(index.find("aa11").id, "second");
+});
+
+test("a pack that could not be written whole leaves nothing behind", async () => {
+  const dir = fakeDirectory();
+  const full = () => {
+    throw new DOMException("full", "QuotaExceededError");
+  };
+  await assert.rejects(
+    storePack(dir, createPackIndex(dir), "half", { [Symbol.iterator]: full }, []),
+  );
+  assert.deepEqual([...dir.dirs.get("packs").files.keys()], []);
 });

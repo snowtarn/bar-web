@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { downloadFile, LoadError } from "./download.mjs";
+import { isStorageFull } from "./storage-full.mjs";
 
 const LIMITS = { stallMs: 80, attempts: 3, backoffMs: 1 };
 const sleepNothing = async () => {};
@@ -215,4 +216,16 @@ test("a file without a declared size stops at the limit", async () => {
     downloadFile(entryAt("/large"), memoryStore(), { ...options, limits }),
     /more than 50000 bytes/,
   );
+});
+
+test("a download the storage has no room for is not tried again", async () => {
+  let opened = 0;
+  const full = {
+    open: async () => {
+      opened++;
+      throw new DOMException("no space", "QuotaExceededError");
+    },
+  };
+  await assert.rejects(downloadFile(entryAt("/ok"), full, options), isStorageFull);
+  assert.equal(opened, 1);
 });

@@ -2,14 +2,18 @@
 // cache open (opfs-cache.mjs), prefetches in the background (prefetch.mjs), answers the engine
 // thread's blocking calls (sync-bridge.mjs) and the page's game file reads (game-files.mjs).
 // First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?,
-// known?}. Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
+// known?, memory?}, `memory` the files where they are held in memory (storage-root.mjs). Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
 // started (removes the store's leftovers), or {stop: true} -> {stopped}.
 // The files the engine may open that are already stored (of `known`) and each background file
 // once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
 // place instead of asking here, one blocking round trip a file (fallback.mjs).
 
+import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
+import { noteItemsUsed, trim } from "../../shared/content-store/content-items.mjs";
+import { holdInMemory } from "../../shared/content-store/storage-root.mjs";
 import { serveGameFiles } from "./game-files.mjs";
-import { CACHE_NAME, openCache, openContent, openStore, removeLoosePool } from "./opfs-cache.mjs";
+import { openCache, openContent, openStore, removeLoosePool } from "./opfs-cache.mjs";
+import { keptBytes } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { storedMembers } from "./stored-members.mjs";
 import { serve } from "./sync-bridge.mjs";
@@ -23,13 +27,21 @@ async function contentStore(limits, source) {
   return { dir, store };
 }
 
-// Once, when the game has started: the loose pool files of before packs (opfs-cache.mjs).
+async function tidyStore(dir) {
+  await removeLoosePool(dir);
+  await noteItemsUsed(dir);
+  const removed = await trim(dir, await keptBytes());
+  if (removed > 0) note(`${Math.round(removed / 1e6)} MB of content not used lately removed`);
+}
+
+// Once, when the game has started: the loose pool files of before packs (opfs-cache.mjs), and
+// the content used longest ago when the store has grown past what it keeps.
 function tidier(dir) {
   let started = false;
   return () => {
     if (started) return;
     started = true;
-    removeLoosePool(dir).catch(() => {});
+    tidyStore(dir).catch(() => {});
   };
 }
 
@@ -70,6 +82,7 @@ function runBackground(store, entries, concurrency, known) {
 self.onmessage = async ({ data }) => {
   const { shared, limits, background = [], concurrency, gameFiles, source, known = [] } = data;
   self.onmessage = null;
+  if (data.memory) holdInMemory(data.memory);
   const { dir, store } = await contentStore(limits, source);
   const tidy = tidier(dir);
   store.storedFiles(known).then(postStored, () => {});

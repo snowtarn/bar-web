@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { atEnd, endWays, pauseAtEnd, playThisMap } from "./replay-end.mjs";
+import { endWays, nearEnd, nextLine, pauseAtEnd, playThisMap } from "./replay-end.mjs";
 
 const PLAY = "https://bar.example/play";
 
@@ -8,12 +8,6 @@ test("Play this map leads to Play with the replay's map, when Play has it", () =
   assert.equal(playThisMap(PLAY, "Hooked_1.1.1"), `${PLAY}?map=hooked`);
   assert.equal(playThisMap(PLAY, "some_map_play_has_not"), null);
   assert.equal(playThisMap(null, "hooked_1.1.1"), null);
-});
-
-test("the end is the replay's last frame", () => {
-  const at = (frame) => ({ frame: () => frame, last: 900 });
-  assert.equal(atEnd(at(899)), false);
-  assert.equal(atEnd(at(900)), true);
 });
 
 test("Watch again comes first; the list and Play only where there are such pages", () => {
@@ -25,6 +19,22 @@ test("Watch again comes first; the list and Play only where there are such pages
     "Play this map",
   ]);
   assert.deepEqual(labels({ home: null, play: null }), ["Watch again"]);
+});
+
+test("the next replay is offered after Watch again, and said which it is", () => {
+  const next = { id: "a", map: "Isidis crack 1.1", size: "1v1", durationS: 461, href: "/w/a" };
+  const ways = endWays({ again: () => {}, home: "/replays", play: null, next });
+  assert.deepEqual(ways[1], { label: "Next replay", href: "/w/a", opens: "a" });
+  assert.equal(nextLine(next), "Next: Isidis crack 1.1, 1v1, 7:41");
+  assert.equal(nextLine({ ...next, size: "" }), "Next: Isidis crack 1.1, 7:41");
+});
+
+test("the end is near half a minute before it, sooner in the game at a higher speed", () => {
+  const at = (frame, speed) =>
+    nearEnd({ last: 3000, perSecond: 30, frame: () => frame, speed: () => speed });
+  assert.equal(at(2000, 1), false);
+  assert.equal(at(2100, 1), true);
+  assert.equal(at(1200, 2), true);
 });
 
 test("the end pauses playback at its speed, once", () => {

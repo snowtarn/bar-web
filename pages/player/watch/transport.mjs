@@ -11,6 +11,7 @@ export function playerTransport(player, viewer) {
     last: player.lastFrame,
     perSecond: player.manifest.frames.perSecond,
     frame: () => player.frame,
+    atEnd: () => player.frame >= player.lastFrame,
     paused: () => viewer.playback.paused,
     speed: () => viewer.playback.wantedSpeed || 1,
     playingAt: () => viewer.playback.speedFactor, // below speed(): the decoder's limit

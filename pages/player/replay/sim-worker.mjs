@@ -19,6 +19,9 @@
 // {engine: {memory, renderInterface, gameFiles}} once the engine runs.
 
 import { checkSplat } from "../../../engine/wasm/node/splat-check.mjs";
+import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
+import { holdItems } from "../../shared/content-store/content-items.mjs";
+import { heldInMemory } from "../../shared/content-store/storage-root.mjs";
 import { ownOrigin } from "../../shared/own-address.mjs";
 import { WASM32, WASM64 } from "../../ui/engine-support.mjs";
 import { configWatcher } from "../barui/config-watch.mjs";
@@ -47,7 +50,6 @@ import { luaUIReplacement } from "./luaui-mode.mjs";
 import { withLuaUIStub } from "./luaui-stub.mjs";
 import { archManifest, byMount, cacheEntries, resolvedManifest } from "./mounts.mjs";
 import {
-  CACHE_NAME,
   expectedBytes,
   openCache,
   openCached,
@@ -59,11 +61,19 @@ import { packPlace } from "./pack-store.mjs";
 import { isFetched, isTexture } from "./prefetch.mjs";
 import { createReadTrace } from "./read-trace.mjs";
 import { RepeatSampler } from "./repeat-sampler.mjs";
-import { CONTENT_MOUNT, gameCache, gameContent, replayContent } from "./replay-content.mjs";
+import {
+  CONTENT_MOUNT,
+  gameCache,
+  gameContent,
+  mapEntry,
+  replayContent,
+  startEntries,
+} from "./replay-content.mjs";
 import { engineMismatch, requestInfo } from "./replay-link.mjs";
 import { demoBlob, skirmishScript, skirmishSetup } from "./skirmish.mjs";
 import { directoryAt, entryUrl, fileListSource, folderSource, httpSource } from "./sources.mjs";
 import { standIn } from "./stand-in.mjs";
+import { missingBytes, withRoom } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { createCaller, createShared } from "./sync-bridge.mjs";
 import { expectedUntil, LiveSync, simSummary, verify } from "./sync-check.mjs";
@@ -195,14 +205,15 @@ async function linkInputs(manifest, request) {
   const info = await requestInfo(request);
   const refusal = engineMismatch(info, manifest.engineVersion);
   if (refusal) return { info, refusal };
-  const inputs = await sourceInputs(manifest, request.source, (source, options) =>
+  const wanted = { game: info.gameVersion, map: info.map, replay: info };
+  const inputs = await sourceInputs(manifest, request.source, wanted, (source, options) =>
     replayContent(source, info, options),
   );
   return { info, ...inputs };
 }
 
 function setupInputs(manifest, request, setup = request.setup) {
-  return sourceInputs(manifest, request.source, (source, options) =>
+  return sourceInputs(manifest, request.source, setup, (source, options) =>
     gameContent(source, setup, options),
   );
 }
@@ -215,13 +226,33 @@ function spectateInputs(manifest, request) {
   return setupInputs(manifest, request, game);
 }
 
+// What the start `wanted` ({game, map, replay?}) still has to download, in bytes.
+async function startBytes(sourceSpec, content, wanted) {
+  const fetchFn = storeFetch(sourceSpec);
+  await holdItems(content, [mapEntry(wanted).path]); // before the lists that tell the rest
+  const { all, fetched } = await startEntries(
+    httpSource(sourceSpec.base, content, { fetchFn }),
+    wanted,
+  );
+  const withUrl = new Map(all.map((e) => [e, { ...e, url: entryUrl(sourceSpec.base, e) }]));
+  const entries = { all: [...withUrl.values()], fetched: fetched.map((e) => withUrl.get(e)) };
+  return missingBytes(content, entries, fetchFn);
+}
+
 // load: replay-content.mjs replayContent or gameContent.
-async function sourceInputs(manifest, sourceSpec, load) {
+async function sourceInputs(manifest, sourceSpec, wanted, load) {
   const dir = await openCache(CACHE_NAME);
+  const content = await openContent(dir);
+  const bring = () => broughtInputs(manifest, sourceSpec, { dir, content }, load);
+  if (sourceSpec.kind !== "http" || heldInMemory()) return bring();
+  return withRoom(content, () => startBytes(sourceSpec, content, wanted), bring, { onNote: note });
+}
+
+async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir }, load) {
   const files = await prepareFiles(dir, manifest.mounts);
   phase("content");
   const started = performance.now();
-  const source = await openSource(sourceSpec, await openContent(dir));
+  const source = await openSource(sourceSpec, contentDir);
   const lazy = sourceSpec.kind === "http";
   const content = await load(source, { lazy, onPlan: (plan) => postMessage({ plan }) });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
@@ -389,7 +420,8 @@ async function startFallbackHelper(limits, background, gameFiles, source, known)
   });
   const { kind, base, fallbacks } = source;
   const content = { kind, base, ...(fallbacks ? { fallbacks } : {}) };
-  const message = { shared, limits, background, source: content, known };
+  const memory = heldInMemory();
+  const message = { shared, limits, background, source: content, known, memory };
   helper.postMessage({ ...message, gameFiles: { port: port1, index: gameFiles } }, [port1]);
   await ready;
   return {
@@ -455,8 +487,11 @@ function modelsProgress(entries) {
   };
 }
 
-// Downloads what a run would, without starting the engine. Answers {warmed: {files, bytes, seconds}}.
+// Downloads what a run would, without starting the engine. Answers {warmed: {files, bytes, seconds}},
+// or {warmed: null} where the browser would not keep them for the run.
 async function warm(request) {
+  await openCache(CACHE_NAME);
+  if (heldInMemory()) return { warmed: null };
   const started = performance.now();
   const manifest = await manifestOf(request.manifest, request.arch ?? WASM64, request);
   const inputs = await runInputs(manifest, request);

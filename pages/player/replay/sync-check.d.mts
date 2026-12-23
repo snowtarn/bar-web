@@ -5,7 +5,10 @@ export interface DemoComparison {
   matched: number;
   missing: number[];
   mismatched: number[];
+  outvoted: [frame: number, player: number][];
 }
+
+export function reproduces(comparison: DemoComparison): boolean;
 
 export function parseChecksums(text: string): Map<number, number>;
 export function compareWithDemo(

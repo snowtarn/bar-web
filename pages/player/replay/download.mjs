@@ -2,6 +2,8 @@
 // abandoned after `stallMs` of silence (not total time). A file never grows past its declared
 // size or `maxBytes`, so a hostile server cannot fill the device's storage.
 
+import { isStorageFull } from "./storage-full.mjs";
+
 export const DEFAULT_LIMITS = {
   stallMs: 20_000,
   attempts: 4,
@@ -99,6 +101,7 @@ async function attempt(entry, { fetchFn, store, stallMs, maxBytes, onBytes, time
     if (error instanceof AttemptError) throw error;
     throw new AttemptError(error?.message ?? String(error), {
       step: "downloading",
+      retry: !isStorageFull(error),
       cause: error,
     });
   } finally {

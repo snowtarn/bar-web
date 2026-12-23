@@ -40,8 +40,8 @@ import {
   PHONE_BUDGET_BYTES,
   transferOfEntry,
 } from "../../../renderer/ts/stream/dist/index.js";
-import { startRenderer } from "../../../renderer/ts/webgpu/dist/index.js";
 import { storageRefused } from "../../shared/storage.mjs";
+import { markOpened } from "../../shared/watch-order.mjs";
 import { PROBLEMS } from "../../ui/problems.mjs";
 import { mountToasts } from "../../ui/toasts.mjs";
 import { trackedSeek, trackUiReady } from "../../usage/track.mjs";
@@ -49,10 +49,12 @@ import { RecordedCursors } from "../cursors/source.mjs";
 import { createMapMetal } from "../features/map-metal.mjs";
 import { startOverlays } from "../features/overlays.mjs";
 import { useReplayDefaults } from "../features/range-settings.mjs";
+import { limiter } from "../replay/game-files.mjs";
 import { mountSound, preloadSet } from "../sound/mount-sound.mjs";
 import { helpMode } from "../ui/help-model.mjs";
 import { mountLoadScreen } from "../ui/load-screen.mjs";
-import { PageProblem, showPageProblem } from "../ui/page-problem.mjs";
+import { moveCamera } from "../ui/move-camera.mjs";
+import { drawingFailure, PageProblem, showPageProblem } from "../ui/page-problem.mjs";
 import { startFrom } from "../ui/resume.mjs";
 import {
   groundTexturesSetting,
@@ -61,11 +63,11 @@ import {
   specularSetting,
 } from "../ui/settings.mjs";
 import { watchSnapshot } from "../viewer/about-snapshot.mjs";
-import { createViewer } from "../viewer/create-viewer.mjs";
-import { retryWhileFailing } from "../viewer/ground-retry.mjs";
+import { createViewer, startRendering } from "../viewer/create-viewer.mjs";
+import { failedGround, retryWhileFailing } from "../viewer/ground-retry.mjs";
 import { loadGround } from "../viewer/ground-textures.mjs";
 import { mountHud } from "../viewer/hud.mjs";
-import { craterAssets, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
+import { enableDecals, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
 import {
   mountPlayerInterface,
   rendererLabel,
@@ -76,14 +78,16 @@ import {
 import { phoneTextures } from "../viewer/phone-textures.mjs";
 import { until } from "../viewer/waits.mjs";
 import { assetReader, previewReader } from "./assets.mjs";
+import { openedAddresses } from "./conversion-wait.mjs";
 import { profileAndScale } from "./device.mjs";
 import { takeEarly } from "./early-files.mjs";
 import { groundChoice, groundInputs, stepUpLater } from "./ground-level.mjs";
-import { readLinkAddresses } from "./link-addresses.mjs";
+import { pageReplayId } from "./link-addresses.mjs";
 import { LinkGate, recordingTransfers } from "./link-gate.mjs";
 import { watchLoading } from "./load-steps.mjs";
 import { pageMeasures, watchLongTasks } from "./measures.mjs";
 import { fetchMinimap, minimapLevels } from "./minimap-file.mjs";
+import { fetchAhead, nextReplay } from "./next-replay.mjs";
 import { watchDecodeLimit } from "./notice.mjs";
 import { openRecording } from "./recording-open.mjs";
 import { endAddresses, watchReplayEnd } from "./replay-end.mjs";
@@ -101,7 +105,9 @@ function storageNote() {
 }
 
 // Model and texture files the loader fetches at a time (the link gate caps the page's own).
-const MODEL_FILES_AT_ONCE = 4;
+const MODEL_FILES_AT_ONCE = 8;
+// As many icons wait at the gate: a far unit is a box until it has both, so they take turns.
+const ICONS_AT_ONCE = 8;
 const STREAM_AHEAD_FOR_SOUND = 15; // frames the stream holds before a sound may be fetched
 
 function smfBytes(viewer, assets) {
@@ -291,6 +297,13 @@ function mountUi(page, player, viewer, hud, rec, sound, settings, gate) {
   return ui;
 }
 
+// The replay the end card offers. Its first files are fetched while this one plays out.
+async function findNext(current) {
+  const next = await nextReplay(current, location.href);
+  if (next) fetchAhead(next.href);
+  return next;
+}
+
 // A PageProblem gets its card (the console has the details), anything else the status line.
 export function showFailure(error, status, loading = null) {
   loading?.done();
@@ -301,20 +314,23 @@ export function showFailure(error, status, loading = null) {
 }
 
 export async function watch(page, params, measures = pageMeasures) {
-  const started = performance.now();
+  const opened = performance.now();
   const longTasks = watchLongTasks();
-  const loading = watchLoading(mountLoadScreen(document.body));
-  page.loading = loading;
-  const addresses = await readLinkAddresses(location.href);
+  const { addresses, loading, waited } = await openedAddresses(page.canvas, () => {
+    page.loading = watchLoading(mountLoadScreen(document.body));
+    return page.loading;
+  });
+  const started = waited ? performance.now() : opened;
   loading.heading(addresses.details);
   const { rec, minimap: minimapUrl } = addresses;
   const content = { base: addresses.content, fallbacks: addresses.fallbacks };
   const options = { bc: params.get("bc") !== "0", ground: params.get("ground") !== "0" };
   const textures = { path: params.get("textures") ?? "auto", size: "half" };
   const draw = params.get("draw") !== "0";
-  // Started at once: the renderer's device, the map's minimap and the recording.
+  // Started at once: the renderer's device and pipelines (or context and programs), the map's
+  // minimap and the recording.
   const rendererChoice = rendererStart(params);
-  const gpu = draw ? startRenderer(rendererSetting(rendererChoice)) : null;
+  const gpu = draw ? startRendering(page.canvas, rendererSetting(rendererChoice)) : null;
   const gate = new LinkGate(fetch);
   const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
   minimap?.catch(() => {});
@@ -367,8 +383,9 @@ export async function watch(page, params, measures = pageMeasures) {
     },
   }).catch((e) => {
     loading.fail("renderer", e);
-    throw e instanceof PageProblem ? e : new PageProblem("noDrawing", { cause: e });
+    throw e instanceof PageProblem ? e : new PageProblem(drawingFailure(), { cause: e });
   });
+  viewer.followUnitsBefore(() => player.takeUnitsBefore());
   page.debug?.attachViewer(viewer, { adapter, choice, gpu: gpuInfo });
   const { profile, scale, quality } = watchProfileAndScale(page, viewer, gpuInfo, params);
   page.usage?.attachProfile(() => profile.current().name);
@@ -383,6 +400,8 @@ export async function watch(page, params, measures = pageMeasures) {
   });
   textures.size = params.get("texsize") ?? profile.current().textureSize;
   if (params.has("minimaphz")) viewer.setMinimapRate(Number(params.get("minimaphz")));
+  const { camera } = startFrom(params); // before the first picture, or it jumps after it
+  if (camera) moveCamera(viewer, camera);
   const driving = drive(player);
   loading.step("map");
   const map = await mapColours(viewer, minimap, assetsReady, options).catch((e) => ({
@@ -428,14 +447,18 @@ export async function watch(page, params, measures = pageMeasures) {
   page.debug?.note?.({ kind: "ground-specular", on: specular.on, why: specular.why });
   const sound = watchSound(player, viewer, listed.list, content, params, profile, gate);
   page.usage?.attachSound(sound);
-  const previews = contentPreviews(listed.list, content, listed.fetchFn);
+  const modelFetch = gate.at("model");
+  const models = contentReader(listed.list, content, ["models", "interface"], modelFetch);
+  const previews = contentPreviews(listed.list, content, modelFetch);
+  const readModelFile = (path) => (/\.s3o$/i.test(path) ? models : assets).read(path);
   const bc = options.bc && viewer.supportsBc;
-  viewer.enableModels(modelAssets(assets.read, { bc, preview: previews.read }), {
+  viewer.enableModels(modelAssets(readModelFile, { bc, preview: previews.read }), {
     ...(params.has("loadbytes") ? { loadBytesPerFrame: Number(params.get("loadbytes")) } : {}),
     concurrency: MODEL_FILES_AT_ONCE,
   });
-  viewer.enableIcons(iconAssets(assets.read));
-  viewer.enableCraters(craterAssets(assets.read, { bc: options.bc && viewer.supportsBc }));
+  const iconTurn = limiter(ICONS_AT_ONCE);
+  viewer.enableIcons(iconAssets((path) => iconTurn(() => models.read(path))));
+  enableDecals(viewer, assets.read, { bc: options.bc });
   const hud = mountHud(document.body, viewer, { read: assets.read, canvas: page.canvas });
   startOverlays({
     mode: "recorded",
@@ -478,10 +501,13 @@ export async function watch(page, params, measures = pageMeasures) {
   // read by the phone checks (tests/browser/phone) and the hosted checks
   globalThis.ui = { player, viewer, hud, ui, sound, profile: profile.get, renderer };
   trackUiReady();
+  const current = { id: pageReplayId(location.href), players: addresses.details.players };
+  if (current.id) markOpened(current.id);
   endAddresses(location.href).then((pages) =>
     watchReplayEnd(document.body, playerTransport(player, viewer), {
       ...pages,
       mapFile: viewer.map.fileName,
+      findNext: () => findNext(current),
     }),
   );
   await phoneMinimap(viewer, assets).catch(() => {}); // the first picture's minimap stays
@@ -493,7 +519,7 @@ export async function watch(page, params, measures = pageMeasures) {
       phone: own.phone,
       specular: specular.on,
       level: at,
-    }).catch((e) => ({ error: `${e}` }));
+    }).catch(failedGround);
   };
   const groundSources = (at) =>
     withPhoneSet(viewer, listed, rec, content, options, { ...textures, ground: groundChoice(at) });
@@ -516,7 +542,7 @@ export async function watch(page, params, measures = pageMeasures) {
   );
   map.ground = await groundLoads;
   retryWhileFailing(
-    () => Boolean(map.ground?.error),
+    () => map.ground,
     () => {
       groundTo(groundTextures.level);
       return groundLoads;

@@ -4,12 +4,13 @@
 // packs/<id>.json ({members: [[path, md5, offset, length]]}). The index is written after the
 // pack, so a pack is complete when its index can be read. Neither ever changes: a File of a
 // pack that a running engine holds must stay readable. Data host bundles (data/bundles.mjs)
-// are stored as the pack named by their hash.
+// are stored as the pack named by their hash. A pack that no context holds may be removed
+// (content-items.mjs).
 
-export const PACKS = "packs";
+import { INDEX, PACK, PACKS } from "../../shared/content-store/cache-layout.mjs";
+import { holdItems, packItem } from "../../shared/content-store/content-items.mjs";
+
 export const PACK_BYTES = 8 * 2 ** 20;
-const INDEX = ".json";
-const PACK = ".pack";
 
 // Where a File that a pack gave lies in its pack. Reading the pack itself costs one round trip to
 // the browser for many neighbouring files, a Blob made of the members' Files one for each
@@ -54,23 +55,39 @@ async function readJson(handle) {
 
 export function createPackIndex(dir) {
   const byMd5 = new Map(); // md5 -> {id, path, offset, length}
-  const known = new Set();
+  const known = new Map(); // id -> its members
   const files = new Map(); // id -> Promise<File>
   const packs = () => dir.getDirectoryHandle(PACKS, { create: true });
-  const learn = (id, members) => {
-    known.add(id);
+  const index = (id, members) => {
     for (const m of members) if (!byMd5.has(m.md5)) byMd5.set(m.md5, { id, ...m });
+  };
+  const learn = (id, members) => {
+    known.set(id, members);
+    index(id, members);
+  };
+  const forget = (gone) => {
+    if (gone.length === 0) return;
+    for (const id of gone) {
+      known.delete(id);
+      files.delete(id);
+    }
+    byMd5.clear();
+    for (const [id, members] of known) index(id, members);
   };
   return {
     async refresh() {
       const at = await packs();
+      const before = [...known.keys()]; // one written meanwhile may not be listed
+      const listed = new Set();
       for await (const [name, handle] of at.entries()) {
         if (!name.endsWith(INDEX)) continue;
         const id = name.slice(0, -INDEX.length);
+        listed.add(id);
         if (known.has(id)) continue;
-        const index = await readJson(handle);
-        if (index) learn(id, membersOf(index));
+        const read = await readJson(handle);
+        if (read) learn(id, membersOf(read));
       }
+      forget(before.filter((id) => !listed.has(id)));
     },
     learn,
     has: (id) => known.has(id),
@@ -106,9 +123,15 @@ async function writeFile(at, name, bytes) {
 }
 
 export async function storePack(dir, index, id, chunks, rows) {
+  await holdItems(dir, [packItem(id)]);
   const at = await dir.getDirectoryHandle(PACKS, { create: true });
-  await writeFile(at, id + PACK, chunks);
-  await writeFile(at, id + INDEX, [new TextEncoder().encode(JSON.stringify({ members: rows }))]);
+  try {
+    await writeFile(at, id + PACK, chunks);
+    await writeFile(at, id + INDEX, [new TextEncoder().encode(JSON.stringify({ members: rows }))]);
+  } catch (error) {
+    for (const end of [INDEX, PACK]) await at.removeEntry(id + end).catch(() => {});
+    throw error;
+  }
   index.learn(id, membersOf({ members: rows }));
 }
 

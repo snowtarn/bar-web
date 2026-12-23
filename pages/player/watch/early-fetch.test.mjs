@@ -14,15 +14,17 @@ const MANIFEST = {
 };
 const REC = new URL("http://site/recordings/a/e/k/");
 
+const urlsOf = (files) => files.map((f) => f.url);
+
 test("the header and the first chunk, with their hashes as the decoder asks", () => {
-  assert.deepEqual(earlyFiles(MANIFEST, REC, new URLSearchParams()), [
+  assert.deepEqual(urlsOf(earlyFiles(MANIFEST, REC, new URLSearchParams())), [
     "http://site/recordings/a/e/k/header.bin.br?sha256=h",
     "http://site/recordings/a/e/k/chunks/000000.bin.br?sha256=c0",
   ]);
 });
 
 test("a share link's time starts in its chunk", () => {
-  const files = earlyFiles(MANIFEST, REC, new URLSearchParams("t=0:10"));
+  const files = urlsOf(earlyFiles(MANIFEST, REC, new URLSearchParams("t=0:10")));
   assert.equal(files[1], "http://site/recordings/a/e/k/chunks/000001.bin.br?sha256=c1");
 });
 
@@ -37,11 +39,11 @@ const DETAILS = {
 };
 
 // A fetch that answers the details file and the manifest, and records what was asked.
-function site(details) {
+function site(details, manifest = MANIFEST) {
   const asked = [];
   const fetchFn = async (url) => {
     asked.push(`${url}`);
-    const body = `${url}`.includes("/replays/") ? details : MANIFEST;
+    const body = `${url}`.includes("/replays/") ? details : manifest;
     return {
       ok: !`${url}`.endsWith("site.json"),
       json: async () => body,
@@ -53,7 +55,7 @@ function site(details) {
 
 test("the details file first, then the manifest, its files and the minimap", async () => {
   const { asked, fetchFn } = site(DETAILS);
-  await fetchEarly(new URLSearchParams("t=0:10"), HERE, fetchFn);
+  await fetchEarly(new URLSearchParams("t=0:10"), HERE, { fetchFn });
   const rec = `http://site/recordings/${ID}/e/k/`;
   assert.deepEqual(asked, [
     "http://site/site.json",
@@ -71,6 +73,8 @@ test("nothing is fetched early for a replay the site rule refuses", async () => 
     ahead: [{ kind: "recording", url: "https://evil.example/r/manifest.json" }],
   };
   const { asked, fetchFn } = site(evil);
-  await fetchEarly(new URLSearchParams(), `http://site/replays/watch/${"1".repeat(32)}`, fetchFn);
+  await fetchEarly(new URLSearchParams(), `http://site/replays/watch/${"1".repeat(32)}`, {
+    fetchFn,
+  });
   assert.deepEqual(asked, ["http://site/site.json", `http://site/replays/${"1".repeat(32)}.json`]);
 });

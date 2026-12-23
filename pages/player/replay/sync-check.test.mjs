@@ -7,6 +7,7 @@ import {
   LiveSync,
   parseChecksums,
   percentile,
+  reproduces,
   simSummary,
   verify,
 } from "./sync-check.mjs";
@@ -36,7 +37,34 @@ test("demo comparison counts matches, missing and mismatches", () => {
     ]),
     demo,
   );
-  assert.deepEqual(result, { total: 3, matched: 1, missing: [180], mismatched: [120] });
+  assert.deepEqual(result, {
+    total: 3,
+    matched: 1,
+    missing: [180],
+    mismatched: [120],
+    outvoted: [],
+  });
+});
+
+// Frame 60 as players 0, 1, ... reported it, against our checksum 7.
+const against7 = (...reported) =>
+  compareWithDemo(
+    checksums([[60, 7]]),
+    reported.map((checksum, player) => [60, player, checksum]),
+  );
+
+test("a player whose own game was out of sync is outvoted by the others", () => {
+  const result = against7(7, 7, 99);
+  assert.deepEqual(result.outvoted, [[60, 2]]);
+  assert.equal(reproduces(result), true);
+});
+
+test("we do not reproduce the game when only the player out of sync agrees with us", () => {
+  assert.equal(reproduces(against7(7, 99, 99)), false);
+});
+
+test("without a majority nobody is outvoted", () => {
+  assert.equal(reproduces(against7(7, 99)), false);
 });
 
 test("first difference is the lowest frame that differs or is missing", () => {

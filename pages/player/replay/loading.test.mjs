@@ -309,3 +309,20 @@ test("once playing, the text is the frame, the speed and the engine's memory", (
     "frame 300 of 12112, 1500 frames/s (x50.0), wasm memory 3072 MiB",
   );
 });
+
+test("a start with too little storage is told in words, and the log keeps the error", () => {
+  const model = downloading();
+  const error = `StorageShort: ${400 * MIB} bytes needed`;
+  const logged = receive(model, { error, step: "content" }, 2 * SECOND);
+  const [title, text] = snapshot(model, 2 * SECOND).error;
+  assert.equal(title, "Not enough space for the game");
+  assert.match(text, /about 400 MB/);
+  assert.ok(logged.includes(error));
+});
+
+test("more received than estimated raises the size to download", () => {
+  const model = downloading();
+  const more = { plannedBytes: 3 * MIB, receivedBytes: 4 * MIB, plannedEstimated: true };
+  receive(model, { progress: batch(more) }, 2 * SECOND);
+  assert.match(render(model, 2 * SECOND), /received 4\.0 MiB of about 4\.0 MiB \(100%\)/);
+});

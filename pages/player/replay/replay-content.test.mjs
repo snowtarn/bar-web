@@ -17,6 +17,7 @@ import {
   mapEntry,
   poolEntries,
   replayContent,
+  startEntries,
 } from "./replay-content.mjs";
 import { folderSource } from "./sources.mjs";
 
@@ -233,6 +234,27 @@ test("a bundle whose files are all stored is not fetched", async () => {
     host.calls.flat().some((p) => p.endsWith(".pack")),
     false,
   );
+});
+
+const wantedOf = async (host) => {
+  const wanted = { game: info.gameVersion, map: info.map, replay: info };
+  const { all, fetched } = await startEntries(host.source, wanted);
+  return { all: all.map((e) => e.path), fetched: fetched.map((e) => e.path) };
+};
+const MAP = "maps/supreme_isthmus_v2.1.sd7";
+
+test("a start needs its game, models, map and replay, and fetches bundles in place of files", async () => {
+  const { all, fetched } = await wantedOf(hostWith(bundleList));
+  const bundles = ["a", "b"].map((c) => `bundles/${c.repeat(64)}.pack`);
+  assert.deepEqual(fetched, [...bundles, MAP, `demos/${info.fileName}`]);
+  assert.ok(all.includes(POOL_A));
+  assert.ok(fetched.every((path) => all.includes(path)));
+});
+
+test("without bundles a start fetches the game's files one by one", async () => {
+  const { all, fetched } = await wantedOf(hostWith(null));
+  assert.deepEqual(new Set(fetched), new Set(all));
+  assert.ok(fetched.includes(POOL_B));
 });
 
 test("a data host without bundles gives the files one by one", async () => {

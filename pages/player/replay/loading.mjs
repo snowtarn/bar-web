@@ -6,10 +6,14 @@
 // same lines go to the console with their time, and with `?log=1` so does every line
 // the engine prints.
 
-import { noteStep } from "../../usage/track.mjs";
+import { PROBLEMS } from "../../ui/problems.mjs";
+import { noteStep, track } from "../../usage/track.mjs";
+import { neededSize } from "../viewer/download-notice.mjs";
 import { DEFAULT_LIMITS } from "./download.mjs";
 import { enginePhaseOf } from "./engine-phase.mjs";
+import { createQuietWatch, QUIET_TEXT } from "./load-quiet.mjs";
 import { STAGES, stagesOf } from "./load-stages.mjs";
+import { shortageIn } from "./storage-full.mjs";
 
 const MIB = 1024 * 1024;
 const GAME_FPS = 30;
@@ -110,6 +114,7 @@ function totals(model) {
   const sum = Object.fromEntries(SUMMED.map((key) => [key, 0]));
   for (const p of model.batches.values()) for (const key of SUMMED) sum[key] += p[key] ?? 0;
   sum.doneFiles = [...model.batches.values()].reduce((n, p) => n + (p.downloadedFiles ?? 0), 0);
+  sum.plannedBytes = Math.max(sum.plannedBytes, sum.receivedBytes); // an estimate may fall short
   sum.estimated = [...model.batches.values()].some((p) => p.plannedEstimated);
   return sum;
 }
@@ -183,6 +188,14 @@ function errorLines(model) {
   return [`ERROR while ${where}${file ? `, file ${file}` : ""}`, text];
 }
 
+// For the person: what they can do about it, where that is known. The log keeps the error.
+function toldLines(model) {
+  const bytes = shortageIn(model.error.text);
+  if (bytes === null) return errorLines(model);
+  const { title, text } = PROBLEMS.storageShort(neededSize(bytes));
+  return [title, text];
+}
+
 function playingLine(p) {
   return [
     `frame ${p.frame} of ${p.lastFrame}`,
@@ -206,7 +219,7 @@ export function snapshot(model, now) {
     elapsed: duration(now - model.stepStart),
     total: duration(now - model.start),
     detail: model.error || model.finished ? [] : detailLines(model, now),
-    error: model.error ? errorLines(model) : null,
+    error: model.error ? toldLines(model) : null,
     finished: model.finished,
   };
 }
@@ -236,6 +249,21 @@ function stepLines(model, step, now) {
   if (step === model.step) return [];
   enterStep(model, step, now);
   return [`step: ${model.steps[step] ?? step}`];
+}
+
+// What grows while a load moves: the step, the bytes and files there, the frame.
+function reached(model) {
+  const t = totals(model);
+  const there = t.receivedBytes + t.reusedBytes + t.doneFiles;
+  return `${model.step} ${there} ${model.progress?.frame ?? 0}`;
+}
+
+// Whether the message `data` shows the load moving, `before` being reached() ahead of it. A
+// note does not: a request retried over and over gets nowhere.
+function movedBy(model, data, before) {
+  return (
+    Boolean(data.log?.length || data.plan || data.mark || data.engine) || reached(model) !== before
+  );
 }
 
 export function receive(model, data, now) {
@@ -268,6 +296,17 @@ function receiveProgress(model, progress, now) {
   if (progress.frame > 0) enterStep(model, "simulate", now);
 }
 
+// Once per load.
+function quietTeller(model) {
+  let told = false;
+  return (now) => {
+    if (told) return;
+    told = true;
+    const seconds = Math.round((now - model.start) / 1000);
+    track("load_stalled", { step: model.step ?? "starting", seconds });
+  };
+}
+
 export function createLoading({
   show = () => {},
   log = console.info,
@@ -276,6 +315,7 @@ export function createLoading({
   steps,
   stages,
   memory = null, // load-memory.mjs
+  quietMs = null, // load-quiet.mjs; for a load whose every step sends news
 } = {}) {
   const model = createModel(clock(), { steps, stages });
   model.lastMs = memory?.last() ?? null;
@@ -294,7 +334,15 @@ export function createLoading({
     log(stamped);
   };
   let lastStatusLog = clock();
-  const showNow = (now) => show(render(model, now), snapshot(model, now));
+  const watch = quietMs === null ? null : createQuietWatch(clock(), quietMs);
+  const tellQuiet = quietTeller(model);
+  const quietAt = (now) => {
+    if (!watch?.quiet(now) || model.error || model.finished) return null;
+    tellQuiet(now);
+    return QUIET_TEXT;
+  };
+  const showNow = (now) =>
+    show(render(model, now), { ...snapshot(model, now), quiet: quietAt(now) });
   const tick = () => {
     const now = clock();
     showNow(now);
@@ -318,11 +366,15 @@ export function createLoading({
         remember(`[engine] ${line}`);
         if (verbose) log(`[engine] ${line}`);
       }
+      const before = reached(model);
       for (const line of receive(model, data, clock())) print(line);
+      if (movedBy(model, data, before)) watch?.moved(clock());
       if (data.done || data.error) stop();
       showNow(clock());
     },
     stop,
+    // News from outside the load: a friend this game waits for got further.
+    moved: () => watch?.moved(clock()),
     // Pages call this on every status tick once the load is over: the first call is the load's time.
     loaded() {
       if (!model.error && !model.loaded) memory?.keep(clock() - model.start);

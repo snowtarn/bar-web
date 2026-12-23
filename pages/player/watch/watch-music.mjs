@@ -39,6 +39,7 @@ export function recordedMusic({ player, gameName, base, fallbacks = [], fetchFn 
           meterAt: () => meterAt(state.meter, clock.second()),
           ended: clock.ended,
           begun: clock.begun,
+          volume: () => state.volume(),
         });
       },
     );
@@ -50,6 +51,7 @@ export function recordedMusic({ player, gameName, base, fallbacks = [], fetchFn 
     },
     start(sound) {
       state.player = sound.music;
+      state.volume = () => sound.volume("music");
       setInterval(() => tick(state, sound, load), TICK_MS);
     },
   };

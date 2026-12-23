@@ -29,6 +29,14 @@ test("the transport reads the player's time and the renderer's playback", () => 
   );
 });
 
+test("the end is the replay's last frame", () => {
+  const { player, viewer } = fakes();
+  const t = playerTransport(player, viewer);
+  assert.equal(t.atEnd(), false);
+  player.frame = 900;
+  assert.equal(t.atEnd(), true);
+});
+
 test("play, pause and speed go through the renderer; seeking to the player", async () => {
   const { player, viewer, asked } = fakes();
   const t = playerTransport(player, viewer);

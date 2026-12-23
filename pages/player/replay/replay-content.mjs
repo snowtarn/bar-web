@@ -71,8 +71,10 @@ async function one(source, entry) {
   return file;
 }
 
+const demoEntry = (info) => ({ path: demoPath(info), stamp: info.fileName });
+
 async function readExpected(source, info) {
-  const entry = { path: demoPath(info), stamp: info.fileName };
+  const entry = demoEntry(info);
   const file = await one(source, entry);
   const expected = expectedFromDemo(await gunzip(file), info.fileName);
   const problems = demoProblems(expected, info);
@@ -176,6 +178,19 @@ async function gamePlan(source, gameVersion, lazy) {
 export async function contentToDownload(source, { game, map }) {
   const plan = await gamePlan(source, game, true);
   return source.missing([...plan.ahead, mapEntry({ map })]);
+}
+
+// What a lazy start needs, before anything of it is downloaded: `all` its entries and, of them,
+// the ones it would ask the source for (`fetched`: bundles in place of the files in them).
+export async function startEntries(source, { game, map, replay }) {
+  const plan = await gamePlan(source, game, true);
+  const others = [mapEntry({ map }), ...(replay ? [demoEntry(replay)] : [])];
+  const fetched = [
+    ...(plan.bundles.length > 0 ? plan.bundles : plan.ahead),
+    ...plan.background,
+    ...others,
+  ];
+  return { all: [...new Set([...plan.ahead, ...fetched])], fetched };
 }
 
 // What a game and map need from the source without a replay. `options.lazy` loads only the

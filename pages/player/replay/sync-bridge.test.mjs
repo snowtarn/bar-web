@@ -5,42 +5,37 @@ import { BridgeError, CHUNK, createCaller, createShared } from "./sync-bridge.mj
 
 // A helper thread that answers a request {size} with `size` bytes counting up, and a request
 // {fail} with an error.
-function startHelper(shared) {
+function startHelper(t, shared) {
   const worker = new Worker(
     new URL("../../../tests/fixtures/player/sync-bridge-helper.mjs", import.meta.url),
     {
       workerData: shared,
     },
   );
-  return {
-    call: createCaller(shared, (request) => worker.postMessage(request), { timeoutMs: 5000 }),
-    stop: () => worker.terminate(),
-  };
+  t.after(() => worker.terminate()); // after a failure too, or the run would never end
+  return createCaller(shared, (request) => worker.postMessage(request), { timeoutMs: 5000 });
 }
 
 const expected = (size) => Uint8Array.from({ length: size }, (_, i) => i % 251);
 
-test("a call returns the helper's bytes", async () => {
-  const shared = createShared();
-  const helper = startHelper(shared);
+test("a call returns the helper's bytes", (t) => {
+  const call = startHelper(t, createShared());
   for (const size of [0, 1, 1000, CHUNK, CHUNK + 1, 3 * CHUNK + 7]) {
-    assert.deepEqual(helper.call({ size }), expected(size), `size ${size}`);
+    assert.deepEqual(call({ size }), expected(size), `size ${size}`);
   }
-  await helper.stop();
 });
 
-test("a failure of the helper reaches the caller with the file and the step", async () => {
-  const helper = startHelper(createShared());
+test("a failure of the helper reaches the caller with the file and the step", (t) => {
+  const call = startHelper(t, createShared());
   assert.throws(
-    () => helper.call({ fail: "pool/ab/cd.gz" }),
+    () => call({ fail: "pool/ab/cd.gz" }),
     (error) =>
       error instanceof BridgeError &&
       error.file === "pool/ab/cd.gz" &&
       error.step === "downloading" &&
       /HTTP 404/.test(error.message),
   );
-  assert.deepEqual(helper.call({ size: 5 }), expected(5), "the next call works");
-  await helper.stop();
+  assert.deepEqual(call({ size: 5 }), expected(5), "the next call works");
 });
 
 test("a helper that never answers ends the call after the timeout", async () => {

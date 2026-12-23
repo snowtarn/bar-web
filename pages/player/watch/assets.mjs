@@ -1,7 +1,7 @@
 // Reads the game's and map's files by content hash from the content store, as the recording's
 // assets.json lists them: gzipped, unpacked in the page. fallbacks: other stores asked on a 404
 // (shared/data-sources.mjs). Large unit textures also have previews (renderer/ts/assets
-// previews.ts), read by previewReader.
+// previews.ts), read by previewReader. A fetch is told the file's `size` (link-gate.mjs).
 
 import { previewUrl } from "../../../renderer/ts/assets/dist/index.js";
 import { fallbackFetch } from "../../shared/data-sources.mjs";
@@ -17,6 +17,9 @@ async function gunzip(response) {
   if (response.headers.get("content-encoding")) return new Uint8Array(await response.arrayBuffer());
   return gunzipStream(response.body);
 }
+
+// About what a preview takes at most (its bytes are not listed), for the link gate.
+const PREVIEW_BYTES = 175_000;
 
 const folderOf = (base) =>
   new URL(base.endsWith("/") ? base : `${base}/`, globalThis.location?.href).href;
@@ -34,7 +37,7 @@ export function assetReader(list, base, { groups, fetchFn = fetch, fallbacks = [
     }
     stats.requests++;
     stats.storedBytes += entry.bytes;
-    const response = await get(new URL(entry.url, root).href);
+    const response = await get(new URL(entry.url, root).href, { size: entry.bytes });
     if (!response.ok) throw new Error(`${path} (${entry.url}): HTTP ${response.status}`);
     return gunzip(response);
   };
@@ -54,7 +57,7 @@ export function previewReader(list, base, { fetchFn = fetch, fallbacks = [] } = 
     const url = entry && previewUrl(entry);
     if (!url) return null;
     stats.requests++;
-    const response = await get(new URL(url, root).href).catch(() => null);
+    const response = await get(new URL(url, root).href, { size: PREVIEW_BYTES }).catch(() => null);
     if (response?.ok) return gunzip(response);
     stats.failed++;
     return null;

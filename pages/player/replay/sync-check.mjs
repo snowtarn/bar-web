@@ -13,16 +13,48 @@ export function parseChecksums(text) {
   return checksums;
 }
 
-// demo: [frame, player, checksum] triples. Counts each player's report.
+// Map.groupBy, which the oldest browsers the site supports do not have.
+function groupBy(items, keyOf) {
+  const groups = new Map();
+  for (const item of items) {
+    const key = keyOf(item);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  return groups;
+}
+
+// frame -> the checksum more than half of its reports give; no entry where there is none.
+function agreedChecksums(demo) {
+  const agreed = new Map();
+  for (const [frame, reports] of groupBy(demo, ([frame]) => frame)) {
+    for (const [checksum, same] of groupBy(reports, ([, , checksum]) => checksum))
+      if (same.length > reports.length / 2) agreed.set(frame, checksum);
+  }
+  return agreed;
+}
+
+// demo: [frame, player, checksum] triples. Counts each player's report. A player whose own game
+// went out of sync reports other checksums than the rest: a report that differs from ours is
+// `outvoted` ([frame, player]) where ours is the one most of the players agree on.
 export function compareWithDemo(ours, demo) {
+  const agreed = agreedChecksums(demo);
   const missing = [];
   const mismatched = [];
-  for (const [frame, , checksum] of demo) {
+  const outvoted = [];
+  for (const [frame, player, checksum] of demo) {
     if (!ours.has(frame)) missing.push(frame);
-    else if (ours.get(frame) !== checksum) mismatched.push(frame);
+    else if (ours.get(frame) === checksum) continue;
+    else if (ours.get(frame) === agreed.get(frame)) outvoted.push([frame, player]);
+    else mismatched.push(frame);
   }
-  const matched = demo.length - missing.length - mismatched.length;
-  return { total: demo.length, matched, missing, mismatched };
+  const matched = demo.length - missing.length - mismatched.length - outvoted.length;
+  return { total: demo.length, matched, missing, mismatched, outvoted };
+}
+
+// Whether a run with this comparison played the recorded game.
+export function reproduces({ total, missing, mismatched }) {
+  return total > 0 && missing.length === 0 && mismatched.length === 0;
 }
 
 // Follows our checksum log as the engine writes it against the players' reports in the demo
@@ -123,7 +155,7 @@ export function verify(checksumText, expected) {
     ? compareWithReference(ours, expected.reference.frames, expected.lastFrame)
     : null;
   const problems = [];
-  if (demo.total === 0 || demo.matched !== demo.total) {
+  if (!reproduces(demo)) {
     problems.push(`demo checksums matched ${demo.matched} of ${demo.total}`);
   }
   if (reference && reference.firstDifference !== null) {
@@ -132,7 +164,12 @@ export function verify(checksumText, expected) {
   return {
     framesLogged: ours.size,
     lastFrame: expected.lastFrame,
-    demo: { ...demo, missing: demo.missing.slice(0, 10), mismatched: demo.mismatched.slice(0, 10) },
+    demo: {
+      ...demo,
+      missing: demo.missing.slice(0, 10),
+      mismatched: demo.mismatched.slice(0, 10),
+      outvoted: demo.outvoted.slice(0, 10),
+    },
     reference,
     ok: problems.length === 0,
     problems,

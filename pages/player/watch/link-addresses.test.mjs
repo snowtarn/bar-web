@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PageProblem } from "../ui/page-problem.mjs";
-import { linkAddresses, pageReplayId, readLinkAddresses } from "./link-addresses.mjs";
+import {
+  linkAddresses,
+  pageReplayId,
+  readLinkAddresses,
+  readReadyAddresses,
+} from "./link-addresses.mjs";
 
 const ID = "cbb8086b6cc2a20ac6cf46905768f95d";
 const SITE = { version: 2, data: "https://data.example/" };
@@ -19,7 +24,7 @@ function site(details = DETAILS, config = SITE) {
   const fetchFn = async (url) => {
     asked.push(`${url}`);
     if (`${url}`.endsWith("/site.json")) return new Response(JSON.stringify(config));
-    return `${url}`.endsWith(`/${ID}.json`)
+    return new URL(url).pathname.endsWith(`/${ID}.json`)
       ? new Response(JSON.stringify(details))
       : new Response("", { status: 404 });
   };
@@ -97,4 +102,17 @@ test("details naming an address the site refuses are missing", async () => {
   await assert.rejects(readLinkAddresses(`https://bar.example/replays/watch/${ID}`, fetchFn), {
     kind: "missing",
   });
+});
+
+test("a replay marked as not published is not asked of the site's data host", async () => {
+  const { asked, fetchFn } = site();
+  globalThis.document = { querySelector: () => ({}) };
+  try {
+    const here = `https://bar.example/replays/watch/${ID}`;
+    await assert.rejects(readLinkAddresses(here, fetchFn), { kind: "missing" });
+    assert.deepEqual(asked, ["https://bar.example/site.json"]);
+    assert.equal((await readReadyAddresses(here, fetchFn)).rec.includes(ID), true);
+  } finally {
+    delete globalThis.document;
+  }
 });
