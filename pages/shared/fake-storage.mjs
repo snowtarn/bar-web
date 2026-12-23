@@ -9,3 +9,19 @@ export function memoryStorage(entries = {}) {
     removeItem: (k) => items.delete(k),
   };
 }
+
+// For one test, both of the browser's storages throw when touched, as with blocked site data.
+export function refuseStorage(t, env = globalThis) {
+  for (const name of ["localStorage", "sessionStorage"]) {
+    const kept = Object.getOwnPropertyDescriptor(env, name);
+    const get = () => {
+      throw new Error("SecurityError");
+    };
+    Object.defineProperty(env, name, { configurable: true, get });
+    t.after(() => {
+      delete env[name];
+      if (kept) Object.defineProperty(env, name, kept);
+    });
+  }
+  return env;
+}

@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="../ui/ui.css">
 <link rel="stylesheet" href="not-found.css">
 <!-- The 404 page. No script runs here (the site's base policy), so the header is written out
-     with no tab marked. -->
+     with no tab marked, and the footer (ui/site-foot.mjs) with a link to a page with the form. -->
 <header class="site-nav">
   <a class="site-logo" href="../landing/index.html" aria-label="BAR web, replays"><b class="site-mark">BAR</b><span> web</span></a>
   <nav class="site-tabs" aria-label="Site">
@@ -26,5 +26,10 @@
     <a class="play-link" href="../landing/index.html">Watch replays</a>
     <a class="play-link quiet" href="../player/skirmish/index.html">Play a game</a>
   </p>
+  <footer class="site-foot">
+    <a href="../landing/index.html#feedback">Send feedback</a>
+    <span aria-hidden="true">·</span>
+    <a href="mailto:hello@snowtarn.dev">hello@snowtarn.dev</a>
+  </footer>
 </main>
 </html>

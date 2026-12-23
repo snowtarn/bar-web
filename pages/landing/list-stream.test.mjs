@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buildList } from "../../tools/replay/src/index/list.ts";
 import { madeUpEntries } from "../../tools/replay/src/index/made-up-entries.ts";
 import { matches, readFilters, SORTS } from "./filter.mjs";
-import { withRepeats } from "./list-source.mjs";
+import { countOf, withRepeats } from "./list-source.mjs";
 import { compareShown, takeUpTo, viewStream } from "./list-stream.mjs";
 
 const NOW = Date.parse("2026-11-28T00:00:00Z");
@@ -127,9 +127,16 @@ const DEV = madeUpEntries(300, 3);
 const COPIES = DEV.slice(0, 40).map((e) => ({ ...e, map: "the later source's copy" }));
 const DATA = [...madeUpEntries(500, 4), ...COPIES];
 
+const sourceLists = (fetchPage) => withRepeats([listOf(DEV), listOf(DATA)], fetchPage);
+
+test("a replay in both sources counts once", async () => {
+  const lists = await sourceLists(fetcher().fetchPage);
+  assert.equal(countOf(lists), DEV.length + DATA.length - COPIES.length);
+});
+
 async function sourcesView(sortName) {
   const { fetchPage } = fetcher();
-  const lists = await withRepeats([listOf(DEV), listOf(DATA)], fetchPage);
+  const lists = await sourceLists(fetchPage);
   const stream = viewStream(lists, filters(), SORTS[sortName], NOW, fetchPage);
   return takeUpTo(stream, Number.POSITIVE_INFINITY);
 }

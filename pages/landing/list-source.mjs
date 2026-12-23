@@ -5,7 +5,8 @@
 import { allowedAddress } from "../shared/own-address.mjs";
 import { HttpError } from "../ui/problems.mjs";
 import { shownTag, usableEntries } from "./entries.mjs";
-import { ORDER_NAMES } from "./orders.mjs";
+import { pagesInRange } from "./list-plan.mjs";
+import { ORDER_NAMES, primaryOf } from "./orders.mjs";
 
 export const LIST_FORMAT = "bar-replay-list";
 export const LIST_VERSION = 1;
@@ -46,21 +47,37 @@ export async function loadLists(urls, options) {
   return lists;
 }
 
-// Gives each list after the first the ids of the lists before it as `repeats`. Reads every list
-// but the last whole, which is fine since the first source is dev's own and small.
+// Gives each list after the first the ids of the lists before it as `repeats`, and how many of
+// them it holds as `repeated`. Reads every list but the last whole, which is fine since the first
+// source is dev's own and small.
 export async function withRepeats(lists, fetchPage) {
-  const seen = new Set();
+  const seen = new Map();
   for (const [at, list] of lists.entries()) {
-    if (at > 0) list.repeats = new Set(seen);
-    if (at < lists.length - 1) for (const id of await idsOf(list, fetchPage)) seen.add(id);
+    if (at > 0) {
+      list.repeats = new Set(seen.keys());
+      list.repeated = await repeatedIn(list, seen, fetchPage);
+    }
+    if (at < lists.length - 1)
+      for (const entry of await entriesOf(list, fetchPage)) seen.set(entry.id, entry);
   }
   return lists;
 }
 
-async function idsOf(list, fetchPage) {
-  const { files } = list.head.orders.uploaded;
+async function entriesIn(list, files, fetchPage) {
   const pages = await Promise.all(files.map((file) => fetchPage(list, file).catch(() => [])));
-  return pages.flat().map((entry) => entry.id);
+  return pages.flat();
+}
+
+const entriesOf = (list, fetchPage) => entriesIn(list, list.head.orders.uploaded.files, fetchPage);
+
+// How many of `seen` (id -> entry) the list holds, from the pages of its games' times alone.
+async function repeatedIn(list, seen, fetchPage) {
+  const { played } = list.head.orders;
+  const times = [...seen.values()].map((entry) => primaryOf("played", entry));
+  const pages = new Set(times.flatMap((time) => pagesInRange("played", played, time, time)));
+  const files = [...pages].map((page) => played.files[page]);
+  const entries = await entriesIn(list, files, fetchPage);
+  return entries.filter((entry) => seen.has(entry.id)).length;
 }
 
 function wellFormedPages(pages) {
@@ -119,7 +136,9 @@ export async function withSearchText(list, site, fetchFn = fetch) {
   return list;
 }
 
-export const countOf = (lists) => lists.reduce((n, list) => n + list.head.count, 0);
+// A replay in more than one source counts once.
+export const countOf = (lists) =>
+  lists.reduce((n, list) => n + list.head.count - (list.repeated ?? 0), 0);
 
 function countsOf(lists, field) {
   const counts = new Map();

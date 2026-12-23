@@ -49,7 +49,7 @@
   --gap: 8px;
   --handle: 24px; /* a view's handle (32 px on touch, below) */
   --bar-h: 48px; /* the bar's row */
-  --graph-h: 40px;
+  --graph-h: 56px;
   --bar-space: calc(var(--bar-h) + var(--graph-h) + 4px); /* what panels keep clear of */
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
@@ -67,7 +67,7 @@
   }
 }
 :root[data-layout="large"] {
-  --graph-h: 56px;
+  --graph-h: 64px;
   font-size: 125%;
 }
 :root[data-bar="hidden"] {
@@ -237,6 +237,12 @@ input[type="checkbox"]:checked::after {
 :root:has(#bar) #release-notice {
   bottom: calc(var(--bar-space) + var(--gap));
 }
+/* the settings menu has the screen while it is open: the notice comes back when it closes, and
+   so do the errors, which stay until dismissed. Other toasts answer what was done in the menu
+   or go by themselves, so they stay in sight. */
+:root:has(#bar-menu:not([hidden])) :is(#release-notice, #toasts .toast.error) {
+  visibility: hidden;
+}
 #release-notice .reload {
   flex: none;
   min-height: 28px;
@@ -301,6 +307,7 @@ input[type="checkbox"]:checked::after {
   pointer-events: auto;
   cursor: pointer;
   touch-action: manipulation;
+  overflow-wrap: anywhere; /* a link in it stays inside a phone's width */
 }
 #toasts .toast.info {
   padding-right: 10px;
@@ -692,6 +699,44 @@ input[type="checkbox"]:checked::after {
   background: var(--ui-hover);
 }
 
+/* the stored game files in the panel (stored-files.mjs) */
+.stored-line,
+.stored-answers {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--touch);
+}
+.stored-question {
+  margin: 6px 0 10px;
+}
+.stored-size {
+  margin-left: auto;
+  color: var(--ui-dim);
+  font-variant-numeric: tabular-nums;
+}
+.stored-files button {
+  min-height: var(--touch);
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ui-text);
+  background: transparent;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+.stored-files button:hover {
+  background: var(--ui-hover);
+}
+.stored-files .stored-delete {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+}
+.stored-files .stored-delete:hover {
+  background: var(--ui-accent);
+  filter: brightness(1.15);
+}
+
 /* the usage statistics' switch in the panel (usage-switch.mjs) */
 .usage-switch {
   display: flex;
@@ -779,8 +824,8 @@ input[type="checkbox"]:checked::after {
 
 /* a page with the site's header: its feedback form (settings' Send feedback) and the toast that
    thanks for it over the header and the page's cards */
-body:has(.site-nav) #feedback,
-body:has(.site-nav) #toasts {
+.site-nav ~ #feedback,
+.site-nav ~ #toasts {
   z-index: 70;
 }
 /* a secondary way on: the outline only */
@@ -797,5 +842,120 @@ body:has(.site-nav) #toasts {
     content: "";
     position: absolute;
     inset: calc((var(--touch) - 16px) / -2) -6px;
+  }
+}
+
+/* ---- the site's footer outside a game (site-foot.mjs), at the end of the page's column ---- */
+.site-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0 10px;
+  margin-top: 24px;
+  padding-top: 8px;
+  border-top: 3px solid var(--ui-text);
+  font: 0.875rem / 1.4 var(--ui-font);
+  color: var(--ui-dim);
+}
+.site-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--ui-dim);
+  text-decoration: none;
+}
+.site-foot a:hover {
+  color: var(--ui-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .site-foot a {
+    min-height: var(--touch);
+  }
+}
+
+/* ---- the setup card on a phone (.setup-card, spectate/room.css) ---- */
+
+/* The body fades out above the foot while there is more to scroll to; at its end the fade lies
+   over the padding. */
+.setup-card.problem-card .setup-body {
+  padding-bottom: 20px;
+}
+.setup-card .actions {
+  position: relative; /* sticky in a short window */
+}
+.setup-card.problem-card .actions {
+  margin-top: 0;
+}
+.setup-card .actions::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(100% + var(--ui-rule));
+  height: 20px;
+  background: linear-gradient(transparent, var(--ui-surface));
+  pointer-events: none;
+}
+/* the map's place before its picture: lit ground, breathing while it may still come */
+.setup-card .minimap .stand {
+  background: radial-gradient(circle at 50% 40%, var(--ui-line-strong), var(--ui-pic) 75%);
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .setup-card .minimap .stand {
+    animation: map-wait 1.2s ease-in-out 8 alternate;
+  }
+}
+@keyframes map-wait {
+  to {
+    opacity: 0.4;
+  }
+}
+/* upright: the map stands beside its name and button, not above the button */
+@media (max-width: 760px) and (min-height: 501px) {
+  .setup-card .room-map .minimap {
+    grid-row: span 2;
+  }
+}
+/* Held sideways: the form takes the card's height and Start stands in a column of its own, so it
+   covers nothing. The name and the picks are one line. */
+@media (max-height: 500px) {
+  section.setup-card.problem-card.over {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    grid-template-areas: "head head" "body foot";
+    column-gap: 8px;
+  }
+  .setup-card header {
+    grid-area: head;
+  }
+  .setup-card .setup-body {
+    grid-area: body;
+  }
+  .setup-card.problem-card .actions {
+    grid-area: foot;
+    align-self: end;
+    flex-direction: column;
+    align-items: stretch;
+    margin: 0;
+    padding: 0 0 8px;
+    border: 0;
+    background: none;
+  }
+  .setup-card.problem-card .fit-hint {
+    flex: none;
+    white-space: normal;
+  }
+  .setup-card .actions::before {
+    display: none;
+  }
+  .setup-card .room-you {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .setup-card .you-picks {
+    flex: 1 1 260px;
   }
 }

@@ -1,6 +1,10 @@
 // A plain note for a visitor whose browser is older than the ES2023 bundles need, which
-// otherwise fail without a word. Its own module script, written in 2017 syntax (no optional
-// chaining, no class fields) so that it runs where the bundles cannot.
+// otherwise fail without a word, and the one usage event of such a visit. Its own module script,
+// built for ES2017 (site/site-bundle.ts) so that it runs where the bundles cannot. Only library
+// functions of 2017 here (so `window`, not `globalThis`).
+
+import { browserStorage } from "../shared/storage.mjs";
+import { tellOldBrowser } from "../usage/old-browser-visit.mjs";
 
 // What the bundles need of the browser's library (Chrome 110, Safari 16, Firefox 115 have it).
 const NEEDED = [
@@ -41,5 +45,7 @@ function show(text) {
   document.body.insertBefore(note, document.body.firstChild);
 }
 
-if (typeof document !== "undefined" && tooOld(globalThis))
+if (typeof document !== "undefined" && tooOld(window)) {
   show(advice(navigator.userAgent, navigator.maxTouchPoints || 0));
+  tellOldBrowser(window, browserStorage(window));
+}

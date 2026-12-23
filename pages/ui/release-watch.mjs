@@ -5,6 +5,7 @@
 import { SITE_CONFIG_PATH } from "../shared/site-config.mjs";
 
 const CHECK_EVERY_MS = 5 * 60 * 1000;
+const ANSWER_MS = 3000; // a site slower than this counts as not answering
 
 // Messages of a failed import of a module or chunk (Chrome, Firefox, Safari).
 const FAILED_IMPORT =
@@ -12,7 +13,10 @@ const FAILED_IMPORT =
 
 export async function deployedRelease(here, fetchFn = globalThis.fetch) {
   try {
-    const response = await fetchFn(new URL(SITE_CONFIG_PATH, here), { cache: "no-cache" });
+    const response = await fetchFn(new URL(SITE_CONFIG_PATH, here), {
+      cache: "no-store",
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
     if (!response.ok) return null;
     const release = (await response.json())?.release;
     return typeof release === "string" ? release : null;

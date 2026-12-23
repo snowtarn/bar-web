@@ -51,6 +51,8 @@ import { compareVersions } from "./site-engines.mjs";
  *                                  the repository has them (shared/page-addresses.mjs)
  * @property {SiteEngine} [engine]  engine replays: on only when given
  * @property {string} [feedback]    where the feedback form posts: off when absent
+ * @property {string} [conversions] where the pages ask for a replay to be converted (a path on
+ *                                  the site): off when absent (shared/conversions.mjs)
  * @property {string} [source]      where the site's source is published (https): the landing
  *                                  page's "Source" link; no link when absent
  * @property {SiteUsage} [usage]    usage statistics: off when absent
@@ -184,6 +186,7 @@ const ADDRESSES = {
   "engine.barb.build": folder(served),
   "engine.barb.manifest": sitePath,
   feedback: either(sitePath, https),
+  conversions: sitePath,
   source: https,
   "usage.events": either(sitePath, served),
   "usage.views": sitePath,
@@ -230,6 +233,7 @@ const FIELDS = object(
       ),
     ),
     feedback: ADDRESSES.feedback,
+    conversions: ADDRESSES.conversions,
     source: ADDRESSES.source,
     usage: object({
       events: ADDRESSES["usage.events"],

@@ -30,6 +30,8 @@ const PATHS = {
   // playback: a triangle to play, two bars to pause
   play: "M6.5 4.5v11l9-5.5z",
   pause: "M7 4.5v11M13 4.5v11",
+  // skipping on: a triangle against a bar
+  ahead: "M5 4.5v11l8-5.5zM15.5 4.5v11",
   // full screen: four corners pointing out; leaving it: pointing in
   fullscreen: "M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5",
   "fullscreen-exit": "M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17",

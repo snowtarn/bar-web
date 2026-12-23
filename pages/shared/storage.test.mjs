@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { browserStorage, storageRefused } from "./storage.mjs";
+import { memoryStorage, refuseStorage } from "./fake-storage.mjs";
+import {
+  browserStorage,
+  browserTabStorage,
+  pageStorage,
+  storageRefused,
+  tabStorage,
+} from "./storage.mjs";
 
 // A storage that keeps what it is given, or one that refuses every write.
 const keeping = () => {
@@ -36,4 +43,20 @@ test("storage is refused when there is none or it refuses a write, and the probe
   assert.equal(storage.items.size, 0);
   assert.equal(storageRefused(refusing), true);
   assert.equal(storageRefused(null), true);
+});
+
+test("the browser's storages are used where it gives them", () => {
+  const env = { localStorage: memoryStorage(), sessionStorage: memoryStorage() };
+  assert.equal(pageStorage(env), env.localStorage);
+  assert.equal(tabStorage(env), env.sessionStorage);
+});
+
+test("where refused, what is written is kept for the page, each storage apart", (t) => {
+  const env = refuseStorage(t, {});
+  assert.equal(browserTabStorage(env), null);
+  pageStorage(env).setItem("kept", 1);
+  assert.equal(pageStorage(env).getItem("kept"), "1");
+  assert.equal(tabStorage(env).getItem("kept"), null);
+  pageStorage(env).removeItem("kept");
+  assert.equal(pageStorage(env).getItem("kept"), null);
 });

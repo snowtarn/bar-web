@@ -48,7 +48,7 @@ function watch(release, own = "AAAAAAAA") {
 test("site.json is asked again, never taken from the cache", async () => {
   const { asked, fetchFn } = siteJson({ now: "BBBBBBBB" });
   assert.equal(await deployedRelease(HERE, fetchFn), "BBBBBBBB");
-  assert.deepEqual(asked, ["https://bar.example/site.json no-cache"]);
+  assert.deepEqual(asked, ["https://bar.example/site.json no-store"]);
   assert.equal(await deployedRelease(HERE, siteJson({ now: null }).fetchFn), null);
 });
 

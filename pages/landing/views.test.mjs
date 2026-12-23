@@ -33,6 +33,12 @@ test("a failed or malformed answer gives no counts", async () => {
   assert.equal(await readViews({}, HERE, answer(ok({ counts: {} }))), null);
 });
 
+test("the counts are asked for as the page preloads them", async () => {
+  const asked = [];
+  await readViews(site, HERE, async (_, options) => asked.push(options));
+  assert.deepEqual(asked, [{ credentials: "include", mode: "no-cors" }]);
+});
+
 test("a count is named short", () => {
   const labels = [1, 7, 999, 1000, 1234, 9999, 12_345, 1_500_000].map(viewsLabel);
   assert.deepEqual(labels, [

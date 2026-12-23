@@ -1,9 +1,10 @@
 // The settings button of the pages that lead to an engine: a panel with the engine's thread
-// count and the usage statistics' switch. The thread choice applies from the next engine page.
+// count, the stored game files and the usage statistics' switch. The thread choice applies from the next engine page.
 
 import { rememberWorkerChoice, workerChoice, workerChoices } from "../shared/thread-setting.mjs";
 import { usageHandle } from "../usage/index.mjs";
 import { element } from "./dom.mjs";
+import { mountStoredFiles } from "./stored-files.mjs";
 import { mountUsageSwitch } from "./usage-switch.mjs";
 
 const labelOf = (choice) => (choice === "auto" ? "Automatic" : `${choice} threads`);
@@ -75,6 +76,7 @@ export function mountThreadSetting(
     select,
     note,
   ]);
+  const storedFiles = mountStoredFiles(panel);
   mountUsageSwitch(panel, usage); // not waited for: the page does not depend on it
   // the label apart from the gear, so that a narrow header can show the gear alone
   const button = element(
@@ -87,7 +89,10 @@ export function mountThreadSetting(
   );
   const show = (open) => {
     panel.hidden = !open;
-    if (open) placePanel(panel, button);
+    if (open) {
+      placePanel(panel, button);
+      storedFiles.refresh();
+    }
     button.setAttribute("aria-expanded", String(open));
   };
   button.addEventListener("click", () => show(panel.hidden));

@@ -208,7 +208,7 @@ test("when no source's list loads, the first one's failure is told", async () =>
 test("a later list's repeats are the ids of the lists before it", async () => {
   const ids = { [DEV_HEAD]: ["a", "b"], [URL_HEAD]: ["b", "c"], third: ["d"] };
   const lists = [DEV_HEAD, URL_HEAD, "third"].map((url) => ({ url, head: HEAD }));
-  const fetchPage = async (list) => ids[list.url].map((id) => ({ id }));
+  const fetchPage = async (list) => ids[list.url].map((id) => entry(id));
   const [dev, data, third] = await withRepeats(lists, fetchPage);
   assert.equal(dev.repeats, undefined);
   assert.deepEqual([...data.repeats], ["a", "b"]);

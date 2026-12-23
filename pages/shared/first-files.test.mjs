@@ -45,3 +45,17 @@ test("a later frame's chunk, and nothing a recording does not name", () => {
     [`${REC}header.bin.br?sha256=h`, `${REC}chunks/000001.bin.br?sha256=c1`],
   );
 });
+
+test("a format 7 recording: the start, the chunk and the world file it names", () => {
+  const recording = {
+    frames: { first: 0, perSecond: 30 },
+    start: { file: "start.bin.br", sha256: "s", bytes: 10 },
+    worlds: [0, 1].map((i) => ({ file: `worlds/000${i}.bin.br`, sha256: `w${i}`, bytes: 5 })),
+    chunks: MANIFEST.chunks.map(({ tracks, ...chunk }, i) => ({ ...chunk, world: i >> 1 })),
+  };
+  assert.deepEqual(firstFiles(recording, REC, 730), [
+    { url: `${REC}start.bin.br?sha256=s`, bytes: 10 },
+    { url: `${REC}worlds/0001.bin.br?sha256=w1`, bytes: 5 },
+    { url: `${REC}chunks/000002.bin.br?sha256=c2`, bytes: 100 },
+  ]);
+});

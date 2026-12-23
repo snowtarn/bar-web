@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sizeLabel } from "../shared/watch-order.mjs";
 import {
   activeChoices,
   clearChoices,
   countLine,
+  filterChips,
   LENGTH_BOUNDS,
   lengthClass,
   matches,
@@ -14,7 +16,6 @@ import {
   SINCE,
   SORTS,
   searchHref,
-  sizeLabel,
   sizeOf,
   tagChoices,
   tagHref,
@@ -251,4 +252,26 @@ test("the count: all of them, or how many a filter let through, or at least how 
     countLine({ shown: 24, done: false, total: 62, filtered: true }),
     "At least 24 of 62 replays",
   );
+});
+
+test("each chosen filter is a chip leading to the list without it", () => {
+  const here = "http://site/replays?size=8v8&len=short&since=7&tag=finals&sort=long";
+  const chips = filterChips(readFilters(new URL(here).searchParams), here);
+  assert.deepEqual(chips, [
+    { text: "finals", href: "http://site/replays?size=8v8&len=short&since=7&sort=long" },
+    { text: "8v8", href: "http://site/replays?len=short&since=7&tag=finals&sort=long" },
+    { text: "under 15 min", href: "http://site/replays?size=8v8&since=7&tag=finals&sort=long" },
+    { text: "last 7 days", href: "http://site/replays?size=8v8&len=short&tag=finals&sort=long" },
+  ]);
+});
+
+test("the chip of the tier 3 tag says what it means", () => {
+  const here = "http://site/replays?tag=t3";
+  const [chip] = filterChips(readFilters(new URL(here).searchParams), here);
+  assert.equal(chip.text + chip.note, "t3, a tier 3 unit was built");
+});
+
+test("no filter chosen has no chip", () => {
+  const here = "http://site/replays?q=glade&sort=long";
+  assert.deepEqual(filterChips(readFilters(new URL(here).searchParams), here), []);
 });

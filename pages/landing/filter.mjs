@@ -7,6 +7,7 @@
 //   sort=latest|best|…      default latest
 //   all=1                   also replays without a recording, run with the engine
 
+import { sizeLabel } from "../shared/watch-order.mjs";
 import { number } from "./addresses.mjs";
 import { searchTextOf } from "./orders.mjs";
 
@@ -111,14 +112,36 @@ export function searchHref(text, here) {
   return url.href;
 }
 
-// Where a card's tag chip and an active tag's clear control lead. Other filters are kept.
-export function tagHref(tag, here) {
+// The list with `changes` to the filters of the address `here`, the others kept.
+function changedHref(changes, here) {
   const url = new URL(here);
-  const params = writeFilters(url.searchParams, { ...readFilters(url.searchParams), tag });
+  const params = writeFilters(url.searchParams, { ...readFilters(url.searchParams), ...changes });
   params.delete("replay");
   url.search = params.size > 0 ? `?${params}` : "";
   url.hash = "";
   return url.href;
+}
+
+// Where a card's tag chip leads.
+export const tagHref = (tag, here) => changedHref({ tag }, here);
+
+const CHIP_CHOICES = Object.entries({ size: SIZES, len: LENGTHS, since: SINCE });
+
+// What a tag that does not explain itself means, said on touch screens, which show no tooltip.
+const TAG_NOTES = { [TIER_3_TAG]: ", a tier 3 unit was built" };
+
+// The chosen tags, team size, length and age, each with the address of the list without it.
+export function filterChips(filters, here) {
+  const tags = tagList(filters.tag).map((tag) => ({
+    text: tag,
+    ...(TAG_NOTES[tag] && { note: TAG_NOTES[tag] }),
+    href: changedHref({ tag: toggleTag(filters.tag, tag) }, here),
+  }));
+  const choices = CHIP_CHOICES.filter(([key]) => filters[key]).map(([key, labels]) => ({
+    text: labels[filters[key]],
+    href: changedHref({ [key]: "" }, here),
+  }));
+  return [...tags, ...choices];
 }
 
 // The filter panel's choices. The search text and the order are not among them.
@@ -146,11 +169,6 @@ export function activeChoices(filters) {
 
 export function clearChoices(filters) {
   return { ...filters, ...PANEL_DEFAULTS };
-}
-
-// "1v1", "8v8", "4v4v4v4"; "" when the players are not known.
-export function sizeLabel(teams) {
-  return teams.length === 0 ? "" : teams.map((t) => t.length).join("v");
 }
 
 // "" for uneven sides.

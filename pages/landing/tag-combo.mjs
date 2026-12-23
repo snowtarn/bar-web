@@ -115,11 +115,11 @@ export function mountTagCombo(root, changed) {
     );
     option.setAttribute("aria-selected", String(isLit));
     option.addEventListener("mousedown", (event) => event.preventDefault());
+    // Closed after a pick: the list lies over the other filters and the dialog's buttons.
     option.addEventListener("click", () => {
-      pick([...picked, tag]);
       input.value = "";
-      lit = -1;
-      drawList();
+      close();
+      pick([...picked, tag]);
     });
     return option;
   }
@@ -146,7 +146,7 @@ export function mountTagCombo(root, changed) {
       drawList();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      list.children[Math.max(lit, 0)]?.click();
+      if (open()) list.children[Math.max(lit, 0)]?.click();
     } else if (event.key === "Escape" && open()) {
       event.preventDefault();
       event.stopPropagation(); // the dialog stays

@@ -4,11 +4,12 @@
 
 import { withStart } from "../shared/curated-starts.mjs";
 import { engineHref, fromIndex, watchHref } from "../shared/page-addresses.mjs";
+import { sizeLabel } from "../shared/watch-order.mjs";
 import { element } from "../ui/dom.mjs";
 import { icon } from "../ui/icons.mjs";
 import { shareLink } from "../ui/share.mjs";
 import { ago, duration, sidesOf } from "./addresses.mjs";
-import { readFilters, searchHref, sizeLabel, tagHref, tagList, toggleTag } from "./filter.mjs";
+import { readFilters, searchHref, tagHref, tagList, toggleTag } from "./filter.mjs";
 import { openedAs } from "./opened.mjs";
 import { viewsLabel } from "./views.mjs";
 
@@ -28,12 +29,15 @@ function thumb(entry, pages) {
   ]);
 }
 
-// Where the fighting is: 24 bars, levels 0 to 9.
-function activity(levels = []) {
-  const bars = levels.map((level) =>
-    element("i", { style: `height: ${Math.max(1, (level / 9) * 100)}%` }),
+const LEVELS = 9; // the highest of an entry's `activity`
+
+// The damage in each 24th of the game, as levels on a log scale (tools/replay/src/index/rank.ts).
+function damageStrip({ activity = [] }) {
+  if (activity.length === 0) return [];
+  const bars = activity.map((level) =>
+    element("i", { style: `height: ${Math.max(1, (level / LEVELS) * 100)}%` }),
   );
-  return element("div", { className: "activity" }, bars);
+  return [element("div", { className: "damage", title: "Damage over the game" }, bars)];
 }
 
 function playerLink(name, here) {
@@ -131,11 +135,12 @@ export function factParts(entry, views) {
   return watched ? [{ className: "views", text: viewsLabel(watched) }] : [];
 }
 
+// Empty until the view counts are in (views.mjs addViewCounts).
 function facts(entry, views) {
   const parts = factParts(entry, views).map(({ className, text }) =>
     element("span", { className }, [text]),
   );
-  return parts.length ? [element("div", { className: "facts" }, parts)] : [];
+  return element("div", { className: "facts" }, parts);
 }
 
 function heading(title, entry, nowMs) {
@@ -219,8 +224,14 @@ function engineCard(entry, pages, nowMs, missing, here, versions) {
   ]);
 }
 
-// `here`: the landing page's address, which the players' links search from.
-export function card(entry, pages, nowMs, { missing = null, here, views = null, versions = null }) {
+// `here`: the landing page's address, which the players' links search from. `via`: where a
+// recorded replay is opened from (opened.mjs), when that is not the list.
+export function card(
+  entry,
+  pages,
+  nowMs,
+  { missing = null, here, views = null, versions = null, via = null },
+) {
   if (!entry.enhanced) return engineCard(entry, pages, nowMs, missing, here, versions);
   const href = withStart(watchHref(entry.id, pages), entry.id);
   const size = sizeLabel(entry.teams);
@@ -230,7 +241,7 @@ export function card(entry, pages, nowMs, { missing = null, here, views = null, 
       className: "play",
       href,
       "aria-label": `Watch ${entry.map}`,
-      dataset: openedAs(entry.id, "play"),
+      dataset: openedAs(entry.id, via ?? "play"),
     },
     [
       thumb(entry, pages),
@@ -238,9 +249,11 @@ export function card(entry, pages, nowMs, { missing = null, here, views = null, 
       element("span", { className: "badge length" }, [duration(entry.durationS)]),
     ],
   );
-  const title = element("a", { className: "title", href, dataset: openedAs(entry.id, "card") }, [
-    entry.map,
-  ]);
+  const title = element(
+    "a",
+    { className: "title", href, dataset: openedAs(entry.id, via ?? "card") },
+    [entry.map],
+  );
   return element("article", { className: "card", dataset: { id: entry.id } }, [
     play,
     shareButton(href, `${entry.map}: a BAR replay`),
@@ -248,8 +261,8 @@ export function card(entry, pages, nowMs, { missing = null, here, views = null, 
       heading(title, entry, nowMs),
       players(entry.teams, here),
       tagChips(entry.tags, here),
-      ...facts(entry, views),
-      activity(entry.activity),
+      facts(entry, views),
+      ...damageStrip(entry),
     ]),
   ]);
 }

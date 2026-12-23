@@ -11,7 +11,7 @@ const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 const isTeams = (teams) =>
   Array.isArray(teams) && teams.every((t) => Array.isArray(t) && t.every(isString));
 const optional = (value, check) => value === undefined || check(value);
-const isLevels = (levels) => Array.isArray(levels) && levels.every(isNumber);
+const isNumbers = (list) => Array.isArray(list) && list.every(isNumber);
 const isTags = (tags) => Array.isArray(tags) && tags.every(isText);
 
 export function wellFormed(entry) {
@@ -22,7 +22,7 @@ export function wellFormed(entry) {
     isNumber(entry.durationS) &&
     isTeams(entry.teams) &&
     optional(entry.game, isString) &&
-    optional(entry.activity, isLevels) &&
+    optional(entry.activity, isNumbers) &&
     optional(entry.tags, isTags) &&
     (!entry.enhanced || isText(entry.rec))
   );

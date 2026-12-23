@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pagesOf } from "./page-addresses.mjs";
-import { findMirrored, findRecorded, recordedOf } from "./replay-lookup.mjs";
+import { findConverted, findMirrored, findRecorded, recordedOf } from "./replay-lookup.mjs";
 
 const ID = "cbb8086b6cc2a20ac6cf46905768f95d";
 const REC = `../recordings/${ID}/2026.09.03/i12-f4-full-8d169b4e/`;
@@ -27,6 +27,13 @@ test("a details file gives the recording's folder, the map's minimap, its file a
     fileName: DETAILS.fileName,
     players: [{ name: "Amy", allyTeam: 1 }],
   });
+});
+
+test("the list entry a details file carries is given with the file's address", async () => {
+  const listed = { id: ID, map: "Isidis Crack 1.1" };
+  const found = await findRecorded(ID, PAGES, answering({ ...DETAILS, entry: listed }));
+  assert.deepEqual(found.listed, listed);
+  assert.equal(found.from, `https://data.example/replays/${ID}.json`);
 });
 
 const PAGES = pagesOf(new URLSearchParams(), "https://bar.example/landing/", {
@@ -116,4 +123,23 @@ test("a replay no engine index has, or an index that fails, gives nothing", asyn
   };
   assert.equal(await findMirrored(ID, PAGES, failing), null);
   assert.equal(await findMirrored("nope", PAGES, answering({ replays: [] })), null);
+});
+
+test("a replay converted on demand is asked of its data host only once it is ready", async () => {
+  const site = { data: "https://dev.example/", fallbackData: ["https://prod.example/"] };
+  const pages = pagesOf(new URLSearchParams(), "https://bar.example/landing/", site);
+  const askedWhen = async (conversion) => {
+    const asked = [];
+    const missing = async (url) => {
+      asked.push(url);
+      return new Response("", { status: 404 });
+    };
+    assert.equal(await findConverted(ID, pages, conversion, missing), null);
+    return asked;
+  };
+  const [dev, prod] = ["dev", "prod"].map((host) => `https://${host}.example/replays/${ID}.json`);
+  assert.deepEqual(await askedWhen({ state: "waiting" }), [prod]);
+  assert.deepEqual(await askedWhen({ state: "none" }), [prod]);
+  assert.deepEqual(await askedWhen({ state: "ready" }), [`${dev}?ready`, `${prod}?ready`]);
+  assert.deepEqual(await askedWhen(null), [dev, prod]);
 });

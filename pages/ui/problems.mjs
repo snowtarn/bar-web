@@ -1,12 +1,17 @@
 // What the pages say when something goes wrong, in one table so every unhappy state reads the
 // same way (docs/interface-guide.md, "When something goes wrong").
 
+import { failureText, refusalText } from "./conversion-texts.mjs";
+
 export const ACTIONS = {
   retry: "Try again",
   home: "All replays",
+  convert: "Submit it",
   recorded: "Watch recorded replays",
   reload: "Reload",
   play: "Back to Play",
+  room: "Back to the room",
+  leaveGame: "Leave game",
   anyway: "Try anyway",
 };
 
@@ -47,6 +52,22 @@ export const PROBLEMS = {
     title: "This replay is not here",
     text: "It may have been withdrawn, or the link is incomplete. Pick another one from the list.",
   }),
+  replayUnconverted: () => ({
+    title: "This replay is not here",
+    text: "Submit it to watch it here, if bar-rts.com still has it.",
+  }),
+  replayUnconvertible: (reason) => ({
+    title: "This replay is not here",
+    text: failureText(reason),
+  }),
+  conversionRefused: (answer) => ({
+    title: "This replay is not here",
+    text: refusalText(answer),
+  }),
+  replayNotConverted: () => ({
+    title: "This replay could not be prepared",
+    text: "Something went wrong with it. You can submit it again.",
+  }),
   replayFailed: (error) => ({
     title: "The replay did not load",
     text: `${reasonOf(error)}. Check your connection, then try again.`,
@@ -55,6 +76,14 @@ export const PROBLEMS = {
     title: "This browser cannot draw the replay",
     text: "The replay is drawn by the graphics card, through WebGPU or WebGL2, and this browser offers neither here. Use a recent Chrome, Edge, Firefox or Safari, with hardware acceleration on.",
   }),
+  cannotDraw: () => ({
+    title: "This browser cannot draw the game",
+    text: "It offers no WebGPU or WebGL2 for it here. Turn on hardware acceleration, set the renderer to automatic in the settings, or use a recent Chrome, Edge, Firefox or Safari.",
+  }),
+  browserLacks: () => ({
+    title: "This browser cannot play the replay",
+    text: "Update this browser to a current version. On an iPhone or iPad, update iOS or turn off Lockdown Mode for this site.",
+  }),
   damaged: () => ({
     title: "The replay could not be read",
     text: "Try again. If it fails again, this recording is damaged.",
@@ -62,6 +91,10 @@ export const PROBLEMS = {
   gpuLost: () => ({
     title: "The graphics stopped working",
     text: "The browser's graphics device dropped. Please reload the page.",
+  }),
+  hostGpuLost: () => ({
+    title: "The graphics stopped working",
+    text: "The browser's graphics device dropped, and the game has ended.",
   }),
   engineMissing: (missing) => ({
     title: missing,
@@ -87,6 +120,10 @@ export const PROBLEMS = {
     title: "The game stopped",
     text: `The engine stopped during the game.${why ? ` ${why.replace(/\.?$/, ".")}` : ""}`,
   }),
+  gameLost: () => ({
+    title: "The connection to the game was lost",
+    text: "The game goes on without you.",
+  }),
   outOfMemory: () => ({
     title: "The game ran out of memory",
     text: "This device could not hold the game. Try a smaller map or fewer AIs.",
@@ -95,9 +132,21 @@ export const PROBLEMS = {
     title: "This site was updated",
     text: "A part of the page from the version you opened is gone. Reload to go on from where you are.",
   }),
+  otherRelease: () => ({
+    title: "This site was updated",
+    text: "Reload to play on the new version.",
+  }),
   linkRefused: () => ({
     title: "This link is not one of this site's",
     text: "It names an address outside this site, so nothing was loaded from it. The replays are on the list.",
+  }),
+  filesRefused: () => ({
+    title: "This browser blocks the game's files",
+    text: "The game keeps its files in the browser's storage, which is off here. Use a normal window, not a private one, or allow site data.",
+  }),
+  storageShort: (size) => ({
+    title: "Not enough space for the game",
+    text: `The game needs ${size} in this browser's storage. Free some space on this device, then try again.`,
   }),
   storageRefused: () => ({
     title: "Nothing is kept on this device",

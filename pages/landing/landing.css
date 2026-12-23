@@ -272,8 +272,8 @@ select option {
   background: var(--ui-accent-hover);
   border-color: var(--ui-accent-hover);
 }
-/* the answer to a replay link in the search bar */
-#link-answer:not(:empty) {
+/* the answer to a replay link, in the search bar or in the field of "Submit a replay" */
+.link-answer:not(:empty) {
   margin-bottom: 10px;
   padding: 8px;
   border: var(--ui-rule) solid var(--ui-line);
@@ -283,9 +283,22 @@ select option {
   align-items: center;
   gap: 8px;
 }
-#link-answer p {
+/* a found replay's card stands in the list's first column, with no box of its own */
+.link-answer:has(.cards) {
+  display: block;
+  padding: 0 0 12px;
+  border-width: 0 0 var(--ui-rule);
+  border-radius: 0;
+}
+.link-answer p {
   flex-basis: 100%;
   margin: 0;
+}
+.link-answer .offer p {
+  margin-bottom: 8px;
+}
+.link-answer p:empty {
+  display: none;
 }
 /* a tick fills a grid cell beside "Played" */
 .check {
@@ -601,14 +614,16 @@ select option {
   font-size: 0.75rem;
   color: var(--ui-dim);
 }
-.activity {
+.damage {
   display: flex;
+  width: 70%; /* thin bars */
   align-items: flex-end;
   gap: 1px;
   height: 18px;
 }
-.activity i {
+.damage i {
   flex: 1;
+  min-height: 1px; /* less than a pixel shows in Chrome only */
   background: #e33;
   opacity: 0.75;
 }
@@ -709,8 +724,8 @@ select option {
 .tag[hidden] {
   display: none;
 }
-/* the active tags beside the count */
-#tag-chips {
+/* the chosen filters beside the count */
+#filter-chips {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -819,14 +834,99 @@ select option {
   .tag {
     min-height: 26px;
   }
+  /* a card's chips take a finger 40px high, into the space under them; no look or height changes */
+  .card .tags .tag {
+    position: relative;
+  }
+  .card .tags .tag::after {
+    content: "";
+    position: absolute;
+    inset: -3px -3px -11px; /* from inside the border: 2px above and beside, 10px below */
+  }
   #tags-list .tag.pick {
     min-height: var(--touch);
+  }
+}
+/* "Submit a replay" beside the count, quieter than the cards, and its panel */
+#submit-toggle {
+  position: relative;
+  min-height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  color: var(--ui-text);
+  background: none;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+}
+#submit-toggle:hover,
+#submit-toggle[aria-expanded="true"] {
+  background: var(--ui-hover);
+  border-color: var(--ui-text);
+}
+/* no gap beside the button for filters that are not there */
+#submit-toggle ~ #filter-chips:empty {
+  display: none;
+}
+#submit-panel {
+  box-sizing: border-box;
+  max-width: 720px; /* the search bar's */
+  margin-bottom: 12px;
+  padding: 12px;
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+#submit-panel[hidden] {
+  display: none;
+}
+#submit-panel .row {
+  display: flex;
+  gap: 8px;
+  margin: 6px 0;
+}
+#submit-panel input {
+  flex: 1;
+  min-width: 0;
+}
+#submit-panel form a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  color: var(--ui-dim);
+  text-underline-offset: 3px;
+}
+#submit-panel form a:hover {
+  color: var(--ui-text);
+}
+#submit-panel .link-answer:not(:empty) {
+  margin: 8px 0 0;
+  padding: 12px 0 0;
+  border-width: var(--ui-rule) 0 0;
+  border-radius: 0;
+}
+@media (pointer: coarse) {
+  #submit-toggle {
+    min-height: 34px;
+    margin-left: auto; /* under the thumb */
+  }
+  /* a finger's height, into the space around it */
+  #submit-toggle::after {
+    content: "";
+    position: absolute;
+    inset: -6px -1px;
+  }
+  #submit-panel form a {
+    min-height: var(--touch);
+    margin-bottom: -8px;
   }
 }
 /* view count */
 .facts {
   font-size: 0.75rem;
   color: var(--ui-dim);
+}
+.facts:empty {
+  display: none;
 }
 .facts span + span::before {
   content: " · ";
@@ -903,35 +1003,6 @@ select:hover,
   min-height: 28px;
 }
 
-/* the page's foot */
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 0 10px;
-  margin-top: 16px;
-  padding-top: 8px;
-  border-top: 3px solid var(--ui-text);
-  color: var(--ui-dim);
-}
-.foot a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  color: var(--ui-dim);
-  text-decoration: none;
-}
-.foot a:hover {
-  color: var(--ui-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-@media (pointer: coarse) {
-  .foot a {
-    min-height: var(--touch);
-  }
-}
 /* the site's header spans the page, over the body's padding */
 .site-nav {
   margin-bottom: 16px; /* the title where the other pages have theirs */

@@ -2,6 +2,7 @@
 // scrolls, search and filters kept in the address, and fetching ahead for the watch page.
 // Parameters: filter.mjs, shared/page-addresses.mjs, and replay=LINK for a link in the search bar.
 
+import { conversionsPath, readConversion } from "../shared/conversions.mjs";
 import { startFrame } from "../shared/curated-starts.mjs";
 import { storesFor } from "../shared/data-sources.mjs";
 import { firstFiles } from "../shared/first-files.mjs";
@@ -14,10 +15,12 @@ import {
   watchHref,
 } from "../shared/page-addresses.mjs";
 import { replayId } from "../shared/replay-id.mjs";
-import { findMirrored, findRecorded } from "../shared/replay-lookup.mjs";
+import { findConverted, findMirrored, findRecorded } from "../shared/replay-lookup.mjs";
 import { readSite } from "../shared/site-config.mjs";
 import { engineVersions } from "../shared/site-engines.mjs";
+import { sparesLink } from "../shared/spare-link.mjs";
 import { browserStorage } from "../shared/storage.mjs";
+import { keepOrder } from "../shared/watch-order.mjs";
 import { element, setFlag, tagEvent } from "../ui/dom.mjs";
 import { engineChoice, engineDevice, engineMissing } from "../ui/engine-support.mjs";
 import { icon } from "../ui/icons.mjs";
@@ -26,6 +29,7 @@ import { mountDeviceFeedback } from "../ui/page-feedback.mjs";
 import { clearProblem, showProblem } from "../ui/problem.mjs";
 import { ACTIONS, isMissing, isRetryable, PROBLEMS } from "../ui/problems.mjs";
 import { withRetries } from "../ui/retry.mjs";
+import { mountSiteFoot } from "../ui/site-foot.mjs";
 import { mountSiteNav } from "../ui/site-nav.mjs";
 import { mountThreadSetting } from "../ui/thread-setting.mjs";
 import { track, trackUiReady } from "../usage/track.mjs";
@@ -38,6 +42,7 @@ import {
   clearChoices,
   countLine,
   DEFAULT_SORT,
+  filterChips,
   LENGTHS,
   offeredSorts,
   passesAll,
@@ -46,15 +51,14 @@ import {
   SIZES,
   SORTS,
   tagChoices,
-  tagHref,
   tagList,
   tagText,
-  toggleTag,
   WITHOUT_COUNTS_SORT,
   writeFilters,
 } from "./filter.mjs";
 import { closeIntro, introClosed, rememberClosed } from "./intro.mjs";
-import { linkAction, splitSearch } from "./link-box.mjs";
+import { linkAction, listedEntry, searchAtStart, splitSearch } from "./link-box.mjs";
+import { convertingParts, convertParts, failedParts, submittedParts } from "./link-convert.mjs";
 import {
   countOf,
   loadLists,
@@ -67,6 +71,7 @@ import { takeUpTo, viewStream } from "./list-stream.mjs";
 import { openedAs } from "./opened.mjs";
 import { mountOrderMenu } from "./order-menu.mjs";
 import { previewFiles } from "./preview-files.mjs";
+import { mountSubmitBox } from "./submit-box.mjs";
 import { mountTagCombo } from "./tag-combo.mjs";
 import { startPictures } from "./thumbs.mjs";
 import { addViewCounts, readViews } from "./views.mjs";
@@ -86,7 +91,6 @@ const NEAR_END_PX = 900; // how close to the list's end scrolling adds the next 
 const AHEAD_AFTER_MS = 300; // the list draws before anything is fetched ahead
 const PHONE_AHEAD_BYTES = 1_500_000; // the likely replays' files fetched ahead on a phone
 const LIKELY = 3; // the top replays fetched ahead before anyone points at one
-const SLOW_LINKS = new Set(["slow-2g", "2g"]); // nothing is fetched ahead on these
 const SAVE_AFTER_MS = 200; // the list's place is saved this long after scrolling stops
 // The watch page's code, relative to it. A built site hands over its hashed bundles (build-site.ts).
 const WATCH_CODE = globalThis.SITE_WATCH_CODE ?? [
@@ -235,28 +239,22 @@ function mountFilters(filters, lists, changed, sorts) {
   return order;
 }
 
-// The chips beside the count, each a link to the list without that tag. The address is read
-// when the chip is made, so the other filters are current.
-function tagClearChip(tag) {
-  const href = tagHref(
-    toggleTag(readFilters(new URL(location.href).searchParams).tag, tag),
-    location.href,
-  );
-  return element(
-    "a",
-    {
-      className: "tag active",
-      href,
-      title: "Stop filtering by this tag",
-      "aria-label": `Tag ${tag}: stop filtering by it`,
-      dataset: { event: "filter", eventItem: "clear" },
-    },
-    [tag, icon("close", 12)],
-  );
+// A chosen filter beside the count, a link to the list without it.
+function filterChip({ text, note, href }) {
+  const says = `Stop filtering by ${text}`;
+  const dataset = { event: "filter", eventItem: "clear" };
+  return element("a", { className: "tag active", href, title: says, "aria-label": says, dataset }, [
+    element("span", {}, [
+      text,
+      ...(note ? [element("span", { className: "touch-note" }, [note])] : []),
+    ]),
+    icon("close", 12),
+  ]);
 }
 
-function showTagClear(tag) {
-  $("tag-chips").replaceChildren(...tagList(tag).map(tagClearChip));
+// Drawn after the address is written, which the chips' links are made from.
+function showFilterChips(filters) {
+  $("filter-chips").replaceChildren(...filterChips(filters, location.href).map(filterChip));
 }
 
 const choiceOf = (offered) => engineChoice(offered, engineMissing(engineDevice()));
@@ -333,13 +331,24 @@ function renderState(state) {
   markFilters(state.filters);
 }
 
+// `via`: where its replay is opened from, for the usage event (opened.mjs).
+function drawnCard(state, entry, via) {
+  const missing = engineMissing(engineDevice());
+  const { views, versions } = state;
+  return card(entry, state.pages, state.now, {
+    missing,
+    here: location.href,
+    views,
+    versions,
+    via,
+  });
+}
+
 // aria-setsize is -1 until the view's end is known.
 function appendCards(state, entries) {
-  const missing = engineMissing(engineDevice());
   const first = state.view.shown.length;
   const cards = entries.map((e, i) => {
-    const options = { missing, here: location.href, views: state.views, versions: state.versions };
-    const c = card(e, state.pages, state.now, options);
+    const c = drawnCard(state, e);
     c.setAttribute("aria-posinset", String(first + i + 1));
     return c;
   });
@@ -455,6 +464,16 @@ function mountPlaceSaving(state) {
   $("list").addEventListener("click", () => savePlace(state), { capture: true });
 }
 
+// The list as the visitor sees it, for the next replay at the end of the one opened (a click, or
+// the middle button's, which opens a new tab).
+function mountOrderKeeping(state) {
+  const keep = (event) => {
+    const id = event.target.closest?.("[data-event-replay]")?.dataset.eventReplay;
+    if (id) keepOrder(state.view.shown, id);
+  };
+  for (const type of ["click", "auxclick"]) $("list").addEventListener(type, keep);
+}
+
 function savedPlace() {
   const place = history.state?.place;
   return place && place.key === placeKey() ? place : null;
@@ -463,8 +482,7 @@ function savedPlace() {
 // Nothing with save-data or on a 2G link, a little on a phone's mobile data, else all. A chosen
 // replay is whole.
 function capOf(state, chosen) {
-  const link = globalThis.navigator?.connection;
-  if (link?.saveData || SLOW_LINKS.has(link?.effectiveType)) return 0;
+  if (sparesLink()) return 0;
   if (chosen) return Number.POSITIVE_INFINITY;
   return state.layout === "phone" ? PHONE_AHEAD_BYTES : Number.POSITIVE_INFINITY;
 }
@@ -550,31 +568,53 @@ function watchChoices(state) {
     $("list").addEventListener(type, choose, { passive: true });
 }
 
-async function answerLink(state, text) {
+const ASK_WHEN = { waiting: "converting", failed: "failed" };
+
+// A pasted replay's recording, and the way to one it has not ("ask", link-box.mjs).
+async function lookUp(id, { pages, conversions }) {
+  if (!conversions) return { entry: await findRecorded(id, pages), ask: "request" };
+  const conversion = await readConversion(conversions, id);
+  const ask = ASK_WHEN[conversion?.state] ?? "convert";
+  const why = conversion?.reason; // of a failed one
+  return { entry: await findConverted(id, pages, conversion), ask, why };
+}
+
+// `submit`: the visitor has pressed Submit already, so the replay is asked for at once.
+function askParts(state, { id, offer, why }, text, { submit, current }) {
+  if (offer.includes("request")) return [requestButton(state, id, text)];
+  if (offer.includes("converting")) return convertingParts(id, state.pages);
+  if (offer.includes("failed")) return failedParts(why);
+  if (!offer.includes("convert")) return [];
+  const replay = { id, pages: state.pages, path: state.conversions };
+  if (submit) return submittedParts({ ...replay, current });
+  return convertParts({ ...replay, alone: !offer.includes("engine") });
+}
+
+const ON_ANY_DEVICE = {
+  request: "A recording can be requested and watched on any device.",
+  convert: "Submit it to watch it on any device.",
+  converting: "Once it is ready, it plays on any device.",
+  failed: "",
+};
+
+// Puts the answer to a pasted link into `out` while the visitor still asks for it (`current`).
+async function answerLink(state, text, { out, current, submit = false }) {
   const { link } = splitSearch(text);
   const id = idOf(link);
-  const entry = id ? await findRecorded(id, state.pages) : null;
+  const { entry, ask, why } = id ? await lookUp(id, state) : { entry: null };
   const mirrored = id && !entry && state.engine ? await findMirrored(id, state.pages) : null;
-  const action = linkAction(text, entry ? [entry] : [], engineDevice(), state.engine, mirrored);
-  if (splitSearch($("q").value).link !== link) return action; // the bar changed meanwhile
-  const out = $("link-answer");
+  const action = linkAction(text, entry ? [entry] : [], engineDevice(), {
+    engine: state.engine,
+    mirrored,
+    ask,
+  });
+  if (!current()) return action;
   if (action.error) {
     out.replaceChildren(element("p", { className: "error" }, [action.error]));
     return action;
   }
   const parts = [];
-  if (action.offer.includes("watch"))
-    parts.push(
-      element(
-        "a",
-        {
-          className: "button primary",
-          href: watchHref(action.entry.id, state.pages),
-          dataset: openedAs(action.entry.id, "link"),
-        },
-        ["Watch"],
-      ),
-    );
+  if (action.offer.includes("watch")) parts.push(foundReplay(state, action.entry));
   if (action.offer.includes("engine"))
     parts.push(
       element("p", {}, [
@@ -590,7 +630,7 @@ async function answerLink(state, text) {
         ["Run with the engine"],
       ),
     );
-  if (action.offer.includes("absent"))
+  if (action.offer.includes("absent") && action.offer.includes("request"))
     parts.push(
       element("p", { className: "note" }, [
         "This replay is not on this site yet. Request a recording and watch it here once it is ready.",
@@ -599,7 +639,7 @@ async function answerLink(state, text) {
   if (action.missing)
     parts.push(
       element("p", { className: "note" }, [
-        `${action.missing}. It may not run here. A recording can be requested and watched on any device.`,
+        `${action.missing}. It may not run here. ${submit ? "" : ON_ANY_DEVICE[ask]}`,
       ]),
     );
   if (action.offer.join() === "request")
@@ -608,9 +648,20 @@ async function answerLink(state, text) {
         "No recording of this replay yet. Request one and watch it here once it is ready.",
       ]),
     );
-  if (action.offer.includes("request")) parts.push(requestButton(state, action.id, text));
+  parts.push(...(await askParts(state, { ...action, why }, text, { submit, current })));
+  if (!current()) return action;
   out.replaceChildren(...parts);
+  startPictures([...out.querySelectorAll(".card")], { first: false });
   return action;
+}
+
+// The replay's card as the list shows it. A details file without the list's entry gives a button.
+function foundReplay(state, found) {
+  const entry = listedEntry(found, state.pages);
+  if (entry) return element("div", { className: "cards" }, [drawnCard(state, entry, "link")]);
+  const href = watchHref(found.id, state.pages);
+  const dataset = openedAs(found.id, "link");
+  return element("a", { className: "button primary", href, dataset }, ["Watch"]);
 }
 
 function requestButton(state, id, link) {
@@ -638,10 +689,13 @@ function requestButton(state, id, link) {
 // A replay link typed, pasted or dropped onto the search bar is answered below it.
 function mountSearchLink(state) {
   const input = $("q");
+  const out = $("link-answer");
+  const linkNow = () => splitSearch(input.value).link;
   const answer = () => {
-    const { link } = splitSearch(input.value);
-    if (link) state.linkAnswered = answerLink(state, link);
-    else $("link-answer").replaceChildren();
+    const link = linkNow();
+    const current = () => linkNow() === link;
+    if (link) state.linkAnswered = answerLink(state, link, { out, current });
+    else out.replaceChildren();
   };
   input.addEventListener("input", answer);
   const bar = input.closest(".find");
@@ -659,7 +713,16 @@ function mountSearchLink(state) {
   answer();
 }
 
+function mountSubmit(state) {
+  if (!state.conversions) return;
+  mountSubmitBox($("count-line"), (text, asked) =>
+    answerLink(state, text, { ...asked, submit: true }),
+  );
+}
+
+// Not where replays are converted on demand: a request kept in this browser reaches nobody.
 async function renderRequests(state) {
+  if (state.conversions) return;
   const requests = state.requests.list();
   const found = await Promise.all(requests.map((r) => findRecorded(r.id, state.pages)));
   const states = requestStates(requests, found.filter(Boolean));
@@ -681,27 +744,22 @@ async function renderRequests(state) {
   );
 }
 
-// "Send feedback" or #feedback opens the device feedback form (feedback/).
-function mountFeedbackLink() {
+// The device feedback form (feedback/), which #feedback opens at once.
+function mountForm() {
   const feedback = mountDeviceFeedback(document.body).form;
-  $("feedback-link").addEventListener("click", (event) => {
-    event.preventDefault();
-    feedback.set(true);
-  });
   if (location.hash === "#feedback") feedback.set(true);
   return feedback;
 }
 
-function mountSourceLink(site) {
+function mountSourceLink(foot, site) {
   const href = sourceHref(site, location.href);
   if (href === null) return;
-  const dot = element("span", { "aria-hidden": "true" }, ["·"]);
   const link = tagEvent(
     element("a", { id: "source-link", href, rel: "noopener" }, ["Source"]),
     "link",
     { item: "source" },
   );
-  document.querySelector(".foot").append(dot, link);
+  foot.add(link);
 }
 
 function mountNav(site, settings) {
@@ -777,16 +835,18 @@ export async function landing(params) {
   history.scrollRestoration = "manual"; // the page puts the scroll back once the cards are there
   const layout = applyLayout();
   addEventListener("resize", applyLayout);
-  const feedback = mountFeedbackLink();
+  const feedback = mountForm();
+  const openFeedback = () => feedback.set(true);
+  const foot = mountSiteFoot(document.querySelector(".page-column"), { feedback: openFeedback });
   mountFilterIcon();
   const settings = mountThreadSetting(document.querySelector(".top"), {
-    feedback: () => feedback.set(true),
+    feedback: openFeedback,
   });
   keyboard(feedback);
   const site = await readSite(location.href);
   mountNav(site, settings);
   mountIntro(site);
-  mountSourceLink(site);
+  mountSourceLink(foot, site);
   const counting = readViews(site, location.href); // the cards do not wait for it
   const pages = pagesOrRefusal(params, site);
   if (!pages) return { refused: true, layout };
@@ -803,6 +863,7 @@ export async function landing(params) {
     views, // views.mjs counts, or null
     pages,
     engine, // the site offers engine replays (addresses.mjs engineOffered)
+    conversions: conversionsPath(site), // replays are converted on demand, or null
     versions: engineVersions(site), // newest first
     lists: { recorded, engine: null },
     engineFailed: false,
@@ -827,25 +888,29 @@ export async function landing(params) {
     requests: enhanceRequests(browserStorage()),
   };
   if (!views && SORTS[state.filters.sort]?.watched) state.filters.sort = WITHOUT_COUNTS_SORT;
-  $("q").value = params.get("replay") ?? state.filters.q;
+  const search = searchAtStart(params.get("replay"), state.filters.q, $("q").value);
+  $("q").value = search.text;
+  state.filters.q = search.q;
   const changed = async (filters) => {
     state.filters = filters;
     writeAddress(filters);
-    showTagClear(filters.tag);
+    showFilterChips(filters);
     await withEngineList(state);
     await openView(state);
   };
   const order = mountFilters(state.filters, recorded, changed, offeredSorts(Boolean(views)));
   state.counted = counting.then((counts) => countsArrived(state, counts, order));
-  showTagClear(state.filters.tag);
+  showFilterChips(state.filters);
   await withEngineList(state);
   $("engine-retry").addEventListener("click", async () => {
     await withEngineList(state);
     await openView(state);
   });
   mountFeed(state);
+  mountSubmit(state);
   await restorePlace(state, renderRequests(state));
   mountPlaceSaving(state);
+  mountOrderKeeping(state);
   mountSearchLink(state);
   watchChoices(state);
   // the likely replays, unless the visitor has pointed at one already

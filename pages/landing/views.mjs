@@ -22,7 +22,10 @@ export async function readViews(site, here, fetchFn = globalThis.fetch) {
   const address = viewsAddress(site, here);
   if (address === null) return null;
   try {
-    const response = await fetchFn(address, { credentials: "same-origin" });
+    // As the page's preload asks (site/site-hints.ts), or the browser asks twice: Safari goes by
+    // the mode, Chrome by the credentials. The address is on the page's own origin, so the answer
+    // can be read.
+    const response = await fetchFn(address, { credentials: "include", mode: "no-cors" });
     return response.ok ? parseCounts(await response.json()) : null;
   } catch {
     return null;
