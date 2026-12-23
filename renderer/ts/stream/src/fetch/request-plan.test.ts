@@ -10,7 +10,6 @@ function planned(over: Partial<PlanInput> = {}) {
     frame: -1,
     awaited: [],
     taken: () => false,
-    heldBytes: 0,
     budgetBytes: 1e9,
     urgentUntil: 239,
     aheadUntil: 1e9,
@@ -47,11 +46,16 @@ test("without reading ahead only the awaited files are asked for", () => {
   assert.deepEqual(names({ readAhead: false, awaited: [main(2)] }), [main(2)]);
 });
 
-test("the budget counts what is held already", () => {
-  const taken = (n: string) => n === WORLD;
+test("no more is asked for than fits the budget, however soon it is needed", () => {
+  const twoChunks = WORLD_BYTES + 2500;
+  assert.deepEqual(names({ budgetBytes: twoChunks, urgentUntil: 1e9 }), [WORLD, main(0), main(1)]);
+});
+
+test("what is held of the chunks that fit makes no room for further ones", () => {
   const budgetBytes = WORLD_BYTES + 2500;
-  assert.deepEqual(names({ taken, urgentUntil: -1, heldBytes: WORLD_BYTES, budgetBytes }), [
-    main(0),
-    main(1),
-  ]);
+  assert.deepEqual(names({ budgetBytes, taken: (n) => n !== main(1) }), [main(1)]);
+});
+
+test("the chunk at the play head is asked for even when it is over the budget", () => {
+  assert.deepEqual(names({ budgetBytes: 1 }), [WORLD, main(0)]);
 });

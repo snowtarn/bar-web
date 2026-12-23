@@ -105,13 +105,12 @@ They are columns of the chunk that a player unpacks only while it uses them (a "
 
 - **Files:** a chunk's file has everything of its 8 s, and every eight chunks share a world file, fetched before the first of them.
 - **Memory:** the browser hands a file over unpacked, about four times its compressed size (the heaviest 80 s of an 8v8: 33 MB, 9.5 MB over the link). The bytes are kept as they are, and not left to the HTTP cache, because a private window's cache is small and in memory: the models downloaded beside the chunks push them out, and they would be fetched twice.
-- **Budget:** at most 32 MB of unpacked files from the play head on on a touch device, 64 MB otherwise.
-- **Targets**, in wall-clock seconds at the playback speed: the next 20 s at high priority; up to 120 s ahead while playing and 600 s while paused. Playback holds when less than 1 s is ahead and resumes at the larger of 2 s and 1.25 times the measured wait plus 1 s (at most 120 s), or when the budget is 90 % full.
+- **Budget:** the chunks from the play head on whose unpacked files fit 32 MB together on a touch device, 64 MB otherwise, at any speed. Only the chunk at the play head and what the decoder waits for are fetched whatever their size. After a seek, what is held further on is let go, so it takes no room from nearer chunks.
+- **Targets**, in wall-clock seconds at the playback speed: the next 20 s at high priority; up to 120 s ahead while playing and 600 s while paused. Playback holds when less than 1 s is ahead and resumes at the larger of 2 s and 1.25 times the measured wait plus 1 s (at most 120 s), or when all that fits the budget is held.
 - **Priorities** (`request-plan.ts`), highest first:
   1. the files the decoder is waiting for;
   2. the next 20 s, a world file before the chunks that share it;
   3. further chunks.
-  Nothing is fetched beyond the byte budget except the urgent 20 s.
 - **Requests:** at most 3 at once, at most 2 of them of low priority. A file of 128 KB or more is fetched alone, and not while the decoder waits for another file. No first byte in 15 s, or a body silent for 10 s, gives the request up and asks again, after a pause that starts at 0.5 s and doubles up to 8 s; a client error other than 408 and 429, three times, fails for good.
 - **Look-ahead:** if the next 120 s would arrive late at the measured link speed, everything is raised to high priority (`look-ahead.ts`).
 - **Link speed** (`throughput.ts`): answers of 32 KB or more, timed from first to last byte, cache hits excluded; the estimate is the lower of two moving averages with half-lives of 3 s and 12 s.

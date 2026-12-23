@@ -20,7 +20,14 @@ import {
   waitNeeded,
 } from "./look-ahead.ts";
 import { type Clock, type Fetched, HttpError, type Network } from "./network.ts";
-import { chunkFiles, filesFrom, type Priority, plan, type Want } from "./request-plan.ts";
+import {
+  chunkFiles,
+  chunksThatFit,
+  filesFrom,
+  type Priority,
+  plan,
+  type Want,
+} from "./request-plan.ts";
 import { ThroughputMeter, type Transfer } from "./throughput.ts";
 
 export interface BufferOptions {
@@ -199,14 +206,13 @@ export class PlaybackBuffer {
     this.pump();
   }
 
-  // Playback goes on from `frame`: what is no longer wanted is cancelled (not what the decoder
-  // waits for: its work before the seek ends first), what is held stays.
+  // Playback goes on from `frame`: what is no longer wanted is cancelled or let go (not what
+  // the decoder waits for: its work before the seek ends first), the rest stays.
   seek(frame: number): void {
     this.frame = frame - 1;
     this.phase = "starting";
     const waitedFor = (name: string) => (this.files.get(name)?.waiters.length ?? 0) > 0;
     this.awaited.splice(0, this.awaited.length, ...this.awaited.filter(waitedFor));
-    for (const [name, f] of this.files) if (f.request && !this.stillWanted(name)) this.cancel(f);
     this.dropPassed();
     this.dropUnwanted();
     this.pump();
@@ -228,7 +234,7 @@ export class PlaybackBuffer {
       [...this.files.values()].filter((f) => f.request?.priority === "low").length;
     // One large file at a time, and none while the decoder waits for a file: parallel
     // requests share the link, so a large one beside a needed one makes both late.
-    const waiting = this.awaited.some((n) => !this.files.get(n)?.held);
+    const waiting = this.awaited.some((n) => !this.isHeld(n));
     let large = [...this.files].filter(([n, f]) => f.request && this.isLarge(n)).length;
     for (const want of wants) {
       if (inFlight() >= this.options.maxInFlight) break;
@@ -260,7 +266,6 @@ export class PlaybackBuffer {
       frame: this.frame,
       awaited: this.awaited.filter((n) => this.wanted(n)),
       taken: (name) => !this.wanted(name),
-      heldBytes: this.heldBytes(true),
       budgetBytes: this.options.budgetBytes,
       urgentUntil: wall(this.options.targetSeconds),
       aheadUntil: wall(ahead),
@@ -282,19 +287,18 @@ export class PlaybackBuffer {
     );
   }
 
-  // A file being fetched that playback from the play head still needs.
-  private stillWanted(name: string): boolean {
-    if (this.awaited.includes(name)) return true;
-    const until =
-      this.frame + this.options.aheadSeconds * this.speed * this.manifest.frames.perSecond;
-    const m = this.manifest;
-    for (
-      let k = chunkIndexOf(m, this.frame + 1);
-      (m.chunks[k]?.firstFrame ?? Infinity) <= until;
-      k++
-    )
-      if (this.filesOf(k).some((f) => f.file === name)) return true;
-    return false;
+  private thatFit() {
+    return chunksThatFit(this.manifest, this.frame, this.options.budgetBytes);
+  }
+
+  // The files that playback from the play head on may hold, and what the decoder waits for.
+  private wantedAhead(): Set<string> {
+    const { perSecond } = this.manifest.frames;
+    const until = this.frame + this.options.aheadSeconds * this.speed * perSecond;
+    const wanted = new Set(this.awaited);
+    for (const { chunk, files } of this.thatFit())
+      if (chunk.firstFrame <= until) for (const f of files) wanted.add(f.file);
+    return wanted;
   }
 
   // ---- fetching ----
@@ -385,9 +389,11 @@ export class PlaybackBuffer {
     for (const name of this.heldFiles()) if (this.hasPassed(name)) this.letGo(name);
   }
 
-  // What a seek leaves behind further on: it would take the budget of what is played now.
+  // What a seek leaves behind further on: it would be held beside what is played now.
   private dropUnwanted(): void {
-    for (const name of this.heldFiles()) if (!this.stillWanted(name)) this.letGo(name);
+    const wanted = this.wantedAhead();
+    for (const [name, f] of this.files) if (f.request && !wanted.has(name)) this.cancel(f);
+    for (const name of this.heldFiles()) if (!wanted.has(name)) this.letGo(name);
   }
 
   private heldFiles(): string[] {
@@ -450,8 +456,12 @@ export class PlaybackBuffer {
     return filesFrom(this.manifest, chunkIndexOf(this.manifest, this.frame + 1));
   }
 
+  private isHeld(name: string): boolean {
+    return this.files.get(name)?.held ?? false;
+  }
+
   private chunkHeld(k: number): boolean {
-    return this.filesOf(k).every((f) => this.files.get(f.file)?.held);
+    return this.filesOf(k).every((f) => this.isHeld(f.file));
   }
 
   // The chunks from the play head on, as far as `seconds` of the wall clock at this speed.
@@ -461,7 +471,7 @@ export class PlaybackBuffer {
     const out: Ahead[] = [];
     for (const { chunk: c, files } of this.filesAhead()) {
       if (c.firstFrame > until) break;
-      const missing = files.filter((f) => !this.files.get(f.file)?.held);
+      const missing = files.filter((f) => !this.isHeld(f.file));
       out.push({
         firstFrame: c.firstFrame,
         frames: c.frames,
@@ -489,12 +499,11 @@ export class PlaybackBuffer {
     return end;
   }
 
-  private heldBytes(withRequests: boolean): number {
+  private heldBytes(): number {
     let bytes = 0;
     for (const { files } of this.filesAhead())
       for (const { file, unpacked } of files) {
-        const f = this.files.get(file);
-        if (f?.held || (withRequests && f?.request)) bytes += unpacked;
+        if (this.isHeld(file)) bytes += unpacked;
       }
     return bytes;
   }
@@ -535,9 +544,9 @@ export class PlaybackBuffer {
     return Math.min(o.horizonSeconds, Math.max(o.resumeSeconds, wait * WAIT_MARGIN + o.lowSeconds));
   }
 
-  // Nothing more may be held (the mark cannot be reached within the budget).
+  // All that may be held is (the mark cannot be reached within the budget).
   private budgetFull(): boolean {
-    return this.heldBytes(false) >= this.options.budgetBytes * 0.9;
+    return [...this.thatFit()].every(({ files }) => files.every((f) => this.isHeld(f.file)));
   }
 
   private stateOf(tooSlow: boolean): BufferState {
@@ -597,7 +606,7 @@ export class PlaybackBuffer {
       waitSeconds: holding && link ? round(this.waitToResume(look, aheadSeconds, link), 0) : null,
       inFlight: this.inFlight(),
       bytesDownloaded: this.meter.total,
-      bytesHeld: this.heldBytes(false),
+      bytesHeld: this.heldBytes(),
       bytesInMemory: this.bytesInMemory(),
       budgetBytes: this.options.budgetBytes,
       rebuffers: this.rebuffers,

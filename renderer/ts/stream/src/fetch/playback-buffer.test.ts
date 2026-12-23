@@ -73,6 +73,39 @@ test("fetching ahead stops at the budget, in unpacked bytes", () => {
   assert.deepEqual(s.chunks(), [main(0), main(1), main(2)]);
 });
 
+// 100 kB a chunk unpacked, and room for three chunks and the world file.
+const threeFit = { budgetBytes: 350_000, maxInFlight: 10 };
+
+test("the budget holds at 16 times the speed, where the urgent seconds need more", async () => {
+  const s = setup(Array(40).fill(1000), threeFit, 100_000);
+  s.buffer.setPlayback(16, false);
+  s.buffer.startReadingAhead();
+  assert.deepEqual(s.chunks(), [main(0), main(1), main(2)]);
+  await answerAll(s);
+  s.buffer.setPlayHead(239);
+  assert.deepEqual(s.chunks(), [main(3)]);
+});
+
+test("held playback goes on when all that fits is held, short of the mark", async () => {
+  const s = setup(Array(40).fill(1000), { ...threeFit, resumeSeconds: 10 }, 100_000);
+  s.buffer.setPlayback(16, false);
+  s.buffer.startReadingAhead();
+  assert.equal(s.status().holding, true);
+  await answerAll(s);
+  assert.deepEqual([s.status().holding, s.status().aheadSeconds], [false, 24]);
+});
+
+test("a short seek back makes room for the nearer chunks", async () => {
+  const s = setup(Array(40).fill(1000), threeFit, 100_000);
+  s.buffer.seek(2 * 240);
+  s.buffer.startReadingAhead();
+  await answerAll(s);
+  assert.deepEqual(s.status().ranges, [[2 * 240, 5 * 240 - 1]]);
+  s.buffer.seek(0);
+  await answerAll(s);
+  assert.deepEqual(s.status().ranges, [[0, 3 * 240 - 1]]);
+});
+
 test("one large file at a time; small ones beside it", () => {
   const s = setup([MB, MB, 1000], wide);
   s.buffer.startReadingAhead();
