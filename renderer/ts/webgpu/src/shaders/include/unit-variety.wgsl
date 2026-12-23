@@ -69,8 +69,8 @@ fn shaded(paint: Paint, spot: Spot, bare: f32) -> Paint {
   let luma = dot(paint.base, LUMA);
   // paint near white is over the top of the tone curve: only darker shows there, only lighter near black
   let light = smoothstep(0.25, 0.7, luma);
-  let darker = exp2(-light * (2.6 * dice.x * dice.x + 0.6 * max(-odd, 0.0)));
-  let lighter = (1.0 - light) * (0.17 * dice.x * dice.x + 0.05 * odd);
+  let darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
+  let lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
   let own = max(paint.base * darker + lighter, vec3f(0.0)) * tint;
   out.base = mix(paint.base, own, bare);
   out.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
