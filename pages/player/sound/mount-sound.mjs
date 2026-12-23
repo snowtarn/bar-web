@@ -8,11 +8,12 @@ import { debugHandle } from "../debug/active.mjs";
 import { soundCostSetting } from "../ui/settings.mjs";
 import { seesUnit } from "../viewer/seen.mjs";
 import { BattleLevel } from "./battle-level.mjs";
+import { IdleRest } from "./idle-rest.mjs";
 import { MusicPlayer } from "./music-player.mjs";
 import { PageAudio } from "./page-audio.mjs";
 import { SILENT_SPEED } from "./sound-engine.mjs";
 import { EpochGate, freshPlays, soundEvents } from "./sound-events.mjs";
-import { PROBLEM_TEXT, soundProblem } from "./sound-health.mjs";
+import { lasting, PROBLEM_TEXT, soundProblem } from "./sound-health.mjs";
 import { loadSettings, resetSettings, saveSettings } from "./sound-settings.mjs";
 
 const PRELOAD = 8; // sounds fetched before they are first played
@@ -71,7 +72,6 @@ export function mountSound(viewer, options) {
   };
   const battle = new BattleLevel();
   listenToEvents(viewer, audio, settings, health, battle, options.seeking ?? (() => false));
-  followFrames(viewer, audio, battle);
   const music = new MusicPlayer({
     audio,
     read: (file) => (options.readMusic ?? options.read)(file, { priority: "low" }),
@@ -79,6 +79,8 @@ export function mountSound(viewer, options) {
     enabled: () => settings.musicOn,
     send: options.sendMusic ?? (() => {}),
   });
+  const idle = new IdleRest({ audio, music, paused: () => viewer.playback.paused });
+  followFrames(viewer, audio, battle, idle);
   return controller(audio, settings, health, cost, music, options.onAudible ?? (() => {}));
 }
 
@@ -89,16 +91,18 @@ function countPlayTime(viewer, health) {
   health.lastRead = now;
 }
 
-function followFrames(viewer, audio, battle) {
+function followFrames(viewer, audio, battle, idle) {
   let last = performance.now();
   const tick = (now) => {
-    battle.recover(Math.max(0, now - last) / 1000);
+    const ms = Math.max(0, now - last);
+    battle.recover(ms / 1000);
     last = now;
     if (audio.audible) {
       audio.engine.setBattleLevel(battle.value);
       audio.syncVoices();
       audio.engine.setListener(listenerOf(viewer.camera));
       audio.bank.pump();
+      idle.frame(ms);
     }
     requestAnimationFrame(tick);
   };
@@ -157,7 +161,7 @@ function controller(audio, settings, health, cost, music, onAudible) {
     soundProblem({
       muted: settings.muted,
       startTried: health.startTried,
-      state: audio.state,
+      state: audio.resting ? "running" : audio.state,
       bank: audio.bank?.stats ?? { failed: 0, loaded: 0 },
       events: audio.engine?.stats.events ?? 0,
       playingMs: health.playingMs,
@@ -165,7 +169,7 @@ function controller(audio, settings, health, cost, music, onAudible) {
     });
   watchProblem(problem, changed);
   const start = () => {
-    if (settings.muted || audio.state === "running") return;
+    if (settings.muted || audio.state === "running" || audio.resting) return;
     health.startTried = true;
     audio.start(settings).then(changed, changed);
   };
@@ -225,8 +229,9 @@ function controller(audio, settings, health, cost, music, onAudible) {
 
 function watchProblem(problem, changed) {
   let reported = null;
+  const settled = lasting(); // a context that wakes is not running for a moment
   const timer = setInterval(() => {
-    const now = problem();
+    const now = settled(problem());
     if (now === reported) return;
     reported = now;
     if (now) console.error(`sound: ${PROBLEM_TEXT[now]}`);

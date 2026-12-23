@@ -120,6 +120,22 @@ test("a unit's own sound is played while the shown team sees the unit", async ()
   assert.equal(context.started.length, 1);
 });
 
+test("paused without music the audio rests, and a sound still plays at once", async () => {
+  const { viewer, context, sound } = await startedSound();
+  sound.setOn("musicOn", false);
+  read(viewer, 10);
+  await tick();
+  viewer.playback.paused = true;
+  const now = performance.now();
+  drawFrame(now + 2000);
+  assert.equal(context.state, "suspended");
+  assert.deepEqual([sound.silent, sound.problem], [false, null]);
+  read(viewer, 11); // such as the answer to an order given in the pause
+  drawFrame(now + 2016);
+  assert.equal(context.started.length, 1);
+  assert.equal(context.state, "running");
+});
+
 test("a large fight in view turns the battle down", async () => {
   const { viewer, context } = await startedSound();
   viewer.weaponDefs = [{ present: true, damage: 100 }];

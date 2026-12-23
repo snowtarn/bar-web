@@ -32,6 +32,10 @@ export class MusicPlayer {
     this.sync();
   }
 
+  get playing() {
+    return this.live && this.audio.audible && this.enabled() && !this.stream.paused;
+  }
+
   sync() {
     if (!this.stream || !this.audio.audible || !this.enabled()) return this.hold();
     if (this.stream.serial !== this.serial) this.begin(this.stream);

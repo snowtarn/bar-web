@@ -124,10 +124,12 @@ They are columns of the chunk that a player unpacks only while it uses them (a "
 Sound plays from the Sound events in the block, whichever flow fills it (`pages/player/sound/`).
 
 - **Nothing before a gesture:** no audio context, no fetch, no decoding and no event read until a pointer, key or touch starts the sound with it switched on. Muting suspends the context, and the player then stops reading the sounds.
+- **At rest:** the context is also suspended after a second of a paused game without music and with no sound still ringing out (`idle-rest.mjs`). The next sound, music or the game going on wakes it. The page counts it as audible meanwhile, so the player keeps reading the sounds.
 - The context runs at 44.1 kHz, or 24 kHz where the viewer chose it. At most 32 voices (16 on a low device profile; 16 or 8 where chosen: [interface-guide.md](interface-guide.md)), at most 6 new ones per drawn frame, 2 of them of one sound (`sound-engine.mjs`); a voice that gives way to a stronger sound fades out over a few milliseconds, and a seek ends them all; nothing plays at 8 times speed or faster; a sound quieter than 0.002 at the listener takes no voice.
 - **Distance:** inverse distance with a reference of 200 elmos and a rolloff of 5 times the sound's own, scaled by the camera's height (`attenuation.mjs`), also for sounds already playing. Events more than 15 frames behind, or from another epoch, are dropped.
 - **Large fights** turn the battle sounds down as in BAR (`battle-level.mjs`): every hit on a unit in view takes 0.05 % off, down to 40 %, and it comes back by a tenth of what is missing a second. The block has no hits, so each explosion of a weapon in view counts as one: a shot that misses counts too, one that hits several units counts once. A seek starts at full volume.
 - **Output:** effects and music go through one limiter (`output-limiter.mjs`), which changes nothing below -4 dB of full scale. Recorded music plays at BAR's music volume (50 % unless the viewer changed it in a game).
+- **Music in a hidden tab** goes on on a computer. On a phone it stops where it is when the page is left, and goes on from there.
 - **Sound bank:** decoded sounds up to 32 MB (16 MB on a touch device), least recently used dropped first; at most 2 fetches at once; the 8 sounds a recording plays most are fetched first. Fetching waits until the stream holds 15 frames and is not seeking.
 - A minute with no Sound event from a recording that lists sounds is reported as a fault in debug mode.
 

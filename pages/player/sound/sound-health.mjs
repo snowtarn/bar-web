@@ -16,3 +16,14 @@ export function soundProblem(s) {
   if (s.expectsSound && s.events === 0 && s.playingMs >= NO_EVENTS_MS) return "no-events";
   return null;
 }
+
+// What two checks in a row found, else what was found before.
+export function lasting() {
+  let last = null;
+  let found = null;
+  return (now) => {
+    if (now === last) found = now;
+    last = now;
+    return found;
+  };
+}

@@ -26,11 +26,13 @@ export class PageAudio {
     this.bank = null;
     this.engine = null;
     this.muted = false;
+    this.resting = false; // suspended while there is nothing to hear
     this.onStateChange = () => {};
   }
 
+  // At rest too: what starts to play is heard, as the rest then ends.
   get audible() {
-    return this.context?.state === "running" && !this.muted;
+    return (this.state === "running" || this.resting) && !this.muted;
   }
 
   get state() {
@@ -45,13 +47,23 @@ export class PageAudio {
   // Call it in a gesture.
   start(volumes) {
     if (!this.context) this.make(volumes);
+    this.resting = false;
     if (this.context.state !== "running") return this.context.resume();
     return Promise.resolve();
+  }
+
+  // Suspends the context, or lets it run again.
+  rest(on) {
+    if (on === this.resting || !this.audible) return;
+    this.resting = on;
+    const done = on ? this.context.suspend() : this.context.resume();
+    done.catch(() => {}); // closed meanwhile
   }
 
   // Muting suspends the context (no audio work on a phone while muted).
   setVolumes(volumes) {
     this.muted = volumes.muted;
+    if (this.muted) this.resting = false;
     this.engine?.setVolumes(volumes);
     if (volumes.muted && this.context?.state === "running") return this.context.suspend();
     return Promise.resolve();
@@ -74,6 +86,7 @@ export class PageAudio {
     const old = this.context;
     if (!old) return Promise.resolve();
     old.onstatechange = null;
+    this.resting = false;
     this.context = this.engine = this.bank = null;
     const closing = old.close();
     return this.muted ? closing : Promise.all([closing, this.start(volumes)]);

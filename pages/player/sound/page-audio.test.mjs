@@ -102,3 +102,23 @@ test("a new sample rate while muted leaves nothing running", async () => {
   assert.equal(audio.state, "none");
   assert.equal(audio.muted, true);
 });
+
+test("at rest the context is suspended, yet audible: what starts to play is heard", async () => {
+  const { audio } = pageAudio();
+  await audio.start(ON);
+  audio.rest(true);
+  assert.deepEqual([audio.state, audio.audible], ["suspended", true]);
+  audio.rest(false);
+  assert.equal(audio.state, "running");
+});
+
+test("muted, or before it started, the audio does not rest and is not woken", async () => {
+  const { audio, contexts } = pageAudio();
+  audio.rest(true);
+  assert.equal(contexts.length, 0);
+  await audio.start(ON);
+  audio.rest(true);
+  await audio.setVolumes(MUTED);
+  audio.rest(false);
+  assert.deepEqual([audio.state, audio.audible], ["suspended", false]);
+});

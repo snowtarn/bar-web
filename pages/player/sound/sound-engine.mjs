@@ -97,7 +97,7 @@ export class SoundEngine {
     const { inView = () => true, speed = 1 } = options ?? {};
     this.stats.events += plays.length;
     this.limiter.expire(this.context.currentTime);
-    if (this.muted || speed >= SILENT_SPEED || this.context.state !== "running") return;
+    if (this.muted || speed >= SILENT_SPEED) return;
     const candidates = [];
     for (const p of plays) {
       const c = this.candidate(p, inView);

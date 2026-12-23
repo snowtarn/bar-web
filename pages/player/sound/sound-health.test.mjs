@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_EVENTS_MS, soundProblem } from "./sound-health.mjs";
+import { lasting, NO_EVENTS_MS, soundProblem } from "./sound-health.mjs";
 
 // The sound as it is when all is well: started, running, files loaded, events arriving.
 const well = (changes = {}) => ({
@@ -33,4 +33,10 @@ test("a minute of play and not one Sound event from a recording with sounds", ()
   assert.equal(soundProblem(well({ events: 0 })), "no-events");
   assert.equal(soundProblem(well({ events: 0, playingMs: NO_EVENTS_MS - 1 })), null);
   assert.equal(soundProblem(well({ events: 0, expectsSound: false })), null);
+});
+
+test("only a problem that two checks in a row find counts", () => {
+  const settled = lasting();
+  const checks = ["blocked", null, "blocked", "blocked", null, null];
+  assert.deepEqual(checks.map(settled), [null, null, null, "blocked", "blocked", null]);
 });
