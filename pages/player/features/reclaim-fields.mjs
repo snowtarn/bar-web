@@ -1,6 +1,8 @@
 // Reclaim fields feature: wrecks' metal and energy as tinted areas with their totals, as BAR's
-// Reclaim Field Highlight shows them. LuaUI gathers them every two seconds, the page draws each frame.
+// Reclaim Field Highlight shows them. A total moves off a metal spot's value, so that both can be
+// read. LuaUI gathers them every two seconds, the page draws each frame.
 
+import { clearOf } from "./label-thinning.mjs";
 import { feature } from "./manifest.mjs";
 import { pollEvery } from "./polling.mjs";
 import { sharedRangeSettings } from "./range-settings.mjs";
@@ -18,6 +20,8 @@ import { createScreenLayer } from "./screen-layer.mjs";
 const POLL_MS = 2000; // gathering them holds the engine up
 const MIN_PIXELS_SHOWN = 14; // a field smaller than this on the screen is left out
 
+const LABEL_GAP = 2; // pixels between a total and a metal spot's value
+
 const rgba = ([r, g, b, a], alpha = 1) => `rgba(${r}, ${g}, ${b}, ${a * alpha})`;
 
 function projected(shape, field) {
@@ -25,8 +29,8 @@ function projected(shape, field) {
   return points ? smoothed(points) : null;
 }
 
-function drawField(context, { project, shape }, field, kind) {
-  const points = projected(shape, field);
+function drawField(context, view, field, kind) {
+  const points = projected(view.shape, field);
   if (!points) return;
   const box = boxOf(points);
   const width = box.x1 - box.x0;
@@ -42,7 +46,7 @@ function drawField(context, { project, shape }, field, kind) {
   context.strokeStyle = rgba(kind.edge);
   context.lineWidth = 1.5;
   context.stroke();
-  drawText(context, project, field, kind, width);
+  drawText(context, view, field, kind, width);
 }
 
 // The widget's gradient: clear up to GRADIENT_START of the way out, then up to GRADIENT_EDGE.
@@ -56,18 +60,21 @@ function edgeGradient(context, points, box, kind) {
   return gradient;
 }
 
-function drawText(context, project, field, kind, width) {
-  const at = project([field.x, field.y, field.z]);
-  if (!at) return;
+function drawText(context, { project, metalLabels }, field, kind, width) {
+  const middle = project([field.x, field.y, field.z]);
+  if (!middle) return;
+  const text = fieldText(field.value);
   const pixels = textPixels(width, kind.textScale);
   context.font = `600 ${pixels}px system-ui, sans-serif`;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.lineWidth = Math.max(2, pixels / 6);
+  const size = { width: context.measureText(text).width + context.lineWidth, height: pixels };
+  const at = clearOf({ at: middle, ...size }, metalLabels, LABEL_GAP);
   context.strokeStyle = "rgba(0, 0, 0, 0.7)";
-  context.strokeText(fieldText(field.value), at[0], at[1]);
+  context.strokeText(text, ...at);
   context.fillStyle = rgba(kind.text);
-  context.fillText(fieldText(field.value), at[0], at[1]);
+  context.fillText(text, ...at);
 }
 
 function drawFields(context, view, answer, shown) {
@@ -76,7 +83,7 @@ function drawFields(context, view, answer, shown) {
       drawField(context, view, field, KINDS[kind]);
 }
 
-function create({ viewer, canvas, gameData, allFields }) {
+function create({ viewer, canvas, gameData, allFields, host }) {
   const settings = sharedRangeSettings();
   const layer = createScreenLayer(viewer, canvas, "reclaim-fields");
   let answer = { metal: [], energy: [] };
@@ -96,7 +103,10 @@ function create({ viewer, canvas, gameData, allFields }) {
     frame = requestAnimationFrame(draw);
     if (!settings.isOn("reclaimfields")) return layer.clear();
     const shown = { builderSelected: builderSelected(), forced };
-    layer.draw((context, project, shape) => drawFields(context, { project, shape }, answer, shown));
+    const metalLabels = host.part("metal-spots")?.labels() ?? [];
+    layer.draw((context, project, shape) =>
+      drawFields(context, { project, shape, metalLabels }, answer, shown),
+    );
   };
   const stopPolling = pollEvery(POLL_MS, poll);
   frame = requestAnimationFrame(draw);

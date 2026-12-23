@@ -24,3 +24,18 @@ export function thinLabels(labels, gap = 0) {
   }
   return shown;
 }
+
+// The place nearest to the label's own, straight above or below it, where it covers none of the
+// labels `placed`: its own where it covers none there.
+export function clearOf(label, placed, gap = 0) {
+  const [x, y] = label.at;
+  const free = (row) => !placed.some((p) => overlaps(p, { ...label, at: [x, row] }, gap));
+  const beside = placed
+    .filter((p) => overlaps(p, { ...label, at: [x, p.at[1]] }, gap)) // those in its column
+    .flatMap((p) => {
+      const reach = (p.height + label.height) / 2 + gap;
+      return [Math.floor(p.at[1] - reach), Math.ceil(p.at[1] + reach)];
+    });
+  const rows = [y, ...beside].sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+  return [x, rows.find(free)];
+}

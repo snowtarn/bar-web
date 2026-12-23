@@ -73,6 +73,7 @@ export function offMinimap(label, place) {
   return overlaps(label, minimap) ? { ...label, at: null } : label;
 }
 
+// Returns the labels shown, with their places and sizes in CSS pixels.
 function placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written }) {
   const { width, height } = canvas.getBoundingClientRect();
   const placed = spots.map((s, i) => ({
@@ -95,6 +96,7 @@ function placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written }
     };
     writeLabel(labels[i], place, written[i]);
   });
+  return placed.filter((_, i) => shown[i]);
 }
 
 function show(
@@ -120,7 +122,9 @@ function show(
     if (layer.hidden !== hidden) layer.hidden = hidden;
     rings.set("metal", on ? ringsOf(spots, occupied) : []);
     seen.values = !layer.hidden;
-    if (!layer.hidden) placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written });
+    seen.labels = hidden
+      ? []
+      : placeLabels(viewer, canvas, { spots, labels, occupied, sizes, written });
     frame = requestAnimationFrame(update);
   };
   const timer = setInterval(look, REFRESH_MS);
@@ -157,7 +161,7 @@ const guessed = (metal) => [
 function create(context) {
   let remove = null;
   let stopped = false;
-  const seen = { spots: [], values: false };
+  const seen = { spots: [], values: false, labels: [] };
   metalFrom(context).then((found) => {
     if (found && !stopped) remove = show(context, ...found, seen);
   });
@@ -166,7 +170,9 @@ function create(context) {
   return {
     // BAR's ShowMetalMap key toggles the values.
     actions: { showmetalmap: toggleValues },
-    report: () => seen,
+    report: () => ({ spots: seen.spots, values: seen.values }),
+    // Those shown: what is drawn over them keeps clear of them (reclaim-fields.mjs).
+    labels: () => seen.labels,
     stop() {
       stopped = true;
       remove?.();
