@@ -8,7 +8,7 @@ import {
   PIECE_TRANSLATION_STEP,
   PieceRecord,
 } from "../../../scene/dist/interface.js";
-import type { PieceUpdate } from "../format/chunk.ts";
+import type { PieceUpdate } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
 import { LogReader } from "./log.ts";
 import { SeriesReader } from "./series.ts";

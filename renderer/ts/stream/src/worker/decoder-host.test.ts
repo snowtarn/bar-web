@@ -5,27 +5,26 @@ import { recording } from "../testing/recording.ts";
 import { DecoderHost, fetchedByKind, fileKind } from "./decoder-host.ts";
 import type { FromDecoder, ToDecoder } from "./protocol.ts";
 
-test("a recording's files are told apart by name: chunks, their tracks, the rest", () => {
+test("a recording's files are told apart by name: chunks, world files, the rest", () => {
   assert.equal(fileKind("https://x/rec/chunks/000003.bin.br"), "chunk");
-  assert.equal(fileKind("https://x/rec/chunks/000003.sound.bin.br"), "sound");
-  assert.equal(fileKind("https://x/rec/chunks/000003.view.bin.br"), "view");
-  assert.equal(fileKind("https://x/rec/header.bin.br"), "other");
+  assert.equal(fileKind("https://x/rec/worlds/0003.bin.br"), "world");
+  assert.equal(fileKind("https://x/rec/start.bin.br"), "other");
 });
 
 test("requests and bytes are summed by kind of file", () => {
   const entries = [
     { name: "/chunks/000001.bin.br", transferSize: 100 },
-    { name: "/chunks/000001.sound.bin.br", transferSize: 7 },
+    { name: "/worlds/0000.bin.br", transferSize: 7 },
     { name: "/chunks/000002.bin.br", transferSize: 50 },
   ];
   assert.deepEqual(fetchedByKind(entries), {
     chunk: { requests: 2, bytes: 150 },
-    sound: { requests: 1, bytes: 7 },
+    world: { requests: 1, bytes: 7 },
   });
 });
 
 test("full heights that do not load are a warning: the coarse ones stay", async () => {
-  const source = recording(4, 4, undefined, undefined, undefined, { heightFiles: true });
+  const source = recording(4, 4);
   source.files.delete("heights.bin");
   const [page, decoder] = portPair<FromDecoder, ToDecoder>();
   const told: FromDecoder[] = [];

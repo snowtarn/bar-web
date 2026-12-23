@@ -10,12 +10,13 @@ export interface ManifestFile {
 export interface ManifestChunk extends ManifestFile {
   firstFrame: number;
   frames: number;
-  tracks?: { view?: ManifestFile; sound?: ManifestFile; details?: ManifestFile };
+  world: number; // its world file, by its place in the manifest's list
 }
 
 export interface Manifest {
   replay: { id: string };
   frames: { first: number; last: number; perSecond: number };
+  worlds: ManifestFile[]; // several chunks share one
   chunks: ManifestChunk[];
 }
 
@@ -53,19 +54,14 @@ export function mbitPerSecond(bytes: number, frames: number, perSecond: number):
   return (bytes * 8) / 1e6 / (frames / perSecond);
 }
 
-// The bytes of a chunk's main file, or of one of its tracks.
-export function chunkBytes(c: ManifestChunk, part: "main" | "view" | "sound" | "details"): number {
-  return part === "main" ? c.bytes : (c.tracks?.[part]?.bytes ?? 0);
-}
-
 export interface Stretch {
   name: string;
   second: number; // where it starts (the watch page's t=)
 }
 
-// The first chunk of the `count` consecutive chunks with the most bytes (main and tracks).
+// The first chunk of the `count` consecutive chunks with the most bytes.
 export function heaviestRun(m: Manifest, count: number): number {
-  const sizes = m.chunks.map((c) => c.bytes + chunkBytes(c, "view") + chunkBytes(c, "details"));
+  const sizes = m.chunks.map((c) => c.bytes);
   let best = 0;
   let bestSum = -1;
   for (let i = 0; i + count <= sizes.length; i++) {
@@ -91,18 +87,14 @@ export function stretches(m: Manifest, fightFrame: number | null): Stretch[] {
 
 const mb = (bytes: number) => (bytes / 1e6).toFixed(3);
 
-// A Markdown table of the chunks' sizes: main file, view and details tracks.
+// A Markdown table of the chunks' sizes.
 export function sizeTable(m: Manifest): string {
-  const perSecond = m.frames.perSecond;
   const frames = m.chunks[0]?.frames ?? 240;
-  const rows = (["main", "view", "details"] as const).map((part) => {
-    const s = summarise(m.chunks.map((c) => chunkBytes(c, part)));
-    const rate = (bytes: number) => mbitPerSecond(bytes, frames, perSecond).toFixed(2);
-    return `| ${part} | ${s.chunks} | ${mb(s.min)} | ${mb(s.median)} | ${mb(s.p95)} | ${mb(s.max)} | ${rate(s.median)} | ${rate(s.p95)} | ${rate(s.max)} | ${rate(s.mean)} |`;
-  });
+  const s = summarise(m.chunks.map((c) => c.bytes));
+  const rate = (bytes: number) => mbitPerSecond(bytes, frames, m.frames.perSecond).toFixed(2);
   return [
-    "| File | Chunks | Min MB | Median MB | p95 MB | Max MB | Mbit/s at median | at p95 | at max | mean |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ...rows,
+    "| Chunks | Min MB | Median MB | p95 MB | Max MB | Mbit/s at median | at p95 | at max | mean |",
+    "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    `| ${s.chunks} | ${mb(s.min)} | ${mb(s.median)} | ${mb(s.p95)} | ${mb(s.max)} | ${rate(s.median)} | ${rate(s.p95)} | ${rate(s.max)} | ${rate(s.mean)} |`,
   ].join("\n");
 }

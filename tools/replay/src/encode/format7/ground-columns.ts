@@ -29,8 +29,8 @@ export class GroundCollector {
 
   /** @param heights the map's as the reader has them */
   constructor(heights: TerrainBase) {
-    this.now = new TerrainState(heights, true);
-    this.world = new TerrainState(heights, true);
+    this.now = new TerrainState(heights);
+    this.world = new TerrainState(heights);
   }
 
   startWorld(c: ColumnWriter): void {

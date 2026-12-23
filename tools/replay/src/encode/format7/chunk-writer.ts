@@ -1,4 +1,4 @@
-// The chunks of a format 7 recording made of the recorder's frames, and their world files.
+// The chunks of a recording made of the recorder's frames, and their world files.
 import type { TableChange } from "../../../../../renderer/ts/stream/src/block/block-writer.ts";
 import {
   ColumnWriter,

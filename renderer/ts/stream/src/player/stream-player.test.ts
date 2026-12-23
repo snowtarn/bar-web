@@ -12,7 +12,7 @@ import { HeaderField } from "../block/block-layout.ts";
 import type { BufferStatus } from "../fetch/buffer-status.ts";
 import type { MemorySource } from "../fetch/source.ts";
 import { openLocal, portPair } from "../testing/local-player.ts";
-import { FIRST, recording } from "../testing/recording.ts";
+import { FIRST, HEIGHTS, recording } from "../testing/recording.ts";
 import type { TerrainPatch } from "../tracks/terrain-track.ts";
 import { DecoderHost } from "../worker/decoder-host.ts";
 import type { FromDecoder, ToDecoder } from "../worker/protocol.ts";
@@ -79,7 +79,7 @@ test("a paused player publishes nothing", async () => {
   assert.equal(player.tick(1000), 0);
 });
 
-test("a view asked for is answered from the view track, as the engine side answers it", async () => {
+test("a view asked for is answered from the recording, as the engine side answers it", async () => {
   const player = await openLocal(recording(12, 4));
   await player.start(0);
   const reader = new InterfaceReader(player.buffer, 0);
@@ -112,7 +112,7 @@ test("a view stays shown after a seek", async () => {
   assert.equal(view.flags[3], 1);
 });
 
-test("a unit's details are answered from the details track, with its definition's names", async () => {
+test("a unit's details are answered from the recording, with its definition's names", async () => {
   const player = await openLocal(recording(30, 8));
   await player.seek(105, 0);
   const reader = new InterfaceReader(player.buffer, 0);
@@ -140,7 +140,7 @@ function eventFrames(player: StreamPlayer): number[] {
     { length: copy.count },
     (_, i) => copy.words[i * EVENT_RECORD_WORDS] as number,
   );
-  return frames.filter((f) => f >= FIRST); // the fixture's block has earlier ones of its own
+  return frames;
 }
 
 test("a seek gives the last frames' explosions, and older ones only if large", async () => {
@@ -149,7 +149,9 @@ test("a seek gives the last frames' explosions, and older ones only if large", a
     [FIRST + 1, explosion(FIRST + 1, 24)],
     [FIRST + 100, explosion(FIRST + 100, 24)],
   ]);
-  const player = await openLocal(recording(150, 150, (n) => events.get(n) ?? new Uint32Array(0)));
+  const player = await openLocal(
+    recording(150, 150, { events: (n) => events.get(n) ?? new Uint32Array(0) }),
+  );
   await player.seek(FIRST + 120, 0);
   assert.deepEqual(eventFrames(player), [FIRST, FIRST + 100]);
 });
@@ -352,29 +354,31 @@ const crater = (n: number) =>
     ? [{ x1: 1, z1: 0, x2: 1, z2: 1, heights: new Uint32Array(Float32Array.of(-5, -5).buffer) }]
     : [];
 
+const CRATERED = [...HEIGHTS].map((h, i) => (i % 3 === 1 ? -5 : h));
+
 // The heights as the renderer's reader copies them now.
 function ground(player: StreamPlayer): number[] {
   return [...new InterfaceReader(player.buffer, 0).terrainCopy().heights];
 }
 
 test("the ground changes in the block in the frame it changed, and the terrain log says where", async () => {
-  const player = await openLocal(recording(12, 4, undefined, undefined, crater));
+  const player = await openLocal(recording(12, 4, { terrain: crater }));
   await player.start(0);
   const reader = new InterfaceReader(player.buffer, 0);
   const terrain = reader.terrainCopy();
-  assert.deepEqual(ground(player), [-10, 4, 20, 30, 24, 50]);
+  assert.deepEqual(ground(player), [...HEIGHTS]);
   await tickUntil(player, () => player.frame >= 105);
   assert.equal(reader.readTerrain(terrain), true);
-  assert.deepEqual([...terrain.heights], [-10, -5, 20, 30, -5, 50]);
+  assert.deepEqual([...terrain.heights], CRATERED);
   assert.deepEqual(terrain.since(0), [{ x1: 1, z1: 0, x2: 1, z2: 1 }]);
 });
 
 test("a seek gives the ground at its target, before and after a change, in another chunk", async () => {
-  const player = await openLocal(recording(12, 4, undefined, undefined, crater));
+  const player = await openLocal(recording(12, 4, { terrain: crater }));
   await player.seek(110, 0);
-  assert.deepEqual(ground(player), [-10, -5, 20, 30, -5, 50]);
+  assert.deepEqual(ground(player), CRATERED);
   await player.seek(102, 0);
-  assert.deepEqual(ground(player), [-10, 4, 20, 30, 24, 50]);
+  assert.deepEqual(ground(player), [...HEIGHTS]);
 });
 
 // The middle column falls by 1 in every third frame, and rises back at 109.
@@ -383,7 +387,7 @@ const digging = (n: number): TerrainPatch[] => {
   const heights = new Uint32Array(Float32Array.of(height, height).buffer);
   return n % 3 === 1 ? [{ x1: 1, z1: 0, x2: 1, z2: 1, heights }] : [];
 };
-const openDigging = () => openLocal(recording(12, 4, undefined, undefined, digging));
+const openDigging = () => openLocal(recording(12, 4, { terrain: digging }));
 
 // The ground after each frame, played from the first one on.
 async function groundPlayed(): Promise<Map<number, number[]>> {

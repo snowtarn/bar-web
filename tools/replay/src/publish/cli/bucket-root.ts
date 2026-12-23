@@ -1,5 +1,5 @@
 // The out root or bucket a command that changes published recordings works on, from its
-// arguments (migrate-heights, add-previews):
+// arguments (add-previews):
 //   --root DIR             an out root (or a folder in the bucket's layout)
 //   --root s3://BUCKET/PREFIX  or the data bucket, with
 //   --endpoint URL         its S3 address (R2: https://<account id>.r2.cloudflarestorage.com)
@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { ExitError } from "../../common/exit-error.ts";
 import { keysFromEnv } from "../../common/s3.ts";
 import { outputOf } from "../../process/settings.ts";
-import { indexedRecordings, recordingsOf } from "../migrate-heights.ts";
+import { indexedRecordings, recordingsOf } from "../indexed-recordings.ts";
 import { BucketStore, DryRun, FolderStore, type Store } from "../store.ts";
 
 export const ROOT_USAGE =

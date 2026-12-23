@@ -1,6 +1,6 @@
-// The heightmap in a header's base patches (the block before the first frame): where the
+// The heightmap in the base patches (the block before the first frame): where the
 // block's header says it is, its heights, and the patches without it or with other heights.
-// A recording with height files (heights.ts) has a header without it.
+// A recording's heights are in files of their own (heights.ts).
 import { HeaderField } from "../block/block-layout.ts";
 import type { Patch } from "../block/block-writer.ts";
 import type { TerrainBase } from "../tracks/terrain-track.ts";

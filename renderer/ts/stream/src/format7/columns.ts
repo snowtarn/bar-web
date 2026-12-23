@@ -4,7 +4,7 @@
 // the columns it knows by name and passes over the others, and new data is a new name.
 //
 // A file is columns one after the other: place in the schema, count of values, bytes, the bytes.
-import { ByteSink, ByteSource } from "../format/columns.ts";
+import { ByteSink, ByteSource } from "../format/bytes.ts";
 import { decodeValues, type Encoding, encodeValues, isKnownEncoding } from "./encodings.ts";
 
 export interface ColumnInfo {

@@ -1,14 +1,9 @@
-// The terrain track and the block's writer together, on a map of several tiles: a seek gives the
+// The recorded ground and the block's writer together, on a map of several tiles: a seek gives the
 // ground of playing up to its target, and logs every place it changed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  encodeTerrainChunk,
-  type TerrainFrame,
-  type TerrainPatch,
-  TerrainState,
-  terrainChunkReader,
-} from "../tracks/terrain-track.ts";
+import { groundChunks } from "../testing/columns.ts";
+import type { TerrainFrame, TerrainPatch } from "../tracks/terrain-track.ts";
 import { type Layout, TERRAIN_LOG_HEADER_BYTES, TerrainLogWord } from "./block-layout.ts";
 import { TerrainWriter } from "./terrain-writer.ts";
 
@@ -18,7 +13,7 @@ const VERTICES = WIDTH * HEIGHT;
 const RECORDS = 256;
 const CHUNK = 10;
 const CHUNKS = 3;
-const SLOPE = 1.37; // no whole number of a quantised file's steps
+const SLOPE = 1.37; // no whole number of the steps heights are stored in
 
 const hills = Float32Array.from({ length: VERTICES }, (_, i) => (i % WIDTH) * SLOPE);
 const base = { heights: new Uint32Array(hills.buffer), width: WIDTH, height: HEIGHT };
@@ -34,18 +29,7 @@ function pits(frame: number): TerrainPatch[] {
   return [{ x1, z1, x2, z2, heights: new Uint32Array(Float32Array.from(heights).buffer) }];
 }
 
-// The chunks' files, read again from their start at every call.
-function chunks(quantised: boolean) {
-  const state = new TerrainState(base, quantised);
-  const files = Array.from({ length: CHUNKS }, (_, c) => {
-    const frames = Array.from({ length: CHUNK }, (_, i) => c * CHUNK + i);
-    const changes = frames.map((frame) => ({ frame, patches: pits(frame) }));
-    return encodeTerrainChunk(state, c * CHUNK, CHUNK, changes, quantised) as Uint8Array;
-  });
-  return (chunk: number) => terrainChunkReader(files[chunk] as Uint8Array, base);
-}
-
-type Chunks = ReturnType<typeof chunks>;
+type Chunks = ReturnType<typeof groundChunks>;
 
 // A block with nothing but the heightmap and the terrain log, its writer, and a renderer's copy.
 function block() {
@@ -89,17 +73,16 @@ function groundAt(open: Chunks, frame: number): TerrainFrame {
   return reader.state.tiles(frame);
 }
 
-for (const quantised of [false, true])
-  test(`any seek gives the ground of playing up to it (${quantised ? "quantised" : "lossless"})`, () => {
-    const open = chunks(quantised);
-    const played = groundsPlayed(open);
-    const b = block();
-    const copy = b.heights.slice();
-    for (const target of [17, 4, 29, 28, 0, 12, 13, 29, 9, 10, 1]) {
-      const read = b.u32[b.log + TerrainLogWord.written] as number;
-      b.writer.reset(groundAt(open, target));
-      follow(b, copy, read);
-      assert.deepEqual(b.heights, played[target], `the block at ${target}`);
-      assert.deepEqual(copy, played[target], `the renderer's copy at ${target}`);
-    }
-  });
+test("any seek gives the ground of playing up to it", () => {
+  const open = groundChunks(base, CHUNK, CHUNKS, pits);
+  const played = groundsPlayed(open);
+  const b = block();
+  const copy = b.heights.slice();
+  for (const target of [17, 4, 29, 28, 0, 12, 13, 29, 9, 10, 1]) {
+    const read = b.u32[b.log + TerrainLogWord.written] as number;
+    b.writer.reset(groundAt(open, target));
+    follow(b, copy, read);
+    assert.deepEqual(b.heights, played[target], `the block at ${target}`);
+    assert.deepEqual(copy, played[target], `the renderer's copy at ${target}`);
+  }
+});

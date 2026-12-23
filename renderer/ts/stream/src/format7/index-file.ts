@@ -1,60 +1,57 @@
-// The index of a format 7 recording (its manifest.json, docs/recorded-stream-7.md), and the same as
-// the manifest that the player's fetching and seeking work with.
-import type { Manifest, ManifestChunk, ManifestFile, MapHeights } from "../format/manifest.ts";
-import type { ColumnInfo } from "./columns.ts";
+// The index of a recording (its manifest.json, docs/recorded-stream-7.md), and the manifest that
+// the player's fetching and seeking work with, made of it.
+import type { ColumnFile, Manifest } from "../format/manifest.ts";
+import { type ColumnInfo, strangeColumn } from "./columns.ts";
 
+export const FORMAT_NAME = "bar-recorded-stream";
 export const INDEX_VERSION = 7;
 
-export interface ChunkEntry extends ManifestFile {
+export interface ChunkEntry extends ColumnFile {
   firstFrame: number;
   frames: number;
   world: number; // the place of its world file in the index's `worlds`
 }
 
-export interface Index
-  extends Pick<
-    Manifest,
-    | "format"
-    | "formatVersion"
-    | "interfaceVersion"
-    | "replay"
-    | "frames"
-    | "chunkFrames"
-    | "encoding"
-    | "compressor"
-    | "allyTeams"
-    | "assets"
-  > {
-  start: ManifestFile;
-  heights: MapHeights;
-  columns: ColumnInfo[];
-  worlds: ManifestFile[];
+export interface Index extends Omit<Manifest, "chunks"> {
+  worlds: ColumnFile[];
   chunks: ChunkEntry[];
 }
 
-/** A manifest made of a format 7 index. */
-export interface Manifest7 extends Manifest {
-  columns: ColumnInfo[];
-  chunks: Chunk7[];
+type Versioned = Pick<Index, "formatVersion"> & { columns?: ColumnInfo[] };
+
+/** A recording that only a player newer than this one can play: the site was updated since. */
+export function isNewerFormat({ formatVersion, columns = [] }: Versioned): boolean {
+  return formatVersion > INDEX_VERSION || strangeColumn(columns) !== undefined;
 }
 
-export interface Chunk7 extends ManifestChunk {
-  world: ManifestFile;
-  worldFrame: number; // the first frame of the first chunk with that world file
+function checkIndex(index: Index): void {
+  const { format, formatVersion } = index;
+  if (format !== FORMAT_NAME) throw new Error(`not a recording (format ${format})`);
+  if (isNewerFormat(index))
+    throw new Error(
+      `recording format version ${formatVersion}; this player reads version ${INDEX_VERSION} (the site was updated: reload the page)`,
+    );
+  if (formatVersion !== INDEX_VERSION)
+    throw new Error(
+      `recording format version ${formatVersion}; this player reads version ${INDEX_VERSION} (encode the recording again from its raw file)`,
+    );
 }
 
-export function manifestOf({ start, worlds, chunks, ...same }: Index): Manifest7 {
+export function manifestOf({ worlds, chunks, ...same }: Index): Manifest {
   const worldFrame = (world: number) => chunks.find((c) => c.world === world)?.firstFrame as number;
   return {
     ...same,
-    segmentFrames: same.chunkFrames,
-    tier: "full",
-    tracks: ["view", "details", "sound", "terrain"],
-    header: start,
     chunks: chunks.map((c) => ({
       ...c,
-      world: worlds[c.world] as ManifestFile,
+      world: worlds[c.world] as ColumnFile,
       worldFrame: worldFrame(c.world),
     })),
   };
+}
+
+/** The manifest of a manifest.json; throws for one that this player does not read. */
+export function readManifest(json: string): Manifest {
+  const index = JSON.parse(json) as Index;
+  checkIndex(index);
+  return manifestOf(index);
 }

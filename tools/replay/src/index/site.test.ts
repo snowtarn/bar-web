@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { buildSmf } from "../../../../renderer/ts/assets/src/testing/fixtures.ts";
-import { fakeAssets, fakeIndex, fakeManifest, fakeStats } from "../testing/recordings.ts";
+import { fakeAssets, fakeIndex, fakeStats } from "../testing/recordings.ts";
 import { findRecordingDirs, writeSiteIndex } from "./site.ts";
 
 // A site with made-up recordings under recordings/<id>/<engine>/<key>/.
@@ -14,7 +14,7 @@ function site(games: { id: string; stats: boolean; date?: string; fileName?: str
   for (const { id, stats, date, fileName } of games) {
     const dir = join(root, "recordings", id, "2026.09.03", "i8-f3-full-x");
     mkdirSync(join(dir, "chunks"), { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify(fakeManifest({ id, fileName })));
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(fakeIndex({ id, fileName })));
     writeFileSync(join(dir, "assets.json"), JSON.stringify(fakeAssets()));
     if (stats) writeFileSync(join(dir, "stats.json"), JSON.stringify(fakeStats()));
     if (date) writeFileSync(join(dir, "publish.json"), JSON.stringify({ summary: { date } }));
@@ -100,38 +100,6 @@ test("without content there is no card and the entry names none", async () => {
   try {
     await writeSiteIndex({ site: root, content: null, generated: "2026-12-01T00:00:00Z" });
     assert.equal(readJson(join(root, "replays", "index.json")).replays[0].card, undefined);
-  } finally {
-    rmSync(root, { recursive: true });
-  }
-});
-
-test("recordings of both formats stand beside each other in the list", async () => {
-  const [a, b] = ["a".repeat(32), "b".repeat(32)];
-  const root = site([
-    { id: a, stats: true },
-    { id: b, stats: true },
-  ]);
-  try {
-    const folder = join(root, "recordings", b, "2026.09.03", "i8-f3-full-x");
-    writeFileSync(join(folder, "manifest.json"), JSON.stringify(fakeIndex({ id: b })));
-    const { replays } = await writeSiteIndex({
-      site: root,
-      content: null,
-      generated: "2026-12-06T00:00:00Z",
-    });
-    const shown = ({ map, durationS, teams, interest }: (typeof replays)[number]) => ({
-      map,
-      durationS,
-      teams,
-      interest,
-    });
-    assert.deepEqual(
-      replays.map((r) => r.id),
-      [a, b],
-    );
-    const [six, seven] = replays.map(shown);
-    assert.deepEqual(seven, six);
-    assert.equal(readJson(join(root, "replays", "list.json")).count, 2);
   } finally {
     rmSync(root, { recursive: true });
   }

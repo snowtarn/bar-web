@@ -1,4 +1,4 @@
-// A small game written in format 7 and read back by the player's decoder.
+// A small game written as a recording and read back by the player's decoder.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -10,7 +10,7 @@ import {
 import { StreamDecoder } from "../../../../../renderer/ts/stream/src/decode/decoder.ts";
 import { unpackFrame } from "../../../../../renderer/ts/stream/src/decode/frame-packet.ts";
 import type { MemorySource } from "../../../../../renderer/ts/stream/src/fetch/source.ts";
-import type { StreamFrame } from "../../../../../renderer/ts/stream/src/format/chunk.ts";
+import type { StreamFrame } from "../../../../../renderer/ts/stream/src/format/frame.ts";
 import {
   DETAIL_WORDS,
   ORDER_WORDS,
@@ -272,7 +272,7 @@ test("a track taken in use later reads no file again", async () => {
   for (const track of ["view", "details", "sound"] as const)
     await decoder.addTrack(track, FIRST + 7);
   await decoder.next();
-  assert.deepEqual(before, ["start.bin", "worlds/0.bin", "chunks/1.bin"]);
+  assert.deepEqual(before, ["start.bin", "heights.bin", "worlds/0.bin", "chunks/1.bin"]);
   assert.deepEqual(read, before);
 });
 

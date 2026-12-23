@@ -75,10 +75,11 @@ test("the same size is most alike, then the same kind", () => {
   assert.equal(sizeOfPlayers(DUEL), "1v1");
 });
 
-// A recording of format 7: a start file and two chunks with a world file each, from 0 and 10 s on.
-const FORMAT_7 = {
+// A recording: a start file, the map's coarse heights and two chunks with a world file each, from 0 and 10 s on.
+const RECORDING = {
   frames: { first: 0, perSecond: 30 },
   start: { file: "start.bin.br", sha256: "s" },
+  heights: { coarse: { file: "coarse.bin.br", sha256: "h" } },
   worlds: [0, 1].map((i) => ({ file: `worlds/w${i}.bin.br`, sha256: `w${i}` })),
   chunks: [0, 1].map((i) => ({
     file: `chunks/c${i}.bin.br`,
@@ -105,12 +106,13 @@ function siteOf(manifest) {
   return { asked, fetchFn };
 }
 
-test("the first files of a next replay in format 7 are fetched ahead, from its start time", async () => {
-  const { asked, fetchFn } = siteOf(FORMAT_7);
+test("the first files of a next replay are fetched ahead, from its start time", async () => {
+  const { asked, fetchFn } = siteOf(RECORDING);
   await fetchAhead(`https://bar.example/replays/watch/${B}?t=0:12`, { fetchFn });
   assert.deepEqual(asked, [
     ["manifest.json", "low"],
     ["start.bin.br", "low"],
+    ["coarse.bin.br", "low"],
     ["w1.bin.br", "low"],
     ["c1.bin.br", "low"],
   ]);

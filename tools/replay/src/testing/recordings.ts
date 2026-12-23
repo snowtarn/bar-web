@@ -1,7 +1,11 @@
 // Made-up recordings for the tests (not real replays): a manifest, statistics
 // and an asset list with only the fields the index reads.
-import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
-import type { Index } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
+import {
+  FORMAT_NAME,
+  INDEX_VERSION,
+  type Index,
+  manifestOf,
+} from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import type { AssetList, Recording, Stats } from "../index/entry.ts";
 
 export interface FakeGame {
@@ -14,20 +18,23 @@ export interface FakeGame {
   events?: Stats["events"];
 }
 
-const file = (name: string, bytes: number) => ({ file: name, bytes, sha256: `hash-of-${name}` });
+const file = (name: string, bytes: number) => ({
+  file: name,
+  bytes,
+  unpacked: 4 * bytes,
+  sha256: `hash-of-${name}`,
+});
 
-export function fakeManifest(game: FakeGame = {}): Manifest {
+/** A recording's index: a world file of 100 bytes for every two chunks of 1,000. */
+export function fakeIndex(game: FakeGame = {}): Index {
   const frames = (game.seconds ?? 600) * 30;
-  const chunks = Array.from({ length: Math.ceil(frames / 240) }, (_, i) => ({
-    ...file(`chunks/${String(i).padStart(6, "0")}.bin.br`, 1000),
-    firstFrame: i * 240,
-    frames: 240,
-    tracks: { view: file(`chunks/${i}.view.bin.br`, 10) },
-  }));
+  const chunks = Math.ceil(frames / 240);
+  const numbered = (folder: string, digits: number, i: number, bytes: number) =>
+    file(`${folder}/${String(i).padStart(digits, "0")}.bin.br`, bytes);
   return {
-    format: "bar-recorded-stream",
-    formatVersion: 4,
-    interfaceVersion: 8,
+    format: FORMAT_NAME,
+    formatVersion: INDEX_VERSION,
+    interfaceVersion: 13,
     replay: {
       id: game.id ?? "0123456789abcdef0123456789abcdef",
       fileName: game.fileName ?? "2026-11-26_22-55-07-134_Made Up Map_2026.09.03.sdfz",
@@ -38,33 +45,20 @@ export function fakeManifest(game: FakeGame = {}): Manifest {
     },
     frames: { first: 0, last: frames - 1, count: frames, perSecond: 30 },
     chunkFrames: 240,
-    segmentFrames: 30,
-    tier: "full",
-    quantisation: {} as Manifest["quantisation"],
     encoding: "br",
     compressor: "brotli-9",
     allyTeams: 2,
-    tracks: ["view"],
-    header: file("header.bin.br", 5000),
-    assets: file("assets.json", 300),
-    chunks,
-  };
-}
-
-/** The same game in format 7: a world file of 100 bytes for every two chunks of 1,000. */
-export function fakeIndex(game: FakeGame = {}): Index {
-  const { chunks, header, tier, tracks, segmentFrames, quantisation, ...same } = fakeManifest(game);
-  return {
-    ...same,
-    formatVersion: 7,
-    interfaceVersion: 13,
-    start: file("start.bin.br", header.bytes),
+    start: file("start.bin.br", 5000),
     heights: { full: file("heights.bin.br", 2000), coarse: file("heights-coarse.bin.br", 200) },
+    assets: file("assets.json", 300),
     columns: [],
-    worlds: Array.from({ length: Math.ceil(chunks.length / 2) }, (_, i) =>
-      file(`worlds/${String(i).padStart(4, "0")}.bin.br`, 100),
-    ),
-    chunks: chunks.map(({ tracks: _, ...c }, i) => ({ ...c, world: Math.floor(i / 2) })),
+    worlds: Array.from({ length: Math.ceil(chunks / 2) }, (_, i) => numbered("worlds", 4, i, 100)),
+    chunks: Array.from({ length: chunks }, (_, i) => ({
+      ...numbered("chunks", 6, i, 1000),
+      firstFrame: i * 240,
+      frames: 240,
+      world: Math.floor(i / 2),
+    })),
   };
 }
 
@@ -92,5 +86,10 @@ export const fakeAssets = (): AssetList => ({
 });
 
 export function fakeRecording(game: FakeGame = {}, dir = "recordings/r/2026.09.03/k/"): Recording {
-  return { dir, manifest: fakeManifest(game), stats: fakeStats(game), assets: fakeAssets() };
+  return {
+    dir,
+    manifest: manifestOf(fakeIndex(game)),
+    stats: fakeStats(game),
+    assets: fakeAssets(),
+  };
 }

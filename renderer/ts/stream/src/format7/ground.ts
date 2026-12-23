@@ -41,7 +41,7 @@ export function groundReader(
   firstFrame: number,
   count: number,
 ): TerrainReader {
-  const state = new TerrainState(base, true);
+  const state = new TerrainState(base);
   addTiles(world, "ground", state);
   addTiles(c, "ground.changed", state);
   const starts = startsOf(c.values("dig.frame"), count);

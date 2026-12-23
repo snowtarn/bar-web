@@ -62,9 +62,9 @@ test("a list that changes is passed on and never stored", async () => {
 });
 
 test("a file stored compressed is asked for in its encoding", async () => {
-  const host = dataHost({ "/r/header.bin.br": { cacheControl: KEPT } });
-  await upstream(host).upstream.answer("/r/header.bin.br", "br");
-  assert.deepEqual(host.asked, ["/r/header.bin.br br"]);
+  const host = dataHost({ "/r/start.bin.br": { cacheControl: KEPT } });
+  await upstream(host).upstream.answer("/r/start.bin.br", "br");
+  assert.deepEqual(host.asked, ["/r/start.bin.br br"]);
 });
 
 test("a server standing in for a data host serves its own files first, then the host's", async () => {

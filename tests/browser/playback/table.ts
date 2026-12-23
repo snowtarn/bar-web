@@ -85,13 +85,13 @@ function causeText(causes: Record<Cause, number>): string {
 
 export function playbackTable(rows: readonly Row[]): string {
   const head = [
-    "| Recording | Stretch | Link | Speed | First picture | Stalls (silent) | Stalled s | Longest s | Min gap s | Where the stall time went | Held ahead s (min / median) | Chunks MB | Tracks MB | Other MB | Duplicate MB | Ahead at end MB |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Recording | Stretch | Link | Speed | First picture | Stalls (silent) | Stalled s | Longest s | Min gap s | Where the stall time went | Held ahead s (min / median) | Recording MB | Other MB | Duplicate MB | Ahead at end MB |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |",
   ];
   const lines = rows.map((r) =>
     r.error
       ? `| ${r.recording} | ${r.stretch} | ${r.profile} | ${r.speed} | error: ${r.error.split("\n")[0]} |`
-      : `| ${r.recording} | ${r.stretch} | ${r.profile} | ${r.speed} | ${s1(r.firstPictureMs / 1000)} s | ${r.stalls} (${r.silent}) | ${s1(r.stallSeconds)} | ${s1(r.longestSeconds)} | ${r.minGapSeconds === null ? "-" : s1(r.minGapSeconds)} | ${causeText(r.causes)} | ${s1(r.bufferedMin)} / ${s1(r.bufferedMedian)} | ${mb(r.bytes.chunks)} | ${mb(r.bytes.tracks)} | ${mb(r.bytes.other)} | ${mb(r.bytes.duplicate)} | ${mb(r.bytes.aheadAtEnd)} |`,
+      : `| ${r.recording} | ${r.stretch} | ${r.profile} | ${r.speed} | ${s1(r.firstPictureMs / 1000)} s | ${r.stalls} (${r.silent}) | ${s1(r.stallSeconds)} | ${s1(r.longestSeconds)} | ${r.minGapSeconds === null ? "-" : s1(r.minGapSeconds)} | ${causeText(r.causes)} | ${s1(r.bufferedMin)} / ${s1(r.bufferedMedian)} | ${mb(r.bytes.recording)} | ${mb(r.bytes.other)} | ${mb(r.bytes.duplicate)} | ${mb(r.bytes.aheadAtEnd)} |`,
   );
   return [...head, ...lines].join("\n");
 }

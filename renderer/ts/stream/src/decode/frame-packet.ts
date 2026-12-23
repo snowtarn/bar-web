@@ -5,7 +5,7 @@
 // buffers, frame-pool.ts). The page writes it into its block (block-writer.ts);
 // the worker holds no block. Unpacked frames are views into the buffer.
 import type { TableChange } from "../block/block-writer.ts";
-import type { PieceUpdate, RegionWrite, SlotWrite, StreamFrame } from "../format/chunk.ts";
+import type { PieceUpdate, RegionWrite, SlotWrite, StreamFrame } from "../format/frame.ts";
 
 export interface Packet {
   frame: StreamFrame;

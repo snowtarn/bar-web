@@ -4,6 +4,7 @@
 // stretch's start, then frame after frame, each packet given back to the
 // pool as the page gives it back). Used by the decode page (tests/browser/pages/decode, CPU throttled).
 import { StreamDecoder } from "../decode/decoder.ts";
+import { chunkFiles } from "../fetch/request-plan.ts";
 import { MemorySource, type Source } from "../fetch/source.ts";
 import { chunkIndexOf, type Manifest } from "../format/manifest.ts";
 
@@ -20,21 +21,19 @@ interface DecodeRate {
   framesPerSecond: number;
 }
 
-// The recording's files a stretch needs (header, chunks), held in memory.
+// The recording's files a stretch needs, held in memory.
 export async function stretchInMemory(source: Source, stretch: Stretch): Promise<MemorySource> {
   const manifest = await source.manifest();
   const files = new Map<string, Uint8Array>();
-  files.set(manifest.header.file, await source.file(manifest.header.file));
-  for (const name of stretchChunks(manifest, stretch)) files.set(name, await source.file(name));
+  for (const name of stretchFiles(manifest, stretch)) files.set(name, await source.file(name));
   return new MemorySource(manifest, files);
 }
 
-function stretchChunks(m: Manifest, { from, frames }: Stretch): string[] {
+function stretchFiles(m: Manifest, { from, frames }: Stretch): Set<string> {
   const last = Math.min(m.frames.last, from + frames);
-  const names: string[] = [];
-  for (let i = chunkIndexOf(m, from); i <= chunkIndexOf(m, last); i++)
-    names.push(m.chunks[i]?.file as string);
-  return names;
+  const chunks = m.chunks.slice(chunkIndexOf(m, from), chunkIndexOf(m, last) + 1);
+  const files = [m.start, m.heights.coarse, ...chunks.flatMap(chunkFiles)];
+  return new Set(files.map((f) => f.file));
 }
 
 // Decodes the stretch; `packet` sees each packet's bytes (the seek's first) before it goes back.

@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { InterfaceReader } from "../../../scene/dist/reader/interface-reader.js";
-import { coarseGrid, heightsOf, mapHeights } from "../format/heights.ts";
+import { mapHeights } from "../format/heights.ts";
 import { openLocal } from "../testing/local-player.ts";
-import { QUANTISED, recording } from "../testing/recording.ts";
+import { COARSE_GRID, HEIGHTS, recording } from "../testing/recording.ts";
 import type { TerrainPatch } from "../tracks/terrain-track.ts";
 import type { StreamPlayer } from "./stream-player.ts";
 
 // The fixture's 3 x 2 heightmap from its coarse file (the middle column between the samples)
 // and from its full file.
-const COARSE = [...mapHeights(coarseGrid(QUANTISED))];
-const FULL = [...heightsOf(QUANTISED)];
+const COARSE = [...mapHeights(COARSE_GRID)];
+const FULL = [...HEIGHTS];
 
 // A crater at frame 105: the middle column lowered to -5.
 const crater = (n: number): TerrainPatch[] =>
@@ -19,7 +19,6 @@ const crater = (n: number): TerrainPatch[] =>
     : [];
 const CRATERED = FULL.map((h, i) => (i % 3 === 1 ? -5 : h));
 
-const withHeightFiles = () => recording(12, 4, undefined, undefined, crater, { heightFiles: true });
 const later = () => new Promise((resolve) => setTimeout(resolve, 2));
 
 function ground(player: StreamPlayer): number[] {
@@ -39,7 +38,10 @@ async function tickUntil(player: StreamPlayer, until: () => boolean): Promise<vo
 }
 
 // Opened as the watch page opens it: the full heights only after the first picture.
-const openAsPage = () => openLocal(withHeightFiles(), { aheadAfterPicture: true });
+const openAsPage = () =>
+  openLocal(recording(12, 4, { terrain: crater, coarseHeights: true }), {
+    aheadAfterPicture: true,
+  });
 
 test("the first picture is drawn over the coarse heights", async () => {
   const player = await openAsPage();
@@ -94,12 +96,4 @@ test("a seek right after the first picture takes the full heights with its groun
   player.firstPictureDrawn();
   await player.seek(110, 0);
   await tickUntil(player, () => groundIs(player, CRATERED));
-});
-
-test("a recording whose header holds the heights plays as before", async () => {
-  const source = recording(12, 4, undefined, undefined, crater);
-  (await source.manifest()).formatVersion = 5;
-  const player = await openLocal(source);
-  await player.seek(110, 0);
-  assert.deepEqual(ground(player), [-10, -5, 20, 30, -5, 50]);
 });

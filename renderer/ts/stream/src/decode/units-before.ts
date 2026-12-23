@@ -2,7 +2,7 @@
 // foam behind them from it, as playing up to the target would have (scene's wakes.ts). Taken from
 // the frames a seek decodes anyway, so nothing before the target's chunk is in it.
 import { UnitRecord } from "../../../scene/dist/interface.js";
-import type { StreamFrame } from "../format/chunk.ts";
+import type { StreamFrame } from "../format/frame.ts";
 
 type FrameUnits = Pick<StreamFrame, "frame" | "units" | "unitCount">;
 

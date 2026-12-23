@@ -4,13 +4,12 @@ import {
   arrivals,
   bufferedOverTime,
   bytesFetched,
-  chunkFiles,
   heldAhead,
   silentStalls,
   stallCauses,
   type Wait,
 } from "./analyse.ts";
-import { fetched, manifestOf } from "./testing.ts";
+import { chunk, fetched, manifestOf, WORLD } from "./testing.ts";
 
 const wait = (kind: Wait["kind"], start: number, end: number): Wait => ({
   kind,
@@ -39,83 +38,71 @@ test("only the part of a wait inside the stall counts", () => {
   assert.equal(causes.chunk, 50);
 });
 
-test("chunk files are found by their URL", () => {
-  const m = manifestOf([1000, 2000]);
-  const arrived = arrivals([fetched("chunks/000001.bin.br", 500)], chunkFiles(m));
-  assert.deepEqual([...arrived], [["chunks/000001.bin.br", 500]]);
+test("a file is found by its URL", () => {
+  const arrived = arrivals(manifestOf([1000, 2000]), [fetched(chunk(1), 500)]);
+  assert.deepEqual([...arrived], [[chunk(1), 500]]);
 });
 
 test("held ahead counts the chunks from the play head on that have arrived", () => {
   const m = manifestOf([1, 1, 1]);
   const arrived = new Map([
-    ["chunks/000000.bin.br", 0],
-    ["chunks/000001.bin.br", 100],
-    ["chunks/000002.bin.br", 900],
+    [WORLD, 0],
+    [chunk(0), 0],
+    [chunk(1), 100],
+    [chunk(2), 900],
   ]);
-  assert.equal(heldAhead(m, arrived, ["main"], 119, 50), 4); // frames 120..239 of chunk 0
-  assert.equal(heldAhead(m, arrived, ["main"], 119, 200), 12); // and chunk 1
-  assert.equal(heldAhead(m, arrived, ["main"], 119, 1000), 20);
+  assert.equal(heldAhead(m, arrived, 119, 50), 4); // frames 120..239 of chunk 0
+  assert.equal(heldAhead(m, arrived, 119, 200), 12); // and chunk 1
+  assert.equal(heldAhead(m, arrived, 119, 1000), 20);
 });
 
-test("a chunk whose track has not arrived is not held", () => {
-  const m = manifestOf([1, 1]);
-  const arrived = new Map([
-    ["chunks/000000.bin.br", 0],
-    ["chunks/000000.view.bin.br", 0],
-    ["chunks/000001.bin.br", 0],
-  ]);
-  assert.equal(heldAhead(m, arrived, ["main", "view"], 239, 10), 0);
+test("a chunk whose world file has not arrived is not held", () => {
+  assert.equal(heldAhead(manifestOf([1]), new Map([[chunk(0), 0]]), -1, 10), 0);
 });
 
-test("buffered over time uses the parts the run fetched", () => {
-  const m = manifestOf([1, 1]);
+const quietRun = (sizes: number[]) => ({
+  manifest: manifestOf(sizes),
+  playFrom: 0,
+  stalls: [],
+  waits: [],
+  samples: [],
+  resources: [],
+});
+
+test("buffered over time counts from the start of play", () => {
   const run = {
-    manifest: m,
-    playFrom: 0,
-    stalls: [],
-    waits: [],
+    ...quietRun([1, 1]),
     samples: [{ t: 1000, frame: 0 }],
-    resources: [
-      fetched("chunks/000000.bin.br", 0),
-      fetched("chunks/000001.bin.br", 0),
-      fetched("chunks/000000.view.bin.br", 0),
-    ],
+    resources: [fetched(WORLD, 0), fetched(chunk(0), 0)],
   };
   assert.deepEqual(bufferedOverTime(run), [[1, 7.97]]);
 });
 
 test("bytes: a chunk fetched twice is a duplicate; a cache hit costs nothing", () => {
-  const m = manifestOf([1, 1, 1]);
   const run = {
-    manifest: m,
-    playFrom: 0,
-    stalls: [],
-    waits: [],
-    samples: [],
+    ...quietRun([1, 1, 1]),
     resources: [
-      fetched("chunks/000000.bin.br", 0, 500),
-      fetched("chunks/000000.bin.br", 10, 0),
-      fetched("chunks/000001.bin.br", 20, 700),
-      fetched("chunks/000001.bin.br", 30, 700),
-      fetched("chunks/000002.view.bin.br", 40, 50),
+      fetched("start.bin.br", 0, 30),
+      fetched(WORLD, 0, 50),
+      fetched(chunk(0), 0, 500),
+      fetched(chunk(0), 10, 0),
+      fetched(chunk(1), 20, 700),
+      fetched(chunk(1), 30, 700),
+      fetched(chunk(2), 40, 60),
     ],
   };
   assert.deepEqual(bytesFetched(run, 300), {
-    chunks: 1900,
-    tracks: 50,
-    other: 0,
+    recording: 2010,
+    other: 30,
     duplicate: 700,
-    aheadAtEnd: 50,
+    aheadAtEnd: 60,
   });
 });
 
 test("a stall during which the status said buffering was shown; one without was silent", () => {
   const stall = (start: number) => ({ start, end: start + 500, frame: 1 });
   const run = {
-    manifest: manifestOf([1]),
-    playFrom: 0,
-    waits: [],
-    resources: [],
+    ...quietRun([1]),
     stalls: [stall(0), stall(1000)],
     samples: [
       { t: 250, frame: 1, buffer: { state: "buffering", holding: true } },

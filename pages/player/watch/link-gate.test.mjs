@@ -122,12 +122,12 @@ test("the stream is short while held, retried or offline", () => {
 
 test("the page's transfers of the recording's files are passed on, no others", () => {
   const entries = [
-    { name: "http://x/rec/header.bin.br?sha256=a" },
+    { name: "http://x/rec/start.bin.br?sha256=a" },
     { name: "http://x/content/m.gz" },
   ];
   assert.deepEqual(
     recordingTransfers("http://x/rec/", (e) => e.name, entries),
-    ["http://x/rec/header.bin.br?sha256=a"],
+    ["http://x/rec/start.bin.br?sha256=a"],
   );
 });
 

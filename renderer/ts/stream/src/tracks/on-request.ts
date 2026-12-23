@@ -5,7 +5,6 @@
 // (docs/snapshot.md, "The view" and "Unit details"). These regions are written
 // only here (on the page's thread), never by the decoder.
 import type { Layout } from "../block/block-layout.ts";
-import type { DefNames } from "../format/header.ts";
 import type { DetailsFrame } from "./details-track.ts";
 import { DetailsState } from "./details-track.ts";
 import { OrdersAnswer } from "./orders-answer.ts";
@@ -200,13 +199,12 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
   private unitId = NO_UNIT;
   private ready = false; // the track's state is there
 
-  constructor(buffer: ArrayBuffer, layout: Layout, defNames: DefNames[]) {
+  constructor(buffer: ArrayBuffer, layout: Layout) {
     this.u8 = new Uint8Array(buffer);
     this.u32 = new Uint32Array(buffer);
     this.answer = layout.details;
     this.request = layout.detailsRequest;
     this.orders = new OrdersAnswer(buffer, layout, this.state);
-    for (const d of defNames) this.state.names.set(d.def, d);
   }
 
   // The unit asked for (NO_UNIT: none).

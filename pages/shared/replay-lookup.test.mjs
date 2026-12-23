@@ -13,7 +13,7 @@ const DETAILS = {
   teams: [{ team: 0, allyTeam: 1, name: "Amy" }],
   ahead: [
     { url: `${REC}manifest.json`, bytes: 0, kind: "recording" },
-    { url: `${REC}header.bin.br?sha256=ab`, bytes: 47, kind: "recording" },
+    { url: `${REC}start.bin.br?sha256=ab`, bytes: 47, kind: "recording" },
     { url: "maps/isidis-crack-1-1.minimap.br", bytes: 35, kind: "assets" },
   ],
 };

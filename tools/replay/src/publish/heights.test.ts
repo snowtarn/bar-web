@@ -23,12 +23,11 @@ test("a height file is named in the content folder by its hash, its extension ke
   assert.equal(contentPathOf(HEIGHTS.full), `sha256/${hash.slice(0, 2)}/${hash}.br`);
 });
 
-test("the manifest names the shared files relative to the recording, for each tier's depth", () => {
-  const full = sharedHeights(HEIGHTS, "recordings/r/e/k");
-  assert.equal(full.full.file, `../../../../content/${contentPathOf(HEIGHTS.full)}`);
-  const thin = sharedHeights(HEIGHTS, "recordings/r/e/k/thin/");
-  assert.equal(thin.coarse.file, `../../../../../content/${contentPathOf(HEIGHTS.coarse)}`);
-  assert.equal(thin.coarse.sha256, HEIGHTS.coarse.sha256);
+test("the manifest names the shared files relative to the recording", () => {
+  const { full, coarse } = sharedHeights(HEIGHTS, "recordings/r/e/k");
+  assert.equal(full.file, `../../../../content/${contentPathOf(HEIGHTS.full)}`);
+  assert.equal(coarse.file, `../../../../content/${contentPathOf(HEIGHTS.coarse)}`);
+  assert.equal(coarse.sha256, HEIGHTS.coarse.sha256);
 });
 
 test("the content entries are in the heights group", () => {
@@ -63,10 +62,4 @@ test("sharing moves the files into the content folder and names them there", asy
   assert.equal(existsSync(join(dir, "heights.bin.br")), false);
   const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
   assert.deepEqual(manifest.heights, sharedHeights(HEIGHTS, "recordings/r/e/k"));
-});
-
-test("a recording with its heights in the header shares nothing", async () => {
-  const { root, dir } = staged();
-  writeFileSync(join(dir, "manifest.json"), "{}");
-  assert.deepEqual(await shareHeights(dir, root, "recordings/r/e/k"), []);
 });

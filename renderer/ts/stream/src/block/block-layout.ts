@@ -48,7 +48,7 @@ export const SLOT_HEADER_BYTES = FrameSlotHeader.bytes;
 // are the same size (block-layout.test.ts checks).
 export const TABLE_HEADER_BYTES = ProjectileTableHeader.bytes;
 
-// The tables (record changes kept in the stream's header), in this order
+// The tables (their record changes are in the chunks), in this order
 // everywhere in a recording.
 export const TABLE_FIELDS = [
   HeaderField.unitDefsOffset,
@@ -69,7 +69,7 @@ export const REGION_FIELDS = [
   HeaderField.gameEventsOffset,
 ] as const;
 
-// Regions written once, before the first frame, kept in the stream's header.
+// Regions written once, before the first frame.
 export const ONCE_FIELDS = [
   HeaderField.mapInfoOffset,
   HeaderField.lightingOffset,

@@ -42,7 +42,7 @@ export function heightEntries(heights: MapHeights): ContentEntry[] {
 /**
  * Moves the height files of the recording staged in `dir` into `<root>/content/` (each once)
  * and names them there in its manifest, for its place `recording` under the root. Returns
- * their content entries (none for a recording with its heights in the header).
+ * their content entries.
  */
 export async function shareHeights(
   dir: string,
@@ -50,7 +50,6 @@ export async function shareHeights(
   recording: string,
 ): Promise<ContentEntry[]> {
   const { heights } = await storedManifest(dir);
-  if (!heights) return [];
   for (const f of [heights.full, heights.coarse]) {
     await putOnce(join(dir, f.file), join(root, "content", contentPathOf(f)));
     await rm(join(dir, f.file));

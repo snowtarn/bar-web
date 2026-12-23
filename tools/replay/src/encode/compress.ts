@@ -34,6 +34,13 @@ const brotli = (quality: number): Compressor => ({
     }),
 });
 
+/** The Content-Encoding of a file stored with a compressor. */
+export function encodingOf(compressor: string): string {
+  if (compressor.startsWith("brotli")) return "br";
+  if (compressor.startsWith("zstd")) return "zstd";
+  return "identity";
+}
+
 // Files carry their Content-Encoding as an extension, as precompressed files
 // usually do; a server (or the storage's metadata) sends it with them.
 const SUFFIX: Record<string, string> = { br: ".br", zstd: ".zst", identity: "" };

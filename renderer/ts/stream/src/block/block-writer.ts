@@ -18,7 +18,7 @@ import {
   ProjectileFlags,
   ProjectileRecord,
 } from "../../../scene/dist/interface.js";
-import type { PieceUpdate, RegionWrite, SlotWrite, StreamFrame } from "../format/chunk.ts";
+import type { PieceUpdate, RegionWrite, SlotWrite, StreamFrame } from "../format/frame.ts";
 import {
   EVENT_EPOCH_WORD,
   EventHeaderWord,

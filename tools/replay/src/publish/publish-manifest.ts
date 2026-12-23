@@ -1,5 +1,5 @@
 // The publish manifest (`publish.json` in the key's folder; the folder's own
-// `manifest.json` is the full recording's): the key, every file of the key's folder
+// `manifest.json` is the recording's): the key, every file of the key's folder
 // and of the content folder the replay uses, with size and hash, and the numbers the
 // index shows. It holds no time and no path of this machine: the same replay and
 // options give the same bytes.
@@ -14,9 +14,9 @@ export const PUBLISHED_FORMAT = "bar-published-replay";
 export const PUBLISH_MANIFEST = "publish.json";
 export const THUMBNAIL = "thumbnail.png";
 
-export interface TierBytes {
-  stream: number; // the header and the chunks; the start, worlds and chunks of format 7, tracks and all
-  tracks: number; // the view, details and sound tracks of the chunks
+export interface RecordingBytes {
+  stream: number; // the start file, the world files and the chunks
+  tracks: number; // 0: what was in files of its own is in the chunks
   other: number; // the recording's manifest, assets.json, stats.json, cameras.json
 }
 
@@ -25,7 +25,7 @@ export interface PublishedManifest {
   layoutVersion: number;
   key: PublishKey;
   replay: { id: string; fileName: string; sha256: string; map: string };
-  tiers: Record<string, string>; // tier name to its recording directory, relative to the key's folder
+  tiers: { full: "./" }; // the recording's directory, relative to the key's folder
   thumbnail: string;
   summary: ReplaySummary;
   files: FileEntry[]; // under the key's folder, this file excluded
@@ -33,35 +33,20 @@ export interface PublishedManifest {
   totals: {
     files: number;
     bytes: number;
-    byTier: Record<string, TierBytes>;
+    byTier: { full: RecordingBytes };
     thumbnail: number;
     content: { files: number; bytes: number };
   };
 }
 
-/** The folder of a tier's recording inside the key's folder: the full tier is the folder itself. */
-export const tierDir = (tier: string) => (tier === "full" ? "" : `${tier}/`);
-
-function part(path: string): keyof TierBytes {
-  if (/\.(view|details|sound)\.bin\./.test(path)) return "tracks";
-  if (/(^|\/)(chunks\/|worlds\/|(header|start)\.bin)/.test(path)) return "stream";
-  return "other";
-}
-
 const sum = (entries: { bytes: number }[]) => entries.reduce((n, e) => n + e.bytes, 0);
 
-/** Files of the tier's recording: those under its folder, and for the full tier not another tier's. */
-function inTier(path: string, tier: string, tiers: string[]): boolean {
-  if (path === THUMBNAIL) return false;
-  const others = tiers.filter((t) => t !== tier).map(tierDir);
-  if (others.some((d) => d !== "" && path.startsWith(d))) return false;
-  return path.startsWith(tierDir(tier));
-}
+const isStream = ({ path }: FileEntry) => /^(chunks\/|worlds\/|start\.bin)/.test(path);
 
-export function tierBytes(files: FileEntry[], tier: string, tiers: string[]): TierBytes {
-  const bytes: TierBytes = { stream: 0, tracks: 0, other: 0 };
-  for (const f of files) if (inTier(f.path, tier, tiers)) bytes[part(f.path)] += f.bytes;
-  return bytes;
+export function recordingBytes(files: FileEntry[]): RecordingBytes {
+  const own = files.filter((f) => f.path !== THUMBNAIL);
+  const stream = sum(own.filter(isStream));
+  return { stream, tracks: 0, other: sum(own) - stream };
 }
 
 export interface ManifestInput {
@@ -76,13 +61,12 @@ export function buildManifest(input: ManifestInput): PublishedManifest {
   const byPath = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : 1);
   const files = [...input.files].sort(byPath);
   const content = [...input.content].sort(byPath);
-  const tiers = input.key.options.tiers;
   return {
     format: PUBLISHED_FORMAT,
     layoutVersion: input.key.layoutVersion,
     key: input.key,
     replay: input.replay,
-    tiers: Object.fromEntries(tiers.map((t) => [t, tierDir(t) || "./"])),
+    tiers: { full: "./" },
     thumbnail: THUMBNAIL,
     summary: input.summary,
     files,
@@ -90,7 +74,7 @@ export function buildManifest(input: ManifestInput): PublishedManifest {
     totals: {
       files: files.length,
       bytes: sum(files),
-      byTier: Object.fromEntries(tiers.map((t) => [t, tierBytes(files, t, tiers)])),
+      byTier: { full: recordingBytes(files) },
       thumbnail: files.find((f) => f.path === THUMBNAIL)?.bytes ?? 0,
       content: { files: content.length, bytes: sum(content) },
     },

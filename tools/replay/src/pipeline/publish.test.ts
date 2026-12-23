@@ -6,7 +6,7 @@ import { ExitError } from "../common/exit-error.ts";
 import { tempDir, writeReplay } from "../common/testing.ts";
 import { parsePublishArgs } from "./options.ts";
 import { plan } from "./plan.ts";
-import { earlyList, encodeWords, identify, type Publish } from "./publish.ts";
+import { earlyList, identify, type Publish } from "./publish.ts";
 import { runTogether } from "./steps.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -88,13 +88,4 @@ test("steps run together that fail are named, with their log", async () => {
     ]),
     { message: "failed: early-textures (log: /work/early-textures.log)" },
   );
-});
-
-test("format 7 is encoded unless format 6 is asked for, which has a thin tier too", () => {
-  const seven = publishOf();
-  assert.deepEqual(encodeWords(seven), ["encode-7", seven.raw, seven.stage]);
-  const six = publishOf("--format", "6");
-  assert.deepEqual(encodeWords(six).slice(0, 3), ["encode", six.raw, six.stage]);
-  assert.ok(encodeWords(six).includes("--also"));
-  assert.throws(() => publishOf("--format", "5"), /7 or 6/);
 });

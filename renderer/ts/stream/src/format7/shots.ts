@@ -1,7 +1,7 @@
 // The shots and the events of a chunk, as the interface's records.
 import { EventRecord, ProjectileRecord } from "../../../scene/dist/interface.js";
 import { isLargeBlast } from "../decode/large-blast.ts";
-import { LEAD_IN_FRAMES, type SlotWrite } from "../format/chunk.ts";
+import { LEAD_IN_FRAMES, type SlotWrite } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
 import { agesAndFrames, FramedRecords, readAll, startsOf } from "./records.ts";
 import { EVENT, FLYING, RECENT, SHOT } from "./tables.ts";

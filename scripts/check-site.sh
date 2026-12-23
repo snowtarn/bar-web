@@ -36,7 +36,6 @@
 #   --profile DIR    not with --hosted: the browser profile (engine page default: <out>/profile)
 #   --timeout S      seconds the page may take (default 180; 1800 for the engine page)
 #   --replay ID      the replay of a published folder, from its replays/index.json
-#   --tier NAME      full (default) or thin (with --published)
 #   --param K=V      a page parameter (repeatable; default play=3)
 #   --storage        serve as a storage would (compressed text, cache headers)
 #   --renderer R     with --hosted: webgpu or webgl2 (default: the page's choice); not for the landing page
@@ -63,7 +62,6 @@ PAGE=
 PUBLISHED=
 BUILT=
 ID=
-TIER=full
 PARAMS=()
 SERVE_ARGS=()
 LISTEN=
@@ -103,7 +101,7 @@ LOGIN_ARGS=()
 WITHOUT_LOGIN=
 
 usage() {
-  die "usage: $0 (--site DIR [--page PATH] | --published ROOT --replay ID [--tier NAME]" \
+  die "usage: $0 (--site DIR [--page PATH] | --published ROOT --replay ID" \
     "| --built ROOT (--replay ID | --landing) | --engine-data DIR (--engine-replay ID | --skirmish Q | --landing) [--upstream URL]" \
     "| --hosted URL (--landing | --replay ID | --engine-replay ID | --skirmish Q) [--renderer R])" \
     "[--param K=V]... [--storage] [--listen S] [--host] [--cpu-profile] [--frames N] [--profile DIR] [--timeout S] [--out DIR]"
@@ -112,7 +110,7 @@ usage() {
 # The options each mode takes besides its own, --out and --host.
 declare -A MODE_OPTIONS=(
   [--site]="--page --param --storage --listen --selection --selection-from --profile"
-  [--published]="--replay --tier --param --storage --listen"
+  [--published]="--replay --param --storage --listen"
   [--built]="--replay --landing --param --storage --listen"
   [--engine-data]="--engine-replay --skirmish --landing --upstream --upstream-cache --site-build --engine-id --engine-barb-id --engine-only --frames --speed --max-download --max-requests --profile --timeout --selection --selection-from --layout --cpu-profile"
   [--hosted]="--replay --landing --engine-replay --skirmish --frames --speed --max-download --max-requests --listen --timeout --selection --selection-from --renderer --layout --cpu-profile"
@@ -163,7 +161,6 @@ parse_args() {
       --speed) SPEED=$(option_value "$@") ;;
       --profile) PROFILE=$(option_value "$@") ;;
       --timeout) TIMEOUT=$(option_value "$@") ;;
-      --tier) TIER=$(option_value "$@") ;;
       --param) PARAMS+=("$(option_value "$@")") ;;
       --listen) LISTEN=$(option_value "$@") ;;
       --renderer) RENDERER=$(option_value "$@") ;;
@@ -211,19 +208,7 @@ site_for_published() {
   SITE=$site
   jq -e --arg id "$ID" '.replays[] | select(.id == $id)' "$root/replays/index.json" >/dev/null ||
     die "replays/index.json has no replay $ID"
-  [[ $TIER == full ]] || thin_details "$root" "$site"
   PAGE="pages/player/watch/index.html?replay=$ID$(measure_param)"
-}
-
-# The replay's details rewritten to name its thin tier.
-thin_details() {
-  local root=$1 site=$2 file
-  rm "$site/replays"
-  mkdir "$site/replays"
-  for file in "$root"/replays/*; do ln -s "$file" "$site/replays/$(basename "$file")"; done
-  rm "$site/replays/$ID.json"
-  jq --arg tier "$TIER" '.ahead |= map(if .kind == "recording" then .url |= sub("/manifest.json$"; "/\($tier)/manifest.json") else . end)' \
-    "$root/replays/$ID.json" >"$site/replays/$ID.json"
 }
 
 page_of_export() {

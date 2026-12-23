@@ -47,7 +47,7 @@ export interface AssetList {
 // A published recording as the generator found it.
 export interface Recording {
   dir: string; // its directory, relative to the site, ending in "/"
-  manifest: Manifest; // of any format, as the player has it (read-manifest.ts)
+  manifest: Manifest; // as the player has it (index-file.ts)
   stats: Stats | null;
   assets: AssetList | null;
   /** When its game started (UTC, ISO 8601), from the replay's own header (publish.json's
@@ -149,16 +149,13 @@ export function shortGame(gameVersion: string): string {
 }
 
 function recordingBytes(m: Manifest): number {
-  const tracks = m.chunks.flatMap((c) => Object.values(c.tracks ?? {}));
-  const heights = m.heights ? [m.heights.coarse, m.heights.full] : [];
-  const files = [m.header, ...heights, ...(m.assets ? [m.assets] : []), ...m.chunks, ...tracks];
-  return [...files, ...worldsOf(m)].reduce((total, f) => total + f.bytes, 0);
+  const files = [m.start, m.heights.coarse, m.heights.full, ...m.chunks, ...worldsOf(m)];
+  return [...files, ...(m.assets ? [m.assets] : [])].reduce((total, f) => total + f.bytes, 0);
 }
 
-/** The world files of a format 7 recording, each once (its chunks share them). */
+/** The world files, each once (chunks share them). */
 function worldsOf(m: Manifest): ManifestFile[] {
-  const worlds = m.chunks.flatMap((c) => (c.world ? [c.world] : []));
-  return [...new Map(worlds.map((w) => [w.file, w])).values()];
+  return [...new Map(m.chunks.map(({ world }) => [world.file, world])).values()];
 }
 
 const withHash = ({ file, sha256 }: ManifestFile) => `${file}?sha256=${sha256}`;
@@ -169,15 +166,9 @@ const withHash = ({ file, sha256 }: ManifestFile) => `${file}?sha256=${sha256}`;
 export function aheadFiles(rec: Recording, mapFiles: MapFiles | null = null): AheadFile[] {
   const { manifest: m } = rec;
   const base = `${SITE_ROOT}${rec.dir}`;
-  const files: AheadFile[] = [
-    { url: `${base}manifest.json`, bytes: 0, kind: "recording" },
-    { url: `${base}${withHash(m.header)}`, bytes: m.header.bytes, kind: "recording" },
-  ];
-  const coarse = m.heights?.coarse;
-  if (coarse)
-    files.push({ url: `${base}${withHash(coarse)}`, bytes: coarse.bytes, kind: "recording" });
+  const files: AheadFile[] = [{ url: `${base}manifest.json`, bytes: 0, kind: "recording" }];
   const first = m.chunks[0];
-  for (const f of first ? [...(first.world ? [first.world] : []), first] : [])
+  for (const f of [m.start, m.heights.coarse, ...(first ? [first.world, first] : [])])
     files.push({ url: `${base}${withHash(f)}`, bytes: f.bytes, kind: "recording" });
   if (m.assets)
     files.push({ url: `${base}${m.assets.file}`, bytes: m.assets.bytes, kind: "assets" });
@@ -246,7 +237,7 @@ export function detailsOf(
   return {
     id: m.replay.id,
     fileName: m.replay.fileName,
-    tier: m.tier,
+    tier: "full",
     formatVersion: m.formatVersion,
     interfaceVersion: m.interfaceVersion,
     teams: stats?.teams ?? [],

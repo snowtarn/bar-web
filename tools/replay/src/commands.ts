@@ -19,12 +19,8 @@ export const COMMANDS: Commands = {
     load: () => import("./record/cli/record.ts"),
   },
   encode: {
-    summary: "a raw recording's tiers (manifest, header, chunks)",
+    summary: "a raw recording as the player reads it (docs/recorded-stream-7.md)",
     load: () => import("./encode/cli/write.ts"),
-  },
-  "encode-7": {
-    summary: "a raw recording in format 7 (docs/recorded-stream-7.md)",
-    load: () => import("./encode/cli/write7.ts"),
   },
   assets: {
     summary: "the files a recording needs (assets.json), the map's files by hash",
@@ -61,14 +57,6 @@ export const COMMANDS: Commands = {
   "add-previews": {
     summary: "the texture previews of published recordings made where missing",
     load: () => import("./publish/cli/add-previews.ts"),
-  },
-  "migrate-heights": {
-    summary: "published recordings' heights out of their headers into the map's height files",
-    load: () => import("./publish/cli/migrate-heights.ts"),
-  },
-  repack: {
-    summary: "replays published in format 6 written again in format 7, without their files",
-    load: () => import("./repack/cli/repack.ts"),
   },
   index: {
     summary: "an out root's replay index and lists",

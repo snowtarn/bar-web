@@ -9,7 +9,7 @@
 //                   recording is reused; delete <out root>/.work/<id>/ to record again)
 //   --no-textures   no phone texture set (minutes for a big replay)
 //   --no-ground     leave the map's ground textures (tens of MB per map) out of the content folder
-//   --threads N     threads compressing chunks, per tier (default 1)
+//   --threads N     threads compressing chunks (default 1)
 //   --draft         a quick recording for development: the same format, chunks compressed faster
 //                   (larger files, its own key) and phone textures at astcenc's fastest preset
 //   --plan          print the key and the state of each step, do nothing

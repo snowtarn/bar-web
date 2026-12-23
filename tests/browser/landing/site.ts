@@ -25,15 +25,14 @@ const PACKAGES = ["scene", "webgpu", "webgl2", "assets", "stream"];
 interface ManifestHead {
   formatVersion: number;
   interfaceVersion: number;
-  tier: string;
   replay: { id: string; engineVersion: string };
 }
 
-// recordings/<replay id>/<engine version>/i<interface>-f<format>-<tier>-<manifest hash>/
+// recordings/<replay id>/<engine version>/i<interface>-f<format>-full-<manifest hash>/
 export function recordingPath(manifestText: string): string {
   const m = JSON.parse(manifestText) as ManifestHead;
   const hash = sha256Hex(manifestText).slice(0, 8);
-  const key = `i${m.interfaceVersion}-f${m.formatVersion}-${m.tier}-${hash}`;
+  const key = `i${m.interfaceVersion}-f${m.formatVersion}-full-${hash}`;
   return `recordings/${m.replay.id}/${m.replay.engineVersion}/${key}/`;
 }
 

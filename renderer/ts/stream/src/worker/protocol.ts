@@ -43,7 +43,7 @@ export type FromDecoder =
 
 // How the page wants the recording fetched.
 export interface OpenOptions {
-  budgetBytes?: number; // compressed chunk files held ahead, at most
+  budgetBytes?: number; // files held ahead, at most, unpacked
   decodedAheadBytes?: number; // decoded frames the page has not drawn yet, at most (decoder-host.ts)
   aheadAfterPicture?: boolean; // fetch ahead and the full heights only once the page says its first picture is drawn
 }

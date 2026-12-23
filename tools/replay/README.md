@@ -6,11 +6,10 @@ One Node package for everything a replay goes through on its way to the site: fe
 | --------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
 | `src/fetch/`    | `fetch`                                                      | A replay, its game version and its map from BAR's services                                                        |
 | `src/record/`   | `record`, `expect`, `verify`                                 | The engine run with the recorder, its prechecks and the sync checks                                               |
-| `src/encode/`   | `encode`, `assets`, `raw-header`, `dump`                     | The stored format's tiers from a raw recording, the asset list, and reading a raw recording                       |
+| `src/encode/`   | `encode`, `assets`, `raw-header`, `dump`                     | A recording from the recorder's raw file, the asset list, and reading a raw file                                  |
 | `src/stats/`    | `stats`                                                      | Statistics, chat and the players' cameras                                                                         |
 | `src/textures/` | `textures`, `add-textures`                                   | The phone texture set (ASTC and ETC2)                                                                             |
-| `src/publish/`  | `key`, `thumbnail`, `assemble`, `cursors`, `migrate-heights` | The published folder: its key, side files and publish manifest, and moving published recordings to a newer layout |
-| `src/repack/`   | `repack`                                                     | Replays published in format 6 written again in format 7 from their published folders                              |
+| `src/publish/`  | `key`, `thumbnail`, `assemble`, `cursors`, `add-previews`    | The published folder: its key, side files and publish manifest                                                    |
 | `src/pipeline/` | `publish`                                                    | Every step of one replay, resumable                                                                               |
 | `src/process/`  | `process`                                                    | One replay to its stream on any machine: fetched, recorded, encoded, into a folder or bucket                      |
 | `src/index/`    | `index`                                                      | The replay index and the paged lists                                                                              |

@@ -1,4 +1,4 @@
-// A raw recording read frame by frame, with what a stream's header needs: the
+// A raw recording read frame by frame, with what a recording starts with: the
 // block's static parts, the tables at the start and every later change of a
 // table record, the features at the start, the unit definitions' names.
 import {
@@ -7,7 +7,6 @@ import {
   TERRAIN_LOG_HEADER_BYTES,
   TerrainLogWord,
 } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
-import { AdditionsRemover } from "./additions.ts";
 import { type Patch, type RawFrame, type RawHeader, rawFileStream, readRaw } from "./raw.ts";
 import { BlockReplay, type Frame } from "./replay.ts";
 import { PlayerStabiliser } from "./stable-players.ts";
@@ -25,18 +24,6 @@ export interface Start {
   replay: BlockReplay; // the block after the first frame
   tables: Uint8Array[]; // as after the first frame
   features: Map<number, Uint32Array>; // feature slots ever written, as after the first frame
-}
-
-// The words per record of each kind, from the block.
-export function recordWords(replay: BlockReplay) {
-  const l = replay.layout;
-  return {
-    unit: l.unitRecordBytes / 4,
-    piece: l.pool.recordBytes / 4,
-    projectile: l.projectileSlots.recordBytes / 4,
-    event: l.eventRecords.recordBytes / 4,
-    feature: l.featureSlots.recordBytes / 4,
-  };
 }
 
 export function initialFeatures(
@@ -112,17 +99,13 @@ export function changedRecords(before: Uint8Array, after: Uint8Array): number[] 
 export class Recording {
   start: Start | null = null;
   private readonly stabiliser: PlayerStabiliser | null;
-  private readonly additions: boolean;
-  private remover: AdditionsRemover | null = null;
   readonly tableChanges: TableChange[] = [];
   readonly defNames: { def: number; bytes: Uint8Array }[] = [];
   private tables: Uint8Array[] = [];
 
   // `stablePlayers`: the players table without the watching client's CPU usage (stable-players.ts).
-  // `additions`: with what the block says beyond format 6 (additions.ts).
-  constructor(stablePlayers = false, additions = true) {
+  constructor(stablePlayers = false) {
     this.stabiliser = stablePlayers ? new PlayerStabiliser() : null;
-    this.additions = additions;
   }
 
   private header: RawHeader | null = null;
@@ -142,13 +125,11 @@ export class Recording {
     if (!("patches" in item)) {
       this.header = item;
       this.replay = new BlockReplay(item.blockBytes);
-      if (!this.additions && item.additions > 0) this.remover = new AdditionsRemover();
       return null;
     }
     const { header, replay } = this;
     if (!replay || !header) throw new Error("frame before the header");
-    const plain = this.remover ? this.remover.apply(item) : item;
-    const frame = replay.apply(this.stabiliser ? this.stabiliser.apply(plain) : plain);
+    const frame = replay.apply(this.stabiliser ? this.stabiliser.apply(item) : item);
     this.defNames.push(...frame.defNames);
     if (this.start === null) {
       this.tables = replay.layout.tables.map((offset, t) =>

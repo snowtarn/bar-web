@@ -18,11 +18,7 @@ export interface FetchReport {
 
 export interface Source {
   manifest(): Promise<Manifest>;
-  // A whole file (the header, a chunk's track files).
   file(name: string): Promise<Uint8Array>;
-  // A file's bytes as they arrive, read only as fast as they are taken (a chunk).
-  // A piece is valid until the next is asked for (the reader may fill its buffer again).
-  stream(name: string): AsyncIterator<Uint8Array>;
   report?(): FetchReport;
   // The playback buffer that decides what is fetched when, if the source has one.
   readonly buffer?: PlaybackBuffer | null;
@@ -32,13 +28,10 @@ export interface Source {
 export class MemorySource implements Source {
   readonly files: Map<string, Uint8Array>;
   private readonly manifestValue: Manifest;
-  private readonly pieceBytes: number;
 
-  // pieceBytes: a streamed file is handed out in pieces of this size.
-  constructor(manifest: Manifest, files: Map<string, Uint8Array>, pieceBytes = 1 << 16) {
+  constructor(manifest: Manifest, files: Map<string, Uint8Array>) {
     this.manifestValue = manifest;
     this.files = files;
-    this.pieceBytes = pieceBytes;
   }
 
   async manifest(): Promise<Manifest> {
@@ -49,20 +42,5 @@ export class MemorySource implements Source {
     const bytes = this.files.get(name);
     if (!bytes) throw new Error(`${name}: not found`);
     return bytes;
-  }
-
-  stream(name: string): AsyncIterator<Uint8Array> {
-    const file = this.file(name);
-    const size = this.pieceBytes;
-    let at = 0;
-    return {
-      async next() {
-        const bytes = await file;
-        if (at >= bytes.length) return { done: true, value: undefined };
-        const piece = bytes.subarray(at, at + size);
-        at += size;
-        return { done: false, value: piece };
-      },
-    };
   }
 }

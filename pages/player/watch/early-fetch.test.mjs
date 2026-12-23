@@ -2,30 +2,35 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { earlyFiles, fetchEarly } from "./early-fetch.mjs";
 
-// A made-up manifest: three chunks of 240 frames.
+// A made-up manifest: three chunks of 240 frames with one world file.
 const MANIFEST = {
   frames: { first: 0, perSecond: 30 },
-  header: { file: "header.bin.br", sha256: "h" },
+  start: { file: "start.bin.br", sha256: "s" },
+  heights: { coarse: { file: "coarse.bin.br", sha256: "h" } },
+  worlds: [{ file: "worlds/0000.bin.br", sha256: "w" }],
   chunks: [0, 240, 480].map((firstFrame, i) => ({
     file: `chunks/00000${i}.bin.br`,
     sha256: `c${i}`,
     firstFrame,
+    world: 0,
   })),
 };
 const REC = new URL("http://site/recordings/a/e/k/");
 
 const urlsOf = (files) => files.map((f) => f.url);
 
-test("the header and the first chunk, with their hashes as the decoder asks", () => {
+test("the start and the first chunk's files, with their hashes as the decoder asks", () => {
   assert.deepEqual(urlsOf(earlyFiles(MANIFEST, REC, new URLSearchParams())), [
-    "http://site/recordings/a/e/k/header.bin.br?sha256=h",
+    "http://site/recordings/a/e/k/start.bin.br?sha256=s",
+    "http://site/recordings/a/e/k/coarse.bin.br?sha256=h",
+    "http://site/recordings/a/e/k/worlds/0000.bin.br?sha256=w",
     "http://site/recordings/a/e/k/chunks/000000.bin.br?sha256=c0",
   ]);
 });
 
 test("a share link's time starts in its chunk", () => {
   const files = urlsOf(earlyFiles(MANIFEST, REC, new URLSearchParams("t=0:10")));
-  assert.equal(files[1], "http://site/recordings/a/e/k/chunks/000001.bin.br?sha256=c1");
+  assert.equal(files.at(-1), "http://site/recordings/a/e/k/chunks/000001.bin.br?sha256=c1");
 });
 
 const ID = "cbb8086b6cc2a20ac6cf46905768f95d";
@@ -62,7 +67,9 @@ test("the details file first, then the manifest, its files and the minimap", asy
     `http://site/replays/${ID}.json`,
     "http://site/replays/maps/m.minimap.br",
     `${rec}manifest.json`,
-    `${rec}header.bin.br?sha256=h`,
+    `${rec}start.bin.br?sha256=s`,
+    `${rec}coarse.bin.br?sha256=h`,
+    `${rec}worlds/0000.bin.br?sha256=w`,
     `${rec}chunks/000001.bin.br?sha256=c1`,
   ]);
 });

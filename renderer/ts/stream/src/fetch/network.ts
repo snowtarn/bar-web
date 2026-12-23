@@ -1,10 +1,8 @@
 // What the playback buffer needs of the world: a clock with timers,
 // and a network that fetches a file to its end (into the browser's HTTP cache,
-// where its compressed bytes stay too), hands over its bytes, packed again if they
-// are to wait (packed.ts), and says what that transfer cost. FetchNetwork is the browser's; the tests have
-// their own (testing/fake-network.ts).
+// where its compressed bytes stay too), hands over its bytes and says what that
+// transfer cost. FetchNetwork is the browser's; the tests have their own (testing/fake-network.ts).
 import { collect } from "./body.ts";
-import { canPack, type Kept, pack } from "./packed.ts";
 import type { Priority } from "./request-plan.ts";
 import type { Transfer } from "./throughput.ts";
 
@@ -16,13 +14,12 @@ export interface Clock {
 export interface FetchOptions {
   signal: AbortSignal;
   priority: Priority;
-  asItIs: () => boolean; // its bytes are kept without packing them again (asked once they are here)
-  onProgress: () => void; // headers or a piece of the body arrived, or a piece was packed
+  onProgress: () => void; // headers or a piece of the body arrived
 }
 
 export interface Fetched {
   transfer: Transfer;
-  kept: Kept | null; // null: not kept (its reader reads it from the browser's HTTP cache)
+  bytes: Uint8Array;
 }
 
 // A failure the server answered (as against the link failing): `status` is its HTTP status.
@@ -77,11 +74,6 @@ export function transferOfEntry(e: PerformanceResourceTiming): Transfer {
   };
 }
 
-async function keptOf(bytes: Uint8Array<ArrayBuffer>, o: FetchOptions): Promise<Kept | null> {
-  if (o.asItIs()) return { bytes, packed: false };
-  return canPack() ? pack(bytes, o.onProgress) : null;
-}
-
 export class FetchNetwork implements Network {
   constructor() {
     performance.setResourceTimingBufferSize?.(10_000);
@@ -93,9 +85,7 @@ export class FetchNetwork implements Network {
     if (!response.ok) throw new HttpError(url, response.status);
     o.onProgress();
     const bytes = await collect(response.body, o.onProgress);
-    // timed before the packing: that is no part of the link's speed
-    const transfer = await transferOf(url, started);
-    return { transfer, kept: await keptOf(bytes, o) };
+    return { transfer: await transferOf(url, started), bytes };
   }
 
   online(): boolean {

@@ -1,4 +1,4 @@
-// A small game for tests of format 7: frames as the recorder gives them, and a recording made of
+// A small game for tests of the encoder: frames as the recorder gives them, and a recording made of
 // them in memory, as a player reads it.
 
 import {
@@ -17,12 +17,15 @@ import type { TableChange } from "../../../../renderer/ts/stream/src/block/block
 import { MemorySource } from "../../../../renderer/ts/stream/src/fetch/source.ts";
 import { baseHeights } from "../../../../renderer/ts/stream/src/format/base-heights.ts";
 import {
-  FORMAT_NAME,
-  type ManifestFile,
-} from "../../../../renderer/ts/stream/src/format/manifest.ts";
+  encodeHeightGrid,
+  fullGrid,
+  quantise,
+} from "../../../../renderer/ts/stream/src/format/heights.ts";
+import type { ColumnFile } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import { SchemaWriter } from "../../../../renderer/ts/stream/src/format7/columns.ts";
 import {
   type ChunkEntry,
+  FORMAT_NAME,
   INDEX_VERSION,
   manifestOf,
 } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
@@ -224,11 +227,11 @@ export function recording7(
     windKnown,
   });
   const files = new Map<string, Uint8Array>();
-  const stored = (file: string, bytes: Uint8Array): ManifestFile => {
+  const stored = (file: string, bytes: Uint8Array): ColumnFile => {
     files.set(file, bytes);
     return { file, bytes: bytes.length, unpacked: bytes.length, sha256: "" };
   };
-  const worlds: ManifestFile[] = [];
+  const worlds: ColumnFile[] = [];
   const chunks: ChunkEntry[] = [];
   for (let at = 0; at < frames.length; at += chunkFrames) {
     const firstFrame = FIRST + at;
@@ -242,8 +245,10 @@ export function recording7(
     const file = stored(`chunks/${chunks.length}.bin`, writer.finish());
     chunks.push({ ...file, firstFrame, frames: own.length, world: worlds.length - 1 });
   }
-  const none = { file: "", bytes: 0, sha256: "" };
-  const { heights: _, ...manifest } = manifestOf({
+  const { heights: exact, width, height } = heights;
+  const grid = fullGrid(quantise(new Float32Array(exact.buffer), width, height));
+  const heightFile = stored("heights.bin", encodeHeightGrid(grid));
+  const manifest = manifestOf({
     format: FORMAT_NAME,
     formatVersion: INDEX_VERSION,
     interfaceVersion,
@@ -259,7 +264,7 @@ export function recording7(
     compressor: "none",
     allyTeams: 2,
     start: stored("start.bin", start),
-    heights: { full: none, coarse: none },
+    heights: { full: heightFile, coarse: heightFile },
     columns: schema.columns,
     worlds,
     chunks,

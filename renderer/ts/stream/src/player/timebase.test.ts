@@ -52,7 +52,7 @@ class Session {
   }
 
   static async open(): Promise<Session> {
-    const player = await openLocal(recording(FRAMES, 60, blastAt));
+    const player = await openLocal(recording(FRAMES, 60, { events: blastAt }));
     await player.start(0);
     const session = new Session(player);
     session.tick();

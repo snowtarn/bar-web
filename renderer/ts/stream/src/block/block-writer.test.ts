@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { InterfaceReader } from "../../../scene/dist/reader/interface-reader.js";
 import { EVENT_RECORD_WORDS, EventType } from "../../../scene/dist/reader/layout.js";
 import { EventCopy } from "../../../scene/dist/reader/shot-copies.js";
-import type { StreamFrame } from "../format/chunk.ts";
+import type { StreamFrame } from "../format/frame.ts";
 import { FIXTURE, layout } from "../testing/recording.ts";
 import { BlockWriter } from "./block-writer.ts";
 

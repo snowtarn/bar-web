@@ -1,4 +1,4 @@
-// How exactly a format 7 recording keeps each kind of number: the only place that says so. Every
+// How exactly a recording keeps each kind of number: the only place that says so. Every
 // value is rounded on its own from the exact one, so errors do not add up, and what stands still
 // stays where it is. A reader needs none of this: each column says its own step.
 

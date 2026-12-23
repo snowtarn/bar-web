@@ -55,7 +55,7 @@ The product's pages live under `pages/`; the test pages (conformance, probes, me
 | Data | Source | How the page gets it |
 | --- | --- | --- |
 | Simulation state (units, pieces, projectiles, events, features, teams, players, statistics) | the engine, through the exporter | engine flow: the block in the engine's memory; recorded flow: chunks |
-| A unit's details, one ally team's line of sight | the exporter, on the renderer's request | engine flow: answered on the engine's next draw tick; recorded flow: the view and details tracks, answered by the player |
+| A unit's details, one ally team's line of sight | the exporter, on the renderer's request | engine flow: answered on the engine's next draw tick; recorded flow: the recording's views and details, answered by the player |
 | Unit, weapon, feature and icon definitions; teams; map description, lighting, ground | the exporter's tables, written once or when they change | the block; a recording's header holds them |
 | Models (S3O), textures (DDS, TGA, PNG), the map (SMF, SMT) | BAR's game archive and the map archive | engine flow: asset requests answered from the archives through the block; recorded flow: files by content hash listed in the recording's `assets.json` |
 | Phone textures (ASTC, ETC2) | made from the game's textures offline | by content hash, listed beside the originals |

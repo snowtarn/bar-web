@@ -2,8 +2,7 @@
 // its orders are kept apart, as what becomes of them: how many are done, how many of the rest
 // stay, and those that follow them.
 import { CommandRecord, DetailsAnswer } from "../../../scene/dist/interface.js";
-import type { DefNames } from "../format/header.ts";
-import type { DetailsFrame, UnitDetails } from "../tracks/details-track.ts";
+import type { DefNames, DetailsFrame, UnitDetails } from "../tracks/details-track.ts";
 import type { StateReader } from "../tracks/track-file.ts";
 import type { ColumnReader } from "./columns.ts";
 import { EntriesReader } from "./entries.ts";

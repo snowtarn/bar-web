@@ -4,25 +4,18 @@
 // options, the layout of the published folder, the side files' version
 // (side-files.ts) and the recording's version (recording.ts: the exporter, the recorder
 // and the encoder). The key's folder is named by the format and interface versions,
-// the tier of the recording at its root and a hash of the rest; the publish manifest
+// "full" (there was a smaller tier once) and a hash of the rest; the publish manifest
 // holds all of it in plain text.
 import { LAYOUT_VERSION as INTERFACE_VERSION } from "../../../../renderer/ts/scene/src/reader/render-interface.generated.ts";
-import { FORMAT_VERSION } from "../../../../renderer/ts/stream/src/format/manifest.ts";
-import { INDEX_VERSION } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
+import { INDEX_VERSION as FORMAT_VERSION } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { sha256Hex } from "../common/hash.ts";
-import { CHUNK_SECONDS_7, DEFAULTS } from "../encode/defaults.ts";
-import type { ReplayIdentity } from "../encode/write.ts";
-import { RECORDING_7_VERSION, RECORDING_VERSION } from "./recording.ts";
+import { CHUNK_SECONDS, COMPRESSOR } from "../encode/defaults.ts";
+import type { ReplayIdentity } from "../encode/identity.ts";
+import { RECORDING_VERSION } from "./recording.ts";
 import { SIDE_FILES_VERSION } from "./side-files.ts";
 
 /** The published folder's layout version: change it when this tool arranges files differently. */
 export const LAYOUT_VERSION = 1;
-
-export const TIERS = ["full", "thin"];
-
-/** The formats a replay can be published in; the first unless asked otherwise. */
-export const FORMATS = [INDEX_VERSION, FORMAT_VERSION] as const;
-export type StoredFormat = (typeof FORMATS)[number];
 
 export interface EncodingOptions {
   chunkSeconds: number;
@@ -43,48 +36,30 @@ export interface PublishKey {
   recordingVersion: number;
 }
 
-/** The options a format 6 recording is encoded with; another compressor for a draft (--draft). */
-export function defaultOptions(compressor = DEFAULTS.compressor): EncodingOptions {
+/** The options a recording is encoded with; another compressor for a draft (--draft). `tracks`
+ * and `tiers` are the same for all: the keys of what is published hold them. */
+export function encodingOptions(compressor = COMPRESSOR): EncodingOptions {
   return {
-    chunkSeconds: DEFAULTS.chunkSeconds,
+    chunkSeconds: CHUNK_SECONDS,
     compressor,
-    tracks: [...DEFAULTS.tracks],
-    tiers: [...TIERS],
+    tracks: ["view", "details", "sound"],
+    tiers: ["full"],
   };
 }
 
-/** Those of a format 7 recording: one for every device. */
-export function options7(compressor = DEFAULTS.compressor): EncodingOptions {
-  return { ...defaultOptions(compressor), chunkSeconds: CHUNK_SECONDS_7, tiers: ["full"] };
-}
-
-/** @param format the stored format, which goes with the options */
-export function currentKey(
-  replay: ReplayIdentity,
-  options: EncodingOptions = defaultOptions(),
-  format: StoredFormat = FORMAT_VERSION,
-): PublishKey {
+/** The key of a replay published with the default compressor, or another one. */
+export function keyFor(replay: ReplayIdentity, compressor?: string): PublishKey {
   return {
     replay: replay.id,
     engineVersion: replay.engineVersion,
     gameVersion: replay.gameVersion,
-    formatVersion: format,
+    formatVersion: FORMAT_VERSION,
     interfaceVersion: INTERFACE_VERSION,
-    options,
+    options: encodingOptions(compressor),
     layoutVersion: LAYOUT_VERSION,
     sideFilesVersion: SIDE_FILES_VERSION,
-    recordingVersion: format === INDEX_VERSION ? RECORDING_7_VERSION : RECORDING_VERSION,
+    recordingVersion: RECORDING_VERSION,
   };
-}
-
-/** The key of a replay published in `format` with the default options, or another compressor. */
-export function keyFor(
-  replay: ReplayIdentity,
-  format: StoredFormat = FORMATS[0],
-  compressor?: string,
-): PublishKey {
-  const options = format === INDEX_VERSION ? options7(compressor) : defaultOptions(compressor);
-  return currentKey(replay, options, format);
 }
 
 /** A hash of the options, the layout version, the side files' and the recording's versions. */

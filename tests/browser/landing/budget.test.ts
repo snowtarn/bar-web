@@ -13,7 +13,7 @@ const served = (path: string, bytes: number, start: number, end: number): Served
 
 test("answers are sorted by what they are", () => {
   assert.equal(kindOf("/renderer/ts/webgpu/dist/index.js"), "renderer");
-  assert.equal(kindOf("/recordings/a/e/k/header.bin.br?sha256=x"), "recording");
+  assert.equal(kindOf("/recordings/a/e/k/start.bin.br?sha256=x"), "recording");
   assert.equal(kindOf("/recordings/a/e/k/stats.json"), "side");
   assert.equal(kindOf("/content/pool/aa/b.gz"), "assets");
   assert.equal(kindOf("/replays/index.json"), "index");
@@ -47,7 +47,7 @@ test("answers in flight at a moment", () => {
 test("the table shows time and what came before the first picture", () => {
   const toPicture = tally([
     served("/replays/watch", 1000, 0, 10),
-    served("/recordings/a/e/k/header.bin.br", 4000, 10, 20),
+    served("/recordings/a/e/k/start.bin.br", 4000, 10, 20),
   ]);
   const table = budgetTable([
     {

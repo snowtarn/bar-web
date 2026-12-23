@@ -1,9 +1,11 @@
 // What the decoder waited for, and for how long: the stretches it spent
-// waiting for a file's bytes (a chunk, a track, the header) or decoding, each
+// waiting for a file's bytes (a chunk, or a track in it) or decoding, each
 // kept when it lasted at least MIN_MS. A playback stall is then explained by
 // what overlapped it (the page's debug log, the playback measurements). Times
 // are milliseconds since the epoch, so that the page's and the worker's agree.
-type WaitKind = "header" | "chunk" | "view" | "details" | "sound" | "terrain" | "decode";
+import type { Track } from "../format/manifest.ts";
+
+type WaitKind = "chunk" | Track | "decode";
 
 export interface Wait {
   kind: WaitKind;

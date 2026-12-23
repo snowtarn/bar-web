@@ -30,7 +30,8 @@ export interface RawHeader {
   rawVersion: number;
   interfaceVersion: number;
   blockBytes: number;
-  /** What the block says beyond what its layout version always had (additions.ts); 0: nothing. */
+  /** What the block says beyond what its layout version always had (RAW_ADDITIONS in
+   * engine/recorder/RecorderBlockDiff.h); 0: nothing. */
   additions: number;
 }
 

@@ -7,7 +7,15 @@ import { gunzipSync } from "node:zlib";
 import { engineVersion, startScript } from "../../../../pages/player/data/demo.mjs";
 import { sha256Hex } from "../common/hash.ts";
 import { cString } from "./block-tables.ts";
-import type { ReplayIdentity } from "./write.ts";
+
+export interface ReplayIdentity {
+  id: string;
+  fileName?: string; // a game recorded live has no file
+  sha256?: string;
+  engineVersion: string;
+  gameVersion: string;
+  map: string;
+}
 
 const MAGIC = "spring demofile";
 const GAME_ID_AT = 280; // u8[16]

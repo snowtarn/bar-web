@@ -3,8 +3,7 @@
 //
 // Steps, each a command of this tool in a child process (steps.ts), in <out>/.work/<id>/<key>/:
 //   record          the engine plays the replay, the recorder writes the raw recording
-//   encode          one recording for every device (--format 6: the tiers full and thin, from one
-//                   reading of the raw file)
+//   encode          the recording, one for every device
 //   assets          the files the recording needs, by content hash (assets.json)
 //   stats           statistics and markers from the raw file, chat and cameras from the replay
 //   early-textures  the phone textures of what the first frame uses, into the texture cache
@@ -67,7 +66,7 @@ export interface Publish extends StepRun {
   keyName: string;
   keyDir: string;
   raw: string;
-  stage: string; // the full tier, staged
+  stage: string; // the recording, staged
   content: string; // BAR's content folder
 }
 
@@ -78,7 +77,7 @@ export function identify(o: PublishOptions): Publish {
   const out = resolve(o.out);
   const replay = resolveReplay(o.input);
   const identity = replayIdentity(replay);
-  const key = keyFor(identity, o.format, o.draft ? DRAFT_COMPRESSOR : undefined);
+  const key = keyFor(identity, o.draft ? DRAFT_COMPRESSOR : undefined);
   const work = join(out, ".work", identity.id, keyName(key));
   return {
     o,
@@ -90,7 +89,7 @@ export function identify(o: PublishOptions): Publish {
     keyDir: join(out, keyPath(key)),
     work,
     raw: o.raw ? resolve(o.raw) : join(work, `raw.${RAW_EXTENSION}`),
-    stage: join(work, "tiers", "full"),
+    stage: join(work, "stage"),
     content: contentDir(),
     log,
     ran: [],
@@ -125,23 +124,12 @@ async function record(p: Publish) {
   ]);
 }
 
-const thinDir = (p: Publish) => join(p.work, "tiers", "thin");
-
-/** The command that writes the format, and the tiers format 6 has. */
-export const encodeWords = (p: Publish): string[] =>
-  p.o.format === 7
-    ? ["encode-7", p.raw, p.stage]
-    : ["encode", p.raw, p.stage, "--also", `thin=${thinDir(p)}`, "--tier", "full"];
-
-const tierWords = (p: Publish) => (p.o.format === 7 ? [] : ["--tier", `thin=${thinDir(p)}`]);
-
 async function encode(p: Publish, following: boolean) {
-  if (!stepDone(p, "encode")) {
-    rmSync(join(p.work, "tiers"), { recursive: true, force: true });
-    mkdirSync(join(p.work, "tiers"), { recursive: true });
-  }
+  if (!stepDone(p, "encode")) rmSync(p.stage, { recursive: true, force: true });
   return runStep(p, "encode", [
-    ...encodeWords(p),
+    "encode",
+    p.raw,
+    p.stage,
     "--replay",
     p.replay,
     "--threads",
@@ -292,7 +280,7 @@ async function readRawFile(p: Publish) {
   await runTogether(p, readers(p, false));
 }
 
-// The asset list and the statistics join the full tier once it is made.
+// The asset list and the statistics join the recording once it is made.
 function placeSideFiles(p: Publish) {
   const copy = (from: string, name: string) =>
     writeFileSync(join(p.stage, name), readFileSync(join(p.work, from, name)));
@@ -357,7 +345,6 @@ async function assemble(p: Publish) {
     p.content,
     "--store",
     join(p.work, "store"),
-    ...tierWords(p),
     ...(p.o.noGround ? ["--no-ground"] : []),
   ]);
 }
@@ -402,7 +389,7 @@ function prepareForce(p: Publish) {
   if (!p.o.force) return;
   for (const s of STEPS)
     if (!(s === "record" && existsSync(p.raw))) rmSync(marker(p, s, "done"), { force: true });
-  rmSync(join(p.work, "tiers"), { recursive: true, force: true });
+  rmSync(p.stage, { recursive: true, force: true });
 }
 
 // The work files go; the engine's log stays (the exporter's and recorder's times per frame).
@@ -413,7 +400,7 @@ function cleanUp(p: Publish) {
   if (existsSync(engineLog))
     writeFileSync(join(p.work, "record", "engine.log.gz"), gzipSync(readFileSync(engineLog)));
   for (const f of [
-    "tiers",
+    "stage",
     "store",
     "assets",
     "stats",
@@ -440,16 +427,11 @@ export function report(p: Publish): string {
   }
   const t = (
     JSON.parse(readFileSync(join(p.keyDir, "publish.json"), "utf8")) as {
-      totals: {
-        files: number;
-        bytes: number;
-        content: { files: number; bytes: number };
-        byTier: unknown;
-      };
+      totals: { files: number; bytes: number; content: { files: number; bytes: number } };
     }
   ).totals;
   lines.push(
-    `files ${t.files}, ${t.bytes} bytes; content ${t.content.files} files, ${t.content.bytes} bytes; by tier ${JSON.stringify(t.byTier)}`,
+    `files ${t.files}, ${t.bytes} bytes; content ${t.content.files} files, ${t.content.bytes} bytes`,
   );
   return `${lines.join("\n")}\n`;
 }

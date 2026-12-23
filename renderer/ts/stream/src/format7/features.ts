@@ -7,7 +7,7 @@ import {
   FeatureFlags,
   FeatureRecord,
 } from "../../../scene/dist/interface.js";
-import { LEAD_IN_FRAMES, type SlotWrite } from "../format/chunk.ts";
+import { LEAD_IN_FRAMES, type SlotWrite } from "../format/frame.ts";
 import type { Span } from "./chunk.ts";
 import type { ColumnReader } from "./columns.ts";
 import { agesAndFrames, FramedRecords, readAll, type Table } from "./records.ts";

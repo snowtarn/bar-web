@@ -1,18 +1,11 @@
 // A recording's output directory read from disk, each file decoded as a
-// browser would decode its Content-Encoding; a chunk streamed as it is read.
-import { createReadStream } from "node:fs";
+// browser would decode its Content-Encoding.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
-import {
-  brotliDecompressSync,
-  createBrotliDecompress,
-  createZstdDecompress,
-  zstdDecompressSync,
-} from "node:zlib";
+import { brotliDecompressSync, zstdDecompressSync } from "node:zlib";
 import type { Source } from "../../../../renderer/ts/stream/src/fetch/source.ts";
 import type { Manifest } from "../../../../renderer/ts/stream/src/format/manifest.ts";
-import { readManifest } from "../../../../renderer/ts/stream/src/format/read-manifest.ts";
+import { readManifest } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 
 export class FileSource implements Source {
   private readonly dir: string;
@@ -35,19 +28,5 @@ export class FileSource implements Source {
     if (this.encoding === "br") return brotliDecompressSync(bytes);
     if (this.encoding === "zstd") return zstdDecompressSync(bytes);
     return bytes;
-  }
-
-  stream(name: string): AsyncIterator<Uint8Array> {
-    const file = createReadStream(join(this.dir, name));
-    file.on("data", (piece) => {
-      this.bytesRead += piece.length;
-    });
-    const decoded: Readable =
-      this.encoding === "br"
-        ? file.pipe(createBrotliDecompress())
-        : this.encoding === "zstd"
-          ? file.pipe(createZstdDecompress())
-          : file;
-    return decoded[Symbol.asyncIterator]() as AsyncIterator<Uint8Array>;
   }
 }

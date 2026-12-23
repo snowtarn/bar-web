@@ -14,7 +14,7 @@ import {
   TeamStatisticsRecord,
 } from "../../../scene/dist/interface.js";
 import { REGION_FIELDS } from "../block/block-layout.ts";
-import type { RegionWrite } from "../format/chunk.ts";
+import type { RegionWrite } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
 import { EntriesReader } from "./entries.ts";
 import type { Field, FieldType } from "./records.ts";

@@ -6,7 +6,7 @@ The render interface's single definition, and the generator of every file made f
 
 - [docs/render-interface.md](../docs/render-interface.md): the guide (ideas, rules, versioning, and the steps of a new version).
 - [docs/snapshot.md](../docs/snapshot.md): the reference, every record byte by byte and where the regions lie (its tables are generated from here).
-- [docs/recorded-stream.md](../docs/recorded-stream.md): the recorder's raw file and the stored stream format (manifest, header, chunks and tracks) that the stream player reads.
+- [docs/recorded-stream.md](../docs/recorded-stream.md): the recorder's raw file, and what plays a recording. How one is stored is in [docs/recorded-stream-7.md](../docs/recorded-stream-7.md).
 
 ## Layout
 

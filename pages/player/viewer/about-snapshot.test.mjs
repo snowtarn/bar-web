@@ -18,7 +18,7 @@ const entry = (name, transferSize, decodedBodySize = transferSize) => ({
 
 test("the page's downloads by kind, and the files the cache gave", () => {
   const d = pageDownloads([
-    entry("https://x/recording/abc/header.bin.br", 4000),
+    entry("https://x/recording/abc/start.bin.br", 4000),
     entry("https://x/content/pool/ab/cd.gz", 0, 9000), // from the cache
     entry("https://x/content/sha256/ef", 2000),
     entry("https://x/pages/player/watch/watch.mjs", 300),

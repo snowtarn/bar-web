@@ -1,7 +1,7 @@
 // What the playback bar marks: a list that only grows. A chunk holds all of it up to its end.
 import { GameEventLogHeader, GameEventRecord, Header } from "../../../scene/dist/interface.js";
 import { REGION_FIELDS } from "../block/block-layout.ts";
-import type { RegionWrite } from "../format/chunk.ts";
+import type { RegionWrite } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
 import { sequenceIn } from "./lists.ts";
 import { readAll } from "./records.ts";

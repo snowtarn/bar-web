@@ -1,4 +1,4 @@
-// Stunned and cloaked units, explosions all players see and the wind, written in format 7 and read
+// Stunned and cloaked units, explosions all players see and the wind, written as a recording and read
 // back by the player's decoder, played and after a seek.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,7 +16,7 @@ import { REGION_FIELDS } from "../../../../../renderer/ts/stream/src/block/block
 import { StreamDecoder } from "../../../../../renderer/ts/stream/src/decode/decoder.ts";
 import { unpackFrame } from "../../../../../renderer/ts/stream/src/decode/frame-packet.ts";
 import type { MemorySource } from "../../../../../renderer/ts/stream/src/fetch/source.ts";
-import type { StreamFrame } from "../../../../../renderer/ts/stream/src/format/chunk.ts";
+import type { StreamFrame } from "../../../../../renderer/ts/stream/src/format/frame.ts";
 import { FIRST, game, record, recording7, tank } from "../../testing/format7-game.ts";
 
 const TEAM_STATES = REGION_FIELDS.indexOf(Header.teamStatesOffset);

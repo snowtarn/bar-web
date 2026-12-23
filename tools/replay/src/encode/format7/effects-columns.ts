@@ -9,7 +9,7 @@ import {
   isLargeBlast,
   LARGE_BLAST_FRAMES,
 } from "../../../../../renderer/ts/stream/src/decode/large-blast.ts";
-import { LEAD_IN_FRAMES } from "../../../../../renderer/ts/stream/src/format/chunk.ts";
+import { LEAD_IN_FRAMES } from "../../../../../renderer/ts/stream/src/format/frame.ts";
 import type { ColumnWriter } from "../../../../../renderer/ts/stream/src/format7/columns.ts";
 import {
   EVENT,

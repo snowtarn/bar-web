@@ -1,8 +1,7 @@
-// The map's heights out of a recording's header and into height files of their own
+// The map's heights in height files of their own
 // (renderer/ts/stream heights.ts): the full file and the coarse one, stored compressed as the
 // recording's other files (Content-Encoding by extension), at the compressor's best: they are
-// made once per map and shared by its recordings. A lossless tier keeps its heights in the
-// header, as quantising them would lose them.
+// made once per map and shared by its recordings.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Patch } from "../../../../renderer/ts/stream/src/block/block-writer.ts";
@@ -35,7 +34,7 @@ export interface HeightFiles {
   heights: TerrainBase;
 }
 
-/** The height files of the heightmap in `base` (a header's base patches). */
+/** The height files of the heightmap in `base` (a recording's base patches). */
 export function heightFilesOf(base: Patch[]): HeightFiles {
   const found = baseHeights(base);
   if (!found) throw new Error("no heightmap in the stream's base");

@@ -10,6 +10,3 @@
 
 /** Raise it when a recording's stream changes for the same replay. */
 export const RECORDING_VERSION = 1;
-
-/** The same of a format 7 recording, whose encoder is another one. */
-export const RECORDING_7_VERSION = 1;

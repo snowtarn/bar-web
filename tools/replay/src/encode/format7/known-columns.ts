@@ -1,7 +1,6 @@
 // What becomes known while a game is played, each time all of it so far: the names of the unit types
 // and the changes of the game's tables.
 import type { TableChange } from "../../../../../renderer/ts/stream/src/block/block-writer.ts";
-import type { DefNames } from "../../../../../renderer/ts/stream/src/format/header.ts";
 import { wordsOf } from "../../../../../renderer/ts/stream/src/format/words.ts";
 import type { ColumnWriter } from "../../../../../renderer/ts/stream/src/format7/columns.ts";
 import { TEXTS } from "../../../../../renderer/ts/stream/src/format7/names.ts";
@@ -12,6 +11,7 @@ import {
   type TypeTable,
 } from "../../../../../renderer/ts/stream/src/format7/start-tables.ts";
 import { putTexts, textIn } from "../../../../../renderer/ts/stream/src/format7/texts.ts";
+import type { DefNames } from "../../../../../renderer/ts/stream/src/tracks/details-track.ts";
 
 export function putNames(c: ColumnWriter, names: Map<number, DefNames>): void {
   const types = [...names.values()].sort((a, b) => a.def - b.def);

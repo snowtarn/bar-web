@@ -5,7 +5,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { readManifest } from "../../../../renderer/ts/stream/src/format/read-manifest.ts";
+import { readManifest } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { mapSmf } from "../common/map-smf.ts";
 import { PUBLISH_MANIFEST } from "../publish/publish-manifest.ts";
 import { cardMapOfSmf, cardPath, drawCard } from "./card.ts";

@@ -9,7 +9,6 @@
 import { type DecodedFrame, StreamDecoder } from "../decode/decoder.ts";
 import type { BufferStatus } from "../fetch/buffer-status.ts";
 import type { Source } from "../fetch/source.ts";
-import type { Track } from "../format/manifest.ts";
 import { MAX_BUFFERED_BYTES } from "./decoded-ahead.ts";
 import type { DecoderReport, FromDecoder, OpenOptions, Port, ToDecoder } from "./protocol.ts";
 
@@ -23,11 +22,10 @@ const BUFFER_STATUS_MS = 250; // the buffer's status is sent at most this often,
 
 const later = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-// A recording's file by its name: a chunk, one of a chunk's tracks, or other (the header).
+// A recording's file by its name: a chunk, a world file, or other (the start file).
 export function fileKind(url: string): string {
-  const track = /\.(view|details|sound|terrain)\.bin/.exec(url);
-  if (track) return track[1] as string;
-  return /\/chunks\//.test(url) ? "chunk" : "other";
+  if (/\/chunks\//.test(url)) return "chunk";
+  return /\/worlds\//.test(url) ? "world" : "other";
 }
 
 // Requests and bytes transferred (0 when the browser's cache answered) by kind of file.
@@ -77,7 +75,6 @@ export class DecoderHost {
   private maxFrameMs = 0;
   private lastStats = 0;
   private statusDue: ReturnType<typeof setTimeout> | null = null;
-  private readonly tracks = new Set<Track>(); // asked for by the page
   private heightsWanted = false; // the full heights may be fetched
   private heightsAsked = false;
 
@@ -105,11 +102,6 @@ export class DecoderHost {
     if (m.type === "seek") {
       this.latestSeek = m.id;
       this.source?.buffer?.seek(m.frame);
-    }
-    if (m.type === "track") {
-      // the buffer fetches the track's files at once, not after the work queued before
-      this.tracks.add(m.track);
-      this.source?.buffer?.setTracks([...this.tracks]);
     }
     this.queue(async () => {
       if (m.type === "open") await this.open(m.recording, m.options);

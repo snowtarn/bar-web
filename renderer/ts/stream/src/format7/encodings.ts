@@ -6,7 +6,7 @@
 //   planes  all lowest bytes, then the next ones...; a plane of one value is stored once
 //   runs    each value once with how often it comes in a row
 // A new encoding gets a new name; a reader leaves out a column whose encoding it does not know.
-import { ByteSink, ByteSource } from "../format/columns.ts";
+import { ByteSink, ByteSource } from "../format/bytes.ts";
 
 type Layout = {
   write(sink: ByteSink, values: Uint32Array): void;

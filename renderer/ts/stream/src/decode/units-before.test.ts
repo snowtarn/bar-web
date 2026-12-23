@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { StreamFrame } from "../format/chunk.ts";
+import type { StreamFrame } from "../format/frame.ts";
 import { openLocal } from "../testing/local-player.ts";
 import { FIRST, recording } from "../testing/recording.ts";
 import { UnitsBefore } from "./units-before.ts";

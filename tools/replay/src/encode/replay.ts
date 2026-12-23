@@ -15,10 +15,12 @@ import {
   TERRAIN_CHANGE_BYTES,
   TerrainLogWord,
 } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
-import type { RegionWrite } from "../../../../renderer/ts/stream/src/format/chunk.ts";
-import type { DefNames } from "../../../../renderer/ts/stream/src/format/header.ts";
+import type { RegionWrite } from "../../../../renderer/ts/stream/src/format/frame.ts";
 import { wordsOf } from "../../../../renderer/ts/stream/src/format/words.ts";
-import type { DetailsFrame } from "../../../../renderer/ts/stream/src/tracks/details-track.ts";
+import type {
+  DefNames,
+  DetailsFrame,
+} from "../../../../renderer/ts/stream/src/tracks/details-track.ts";
 import type { TerrainPatch } from "../../../../renderer/ts/stream/src/tracks/terrain-track.ts";
 import type {
   ViewFrame,

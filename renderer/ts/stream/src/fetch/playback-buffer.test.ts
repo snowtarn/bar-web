@@ -1,29 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Manifest } from "../format/manifest.ts";
-import { bufferManifest, details, main, sound, view } from "../testing/buffer-manifest.ts";
+import { bufferManifest, main, WORLD, WORLD_BYTES } from "../testing/buffer-manifest.ts";
 import { FakeClock, FakeNetwork, settle } from "../testing/fake-network.ts";
 import { type BufferOptions, PlaybackBuffer } from "./playback-buffer.ts";
 
 const MB = 1_000_000;
 
-// A buffer over `sizes` (main file bytes per 8 s chunk) on a fake clock and network.
-function setup(sizes: number[], options: Partial<BufferOptions> = {}) {
-  return setupFor(bufferManifest(sizes), options);
-}
-
-// The same over main files that say they are of `unpacked` bytes once unpacked.
-function setupUnpacked(sizes: number[], unpacked: number, options: Partial<BufferOptions>) {
-  const m = bufferManifest(sizes);
-  const chunks = m.chunks.map((c) => ({ ...c, unpacked }));
-  return setupFor({ ...m, chunks }, { ...wide, ...options });
-}
-
-function setupFor(manifest: Manifest, options: Partial<BufferOptions>) {
+// A buffer over `sizes` (bytes of the file per 8 s chunk, `unpacked` once unpacked) on a fake clock
+// and network.
+function setup(sizes: number[], options: Partial<BufferOptions> = {}, unpacked?: number) {
   const clock = new FakeClock();
   const net = new FakeNetwork(clock);
-  const buffer = new PlaybackBuffer(manifest, net, clock, (name) => name, options);
-  return { clock, net, buffer, status: () => buffer.status.value };
+  const buffer = new PlaybackBuffer(
+    bufferManifest(sizes, unpacked),
+    net,
+    clock,
+    (name) => name,
+    options,
+  );
+  const chunks = () => net.open.filter((name) => name !== WORLD); // those under way
+  return { clock, net, buffer, chunks, status: () => buffer.status.value };
 }
 
 // Answers every open request, each taking `ms` of the clock for its bytes.
@@ -63,71 +59,44 @@ test("ready resolves once the file is held", async () => {
   assert.ok(held);
 });
 
-test("the next seconds come first, the main file before its tracks", () => {
+test("the next seconds come first, the world file before its chunks", () => {
   const s = setup([1000, 1000, 1000], { maxInFlight: 3 });
-  s.buffer.setTracks(["view", "details"]);
   s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), view(0), details(0)]);
+  assert.deepEqual(s.net.open, [WORLD, main(0), main(1)]);
   assert.ok(s.net.pending().every((r) => r.options.priority === "high"));
 });
 
-test("the sound track is asked for after the view track and before the details track", () => {
-  const s = setup([1000, 1000], { maxInFlight: 4 });
-  s.buffer.setTracks(["details", "sound", "view"]);
+test("fetching ahead stops at the budget, in unpacked bytes", () => {
+  const budget = { ...wide, targetSeconds: 1, budgetBytes: 350_000 };
+  const s = setup([1000, 1000, 1000, 1000], budget, 100_000);
   s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), view(0), sound(0), details(0)]);
-});
-
-test("past the target, further main files and view tracks come before details", () => {
-  const s = setup([1000, 1000, 1000], { ...wide, targetSeconds: 4 });
-  s.buffer.setTracks(["view", "details"]);
-  s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [
-    main(0),
-    view(0),
-    details(0),
-    main(1),
-    view(1),
-    main(2),
-    view(2),
-    details(1),
-    details(2),
-  ]);
-  assert.equal(s.net.pending()[3]?.options.priority, "low");
-});
-
-test("fetching ahead stops at the budget in bytes", () => {
-  const kb100 = 100_000;
-  const s = setup([1000, kb100, kb100, kb100], { ...wide, targetSeconds: 1, budgetBytes: 250_000 });
-  s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), main(1), main(2)]);
+  assert.deepEqual(s.chunks(), [main(0), main(1), main(2)]);
 });
 
 test("one large file at a time; small ones beside it", () => {
-  const s = setup([MB, MB, MB], { ...wide });
-  s.buffer.setTracks(["view"]);
+  const s = setup([MB, MB, 1000], wide);
   s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), view(0), view(1), view(2)]);
+  assert.deepEqual(s.chunks(), [main(0), main(2)]);
 });
 
 test("while the decoder waits for a file no large file is started beside it", () => {
-  const s = setup([1000, MB, MB], { ...wide });
-  s.buffer.ready(view(0));
+  const s = setup([1000, MB, MB], wide);
+  s.buffer.ready(main(0));
   s.buffer.startReadingAhead();
-  assert.ok(!s.net.open.includes(main(1)));
+  assert.deepEqual(s.chunks(), [main(0)]);
 });
 
 test("fetching ahead stops at the look-ahead limit in seconds", () => {
   const s = setup([1000, 1000, 1000, 1000], { ...wide, targetSeconds: 1, aheadSeconds: 10 });
   s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), main(1)]);
+  assert.deepEqual(s.chunks(), [main(0), main(1)]);
 });
 
 test("while paused it fetches further ahead", () => {
   const s = setup([1000, 1000, 1000, 1000], { ...wide, targetSeconds: 1, aheadSeconds: 10 });
   s.buffer.setPlayback(1, true);
   s.buffer.startReadingAhead();
-  assert.equal(s.net.open.length, 4);
+  assert.equal(s.chunks().length, 4);
 });
 
 test("a hidden page asks for nothing new", () => {
@@ -137,10 +106,11 @@ test("a hidden page asks for nothing new", () => {
   assert.deepEqual(s.net.open, []);
 });
 
-test("at most two low-priority requests are under way at once", () => {
-  const s = setup([1000, 1000, 1000, 1000, 1000], { targetSeconds: 1, maxInFlight: 10 });
-  s.buffer.startReadingAhead();
-  assert.equal(s.net.pending().filter((r) => r.options.priority === "low").length, 1);
+test("at most two low-priority requests are under way at once", async () => {
+  const few = { targetSeconds: 1, aheadSeconds: 10, maxInFlight: 10 };
+  const s = await started(Array(10).fill(1000), few);
+  s.buffer.setPlayback(1, true); // further ahead
+  assert.equal(s.net.pending().filter((r) => r.options.priority === "low").length, 2);
 });
 
 test("the status says how much is held ahead, and the ranges held", async () => {
@@ -149,7 +119,7 @@ test("the status says how much is held ahead, and the ranges held", async () => 
   await answerAll(s);
   assert.equal(s.status().aheadSeconds, 20); // frames 120 to 719
   assert.deepEqual(s.status().ranges, [[0, 719]]);
-  assert.equal(s.status().bytesHeld, 3000);
+  assert.equal(s.status().bytesHeld, 3000 + WORLD_BYTES);
 });
 
 test("playback is held when it runs low and goes on only once the resume mark is held", async () => {
@@ -206,17 +176,15 @@ test("a link slower than the stream says so, with the speed it can keep up with"
   assert.equal(s.status().sustainableSpeed, 1);
 });
 
-test("a seek cancels what is no longer needed and keeps what is held", async () => {
+test("a seek cancels what is no longer needed", async () => {
   const s = setup(Array(40).fill(1000), { targetSeconds: 8, maxInFlight: 3 });
   s.buffer.startReadingAhead();
   s.net.finish(main(0), 1000);
   await settle();
-  const before = s.net.pending();
+  const before = s.net.pending().filter((r) => r.name !== WORLD);
   s.buffer.seek(30 * 240);
   assert.ok(before.every((r) => r.options.signal.aborted));
-  assert.deepEqual(s.net.open, [main(30), main(31), main(32)].slice(0, s.net.open.length));
-  s.buffer.seek(0);
-  assert.ok(!s.net.open.includes(main(0)), "chunk 0 is held: not fetched again");
+  assert.deepEqual(s.chunks(), [main(30)]);
 });
 
 test("a held file's bytes are handed over once, and let go once the play head passes them", async () => {
@@ -226,24 +194,14 @@ test("a held file's bytes are handed over once, and let go once the play head pa
   s.net.finish(main(0), 1000, 0, Uint8Array.of(1));
   s.net.finish(main(1), 1000, 0, Uint8Array.of(2));
   await settle();
-  assert.deepEqual((await s.buffer.take(main(0)))?.bytes, Uint8Array.of(1));
+  assert.deepEqual(await s.buffer.take(main(0)), Uint8Array.of(1));
   assert.equal(await s.buffer.take(main(0)), null, "taken already: read from the cache");
   s.buffer.setPlayHead(240 * 2 - 1);
-  assert.equal(await s.buffer.take(main(1)), null, "passed: let go");
+  assert.equal(s.status().bytesInMemory, 0, "passed: let go");
 });
 
-test("files that say their unpacked size are kept as they are and count as that, up to twice the budget", () => {
-  const s = setupUnpacked([1000, 1000, 1000, 1000], 100_000, {
-    targetSeconds: 1,
-    budgetBytes: 150_000,
-  });
-  s.buffer.startReadingAhead();
-  assert.deepEqual(s.net.open, [main(0), main(1), main(2)]);
-  assert.ok(s.net.pending().every((r) => r.options.asItIs()));
-});
-
-test("unpacked files that were passed or left behind by a seek are fetched as if never here", async () => {
-  const s = setupUnpacked(Array(40).fill(1000), 1000, { aheadSeconds: 10, targetSeconds: 10 });
+test("files that were passed or left behind by a seek are fetched as if never here", async () => {
+  const s = setup(Array(40).fill(1000), { ...wide, aheadSeconds: 10, targetSeconds: 10 });
   s.buffer.seek(30 * 240);
   s.buffer.startReadingAhead();
   await answerAll(s);
@@ -263,14 +221,6 @@ test("the status says what the files kept take in memory", async () => {
   await s.buffer.take(main(0));
   s.buffer.setPlayback(1, true);
   assert.equal(s.status().bytesInMemory, 0);
-});
-
-test("the files read now or next are told apart from those that wait", () => {
-  const s = setup(Array(5).fill(1000), wide);
-  s.buffer.startReadingAhead();
-  s.buffer.ready(main(4));
-  const soon = s.net.pending().filter((r) => r.options.asItIs());
-  assert.deepEqual(soon.map((r) => r.name).sort(), [main(0), main(1), main(4)]);
 });
 
 test("a seek does not cancel a file the decoder waits for", () => {

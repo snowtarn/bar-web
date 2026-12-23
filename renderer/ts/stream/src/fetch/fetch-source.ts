@@ -1,6 +1,6 @@
 // A recording on a web server: the
 // manifest and every file by its own request; the browser undoes each file's
-// Content-Encoding. A chunk is read from its response as it is needed. Chunks ahead
+// Content-Encoding. Chunks ahead
 // are fetched by the playback buffer, which keeps them in memory (buffered-source.ts);
 // what it let go is read here again, from the browser's HTTP cache (recording files
 // never change: their names are in a manifest with their hashes, and the storage
@@ -9,8 +9,7 @@
 // that a cache never answers with another recording's file of the same name
 // (every recording has a chunks/000000.bin.br).
 import type { Manifest, ManifestFile } from "../format/manifest.ts";
-import { readManifest } from "../format/read-manifest.ts";
-import { piecesOf } from "./body.ts";
+import { readManifest } from "../format7/index-file.ts";
 import type { FetchReport, Source } from "./source.ts";
 
 export class FetchSource implements Source {
@@ -41,21 +40,6 @@ export class FetchSource implements Source {
   async file(name: string): Promise<Uint8Array> {
     const response = await this.fetch(name);
     return new Uint8Array(await response.arrayBuffer());
-  }
-
-  stream(name: string): AsyncIterator<Uint8Array> {
-    let read: (() => Promise<Uint8Array | null>) | null = null;
-    return {
-      next: async () => {
-        if (!read) {
-          const body = (await this.fetch(name)).body;
-          if (!body) throw new Error(`${name}: no body`);
-          read = piecesOf(body);
-        }
-        const value = await read();
-        return value ? { done: false, value } : { done: true, value: undefined };
-      },
-    };
   }
 
   private async fetch(name: string): Promise<Response> {
@@ -109,15 +93,12 @@ export class FetchSource implements Source {
   }
 }
 
-function filesOf(m: Manifest): ManifestFile[] {
+function filesOf({ start, assets, heights, chunks }: Manifest): ManifestFile[] {
   return [
-    m.header,
-    ...(m.assets ? [m.assets] : []),
-    ...(m.heights ? [m.heights.coarse, m.heights.full] : []),
-    ...m.chunks.flatMap((c) => [
-      c,
-      ...(c.world ? [c.world] : []),
-      ...Object.values(c.tracks ?? {}),
-    ]),
+    start,
+    ...(assets ? [assets] : []),
+    heights.coarse,
+    heights.full,
+    ...chunks.flatMap((c) => [c.world, c]),
   ];
 }

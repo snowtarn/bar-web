@@ -15,17 +15,9 @@ async function changed(manifest: object): Promise<string> {
   return readFileSync(join(dir, "manifest.json"), "utf8");
 }
 
-test("a format 7 index keeps everything else and stays on one line", async () => {
+test("a recording's index keeps everything else and stays on one line", async () => {
   const index = { formatVersion: 7, chunks: [{ file: "chunks/000000.bin.br", world: 0 }] };
   const text = await changed(index);
   assert.deepEqual(JSON.parse(text), { ...index, assets: ASSETS });
   assert.equal(text.trimEnd().includes("\n"), false);
-});
-
-test("a format 6 manifest is indented as before", async () => {
-  const manifest = { formatVersion: 6, chunks: [] };
-  assert.equal(
-    await changed(manifest),
-    `${JSON.stringify({ ...manifest, assets: ASSETS }, null, 1)}\n`,
-  );
 });

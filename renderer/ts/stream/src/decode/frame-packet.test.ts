@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { StreamFrame } from "../format/chunk.ts";
+import type { StreamFrame } from "../format/frame.ts";
 import { packetBytes, packetWords, packFrame, unpackFrame } from "./frame-packet.ts";
 import { FramePool, MAX_POOLED_BYTES } from "./frame-pool.ts";
 

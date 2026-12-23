@@ -1,11 +1,11 @@
-// A chunk of a format 7 recording read as the frames the block writer publishes. What the columns
+// A chunk of a recording read as the frames the block writer publishes. What the columns
 // are called and mean is in docs/recorded-stream-7.md. A chunk is read together with its world
 // file (what changes slowly: the features, the ground), over which it holds what differs.
 import { UnitRecord } from "../../../scene/dist/interface.js";
 import type { TableChange } from "../block/block-writer.ts";
 import type { FrameArena } from "../decode/frame-arena.ts";
 import type { UnitsBefore } from "../decode/units-before.ts";
-import type { RegionWrite, StreamFrame } from "../format/chunk.ts";
+import type { RegionWrite, StreamFrame } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
 import { FeaturesReader } from "./features.ts";
 import { LISTS, ListReader } from "./lists.ts";

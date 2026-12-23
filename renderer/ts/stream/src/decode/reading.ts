@@ -1,17 +1,13 @@
-// What reading a recording has in common whatever its format: the source and what was read from it,
-// with the time spent waiting for it. A format's own reader (format6-reader.ts,
-// format7/recording-reader.ts) gives the frames of a chunk and opens its tracks.
-import type { TableChange } from "../block/block-writer.ts";
+// What the decoder and the recording's reader (format7/recording-reader.ts) share: the source, what
+// was read from it and the time spent waiting for it.
 import type { Source } from "../fetch/source.ts";
-import type { StreamFrame } from "../format/chunk.ts";
-import type { Manifest, Track } from "../format/manifest.ts";
+import type { Manifest } from "../format/manifest.ts";
 import type { DetailsFrame } from "../tracks/details-track.ts";
 import type { SoundFrame } from "../tracks/sound-track.ts";
 import type { TerrainBase, TerrainFrame } from "../tracks/terrain-track.ts";
 import type { TrackReader } from "../tracks/track-file.ts";
 import type { ViewFrame } from "../tracks/view-track.ts";
 import { FrameArena } from "./frame-arena.ts";
-import type { UnitsBefore } from "./units-before.ts";
 import { WaitLog } from "./wait-log.ts";
 
 export interface DecoderStats {
@@ -22,30 +18,10 @@ export interface DecoderStats {
   waitMs: number; // of decodeMs, waiting for the source (the rest is the decoder's work)
 }
 
-/** One chunk's frames, read in their order. */
-export interface ChunkFrames {
-  readonly done: boolean;
-  /** The tables' changes up to the chunk's end that the header does not have, by frame. */
-  readonly tableChanges: readonly TableChange[];
-  next(): Promise<StreamFrame>;
-  /**
-   * Reads on to `frame` and gives one frame with everything there is in it. `before` takes the
-   * frames on the way.
-   */
-  seek(frame: number, before: UnitsBefore): Promise<StreamFrame>;
-  close(): void;
-}
-
 export type TrackFrame = ViewFrame | DetailsFrame | SoundFrame | TerrainFrame;
 
 /** Opens a chunk's track at its start (a terrain track over the heights given). */
-export type OpenTrack = (heights: TerrainBase | null) => TrackReader<TrackFrame>;
-
-export interface FormatReader {
-  openChunk(index: number): Promise<ChunkFrames>;
-  /** Null for a track of which the chunk has nothing. */
-  openTrack(track: Track, index: number): Promise<OpenTrack> | null;
-}
+export type OpenTrack = (heights: TerrainBase) => TrackReader<TrackFrame>;
 
 export class Reading {
   readonly source: Source;

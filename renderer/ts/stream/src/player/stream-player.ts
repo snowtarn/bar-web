@@ -5,7 +5,7 @@
 // when its time comes (block-writer.ts, from the frame's packet, which it then
 // gives back to the worker to be filled again), and answers the renderer's
 // requests as the engine side would: playback (speed, pause), the view of an
-// ally team and a unit's details (on-request.ts, from the recording's tracks,
+// ally team and a unit's details (on-request.ts, from the recording,
 // asked of the decoder only once the renderer wants them). When the decoder moves to the map's
 // full heights (after the coarse ones of the first picture), the block takes them at once, with
 // the ground's changes up to the frame drawn, and the frames waiting take their changes over
@@ -159,7 +159,7 @@ export class StreamPlayer {
     this.layout = this.writer.layout;
     this.terrain = new TerrainWriter(this.u32, this.layout);
     this.view = new ViewAnswer(this.buffer, this.layout, opened.manifest.allyTeams);
-    this.details = new DetailsAnswer(this.buffer, this.layout, opened.defNames);
+    this.details = new DetailsAnswer(this.buffer, this.layout);
     this.applied = opened.manifest.frames.first - 1;
     this.clockFrame = this.applied;
     port.onmessage = (m) => this.receive(m);
@@ -301,7 +301,7 @@ export class StreamPlayer {
   }
 
   // The page's own requests for the recording's files (its early fetches: the
-  // header, the first chunk), which tell the playback buffer the link's speed.
+  // start file, the first chunk), which tell the playback buffer the link's speed.
   reportTransfers(transfers: Transfer[]): void {
     this.port.post({ type: "transfers", transfers });
   }
@@ -528,16 +528,14 @@ export class StreamPlayer {
       this.needTrack("details");
   }
 
-  // Whether the frames come with their Sound events (the recording's
-  // sound track, fetched only while it is wanted: a page with the sound off
-  // fetches none of it). A recording without a sound track has them in its chunks.
+  // Whether the frames come with their Sound events (read only while they are wanted).
   wantSound(on: boolean): void {
     if (on) this.needTrack("sound");
     else if (this.tracks.delete("sound")) this.port.post({ type: "untrack", track: "sound" });
   }
 
   private needTrack(track: Track): void {
-    if (this.tracks.has(track) || !this.manifest.tracks.includes(track)) return;
+    if (this.tracks.has(track)) return;
     this.tracks.add(track);
     this.port.post({ type: "track", track, from: this.applied });
   }

@@ -1,5 +1,5 @@
 // A chunk's track, read frame by frame as they are asked for (in order; asking for an earlier frame
-// reads it again from its start). A terrain track is read over the decoder's heights of the
+// reads it again from its start). The terrain is read over the decoder's heights of the
 // moment: after a heights swap, again from its start.
 import type { Track } from "../format/manifest.ts";
 import type { TerrainBase, TerrainFrame, TerrainReader } from "../tracks/terrain-track.ts";
@@ -9,12 +9,12 @@ import type { OpenTrack, TrackFrame } from "./reading.ts";
 export class ChunkTrack {
   private readonly track: Track;
   private readonly openAt: OpenTrack;
-  private readonly heights: () => TerrainBase | null;
+  private readonly heights: () => TerrainBase;
   private openedOver: TerrainBase | null = null; // the heights the reader reads over
   private reader: TrackReader<TrackFrame>;
   private at: number; // the frame the reader gives next
 
-  constructor(track: Track, open: OpenTrack, heights: () => TerrainBase | null) {
+  constructor(track: Track, open: OpenTrack, heights: () => TerrainBase) {
     this.track = track;
     this.openAt = open;
     this.heights = heights;

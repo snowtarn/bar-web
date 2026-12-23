@@ -1,48 +1,33 @@
-// A recording's manifest.json: what it is a recording of, how it is encoded,
-// and its files (the header, the chunks, the chunks' optional track files, the
-// list of game files a viewer needs, the map's height files) with their sizes and hashes. The
-// chunk list is the index: chunk k holds frames [firstFrame, firstFrame + frames).
-import { LAYOUT_VERSION } from "../../../scene/dist/interface.js";
-import { type ColumnInfo, strangeColumn } from "../format7/columns.ts";
-import type { Quantisation } from "./quantise.ts";
+// A recording as the player works with it, made of its manifest.json (the index:
+// format7/index-file.ts): what it is a recording of, how it is encoded, and its files with their
+// sizes and hashes. Chunk k holds frames [firstFrame, firstFrame + frames).
+import type { ColumnInfo } from "../format7/columns.ts";
 
-export const FORMAT_NAME = "bar-recorded-stream";
-// The stored format's version (docs/recorded-stream.md): a player plays recordings of the
-// versions it reads and of its renderer's render interface version. Version 6 may name the
-// map's height files (`heights`), and then its header holds no heightmap; version 5 never does.
-// Version 7 (docs/recorded-stream-7.md) has an index of its own, read as a manifest (read-manifest.ts).
-export const FORMAT_VERSION = 6;
-export const READ_VERSIONS: readonly number[] = [5, 6, 7];
-const NEWEST = Math.max(...READ_VERSIONS);
-const NAMED_COLUMNS = 7; // from this version on, a recording is not tied to the interface version
-
-// The tracks a recording may carry, each a file per chunk. The view, details
-// and sound tracks are optional, and a player fetches them only while they are
-// used; with a sound track, the chunks hold no Sound events (sound-track.ts),
-// without one, they hold them. The terrain track (terrain-track.ts) is part of
-// the stream: a chunk has a terrain file when its ground differs from the
-// header's heightmap at its start or changes in it, and a player always fetches it. A chunk of
-// format 7 has all of its tracks in its one file, and names none.
-export const TRACKS = ["view", "details", "sound", "terrain"] as const;
-export type Track = (typeof TRACKS)[number];
+// What a recording holds beside its frames, which a player reads only while it is used: what each
+// side sees, the units' details, the sounds. The terrain, the ground's changes, is always read. All
+// of them lie in the chunk's own file.
+export type Track = "view" | "details" | "sound" | "terrain";
 
 export interface ManifestFile {
   file: string; // relative to the manifest
   bytes: number;
-  unpacked?: number; // bytes once the browser unpacked it (format 7)
   sha256: string;
 }
 
-export interface ManifestChunk extends ManifestFile {
-  firstFrame: number;
-  frames: number;
-  tracks?: Partial<Record<Track, ManifestFile>>;
-  world?: ManifestFile; // read with the chunk, and shared with those beside it (format 7)
+// A file of columns (format7/columns.ts).
+export interface ColumnFile extends ManifestFile {
+  unpacked: number; // bytes once the browser unpacked it
 }
 
-// The map's heights in files of their own (heights.ts), shared by the recordings on the map:
-// the coarse file for the first picture, then the full file. Relative to the manifest, as
-// every file it names.
+export interface ManifestChunk extends ColumnFile {
+  firstFrame: number;
+  frames: number;
+  world: ColumnFile; // read with the chunk, and shared with those beside it
+  worldFrame: number; // the first frame of the first chunk with that world file
+}
+
+// The map's heights (heights.ts), shared by the recordings on the map: the coarse file for the
+// first picture, then the full file.
 export interface MapHeights {
   full: ManifestFile;
   coarse: ManifestFile;
@@ -62,40 +47,14 @@ export interface Manifest {
   };
   frames: { first: number; last: number; count: number; perSecond: number };
   chunkFrames: number;
-  segmentFrames: number;
-  tier: string; // full, thin or lossless (the encoder's name for its quantisation)
-  quantisation?: Quantisation; // what the chunks keep of each field (also in each chunk's header)
   encoding: string; // the files' Content-Encoding: br, zstd or identity
   compressor: string;
-  allyTeams: number; // in the view track
-  tracks: Track[];
-  header: ManifestFile;
+  allyTeams: number; // the sides whose view it has
+  start: ColumnFile; // the game's tables, before the first frame
+  heights: MapHeights;
   assets?: ManifestFile; // the game's files a viewer needs (assets.json)
-  heights?: MapHeights; // without it, the header holds the heightmap
+  columns: ColumnInfo[]; // the schema of its files
   chunks: ManifestChunk[];
-}
-
-type Versioned = Pick<Manifest, "formatVersion"> & { columns?: ColumnInfo[] };
-
-/** A recording that only a player newer than this one can play: the site was updated since. */
-export function isNewerFormat(m: Versioned): boolean {
-  return m.formatVersion > NEWEST || strangeColumn(m.columns ?? []) !== undefined;
-}
-
-export function checkManifest(m: Manifest): void {
-  if (m.format !== FORMAT_NAME) throw new Error(`not a recording (format ${m.format})`);
-  if (m.formatVersion < NAMED_COLUMNS && m.interfaceVersion !== LAYOUT_VERSION)
-    throw new Error(
-      `recording of render interface version ${m.interfaceVersion}; this renderer reads ${LAYOUT_VERSION} (record the replay again with a current engine)`,
-    );
-  if (isNewerFormat(m))
-    throw new Error(
-      `recording format version ${m.formatVersion}; this player reads up to version ${NEWEST} (the site was updated: reload the page)`,
-    );
-  if (!READ_VERSIONS.includes(m.formatVersion))
-    throw new Error(
-      `recording format version ${m.formatVersion}; this player reads versions ${READ_VERSIONS.join(", ")} (encode the recording again from its raw file)`,
-    );
 }
 
 // The chunk holding `frame` (the first or last if it is outside the recording).

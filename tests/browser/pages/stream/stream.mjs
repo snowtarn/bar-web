@@ -295,7 +295,6 @@ async function views(canvas, params) {
   );
   return {
     stride: player.manifest.stride,
-    quantised: player.manifest.quantised,
     frames: out,
     failed,
     error:

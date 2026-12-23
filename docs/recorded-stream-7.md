@@ -1,12 +1,11 @@
 # The recorded stream, format 7
 
 A recording of a game as columns: every number has a name, and the numbers of one name lie together.
-It is about half the size of format 6 ([recorded-stream.md](recorded-stream.md)), in a quarter of the
-files, and new data can be added without a new version. Recordings of format 6 keep playing: each
-format has a reader of its own (`renderer/ts/stream/src/format` and `src/format7`), and the player
-sees frames of the render interface from both.
+The files are few, and new data can be added without a new version. The reader is
+`renderer/ts/stream/src/format7`; the player sees frames of the render interface. What is around the
+stored files, from the recorder to the playback buffer, is in [recorded-stream.md](recorded-stream.md).
 
-The writer is `tools/replay/src/encode/format7`, from the recorder's raw file (`replay encode-7`).
+The writer is `tools/replay/src/encode/format7`, from the recorder's raw file (`replay encode`).
 `replay publish` publishes one ([pipeline.md](pipeline.md)).
 
 ## What it is made to do
@@ -35,18 +34,18 @@ A reader depends on none of them, so each can be changed without a new version.
 | Choice | Now | Where | What a reader sees |
 | --- | --- | --- | --- |
 | How exact the numbers are | what nobody can see at the closest zoom, neither in a still picture nor as a tremble | `approximation.ts` | each column says its own step |
-| How long a chunk is | 8 seconds | `CHUNK_SECONDS_7` in `defaults.ts` | the index says each chunk's frames; at most 31 seconds, as a series has 32 bits for them |
+| How long a chunk is | 8 seconds | `CHUNK_SECONDS` in `defaults.ts` | the index says each chunk's frames; at most 31 seconds, as a series has 32 bits for them |
 | How many chunks share a world file | those of 64 seconds | `WORLD_CHUNKS` in `recording-writer.ts` | each chunk names its world file |
 | The compressor | Brotli 9 | `compressor` of the writer | the index names the encoding |
 
 A fifth is smaller: a value that moves is stored as the change of its step (second differences,
-`steady.ts`), as format 6 does. Plain differences are simpler and larger.
+`steady.ts`). Plain differences are simpler and larger.
 
 ## Files
 
     manifest.json              the index
     start.bin.br               the game's tables, before the first frame
-    heights.bin.br, heights-coarse.bin.br, assets.json   as in format 6
+    heights.bin.br, heights-coarse.bin.br, assets.json   see recorded-stream.md
     chunks/000000.bin.br       8 seconds: everything that happens in them
     worlds/0000.bin.br         the features and the ground in full, once every 64 seconds
 
@@ -55,7 +54,7 @@ Content-Encoding, so the browser unpacks them. None is asked for in ranges.
 
 The index is JSON. A reader ignores the fields it does not know, also those of a chunk. It holds
 `format`, `formatVersion` 7, `replay`, `frames`, `chunkFrames`, `encoding`, `compressor`, `allyTeams`,
-`heights`, `assets` as in format 6 (of `replay`, `fileName` and `sha256` are missing for a game
+`heights` (`full` and `coarse`), `assets` (of `replay`, `fileName` and `sha256` are missing for a game
 recorded live), and
 
 - `start`: the start file. This and every other file is named as
@@ -254,8 +253,8 @@ They are the format's for good, whatever the render interface calls them later (
 
 `unit.stunned`, `unit.cloaked`, `seenByAll`, `wind.*`, `weaponType.damage` and `weaponType.paralyser`
 come from recorders whose raw file says that it has them (its `additions`, see
-[recorded-stream.md](recorded-stream.md)). A recording from an older raw file, or from a published
-format 6 recording (`replay repack`), has none of these columns and plays as before. No unit is then drawn stunned or cloaked, and the player tells the
+[recorded-stream.md](recorded-stream.md)). A recording from an older raw file, or one that was made
+from a recording of an older format, has none of these columns and plays without them. No unit is then drawn stunned or cloaked, and the player tells the
 paralysers and the great explosions by their names. A recording says that a unit is stunned, not how
 near one is to it nor for how long: the details have the paralysis of each unit, every 10 frames.
 

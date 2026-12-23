@@ -9,10 +9,10 @@ import { sha256Hex } from "../common/hash.ts";
 import { tempDir } from "../common/testing.ts";
 import { heightFilesOf, writeHeightFiles } from "./height-files.ts";
 
-// The fixture block (a 3 x 2 heightmap of -10, 4, 20, 30, 24, 50) as a header's one patch.
+// The fixture block (a 3 x 2 heightmap of -10, 4, 20, 30, 24, 50) as one patch.
 const BASE = [{ offset: 0, bytes: FIXTURE }];
 
-test("the height files hold the header's heights, and give them as the terrain's base", () => {
+test("the height files hold the map's heights, and give them as the terrain's base", () => {
   const files = heightFilesOf(BASE);
   const full = decodeHeightGrid(files.full);
   assert.deepEqual([full.width, full.height, full.stride], [3, 2, 1]);

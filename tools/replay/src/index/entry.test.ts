@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { manifestOf } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
-import { fakeIndex, fakeRecording, fakeStats } from "../testing/recordings.ts";
+import { fakeRecording, fakeStats } from "../testing/recordings.ts";
 import {
   aheadFiles,
   buildIndex,
@@ -87,15 +86,18 @@ test("an entry without statistics is listed with no measures and interest 0", ()
 });
 
 test("the first picture's files, at the URLs the watch page uses", () => {
+  const rec = "../recordings/r/2026.09.03/k/";
   const ahead = aheadFiles(fakeRecording());
   assert.deepEqual(
-    ahead.map((f) => f.url),
+    ahead.map((f) => [f.url, f.bytes]),
     [
-      "../recordings/r/2026.09.03/k/manifest.json",
-      "../recordings/r/2026.09.03/k/header.bin.br?sha256=hash-of-header.bin.br",
-      "../recordings/r/2026.09.03/k/chunks/000000.bin.br?sha256=hash-of-chunks/000000.bin.br",
-      "../recordings/r/2026.09.03/k/assets.json",
-      "../content/sha256/aa/aa.gz",
+      [`${rec}manifest.json`, 0],
+      [`${rec}start.bin.br?sha256=hash-of-start.bin.br`, 5000],
+      [`${rec}heights-coarse.bin.br?sha256=hash-of-heights-coarse.bin.br`, 200],
+      [`${rec}worlds/0000.bin.br?sha256=hash-of-worlds/0000.bin.br`, 100],
+      [`${rec}chunks/000000.bin.br?sha256=hash-of-chunks/000000.bin.br`, 1000],
+      [`${rec}assets.json`, 300],
+      ["../content/sha256/aa/aa.gz", 70_000],
     ],
   );
 });
@@ -104,37 +106,13 @@ test("with the map's minimap file, that is fetched ahead instead of the whole ma
   const ahead = aheadFiles(fakeRecording(), GLADE);
   assert.deepEqual(ahead.at(-1), { url: "maps/glade.minimap.br", bytes: 380_000, kind: "assets" });
   const entry = indexEntry(fakeRecording({ seconds: 80 }), GLADE);
-  assert.equal(entry.bytes.first, 5000 + 1000 + 300 + 380_000);
+  assert.equal(entry.bytes.first, 5000 + 200 + 100 + 1000 + 300 + 380_000);
 });
 
-// A recording that names the map's height files in the shared content folder.
-function withHeights() {
-  const rec = fakeRecording({ seconds: 80 });
-  const file = (sha256: string, bytes: number) => ({
-    file: `../../../../content/sha256/${sha256}/${sha256}.br`,
-    bytes,
-    sha256,
-  });
-  rec.manifest.heights = { coarse: file("cc", 130_000), full: file("ff", 1_200_000) };
-  return rec;
-}
-
-test("the map's coarse heights are fetched ahead after the header; the full ones are not", () => {
-  const ahead = aheadFiles(withHeights());
-  assert.deepEqual(ahead[2], {
-    url: "../recordings/r/2026.09.03/k/../../../../content/sha256/cc/cc.br?sha256=cc",
-    bytes: 130_000,
-    kind: "recording",
-  });
-  const entry = indexEntry(withHeights(), null);
-  assert.equal(entry.bytes.first, 5000 + 130_000 + 1000 + 300 + 70_000);
-  assert.equal(entry.bytes.recording, 5000 + 130_000 + 1_200_000 + 300 + 10 * 1000 + 10 * 10);
-});
-
-test("bytes: the whole recording, and what the first picture needs", () => {
-  const entry = indexEntry(fakeRecording({ seconds: 80 }), null); // 10 chunks
-  assert.equal(entry.bytes.recording, 5000 + 300 + 10 * 1000 + 10 * 10);
-  assert.equal(entry.bytes.first, 5000 + 1000 + 300 + 70_000);
+test("bytes: the whole recording, each world file once, and what the first picture needs", () => {
+  const { bytes } = indexEntry(fakeRecording({ seconds: 80 }), null); // 10 chunks, 5 world files
+  assert.equal(bytes.recording, 5000 + 2200 + 300 + 5 * 100 + 10 * 1000);
+  assert.equal(bytes.first, 5000 + 200 + 100 + 1000 + 300 + 70_000);
 });
 
 test("details carry the events and the ahead list", () => {
@@ -142,7 +120,7 @@ test("details carry the events and the ahead list", () => {
   const rec = fakeRecording({ events });
   const details = detailsOf(rec, indexEntry(rec, null));
   assert.deepEqual(details.events, events);
-  assert.equal(details.ahead.length, 5);
+  assert.equal(details.ahead.length, 7);
   assert.equal(details.tier, "full");
 });
 
@@ -156,28 +134,4 @@ test("the index lists the most interesting first", () => {
     index.replays.map((r) => r.id),
     [busy.id, quiet.id],
   );
-});
-
-const fakeRecording7 = (seconds: number) => ({
-  ...fakeRecording(),
-  manifest: manifestOf(fakeIndex({ seconds })),
-});
-
-test("a format 7 recording's first files are its start, its first world file and its first chunk", () => {
-  const ahead = aheadFiles(fakeRecording7(80)).filter((f) => f.kind === "recording");
-  assert.deepEqual(
-    ahead.map((f) => [f.url.replace("../recordings/r/2026.09.03/k/", ""), f.bytes]).slice(1),
-    [
-      ["start.bin.br?sha256=hash-of-start.bin.br", 5000],
-      ["heights-coarse.bin.br?sha256=hash-of-heights-coarse.bin.br", 200],
-      ["worlds/0000.bin.br?sha256=hash-of-worlds/0000.bin.br", 100],
-      ["chunks/000000.bin.br?sha256=hash-of-chunks/000000.bin.br", 1000],
-    ],
-  );
-});
-
-test("a format 7 recording's bytes count each world file once", () => {
-  const { bytes } = indexEntry(fakeRecording7(80), null); // 10 chunks with 5 world files
-  assert.equal(bytes.recording, 5000 + 2200 + 300 + 5 * 100 + 10 * 1000);
-  assert.equal(bytes.first, 5000 + 200 + 100 + 1000 + 300 + 70_000);
 });

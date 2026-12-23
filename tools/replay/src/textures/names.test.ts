@@ -9,7 +9,7 @@ import { startFile } from "../encode/format7/start-columns.ts";
 import { fakeIndex } from "../testing/recordings.ts";
 import { blockNames, recordingNames } from "./names.ts";
 
-test("a format 7 recording's start names the ground's textures", () => {
+test("a recording's start names the ground's textures", () => {
   const dir = join(tempDir(), "recording");
   mkdirSync(dir);
   const schema = new SchemaWriter();

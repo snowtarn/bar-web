@@ -299,10 +299,10 @@ async function updated(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
   return { card, ok: titled(card, /site was updated/) && card?.actions[0] === "Reload" };
 }
 
-// The recording's header is not what it should be: the replay cannot be read.
+// The recording's start file is not what it should be: the replay cannot be read.
 async function damaged(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
-  await page.route("**/header.bin*", (route) =>
-    route.fulfill({ status: 200, body: "not a header" }),
+  await page.route("**/start.bin*", (route) =>
+    route.fulfill({ status: 200, body: "not a start file" }),
   );
   await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
   const card = await cardOf(page, 60_000);

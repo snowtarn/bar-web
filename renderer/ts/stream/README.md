@@ -1,17 +1,18 @@
 # The stream: recordings played into a render interface block
 
-Plays a recorded render stream: a recording's chunks are fetched, decoded in a worker and written into a render interface block in an ordinary ArrayBuffer, which the renderer reads with its own reader as if an engine wrote it. The same modules encode the stored format for the replay tool. The format, its files and its versions are in [docs/recorded-stream.md](../../../docs/recorded-stream.md).
+Plays a recorded render stream: a recording's chunks are fetched, decoded in a worker and written into a render interface block in an ordinary ArrayBuffer, which the renderer reads with its own reader as if an engine wrote it. The replay tool writes the stored format with the same column, series and log modules. The format is in [docs/recorded-stream-7.md](../../../docs/recorded-stream-7.md), the player and the playback buffer in [docs/recorded-stream.md](../../../docs/recorded-stream.md).
 
 ```
 storage ──> playback buffer ──> decoder (worker) ──> frame packets ──> player (page) ──> block ──> renderer
-  (fetch/)      (fetch/)        (decode/, format/,                     (player/,        (block/)
+  (fetch/)      (fetch/)        (decode/, format7/,                    (player/,        (block/)
                                  tracks/)                               tracks/)
 ```
 
 ## Layout
 
-- `src/format/`: the stored format both ways: the manifest (`FORMAT_VERSION`, and `READ_VERSIONS`, the versions a player plays), the header file, the map's height files (`heights.ts`, `base-heights.ts`), chunks and their columns, the coders of unit, piece and region records, the predictor and the quantisation.
-- `src/tracks/`: the view, details and sound tracks (`track-file.ts` is what their files share), and the answers to the renderer's view, details and orders requests made from them.
+- `src/format7/`: the stored format: the index (`INDEX_VERSION`, the version a player plays), columns and what is made of them (series, logs, records, texts), and the readers of the start file, chunks and world files.
+- `src/format/`: what a player works with whatever the files are: the manifest, frames, and the map's height files (`heights.ts`, `base-heights.ts`).
+- `src/tracks/`: the state a chunk's views, details, sounds and ground are decoded into, and the answers to the renderer's view, details and orders requests made from them.
 - `src/block/`: where a recording's regions are in a block, and the writer that publishes decoded frames into it.
 - `src/decode/`: the decoder (a recording to frames, a seek to its chunk's start), the frame packet sent to the page, and the pools that keep decoding free of garbage.
 - `src/worker/`: the decoder's worker and its messages with the page; `open.ts` starts a player with its decoder in a worker (pages) or on the same thread (tools, tests).
@@ -24,8 +25,8 @@ storage ──> playback buffer ──> decoder (worker) ──> frame packets �
 
 ## The render interface
 
-The block's layout comes from the scene package's entry for the generated definition (`renderer/ts/scene/dist/interface.js`), so `renderer/ts/scene` is built first. A recording plays only if it is of the interface `LAYOUT_VERSION` the renderer reads and of a version in `READ_VERSIONS`; anything else is refused with what to do (record or encode it again).
+The block's layout comes from the scene package's entry for the generated definition (`renderer/ts/scene/dist/interface.js`), so `renderer/ts/scene` is built first. A recording plays only if it is of the version `INDEX_VERSION`; the player builds the block of the interface it has from it, whatever interface it was recorded through.
 
 ## Use
 
-`npm run build` writes `dist/` (the scene package's build included); `npm run lint`; `npm test` (round trips of each coder and track, the decoder, the playback buffer against a fake network, the player against the scene's frame builder).
+`npm run build` writes `dist/` (the scene package's build included); `npm run lint`; `npm test` (the decoder, the playback buffer against a fake network, the player against the scene's frame builder).

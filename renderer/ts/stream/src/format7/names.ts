@@ -1,7 +1,7 @@
 // What the unit types are called, as a click on a unit shows it. A chunk holds every type
 // met up to the chunk's end: a recording that is still being made does not know them before.
 import { DetailsAnswer } from "../../../scene/dist/interface.js";
-import type { DefNames } from "../format/header.ts";
+import type { DefNames } from "../tracks/details-track.ts";
 import type { ColumnReader } from "./columns.ts";
 import { textsOf } from "./texts.ts";
 
