@@ -180,6 +180,13 @@
   min-width: 0;
   padding: 0;
 }
+/* a short window with a mouse: narrower, so that all five fit in a line, or Who can join is cut off above Start */
+@media (max-height: 780px) and (pointer: fine) {
+  #room-chat .presets {
+    grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+    gap: 4px;
+  }
+}
 .room-you {
   grid-area: you;
 }
