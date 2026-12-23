@@ -6,6 +6,7 @@
 // cli writes them and the screenshots.
 import { setTimeout as wait } from "node:timers/promises";
 import type { CDPSession, Page } from "playwright-core";
+import { whilePageMoves } from "../src/page-watch.ts";
 import { CLOSERS, type Problem, sampleControls, verdict } from "./reach.ts";
 import { panelsScroll } from "./scrolling.ts";
 import { emulate, Fingers, PHONE, SIZES } from "./touch.ts";
@@ -169,9 +170,10 @@ async function seekAndFit(page: Page, frame: number): Promise<void> {
     transport.setPlayback(1, true);
     await transport.seek(f);
   }, frame);
-  await page.waitForFunction((f) => globalThis.ui.viewer.units.frame >= f, frame, {
-    timeout: 300_000, // an engine simulates up to the frame first
+  const reached = page.waitForFunction((f) => globalThis.ui.viewer.units.frame >= f, frame, {
+    timeout: 0,
   });
+  await whilePageMoves(page, reached, 300_000); // an engine simulates up to the frame first
   await page.evaluate(() => globalThis.ui.viewer.fitUnits());
   await wait(500);
 }

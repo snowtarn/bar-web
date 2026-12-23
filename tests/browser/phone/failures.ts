@@ -6,6 +6,7 @@ const CHECKED_SECTIONS = ["touch", "desktop"];
 const INFORMATIONAL = new Set([
   "touch.pinch.yawChanged", // a pinch need not rotate the camera
   "touch.select.emptyTapClears", // a tap on empty ground keeps the selection
+  "touch.scroll.players.taller", // a 1v1's two players do not fill the list
 ]);
 
 // The paths ("touch.minimap.opened") of the false booleans in the checked sections.

@@ -146,7 +146,7 @@ async function playingSeeks(player, viewer) {
 }
 
 // The effects drawn that show at each frame of [from, to] (explosions, shots
-// fired, beams: viewer.effectCensus), from the ring as it is now.
+// fired, lightning: viewer.effectCensus), from the ring as it is now.
 function liveByFrame(viewer, from, to) {
   const live = [];
   let twice = 0;

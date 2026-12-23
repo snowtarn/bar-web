@@ -3,6 +3,7 @@
 // address without a time, and must come back at that frame, camera and paused;
 // opened with a link's own time, the link wins.
 import type { Page } from "playwright-core";
+import { drawing } from "./drawing.ts";
 
 const SECONDS_IN_LINK = 30;
 
@@ -16,9 +17,7 @@ interface Place {
 // Opens `url` and waits for the interface's start (a link's or a remembered seek).
 async function openAndStart(page: Page, url: string): Promise<Place> {
   await page.goto(url);
-  await page.waitForFunction(() => (globalThis.ui?.viewer?.framesDrawn ?? 0) > 2, null, {
-    timeout: 300_000,
-  });
+  await drawing(page);
   await page.evaluate(() => globalThis.ui.ui.ctx.ready);
   return place(page);
 }

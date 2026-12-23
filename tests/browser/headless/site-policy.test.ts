@@ -10,14 +10,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import type { Page } from "playwright-core";
 import { LIVE_CONTENT } from "../../../pages/shared/online-use.mjs";
 import { buildSite } from "../../../pages/site/build-site.ts";
 import { parseHeaders } from "../../../pages/site/site-headers.ts";
 import { SITE_PAGES } from "../../../pages/site/site-layout.ts";
 import { BEACON } from "../../../pages/usage/web-analytics.mjs";
-import { launchHeadless } from "../src/browser.ts";
+import { launchHeadless, type Session } from "../src/browser.ts";
 import { PolicyViolations } from "../src/policy-violations.ts";
 import { type StaticServer, startServer } from "../src/static-server.ts";
 
@@ -25,10 +25,12 @@ const REPO = new URL("../../../", import.meta.url).pathname;
 const EVIL = "https://evil.example";
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const SETTLE_MS = 1500;
+const SIDE_BY_SIDE = { concurrency: 4 }; // a visit is mostly its settling
 const LOGIN = { name: "session", value: "site-policy-login" };
 
 let folder: string;
 let server: StaticServer;
+let session: Session;
 let refused: string; // the requests the login's stand-in turned away
 
 before(async () => {
@@ -46,9 +48,11 @@ before(async () => {
   writeFileSync(refused, "");
   const login = { cookie: `${LOGIN.name}=${LOGIN.value}`, refused };
   server = await startServer(site, 0, undefined, { isolation: false, siteHeaders, login });
+  session = await launchHeadless();
 });
 
 after(async () => {
+  await session?.close();
   await server?.close();
   rmSync(folder, { recursive: true, force: true });
 });
@@ -77,9 +81,8 @@ async function routeElsewhere(page: Page, beacon: string[]) {
 
 // Opens `path` of the built site, settles, then runs `body`.
 async function visit(path: string, body: (visit: Visit) => Promise<void>): Promise<void> {
-  const session = await launchHeadless();
+  const page = await newVisitor();
   try {
-    const { page } = session;
     const beacon: string[] = [];
     await routeElsewhere(page, beacon);
     const violations = await PolicyViolations.watch(page);
@@ -90,8 +93,23 @@ async function visit(path: string, body: (visit: Visit) => Promise<void>): Promi
     await page.waitForTimeout(SETTLE_MS); // its scripts and workers started (the watch page retries)
     await body({ page, violations, beacon });
   } finally {
-    await session.close();
+    await page.context().close();
   }
+}
+
+// A page with storage, cache and cookies of its own.
+async function newVisitor(): Promise<Page> {
+  const userAgent = await session.page.evaluate(() => navigator.userAgent);
+  const context = await (session.browser as NonNullable<Session["browser"]>).newContext({
+    userAgent,
+  });
+  return context.newPage();
+}
+
+// Waits for what is told a moment later: a violation, the beacon's report.
+async function untilSeen(seen: string[], count: number): Promise<void> {
+  for (let i = 0; i < 100 && seen.length < count; i++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 // Adds a script element to the page as an injection would; resolves once it had its chance.
@@ -174,64 +192,72 @@ function readThroughNestedWorker(page: Page): Promise<string> {
 
 const pwned = (page: Page) => page.evaluate(() => (globalThis as { pwned?: boolean }).pwned);
 
-for (const page of Object.values(SITE_PAGES))
-  test(`the page at ${page.address} loads under its policy with no violation`, async () => {
-    await visit(page.address, async ({ violations }) => {
-      assert.deepEqual(violations.seen, []);
-      assert.equal(readFileSync(refused, "utf8"), "", "asked without the login's cookie");
+describe("each page", SIDE_BY_SIDE, () => {
+  for (const page of Object.values(SITE_PAGES))
+    test(`the page at ${page.address} loads under its policy with no violation`, async () => {
+      await visit(page.address, async ({ violations }) => {
+        assert.deepEqual(violations.seen, []);
+        assert.equal(readFileSync(refused, "utf8"), "", "asked without the login's cookie");
+      });
     });
-  });
-
-test("the landing page loads the beacon, which reports, with no violation", async () => {
-  await visit(SITE_PAGES.landing.address, async ({ violations, beacon }) => {
-    assert.deepEqual(beacon, [BEACON, "https://cloudflareinsights.com/cdn-cgi/rum"]);
-    assert.deepEqual(violations.seen, []);
-  });
 });
 
-test("an injected inline script is refused and reported", async () => {
-  await visit(SITE_PAGES.watch.address, async ({ page, violations }) => {
-    await inject(page, { text: "globalThis.pwned = true;" });
-    assert.equal(await pwned(page), undefined);
-    assert.match(violations.seen.join("\n"), /script-src(-elem)? blocked inline code/);
-  });
-});
-
-test("a script from another origin is refused and reported", async () => {
-  await visit(SITE_PAGES.landing.address, async ({ page, violations }) => {
-    await inject(page, { src: `${EVIL}/x.js` });
-    assert.equal(await pwned(page), undefined);
-    assert.match(
-      violations.seen.join("\n"),
-      /script-src(-elem)? blocked https:\/\/evil.example\/x.js/,
-    );
-  });
-});
-
-for (const page of [SITE_PAGES.watch, SITE_PAGES.engine, SITE_PAGES.skirmish])
-  test(`BAR's music (a blob: track) plays on the page at ${page.address}`, async () => {
-    await visit(page.address, async ({ page: tab, violations }) => {
-      assert.equal(await playBlobTrack(tab), "loaded");
+describe("what a page may load", SIDE_BY_SIDE, () => {
+  test("the landing page loads the beacon, which reports, with no violation", async () => {
+    await visit(SITE_PAGES.landing.address, async ({ violations, beacon }) => {
+      await untilSeen(beacon, 2);
+      assert.deepEqual(beacon, [BEACON, "https://cloudflareinsights.com/cdn-cgi/rum"]);
       assert.deepEqual(violations.seen, []);
     });
   });
 
-test("a page that plays no music loads no blob: track", async () => {
-  await visit(SITE_PAGES.landing.address, async ({ page, violations }) => {
-    assert.notEqual(await playBlobTrack(page), "loaded");
-    assert.match(violations.seen.join("\n"), /(media|default)-src/);
-  });
-});
-
-for (const page of [SITE_PAGES.engine, SITE_PAGES.skirmish])
-  test(`a worker's worker on the page at ${page.address} reads BAR's live content`, async () => {
-    await visit(page.address, async ({ page: tab, violations }) => {
-      await tab
-        .context()
-        .route(`${LIVE_CONTENT}**`, (route) =>
-          route.fulfill({ body: "x", headers: { "access-control-allow-origin": "*" } }),
-        );
-      assert.equal(await readThroughNestedWorker(tab), "read");
-      assert.deepEqual(violations.seen, []);
+  test("an injected inline script is refused and reported", async () => {
+    await visit(SITE_PAGES.watch.address, async ({ page, violations }) => {
+      await inject(page, { text: "globalThis.pwned = true;" });
+      await untilSeen(violations.seen, 1);
+      assert.equal(await pwned(page), undefined);
+      assert.match(violations.seen.join("\n"), /script-src(-elem)? blocked inline code/);
     });
   });
+
+  test("a script from another origin is refused and reported", async () => {
+    await visit(SITE_PAGES.landing.address, async ({ page, violations }) => {
+      await inject(page, { src: `${EVIL}/x.js` });
+      await untilSeen(violations.seen, 1);
+      assert.equal(await pwned(page), undefined);
+      assert.match(
+        violations.seen.join("\n"),
+        /script-src(-elem)? blocked https:\/\/evil.example\/x.js/,
+      );
+    });
+  });
+
+  for (const page of [SITE_PAGES.watch, SITE_PAGES.engine, SITE_PAGES.skirmish])
+    test(`BAR's music (a blob: track) plays on the page at ${page.address}`, async () => {
+      await visit(page.address, async ({ page: tab, violations }) => {
+        assert.equal(await playBlobTrack(tab), "loaded");
+        assert.deepEqual(violations.seen, []);
+      });
+    });
+
+  test("a page that plays no music loads no blob: track", async () => {
+    await visit(SITE_PAGES.landing.address, async ({ page, violations }) => {
+      assert.notEqual(await playBlobTrack(page), "loaded");
+      await untilSeen(violations.seen, 1);
+      assert.match(violations.seen.join("\n"), /(media|default)-src/);
+    });
+  });
+
+  for (const page of [SITE_PAGES.engine, SITE_PAGES.skirmish])
+    test(`a worker's worker on the page at ${page.address} reads BAR's live content`, async () => {
+      await visit(page.address, async ({ page: tab, violations }) => {
+        await tab
+          .context()
+          .route(`${LIVE_CONTENT}**`, (route) =>
+            route.fulfill({ body: "x", headers: { "access-control-allow-origin": "*" } }),
+          );
+        assert.equal(await readThroughNestedWorker(tab), "read");
+        assert.deepEqual(violations.seen, []);
+      });
+    });
+});

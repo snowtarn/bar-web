@@ -11,7 +11,7 @@ test("WebGL2 on ANGLE is named by vendor and how it draws, without versions", ()
   const llvmpipe =
     "webgl2 ANGLE (Mesa, Vulkan 1.4.318 (llvmpipe (LLVM 20.1.2 128 bits) (0x00000000)), llvmpipe)";
   assert.equal(goldensFor(llvmpipe), "webgl2-mesa-llvmpipe");
-  const mac = "webgl2 ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Pro, Unspecified Version)";
+  const mac = "webgl2 ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)";
   assert.equal(goldensFor(mac), "webgl2-apple-metal");
   const swiftshader =
     "webgl2 ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)";

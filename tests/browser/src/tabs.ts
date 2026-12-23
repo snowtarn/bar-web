@@ -7,7 +7,7 @@
 // Usage: tabs.ts --site DIR [--host | --profile DIR] [--port N] [--timeout S]
 //                [--cold] --tab "PAGE@DELAY_S[!KILL_AFTER_S]"...   (PAGE: the path and query from the site's root)
 //        --host: Chrome on the host (it holds the host-browser lock); otherwise headless Chromium
-//        in the VM, with --profile kept between runs (the cache stays) or a fresh one.
+//        on this machine, with --profile kept between runs (the cache stays) or a fresh one.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";

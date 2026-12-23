@@ -123,3 +123,39 @@ host_site() {
   [ -z "${BAR_WEB_HOST_LOCK_HELD:-}" ]
   [ ! -e "$BAR_WEB_ROOT/locks/host-browser" ]
 }
+
+# skirmish_verdict on a page that reported this BARb check, having played its frames.
+barb_verdict() {
+  # shellcheck source=../../scripts/check-site.sh
+  source "$SCRIPTS/check-site.sh"
+  OUT=$BATS_TEST_TMPDIR SKIRMISH=barbcheck=1 FRAMES=300
+  echo "{\"report\":{\"result\":{\"played\":300,\"barb\":$1}}}" >"$OUT/report.json"
+  skirmish_verdict
+}
+
+@test "check-site.sh fails a skirmish whose BARb built nothing, saying so" {
+  run barb_verdict '{"ok":false,"problems":["BARb on team 1 built nothing"]}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"the BARb check failed: [\"BARb on team 1 built nothing\"]"* ]]
+}
+
+@test "check-site.sh passes a skirmish whose BARb builds" {
+  run barb_verdict '{"ok":true,"problems":[]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"its BARb check passed"* ]]
+}
+
+@test "check-site.sh builds the engine's site once for the checks that share --site-build" {
+  # shellcheck source=../../scripts/check-site.sh
+  source "$SCRIPTS/check-site.sh"
+  REPO="$BATS_TEST_TMPDIR/repo" SITE_BUILD="$BATS_TEST_TMPDIR/build"
+  make_executable "$REPO/scripts/build-site.sh" <<'EOF'
+echo "$*"
+[[ $1 != --build-only ]] || mkdir "${@: -1}"
+EOF
+  SITE=one run build_engine_site http://data --engine http://data/e/
+  [ "${lines[0]}" = "--build-only --engine http://data/e/ --out $SITE_BUILD" ]
+  [ "${lines[1]}" = "--from-build $SITE_BUILD --data http://data/ --online --out one" ]
+  SITE=two run build_engine_site http://data --engine http://data/e/
+  [ "$output" = "--from-build $SITE_BUILD --data http://data/ --online --out two" ]
+}

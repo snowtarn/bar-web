@@ -166,6 +166,7 @@ export function look(viewer, view, reader) {
     return unitPosition(viewer, i === "posed" ? mostPosedUnit(viewer, reader) : i);
   };
   const camera = cameraFor(view, size, unitAt);
+  viewer.camera.grounded = !view.aloft;
   viewer.camera.target.set(camera.target);
   Object.assign(viewer.camera, { yaw: camera.yaw, pitch: camera.pitch, distance: camera.distance });
 }

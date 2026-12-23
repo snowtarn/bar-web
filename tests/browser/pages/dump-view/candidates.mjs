@@ -4,6 +4,7 @@
 // same dump, camera and session.
 
 const ON = (effect) => (q) => ({ ...q, effects: { ...q.effects, [effect]: true } });
+const SHADOW_MAP = (shadowMapSize) => (q) => ({ ...q, shadows: "map", shadowMapSize });
 
 const CANDIDATES = {
   skyLight: ON("skyLight"),
@@ -15,10 +16,18 @@ const CANDIDATES = {
   groundNormals: ON("groundNormals"),
   tileAniso16: (q) => ({ ...q, tileAnisotropy: 16 }),
   modelAniso16: (q) => ({ ...q, modelAnisotropy: 16 }),
-  blobShadows: (q) => ({ ...q, blobShadows: true }),
+  noShadows: (q) => ({ ...q, shadows: "none" }),
+  shadowShapes: (q) => ({ ...q, shadows: "shapes" }),
+  shadowMap1024: SHADOW_MAP(1024),
+  shadowMap2048: SHADOW_MAP(2048),
+  shadowMap4096: SHADOW_MAP(4096),
   waterWaves: ON("waterWaves"),
   waterRefraction: ON("waterRefraction"),
   craters: (q) => ({ ...q, craters: true }),
+  lights: (q) => ({ ...q, lightMapSize: 512 }),
+  lights1024: (q) => ({ ...q, lightMapSize: 1024 }),
+  noGroundShade: (q) => ({ ...q, groundShade: false }),
+  noLights: (q) => ({ ...q, lightMapSize: 0 }),
 };
 
 // "none,haze,skyLight+haze" -> [[], ["haze"], ["skyLight", "haze"]] ("none": a baseline)

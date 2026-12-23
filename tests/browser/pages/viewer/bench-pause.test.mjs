@@ -16,7 +16,8 @@ function fakeViewer(events, { fails = false } = {}) {
       };
       events.push(paused ? "pause" : `play x${speed}`);
     },
-    async benchmark(frames) {
+    async benchmark(frames, beforeFrame) {
+      for (let i = 0; i < frames; i++) beforeFrame();
       events.push(`benchmark ${frames}`);
       if (fails) throw new Error("no gpu");
       return { frames };
@@ -44,4 +45,13 @@ test("without benchpause the game is left playing; without frames nothing runs",
   await benchmarkOnce(fakeViewer(events), { benchFrames: 5, benchPause: false });
   assert.equal(await benchmarkOnce(fakeViewer(events), { benchFrames: 0, benchPause: true }), null);
   assert.deepEqual(events, ["benchmark 5"]);
+});
+
+test("a long benchmark says how far it is", async (t) => {
+  const said = t.mock.method(console, "info", () => {});
+  await benchmarkOnce(fakeViewer([]), { benchFrames: 25, benchPause: false });
+  assert.deepEqual(
+    said.mock.calls.map((call) => call.arguments[0]),
+    [1, 11, 21].map((frame) => `[viewer] benchmark: frame ${frame}`),
+  );
 });

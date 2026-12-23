@@ -12,12 +12,22 @@
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
+//   iconscale=S              the icon size setting's scale (0: icons off)
+//   models=0                 no models read: units as they are while their models are on the way
 //   pulse=1                  the benches read a new frame before each frame drawn
 //                            (FramePulse: the dump's frame published again), as in a game
 //   hud=1                    the viewer's own interface over the canvas (hud.mjs): minimap, info panel;
 //                            the page is left showing the last shot, for a screenshot of the whole page
 //   select=ID,ID...          these units selected (with hud=1: and in the info panel)
+//   plates=0                 no dark ground around buildings (its atlas not read)
+//   wrecks=0                 no dark ground under wrecks and rocks
+//   jets=0                   no jet flames
+//   orbs=0                   no glowing orbs
+//   wakes=0                  no foam behind ships and wading units
 //   craters=0                no scorch marks (BAR's decal atlas not read)
+//   states=S                 every unit paralysed, stunned or cloaked, or mixed (unit-states.mjs)
+//   unitbars=1               bars of shields, reloads, stockpiles and captures (unit-bars.mjs)
+//   unitmarks=1              the marks of idle, waiting, repeating, ... units (unit-marks.mjs)
 //   units=0                  draw the dump without its units (the ground and features alone)
 //   without=A,B,...          after each shot's bench, bench again with each of these
 //                            switched off in turn (switches.mjs; "all": all of them)
@@ -33,7 +43,7 @@
 //                            the preset's normalMaps loads them too)
 //   picture=W                pictures at most W pixels wide (default: the canvas's
 //                            width; a result with many full-size pictures is too large to return)
-//   shadows=0                no blob shadows, whatever the preset (as the engine's
+//   shadows=0                no shadows, whatever the preset (as the engine's
 //                            Shadows=0; the comparison harness's reference draws none)
 //   projectilemodels=0       projectiles as streaks alone (no
 //                            projectile drawn as its weapon's model)
@@ -45,19 +55,25 @@
 //                            (default: the backend's)
 //   trailsfrom=URL,URL...    earlier dumps of the same game, oldest first: the smoke
 //                            trails are laid through them first, as playing would lay
-//                            them (a dump alone holds each projectile's latest keyframe)
+//                            them (a dump alone holds each projectile's latest keyframe);
+//                            wakes too, which need the frame before the dump's at least
 
 import { fetchGunzipped } from "../../../../pages/player/data/gzip.mjs";
 import { createViewer } from "../../../../pages/player/viewer/create-viewer.mjs";
 import { mountHud } from "../../../../pages/player/viewer/hud.mjs";
+import { JET_TABLE } from "../../../../pages/player/viewer/jet-table.mjs";
 import { minimapTexture } from "../../../../pages/player/viewer/minimap.mjs";
 import {
-  craterAssets,
+  decalAssets,
   iconAssets,
   modelAssets,
   modelSummary,
 } from "../../../../pages/player/viewer/model-assets.mjs";
+import { ORB_TABLE } from "../../../../pages/player/viewer/orb-table.mjs";
+import { PLATE_TABLE } from "../../../../pages/player/viewer/plate-table.mjs";
 import { nextFrame } from "../../../../pages/player/viewer/waits.mjs";
+import { WAKE_TABLE } from "../../../../pages/player/viewer/wake-table.mjs";
+import { WRECK_TABLE } from "../../../../pages/player/viewer/wreck-table.mjs";
 import { minimapLevels } from "../../../../pages/player/watch/minimap-file.mjs";
 import { decodeBc1 } from "../../../../renderer/ts/assets/dist/index.js";
 import {
@@ -73,12 +89,16 @@ import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
 import { parseShots } from "./shots.mjs";
 import { parseWithout, withSwitchedOff } from "./switches.mjs";
+import { unitBars } from "./unit-bars.mjs";
+import { unitMarks } from "./unit-marks.mjs";
+import { unitStates } from "./unit-states.mjs";
 
 async function frames(n) {
   for (let i = 0; i < n; i++) await nextFrame();
 }
 
 function look(viewer, shot) {
+  viewer.camera.grounded = shot.kind !== "air";
   if (shot.kind === "overview") {
     viewer.fitMap();
     return true;
@@ -178,6 +198,7 @@ function setOptions(viewer, params) {
   viewer.showIcons = params.get("icons") !== "0";
   viewer.showBuilds = params.get("builds") !== "0";
   viewer.showUnits = params.get("units") !== "0";
+  if (params.has("iconscale")) viewer.iconRule = { scale: Number(params.get("iconscale")) };
 }
 
 // How the WebGL2 backend uploads its instances: sub (bufferSubData into
@@ -213,7 +234,7 @@ export async function runDumpView(canvas, params) {
   setOptions(viewer, params);
   if (params.has("waterlook")) viewer.setWaterLook(parseWaterLook(params.get("waterlook")));
   if (quality) viewer.setQuality(quality);
-  if (params.get("shadows") === "0") viewer.setQuality({ ...viewer.quality, blobShadows: false });
+  if (params.get("shadows") === "0") viewer.setQuality({ ...viewer.quality, shadows: "none" });
   if (params.get("projectilemodels") === "0")
     viewer.setQuality({ ...viewer.quality, projectileModelPixels: Number.POSITIVE_INFINITY });
   viewer.setMapTexture(minimapTexture(minimapLevels(minimap), viewer.supportsBc, decodeBc1));
@@ -233,14 +254,26 @@ export async function runDumpView(canvas, params) {
     specular: params.get("specular") !== "0",
   }).catch((e) => ({ error: `${e}` }));
   const normals = params.get("normals") === "1" || viewer.quality.effects.normalMaps;
-  viewer.enableModels(modelAssets(read, { bc: viewer.supportsBc }), { normals });
+  if (params.get("models") !== "0")
+    viewer.enableModels(modelAssets(read, { bc: viewer.supportsBc }), { normals });
   if (viewer.showIcons) viewer.enableIcons(iconAssets(read));
   if (params.get("craters") !== "0")
-    await viewer.enableCraters(craterAssets(read, { bc: viewer.supportsBc }));
+    await viewer.enableCraters(decalAssets(read, { bc: viewer.supportsBc }));
+  if (params.get("jets") !== "0") viewer.enableJets(JET_TABLE);
+  if (params.get("orbs") !== "0") viewer.enableOrbs(ORB_TABLE);
+  if (params.get("wakes") !== "0") viewer.enableWakes(WAKE_TABLE);
+  if (params.get("wrecks") !== "0") viewer.enableWreckPlates(WRECK_TABLE);
+  if (params.get("plates") !== "0")
+    await viewer.enableGroundPlates(decalAssets(read, { bc: viewer.supportsBc }), PLATE_TABLE);
   await frames(3);
   await viewer.modelsSettled();
   await viewer.iconsSettled();
   await layEarlierTrails(viewer, params.get("trailsfrom"));
+  viewer.setUnitStates(unitStates(params.get("states"), viewer.units.ids()));
+  if (params.get("unitbars") === "1")
+    viewer.setUnitBars(unitBars(viewer.units.ids(), viewer.units.frame));
+  if (params.get("unitmarks") === "1") viewer.setUnitMarks(unitMarks(viewer.units.ids()));
+  await viewer.iconsSettled();
   const benchFrames = Number(params.get("bench") ?? 0);
   const pulse = params.get("pulse") === "1" ? new FramePulse(block.buffer, 0) : null;
   const beforeFrame = pulse ? () => pulse.pulse() : undefined;

@@ -30,6 +30,7 @@ import { battleSpot, densestCell, fieldSpot, unitPoints } from "./views.mjs";
 const ECHO_TIMEOUT_MS = 10_000;
 const PLAYBACK_TIMEOUT_MS = 10_000;
 const PAUSE_SETTLE_S = 0.3; // after pausing: drawing has reached the last frame
+const PAUSE_WAIT_S = 10; // a pause must hold within this long
 const CLOSE_UP_HALF = 80; // world units around the unit the close-up looks at
 const GROUP_HALF = 500; // world units around the unit a late-game close-up looks at
 const CHECK_SPEED = 2;
@@ -124,6 +125,21 @@ export async function askPlayback(viewer, playback, ask = () => viewer.setPlayba
   return { ms: Math.round(performance.now() - started), state: ok ? { ...viewer.playback } : null };
 }
 
+// The frames simulated in the first second without any, or in the last of PAUSE_WAIT_S. The
+// engine's pause stops its server from sending frames, and those already sent still run: how
+// long that takes depends on the machine's load. The engine side's frame, not the one drawn: a
+// slow renderer still catches up with frames simulated before the pause.
+export async function framesWhilePaused(viewer, second = () => seconds(1)) {
+  let ran = 0;
+  for (let i = 0; i < PAUSE_WAIT_S; i++) {
+    const before = viewer.playback.frame;
+    await second();
+    ran = viewer.playback.frame - before;
+    if (ran === 0) break;
+  }
+  return ran;
+}
+
 // Speed and pause through the playback channel, then back to the speed before;
 // with `controls` (interface-check.mjs) by the interface's own buttons.
 async function playbackRoundTrip(viewer, controls = null) {
@@ -143,14 +159,7 @@ async function playbackRoundTrip(viewer, controls = null) {
     { speed: 0, paused: true },
     by(() => controls.togglePause()),
   );
-  // The engine side's frame, not the one drawn: a slow renderer still catches
-  // up with frames simulated before the pause. Counted once the pause has settled:
-  // the engine's pause stops its server from sending frames, and a frame already
-  // sent still runs (one, in the 8v8 under load at speed 2).
-  await seconds(PAUSE_SETTLE_S);
-  const pausedAt = viewer.playback.frame;
-  await seconds(1);
-  pause.framesWhilePaused = viewer.playback.frame - pausedAt;
+  pause.framesWhilePaused = await framesWhilePaused(viewer);
   const resumed = await askPlayback(
     viewer,
     { speed: before, paused: false },
@@ -547,17 +556,26 @@ export async function playUpTo(viewer, frame, speed) {
   await askPlayback(viewer, { speed: before, paused: false });
 }
 
+// Says every tenth frame: the paused game says nothing, and a loaded machine takes a minute here.
+function frameTeller() {
+  let frame = 0;
+  return () => {
+    if (frame++ % 10 === 0) console.info(`[viewer] benchmark: frame ${frame}`);
+  };
+}
+
 // The frames drawn back to back (none when bench=0). With benchpause=1 the game is paused
 // meanwhile: how long they take depends on the machine's load, and a game playing on
 // meanwhile may end before the benchmark does.
 export async function benchmarkOnce(viewer, options) {
   if (options.benchFrames <= 0) return null;
-  if (!options.benchPause) return viewer.benchmark(options.benchFrames);
+  const drawn = () => viewer.benchmark(options.benchFrames, frameTeller());
+  if (!options.benchPause) return drawn();
   const { wantedSpeed } = viewer.playback;
   await askPlayback(viewer, { speed: 0, paused: true });
   await seconds(PAUSE_SETTLE_S);
   try {
-    return await viewer.benchmark(options.benchFrames);
+    return await drawn();
   } finally {
     await askPlayback(viewer, { speed: wantedSpeed, paused: false });
   }

@@ -7,6 +7,7 @@
 import type { CDPSession } from "playwright-core";
 import { replayOfPath, watchAddress } from "../landing/site.ts";
 import type { Session } from "../src/browser.ts";
+import { whilePageMoves } from "../src/page-watch.ts";
 import type { Resource } from "./analyse.ts";
 
 // Chrome DevTools' presets (its throttling presets: 90 % of the nominal rates).
@@ -97,11 +98,12 @@ export async function playbackRun(session: Session, plan: RunPlan): Promise<RunR
   const cdp = await session.page.context().newCDPSession(session.page);
   await throttle(cdp, plan.profile, plan.cpu);
   await session.page.goto(watchUrl(plan));
-  const handle = await session.page.waitForFunction(
+  const reported = session.page.waitForFunction(
     () => (globalThis as { result?: unknown }).result,
     null,
-    { timeout: RESULT_TIMEOUT_MS, polling: 500 },
+    { timeout: 0, polling: 500 },
   );
+  const handle = await whilePageMoves(session.page, reported, RESULT_TIMEOUT_MS);
   const report = (await handle.jsonValue()) as RunReport["report"];
   return { report, workerResources: await workerResources(session) };
 }

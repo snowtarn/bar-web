@@ -18,6 +18,8 @@
 #                    its engine (the one package under DIR/engine/ unless --engine-id names one)
 #   --upstream URL   with --engine-data: files not in DIR are fetched from URL and cached
 #   --upstream-cache DIR  where --upstream keeps its files (default <out>/upstream)
+#   --site-build DIR with --engine-data: the site's build, made there when missing; pages checked one
+#                    after another on the same sources and engine share it
 #   --landing        the landing page, scrolled to its end and re-ordered; with --hosted, --built or --engine-data
 #   --hosted URL     a hosted site: its files and cache headers, then the page the other options name.
 #                    CHECK_SITE_HEADERS (JSON object, environment) is sent to the site's origin only
@@ -52,6 +54,8 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/page-site.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/processes.sh"
+[[ ${BASH_SOURCE[0]} != "$0" ]] || enter_own_session "$@"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SITE=
@@ -82,6 +86,7 @@ ENGINE_REPLAY=
 SKIRMISH=
 UPSTREAM=
 UPSTREAM_CACHE=
+SITE_BUILD=
 HOSTED=
 LANDING=
 FRAMES=3000
@@ -109,7 +114,7 @@ declare -A MODE_OPTIONS=(
   [--site]="--page --param --storage --listen --selection --selection-from --profile"
   [--published]="--replay --tier --param --storage --listen"
   [--built]="--replay --landing --param --storage --listen"
-  [--engine-data]="--engine-replay --skirmish --landing --upstream --upstream-cache --engine-id --engine-barb-id --engine-only --frames --speed --max-download --max-requests --profile --timeout --selection --selection-from --layout --cpu-profile"
+  [--engine-data]="--engine-replay --skirmish --landing --upstream --upstream-cache --site-build --engine-id --engine-barb-id --engine-only --frames --speed --max-download --max-requests --profile --timeout --selection --selection-from --layout --cpu-profile"
   [--hosted]="--replay --landing --engine-replay --skirmish --frames --speed --max-download --max-requests --listen --timeout --selection --selection-from --renderer --layout --cpu-profile"
 )
 GIVEN=() # the options given, in order
@@ -150,6 +155,7 @@ parse_args() {
       --skirmish) SKIRMISH=$(option_value "$@") ;;
       --upstream) UPSTREAM=$(option_value "$@") ;;
       --upstream-cache) UPSTREAM_CACHE=$(option_value "$@") ;;
+      --site-build) SITE_BUILD=$(option_value "$@") ;;
       --hosted) HOSTED=$(option_value "$@") ;;
       --frames) FRAMES=$(option_value "$@") ;;
       --max-download) MAX_DOWNLOAD_MB=$(option_value "$@") ;;
@@ -307,7 +313,7 @@ site_links() {
 }
 
 site_for_built() {
-  local root data entry
+  local root data entry folder
   root=$(realpath "$BUILT")
   built_site
   data=$DATA
@@ -315,7 +321,8 @@ site_for_built() {
   [[ -n $entry ]] || die "replays/index.json has no replay $ID"
   PAGE="replays/watch/$ID$(measure_query)"
   ORIGINS=(--origins "http://127.0.0.1:$SITE_PORT,$data")
-  ENCODED="$data/$(jq -r '.rec | sub("^\\.\\./"; "")' <<<"$entry")header.bin.br"
+  folder=$(jq -r '.rec | sub("^\\.\\./"; "")' <<<"$entry")
+  ENCODED="$data/$folder$(jq -r '(.header // .start).file' "$root/${folder}manifest.json")"
 }
 
 # Every reference resolves and cache headers are right (tests/browser/src/site-references.ts).
@@ -378,6 +385,16 @@ forbid_other_engine() {
   esac
 }
 
+# The site at $SITE for data host $1 and the engine options after it, from --site-build's build if given.
+build_engine_site() {
+  local data=$1 build=("${@:2}")
+  if [[ -n $SITE_BUILD ]]; then
+    [[ -e $SITE_BUILD ]] || "$REPO/scripts/build-site.sh" --build-only "${build[@]}" --out "$SITE_BUILD"
+    build=(--from-build "$SITE_BUILD")
+  fi
+  "$REPO/scripts/build-site.sh" "${build[@]}" --data "$data/" --online --out "$SITE"
+}
+
 site_for_engine_data() {
   local root data package
   root=$(realpath "$ENGINE_DATA")
@@ -391,11 +408,10 @@ site_for_engine_data() {
   data=$SERVED
   SITE="$OUT/site"
   rm -rf "$SITE"
-  local barb=()
-  [[ -z $ENGINE_BARB_ID ]] || barb=(--engine-barb "$data/engine/$ENGINE_BARB_ID/")
+  local engine=(--engine "$data/engine/$package/")
+  [[ -z $ENGINE_BARB_ID ]] || engine+=(--engine-barb "$data/engine/$ENGINE_BARB_ID/")
   forbid_other_engine "$package"
-  "$REPO/scripts/build-site.sh" --data "$data/" --engine "$data/engine/$package/" "${barb[@]}" \
-    --online --out "$SITE" >"$OUT/build.log"
+  build_engine_site "$data" "${engine[@]}" >"$OUT/build.log"
   SERVE_ARGS+=(--headers --no-feedback)
   serve_behind_login
 }
@@ -454,12 +470,15 @@ engine_summary() {
     "$OUT/report.json"
 }
 
-# The page's placecheck, datacheck and chatcheck results, where it ran them.
+# The page's placecheck, barbcheck, datacheck and chatcheck results, where it ran them.
 skirmish_verdict() {
-  local played data chat place
+  local played data chat place barb
   place=$(jq -c '.report.result.place // null' "$OUT/report.json")
   [[ $place == null || $(jq -r '.ok' <<<"$place") == true ]] ||
     die "skirmish ($SKIRMISH): the place check failed: $(jq -c '.problems' <<<"$place")"
+  barb=$(jq -c '.report.result.barb // null' "$OUT/report.json")
+  [[ $barb == null || $(jq -r '.ok' <<<"$barb") == true ]] ||
+    die "skirmish ($SKIRMISH): the BARb check failed: $(jq -c '.problems' <<<"$barb")"
   played=$(jq -r '.report.result.played // 0' "$OUT/report.json")
   ((played >= FRAMES)) || die "skirmish ($SKIRMISH): the game did not play $FRAMES frames"
   data=$(jq -c '.report.result.data // null' "$OUT/report.json")
@@ -471,6 +490,7 @@ skirmish_verdict() {
   local checked=""
   [[ $data == null ]] || checked=", its data check passed (range rings, metal spots)"
   [[ $chat == null ]] || checked+=", its chat check passed (said, logged and shown)"
+  [[ $barb == null ]] || checked+=", its BARb check passed (every opponent BARb, and building)"
   [[ $place == null ]] || checked+=", its place check passed (placed by a click, Ready, commander alive)"
   log "skirmish ($SKIRMISH): started, $played frames played$checked"
 }

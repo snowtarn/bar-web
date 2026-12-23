@@ -11,9 +11,9 @@ export const USAGE = `usage: browser-test [options] [test...]
        browser-test [options] --dir <dir> --page <path>
 
 Runs the named tests (default: all) in Chrome on the host, or with --headless in
-headless Chromium in the VM. --dir/--page runs one ad-hoc page instead.
+headless Chromium on this machine. --dir/--page runs one ad-hoc page instead.
 
-  --headless          run in headless Chromium in the VM instead of host Chrome
+  --headless          run in headless Chromium on this machine instead of host Chrome
   --cdp <url>         host Chrome's DevTools address (default: $${HOST_CDP_ENV})
   --browser <name>    with --headless: chromium (default), firefox or webkit (Playwright's
                       own WebKit build for Linux, which is not Safari)

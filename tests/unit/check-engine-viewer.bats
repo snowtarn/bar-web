@@ -15,6 +15,7 @@ EOF
   export CHECK_SITE="$BATS_TEST_TMPDIR/bin/check-site.sh"
   make_executable "$CHECK_SITE" <<'EOF'
 echo "check-site $*" >>"$CALLS"
+echo "ok: the page"
 EOF
 }
 
@@ -120,7 +121,7 @@ free_reports() {
   CHECK_MIN_FREE_GB=8 run "$SCRIPTS/check-engine-viewer.sh" "$BATS_TEST_TMPDIR/out"
   [ "$status" -eq 0 ]
   grep -q -- "check-site --site $BATS_TEST_TMPDIR/out/site --selection 200,box" "$CALLS"
-  [[ "$output" == *"selection check:"* ]]
+  [[ "$output" == *"selection check: ok: the page"* ]]
 }
 
 @test "with room for one engine, the selection check waits for the run" {

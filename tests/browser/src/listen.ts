@@ -5,6 +5,7 @@
 // page that draws no frames (no frame read, no Sound event) is told apart
 // from one that reads them and stays silent; with the renderer it chose.
 import type { Page } from "playwright-core";
+import { whilePageMoves } from "./page-watch.ts";
 import { gotoWhenReachable } from "./run-page.ts";
 
 const POLL_MS = 1000;
@@ -58,9 +59,12 @@ function state(page: Page): Promise<PageState> {
 export async function listen(page: Page, url: string, seconds: number): Promise<Listened> {
   await page.addInitScript(countStarts);
   await gotoWhenReachable(page, url, 60_000);
-  await page.waitForFunction(() => (globalThis as { ui?: { sound?: unknown } }).ui?.sound, null, {
-    timeout: PAGE_UP_MS,
-  });
+  const sound = page.waitForFunction(
+    () => (globalThis as { ui?: { sound?: unknown } }).ui?.sound,
+    null,
+    { timeout: 0 },
+  );
+  await whilePageMoves(page, sound, PAGE_UP_MS, { servers: [url] });
   const size = page.viewportSize() ?? { width: 800, height: 600 };
   await page.mouse.click(size.width / 2, size.height / 2);
   const tapped = Date.now();

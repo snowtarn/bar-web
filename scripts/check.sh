@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Pre-merge check: lints, unit tests, generated files, doc paths, free disk,
-# the engine viewer and the built site. Never builds the engine (docs/testing.md).
+# the conformance views, the engine viewer, the built site and a build of each engine version
+# whose key has not been built before (docs/testing.md).
 #
 # Usage: scripts/check.sh
 #        scripts/check.sh --affected PATH...   which stamped steps an edit of each path runs
-#   CHECK_ENGINE_VIEWER=0   leave out the engine viewer's 1v1 (about 5 minutes)
+#   CHECK_ENGINE_VIEWER=0   leave out the engine viewer's 1v1 (about 3 minutes)
 #   CHECK_BUILT_SITE=0      leave out the built site's pages (check-built-site.sh)
+#   CHECK_ENGINE_BUILD=0    leave out the engine builds (engine-builds.sh)
 #   CHECK_FORCE=1           run every step, also those that passed on the same inputs (stamps.sh)
 #   CHECK_JOBS              Node packages checked side by side (default 4)
+#   CHECK_SILENCE           seconds a step may say nothing before it is ended and fails (default 900)
 #   WASM_BUILD_DIR          the web build, seen only by the engine viewer and built site steps
 #   CHECK_WASM_BUILD_DIR    the same, and wins, for a shell that exports WASM_BUILD_DIR
 
@@ -15,6 +18,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$REPO/scripts/lib.sh"
 source "$REPO/scripts/stamps.sh"
+source "$REPO/scripts/processes.sh"
+source "$REPO/scripts/engine-builds.sh"
+# Before anything is made that a stopped check would leave. Not when the tests source this file.
+[[ ${BASH_SOURCE[0]} != "$0" ]] || enter_own_session "$@"
 
 # The web build override is the slow steps' alone: the other steps run without it.
 VIEWER_BUILD=${CHECK_WASM_BUILD_DIR:-${WASM_BUILD_DIR:-}}
@@ -22,11 +29,18 @@ unset WASM_BUILD_DIR CHECK_WASM_BUILD_DIR
 
 FAILED=()
 TIMES=()
+# The steps' temporary files, the tests' too: removed with the folder when the check ends.
+CHECK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/check-XXXXXX")
+export TMPDIR=$CHECK_TMP
 PART_TIMES=$(mktemp)
 export PART_TIMES
 HEAVY_PID=
-# A stopped check leaves no slow steps behind.
-trap 'rm -f "$PART_TIMES"; [[ -z $HEAVY_PID ]] || pkill -P "$HEAVY_PID" 2>/dev/null || true' EXIT
+
+# In a stopped check the steps end at the same time and may still write.
+remove_temporary_files() {
+  rm -rf "$CHECK_TMP" 2>/dev/null || { sleep 1; rm -rf "$CHECK_TMP" || true; }
+}
+trap remove_temporary_files EXIT
 trap 'exit 143' TERM INT
 
 repo_files() {
@@ -41,11 +55,16 @@ step() {
   local name=$1 start=$SECONDS
   shift
   log "$name"
-  if ! (cd "$REPO" && "$@"); then
+  if ! (cd "$REPO" && watched "$@"); then
     FAILED+=("$name")
   fi
   TIMES+=("$(printf '%5ds  %s' $((SECONDS - start)) "$name")")
   part_times
+}
+
+# A step that hangs says nothing: the watched page checks say once a minute that they move.
+watched() {
+  while_it_speaks "${CHECK_SILENCE:-900}" "$@"
 }
 
 part_times() {
@@ -127,10 +146,12 @@ node_checks() {
 
 # CHECK_JOBS at a time, reported in order.
 node_package_steps() {
-  local work entry dir i=0 failed pids=()
+  local work entry dir i=0 failed pids=() live=()
   work=$(mktemp -d)
   for entry in "$@"; do
-    while (($(running "${pids[@]}") >= ${CHECK_JOBS:-4})); do wait -n "${pids[@]}" || true; done
+    while mapfile -t live < <(running "${pids[@]}") && ((${#live[@]} >= ${CHECK_JOBS:-4})); do
+      wait -n "${live[@]}" || true
+    done
     background_step "$work/$i" node_lint_and_test "${entry%%:*}" &
     pids+=($!)
     i=$((i + 1))
@@ -148,20 +169,19 @@ node_package_steps() {
   rm -rf "$work"
 }
 
-# Counts only these pids: the slow steps run beside them.
+# Which of these pids still run, one per line: the slow steps run beside them.
 running() {
-  local pid count=0
+  local pid
   for pid in "$@"; do
-    ! kill -0 "$pid" 2>/dev/null || count=$((count + 1))
+    ! kill -0 "$pid" 2>/dev/null || echo "$pid"
   done
-  echo "$count"
 }
 
 # Output, exit status and wall time go to files at $1.
 background_step() {
   local out=$1 start=$SECONDS status=0
   shift
-  (cd "$REPO" && "$@") >"$out.log" 2>&1 || status=$?
+  (cd "$REPO" && watched "$@") >"$out.log" 2>&1 || status=$?
   echo "$status $((SECONDS - start))" >"$out.result"
 }
 
@@ -241,20 +261,27 @@ step_paths() {
   case $1 in
     shellcheck) printf '%s\n' '*.sh' '*.bash' '*.bats' 'scripts/hooks/*' ;;
     "unit tests") printf '%s\n' . ':!*.md' ;;
-    "headless browser") printf '%s\n' scripts tests/browser pages interface ;;
+    # The pages load the renderer's bundles and the relay's, a test writes its list with tools/replay.
+    "headless browser")
+      printf '%s\n' scripts tests/browser pages interface renderer tools/replay tools/bar-net \
+        ':!pages/*.test.ts' ':!pages/*.test.mjs' ':!renderer/*.test.ts' ':!tools/*.test.ts' ':!*.md' ;;
+    conformance)
+      printf '%s\n' scripts renderer pages interface tests/browser tests/fixtures/conformance \
+        ':!pages/landing' ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
     "engine surface")
       printf '%s\n' engine tools/engine-surface Cargo.toml Cargo.lock scripts/engine-surface.sh \
         scripts/engine-lib.sh ':!*.md' ;;
+    "engine builds") engine_build_inputs ;;
     "engine unit tests")
       printf '%s\n' engine/spring engine/render-interface engine/recorder engine/tests \
         scripts/engine-unit-tests.sh ':!*.md' ;;
     # Not the landing page: the player never imports it (pages/packages.json).
     "engine viewer")
       printf '%s\n' scripts renderer pages interface engine tests/browser tools/replay tools/bar-net \
-        ':!pages/landing' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
+        ':!pages/landing' ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
     "built site")
       printf '%s\n' scripts renderer pages interface engine tests/browser tools/bar-net \
-        ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
+        ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
     "node "*) node_paths "${1#node }" ;;
     *) die "no paths for step $1" ;;
   esac
@@ -290,7 +317,9 @@ run_and_stamp() {
   local name=$1 function=$2 key=$3 skipped failed=${#FAILED[@]}
   skipped=$(mktemp)
   CHECK_SKIP_FILE=$skipped step "$name" "$function"
-  if ((${#FAILED[@]} == failed)) && [[ ! -s $skipped ]]; then
+  if [[ -s $skipped ]]; then
+    TIMES+=("$(printf '%5s   %s (NOT CHECKED: %s)' - "$name" "$(<"$skipped")")")
+  elif ((${#FAILED[@]} == failed)); then
     stamp_record "$name" "$key" "$REPO"
   fi
   rm -f "$skipped"
@@ -298,6 +327,27 @@ run_and_stamp() {
 
 headless_browser_stamped() {
   stamped_step "headless browser" headless_browser "node $(node --version)"
+}
+
+conformance_map() {
+  echo "$(bar_web_root)/data/content/maps/$(jq -r .map tests/fixtures/conformance/cbb8.json)"
+}
+
+conformance() {
+  local renderer status=0
+  if [[ ! -f $(conformance_map) ]]; then
+    [[ -z ${CHECK_SKIP_FILE:-} ]] || echo "no map $(conformance_map)" >"$CHECK_SKIP_FILE"
+    return 0
+  fi
+  for renderer in webgpu webgl2; do
+    scripts/renderer-page.sh conformance --param "renderer=$renderer" \
+      --out "$(bar_web_root)/runs/$(date +%F)-conformance-$renderer-$$" || status=1
+  done
+  return "$status"
+}
+
+conformance_stamped() {
+  stamped_step conformance conformance "node $(node --version)"
 }
 
 engine_viewer() {
@@ -363,15 +413,26 @@ heavy_step() {
   printf '%s\n' "${TIMES[@]}" >"$out.times"
 }
 
+# What the slow steps said so far and then as they say it, each line with its step's name,
+# until they end.
+heavy_steps_follow() {
+  local part pids=()
+  for part in viewer site; do
+    tail -n +1 -F --pid="$HEAVY_PID" "$HEAVY_OUT/$part.log" 2>/dev/null | sed -u "s/^/[$part] /" &
+    pids+=($!)
+  done
+  wait "${pids[@]}" || true
+}
+
 heavy_steps_report() {
   local part line
+  heavy_steps_follow
   wait "$HEAVY_PID" || true
   HEAVY_PID=
   [[ ! -s $HEAVY_OUT/lock-wait ]] ||
     TIMES+=("$(printf '%5ds  %s' "$(<"$HEAVY_OUT/lock-wait")" "waiting for the heavy lock")")
   for part in viewer site; do
     [[ -f $HEAVY_OUT/$part.log ]] || continue
-    cat "$HEAVY_OUT/$part.log"
     while IFS= read -r line; do [[ -z $line ]] || FAILED+=("$line"); done <"$HEAVY_OUT/$part.failed"
     while IFS= read -r line; do [[ -z $line ]] || TIMES+=("$line"); done <"$HEAVY_OUT/$part.times"
   done
@@ -412,8 +473,8 @@ affected() {
   local path steps step joined
   for path in "$@"; do
     steps=()
-    for step in shellcheck $(node_packages | sed 's/^/node:/') "headless browser" "engine surface" "engine unit tests" "engine viewer" \
-      "built site" "unit tests"; do
+    for step in shellcheck $(node_packages | sed 's/^/node:/') "headless browser" conformance "engine surface" "engine unit tests" "engine viewer" \
+      "built site" "engine builds" "unit tests"; do
       step=${step/#node:/node }
       ! pathspecs_match "$path" < <(step_paths "$step") || steps+=("$step")
     done
@@ -457,10 +518,13 @@ main() {
   stamped_step "engine unit tests" engine_unit_tests "$(engine_unit_tests_compiler)"
   if [[ -f $REPO/tests/browser/package.json ]]; then
     headless_browser_stamped
+    [[ ! -d $REPO/tests/fixtures/conformance ]] || conformance_stamped
   fi
   unit_tests_stamped
   step "free disk" "$REPO/scripts/check-disk.sh" 10 /
   [[ -z $HEAVY_PID ]] || heavy_steps_report
+  # Last: it takes the heavy lock itself, and may take long.
+  engine_builds
   summary
 }
 

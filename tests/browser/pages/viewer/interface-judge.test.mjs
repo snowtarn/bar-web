@@ -60,6 +60,16 @@ test("seeks that all land late by a little fail as a whole", () => {
   assert.match(judgeInterface(r).at(-1), /typically/);
 });
 
+test("frames played after a seek ended do not count as landing late", () => {
+  const r = passing();
+  for (const l of r.seekLandings) {
+    l.settled = null;
+    l.shown = l.target + 20;
+    l.seek = { shownAt: l.target + 1 };
+  }
+  assert.deepEqual(judgeInterface(r), []);
+});
+
 test("a seek that leaves the speed changed fails", () => {
   const r = passing();
   r.seekForward.after = { speed: 20, paused: false };

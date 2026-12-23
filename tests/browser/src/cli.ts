@@ -16,4 +16,5 @@ function parseOrExit(argv: string[]): Options {
   }
 }
 
-process.exitCode = await runSuite(parseOrExit(process.argv.slice(2)));
+// Not only the exit code: a browser that does not close would keep this process.
+process.exit(await runSuite(parseOrExit(process.argv.slice(2))));

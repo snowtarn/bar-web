@@ -12,6 +12,7 @@ import {
   feedbackLinkCheck,
   filterChecks,
   landingLayout,
+  lateViewsCheck,
   linkBoxChecks,
   moreNamesChecks,
   oneClick,
@@ -71,6 +72,7 @@ export async function runChecks(
     results.filters = await filterChecks(page, ids);
     results.linkBoxLaptop = await linkBoxChecks(page, ids.duel, NOT_IN_INDEX);
     results.feedbackLink = await feedbackLinkCheck(page);
+    results.lateViews = await lateViewsCheck(page, `${landing}?sort=latest`, ids.duel);
     results.moreNamesLaptop = await moreNamesChecks(page, `${landing}?size=8v8`);
     if (index.replays.some((e) => e.madeUp)) {
       results.tags = await tagChecks(page, landing, MADE_UP_TAGS[0] as string);

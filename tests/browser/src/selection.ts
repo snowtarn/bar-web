@@ -1,16 +1,24 @@
 // What a large selection costs the simulation: the engine viewer page is opened and,
 // with it playing, units are selected (a group of one kind through the page's own
-// selection, or a box dragged with the mouse over everything). The simulation's frames
-// per second are measured before, during and after each selection, with the files the
+// selection, or a box dragged with the mouse around every unit on screen, which must then
+// all be selected). The simulation's frames per second are measured before, during and after each selection, with the files the
 // page asked the engine for and those it read without the engine (the unit pictures of the
-// selection's panel).
+// selection's panel). A rate lower than allowed is measured again in the same game: a selection
+// that costs too much does so every time, a machine that was busy for a moment does not.
 import type { Page } from "playwright-core";
+import { whilePageMoves } from "./page-watch.ts";
 import { gotoWhenReachable } from "./run-page.ts";
 
 const SAMPLE_MS = 50;
-const PAGE_UP_MS = 600_000; // an engine page downloads the game and starts the engine first
+const START_MS = 1_200_000; // the most an engine page may take to start and reach the frame
+const MEASURE_MS = 600_000; // the most the measured cases may take
 const MIN_FRAME = 600; // the engine plays for real (not the first frames)
 const SETTLE_MS = 1500; // the first moments after a change are left out of its rate
+// CSS pixels around the units a box must take: more than one moves while the mouse drags.
+const BOX_MARGIN = 30;
+const GAME_SPEED = 30; // simulation frames a second; a game that was behind runs faster to catch up
+const MAX_DROP = 0.2; // of the rate, while units are selected
+const MAX_TRIES = 3;
 
 export interface Phase {
   name: string;
@@ -30,8 +38,24 @@ export interface Reads {
 export interface SelectionRun {
   kind: number; // the unit definition selected
   selected: number; // units in the selection
+  box?: BoxResult; // for a box: what it had to take
   phases: Phase[]; // before, during, after
+  tries?: number; // how often it was measured
 }
+
+export interface BoxResult {
+  expected: number; // units on screen the box was drawn around
+  missed: Spot[]; // those still in it afterwards that it did not select, and where they are
+}
+
+export interface Spot {
+  id: number;
+  x: number; // where the unit is drawn, CSS pixels
+  y: number;
+}
+
+export type Point = [number, number];
+export type Drag = [from: Point, to: Point];
 
 export interface Sample {
   at: number;
@@ -41,7 +65,7 @@ export interface Sample {
 
 /** A selection: `size` units of the `rank`-th commonest kind on the map (0: the commonest). */
 export interface Case {
-  size: number; // BOX_SIZE: whatever a box dragged over the whole picture takes
+  size: number; // BOX_SIZE: whatever a box dragged around every unit on screen takes
   rank: number;
 }
 
@@ -58,7 +82,14 @@ type Ui = {
     playback: { frame: number };
     selection: number[];
     framesDrawn: number;
-    units: { count: number; id(i: number): number; def(id: number): number };
+    pixelRatio: number;
+    units: {
+      count: number;
+      id(i: number): number;
+      def(id: number): number;
+      position(id: number): [number, number, number];
+    };
+    screenPoint(x: number, y: number, z: number): { x: number; y: number } | null;
   };
   hud: { select(ids: number[]): void };
   transport: { seeking: unknown; seek(frame: number): Promise<void> };
@@ -195,23 +226,90 @@ async function waitForSeekEnd(page: Page): Promise<void> {
       return ui && !ui.transport.seeking && ui.viewer.playback.frame >= frame;
     },
     { frame: MIN_FRAME },
-    { timeout: PAGE_UP_MS, polling: 1000 },
+    { timeout: 0, polling: 1000 },
   );
 }
 
-function selectionSize(): number {
-  return (globalThis as unknown as { ui: Ui }).ui.viewer.selection.length;
+// The units drawn on the canvas, at least `margin` inside its edges. Asked of each unit's
+// position, not of the box selection that is being checked.
+function unitSpots(margin: number): Spot[] {
+  const { viewer } = (globalThis as unknown as { ui: Ui }).ui;
+  const canvas = (
+    document.querySelector("canvas.view") as HTMLCanvasElement
+  ).getBoundingClientRect();
+  const spots: Spot[] = [];
+  for (let i = 0; i < viewer.units.count; i++) {
+    const id = viewer.units.id(i);
+    const at = viewer.screenPoint(...viewer.units.position(id));
+    if (!at) continue;
+    const [x, y] = [at.x / viewer.pixelRatio, at.y / viewer.pixelRatio];
+    const inside =
+      x >= margin && y >= margin && x <= canvas.width - margin && y <= canvas.height - margin;
+    if (inside) spots.push({ id, x: canvas.left + x, y: canvas.top + y });
+  }
+  return spots;
 }
 
-// A box dragged over the picture with the mouse, as a visitor selects many units.
-async function boxSelect(page: Page): Promise<{ kind: number; selected: number }> {
-  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  await page.mouse.move(width * 0.2, height * 0.25);
+/** The box `margin` around the spots, as the drags that draw it: one from each corner. */
+export function dragsAround(spots: Spot[], margin: number): Drag[] {
+  const xs = spots.map((s) => s.x);
+  const ys = spots.map((s) => s.y);
+  const [left, right] = [Math.min(...xs) - margin, Math.max(...xs) + margin];
+  const [top, bottom] = [Math.min(...ys) - margin, Math.max(...ys) + margin];
+  return [
+    [
+      [left, top],
+      [right, bottom],
+    ],
+    [
+      [right, bottom],
+      [left, top],
+    ],
+    [
+      [right, top],
+      [left, bottom],
+    ],
+    [
+      [left, bottom],
+      [right, top],
+    ],
+  ];
+}
+
+// The first drag that starts on the picture itself: a panel over it would take the press.
+function onPicture(drags: Drag[]): Drag | null {
+  const starts = ([[x, y]]: Drag) => document.elementFromPoint(x, y)?.matches("canvas.view");
+  return drags.find(starts) ?? null;
+}
+
+async function drag(page: Page, [from, to]: Drag): Promise<void> {
+  await page.mouse.move(...from);
   await page.mouse.down();
-  await page.mouse.move(width / 2, height / 2, { steps: 5 });
-  await page.mouse.move(width * 0.8, height * 0.7, { steps: 5 });
+  await page.mouse.move(...to, { steps: 10 });
   await page.mouse.up();
-  return { kind: -1, selected: await page.evaluate(selectionSize) };
+}
+
+const selectedIds = (): number[] => [...(globalThis as unknown as { ui: Ui }).ui.viewer.selection];
+
+/** Of the units `wanted`, those at `now` still in the box that are not `selected`. One that drove out of it is not missed. */
+export function missedIn([from, to]: Drag, wanted: Spot[], now: Spot[], selected: number[]) {
+  const ids = new Set(wanted.map((s) => s.id));
+  const between = (v: number, a: number, b: number) => v >= Math.min(a, b) && v <= Math.max(a, b);
+  const inBox = (s: Spot) => between(s.x, from[0], to[0]) && between(s.y, from[1], to[1]);
+  return now.filter((s) => ids.has(s.id) && inBox(s) && !selected.includes(s.id));
+}
+
+// A box dragged with the mouse around the units on screen, as a visitor selects many.
+async function boxSelect(page: Page) {
+  const spots = await page.evaluate(unitSpots, BOX_MARGIN);
+  if (spots.length === 0) return { kind: -1, selected: 0, box: { expected: 0, missed: [] } };
+  const chosen = await page.evaluate(onPicture, dragsAround(spots, BOX_MARGIN));
+  if (!chosen) throw new Error("no corner of the box around the units is on the picture");
+  await drag(page, chosen);
+  const now = await page.evaluate(unitSpots, 0);
+  const selected = await page.evaluate(selectedIds);
+  const missed = missedIn(chosen, spots, now, selected);
+  return { kind: -1, selected: selected.length, box: { expected: spots.length, missed } };
 }
 
 function select(page: Page, one: Case) {
@@ -228,6 +326,34 @@ async function oneCase(page: Page, one: Case, seconds: number): Promise<Selectio
   return { ...group, phases: [before, during, after] };
 }
 
+/** Measures until the rate held, at most MAX_TRIES times. A box that left units out is not tried again. */
+export async function measuredAgain(measure: () => Promise<SelectionRun>): Promise<SelectionRun> {
+  for (let tries = 1; ; tries++) {
+    const run = { ...(await measure()), tries };
+    const settled = boxProblems(run).length > 0 || rateProblems(run).length === 0;
+    if (settled || tries === MAX_TRIES) return run;
+  }
+}
+
+// Waits until the page plays, at the plan's frame.
+async function playing(page: Page, plan: Plan): Promise<void> {
+  await page.waitForFunction(
+    () => ((globalThis as { ui?: Ui }).ui?.viewer.playback.frame ?? 0) > 0,
+    null,
+    { timeout: 0 },
+  );
+  if (plan.startFrame > 0) await page.evaluate(seekTo, plan.startFrame);
+  await waitForSeekEnd(page);
+}
+
+async function measuredCases(page: Page, plan: Plan): Promise<SelectionRun[]> {
+  await page.evaluate(watchAssets);
+  const runs: SelectionRun[] = [];
+  for (const one of plan.cases)
+    runs.push(await measuredAgain(() => oneCase(page, one, plan.phaseSeconds)));
+  return runs;
+}
+
 // Opens `url`, waits until the page plays, then measures each selection size in turn.
 export async function measureSelections(
   page: Page,
@@ -235,29 +361,32 @@ export async function measureSelections(
   plan: Plan,
 ): Promise<SelectionRun[]> {
   await gotoWhenReachable(page, url, 60_000);
-  await page.waitForFunction(
-    () => ((globalThis as { ui?: Ui }).ui?.viewer.playback.frame ?? 0) > 0,
-    null,
-    { timeout: PAGE_UP_MS },
-  );
-  if (plan.startFrame > 0) await page.evaluate(seekTo, plan.startFrame);
-  await waitForSeekEnd(page);
-  await page.evaluate(watchAssets);
-  const runs: SelectionRun[] = [];
-  for (const one of plan.cases) runs.push(await oneCase(page, one, plan.phaseSeconds));
-  return runs;
+  await whilePageMoves(page, playing(page, plan), START_MS, { servers: [url] });
+  return whilePageMoves(page, measuredCases(page, plan), MEASURE_MS, { servers: [url] });
 }
 
-// What is wrong with the runs: a selection that lowered the simulation's rate by more than `limit`.
-export function selectionProblems(runs: SelectionRun[], limit = 0.2): string[] {
-  return runs.flatMap((run) => {
-    const [before, during] = run.phases;
-    if (!before || !during || before.simPerSecond <= 0) return [];
-    const drop = 1 - during.simPerSecond / before.simPerSecond;
-    return drop > limit
-      ? [
-          `selecting ${run.selected} units lowered the simulation from ${before.simPerSecond} to ${during.simPerSecond} frames/s`,
-        ]
-      : [];
-  });
+function rateProblems({ selected, phases: [before, during] }: SelectionRun): string[] {
+  if (!before || !during || before.simPerSecond <= 0) return [];
+  const drop = 1 - during.simPerSecond / Math.min(before.simPerSecond, GAME_SPEED);
+  return drop > MAX_DROP
+    ? [
+        `selecting ${selected} units lowered the simulation from ${before.simPerSecond} to ${during.simPerSecond} frames/s`,
+      ]
+    : [];
+}
+
+function boxProblems({ box }: SelectionRun): string[] {
+  if (!box) return [];
+  if (box.expected === 0) return ["no unit on screen to drag a box around"];
+  if (box.missed.length === 0) return [];
+  const missed = box.missed.map((s) => `${s.id} at ${Math.round(s.x)}, ${Math.round(s.y)}`);
+  return [
+    `a box around ${box.expected} units did not select ${missed.length} of them (${missed.join("; ")})`,
+  ];
+}
+
+// What is wrong with the runs: a box that left units out, or a selection that lowered the
+// simulation's rate by more than MAX_DROP.
+export function selectionProblems(runs: SelectionRun[]): string[] {
+  return runs.flatMap((run) => [...boxProblems(run), ...rateProblems(run)]);
 }

@@ -79,6 +79,27 @@ change() {
   [ "$("$CHECKOUT/scripts/engine-key.sh")" == "$before" ]
 }
 
+@test "the key stays when a file of engine/ that no page's build reads changes" {
+  key_checkout
+  local before file
+  for file in recorder/a.cpp recoil/recorder/a.cpp tests/a.cpp wasm/node/a.mjs recoil/surface.txt barb/README.md; do
+    mkdir -p "$(dirname "$CHECKOUT/engine/$file")"
+    echo a >"$CHECKOUT/engine/$file"
+  done
+  before=$("$CHECKOUT/scripts/engine-key.sh")
+  git -C "$CHECKOUT" add -A
+  [ "$("$CHECKOUT/scripts/engine-key.sh")" == "$before" ]
+}
+
+@test "no engine source in the key includes the recorder, which is not in it" {
+  local sources
+  sources=$("$SCRIPTS/engine-key.sh" --list | grep -E '^engine/.*\.(cpp|h)$')
+  cd "$SCRIPTS/.."
+  # shellcheck disable=SC2086 # one word each
+  run grep -nE '#include.*Recorder' $sources
+  [ "$status" -eq 1 ]
+}
+
 @test "the key changes with the engine build's helpers" {
   key_checkout
   local before

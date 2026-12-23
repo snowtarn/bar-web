@@ -75,8 +75,10 @@ export function fakeTransport(stats, { seekMs = 150 } = {}) {
     first,
     last,
     perSecond,
+    rewinds: true,
     state,
     frame: now,
+    atEnd: () => now() >= last,
     paused: () => state.paused,
     speed: () => state.speed,
     setPlayback(speed, paused) {

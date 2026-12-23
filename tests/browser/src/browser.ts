@@ -1,8 +1,9 @@
 // The places a test page can run: a background window of Chrome on the host, or a headless
-// Chromium, Firefox or WebKit launched in the VM.
+// Chromium, Firefox or WebKit launched on this machine.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   type Browser,
   type BrowserContext,
@@ -79,6 +80,16 @@ export async function connectHost(
   };
 }
 
+const CLOSE_MS = 30_000;
+
+// Closes the session. A browser that does not close is left to the end of this process, which
+// ends the ones it started.
+export async function closeSession(session: Session): Promise<void> {
+  const closed = session.close().then(() => true);
+  if (await Promise.race([closed, sleep(CLOSE_MS, false, { ref: false })])) return;
+  console.error(`the browser did not close within ${CLOSE_MS / 1000} s`);
+}
+
 // The arguments of the Target.createTarget that makes our window.
 export const BACKGROUND_WINDOW = { url: "about:blank", background: true, newWindow: true } as const;
 
@@ -112,7 +123,7 @@ async function closeHost(
   }
 }
 
-// The engines Playwright can launch headless in the VM. Playwright's WebKit is its own
+// The engines Playwright can launch headless on this machine. Playwright's WebKit is its own
 // build of the WebKit port for Linux (WPE/GTK libraries), not Safari.
 export const ENGINES = ["chromium", "firefox", "webkit"] as const;
 export type Engine = (typeof ENGINES)[number];

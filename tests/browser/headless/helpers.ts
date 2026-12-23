@@ -1,6 +1,7 @@
 // Helpers for the headless Chromium tests: launch with chosen flags, serve a test page,
-// read a pixel out of a screenshot.
+// read a pixel out of a screenshot, wait for Web Locks.
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "playwright-core";
 import type { HeadlessOptions } from "../src/browser.ts";
 import { launchHeadless } from "../src/browser.ts";
@@ -44,4 +45,15 @@ export function pixelOf(page: Page, png: Buffer, x: number, y: number): Promise<
     },
     { base64: png.toString("base64"), x, y },
   );
+}
+
+// Waits until no tab or worker of the page's origin holds a Web Lock: those of a closed one are
+// freed a moment later. Not with waitForFunction, which takes an async function's promise for true.
+export async function locksFree(page: Page, timeoutMs = 20_000): Promise<void> {
+  const held = () => page.evaluate(async () => (await navigator.locks.query()).held?.length);
+  const deadline = Date.now() + timeoutMs;
+  while ((await held()) !== 0) {
+    if (Date.now() > deadline) throw new Error("locks are still held");
+    await sleep(5);
+  }
 }

@@ -7,7 +7,13 @@
 // offer Start again. With --public, the host lists its room and the friend finds it among the
 // public rooms of a room page of its own and joins from there, not by the link.
 //   node src/link-tour.ts --url https://site/room --out DIR [--ai Beginner] [--play-seconds 60]
-//     [--quit] [--public]
+//     [--quit] [--public] [--build ID]
+// With --quick, both open the site's Open games page instead and press Quick match at the same
+// moment: they must end in one game that starts by itself, and with --quit both are back on
+// that page with the button.
+//   node src/link-tour.ts --quick --url https://site/games --out DIR [--play-seconds 60] [--quit]
+// status.jsonl starts with the site's build. With --build, the tour waits for the site to serve
+// that build (its start, such as the commit) and fails if it does not (tour-build.ts).
 // The site's Access login comes from CHECK_SITE_HEADERS, as for online-tour.ts.
 
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -20,6 +26,7 @@ import { acquireHostLock } from "./lock.ts";
 import { sendLogin } from "./login-headers.ts";
 import { extraHeaders } from "./origins.ts";
 import { type Sight, sightProblem } from "./sight.ts";
+import { tourBuild } from "./tour-build.ts";
 
 const { values } = parseArgs({
   options: {
@@ -29,6 +36,8 @@ const { values } = parseArgs({
     "play-seconds": { type: "string", default: "60" },
     quit: { type: "boolean", default: false },
     public: { type: "boolean", default: false },
+    quick: { type: "boolean", default: false },
+    build: { type: "string" },
   },
 });
 if (!values.url || !values.out) {
@@ -248,17 +257,51 @@ async function quitBoth(host: Side, friend: Side): Promise<void> {
   await say(friend, host, "back in the room", true); // the host still plays
   await quitToRoom(host);
   const start = host.page.locator(".room-card .actions").getByRole("button", { name: "Start" });
-  await start.waitFor({ timeout: 15_000 });
-  note("room-can-start-again", { enabled: await start.isEnabled() });
+  await start.click({ trial: true, timeout: 15_000 }); // waits until it could be pressed
+  note("room-can-start-again");
 }
 
-const lock = await acquireHostLock(hostBrowserLockPath());
-const sides: Side[] = [];
-let code = 0;
-try {
-  sides.push(await openSide("host"));
-  sides.push(await openSide("friend"));
-  const [host, friend] = sides as [Side, Side];
+const quickCard = (page: Page) => page.locator("#quick-match");
+const quickButton = (page: Page) => quickCard(page).getByRole("button", { name: "Find a game" });
+const isHosting = (page: Page) => page.frame({ url: /[?&]room=host\b/ }) !== null;
+
+// The page's game frame, once it has its address.
+async function framedGame(page: Page): Promise<void> {
+  await page.waitForSelector("#game-frame", { timeout: 20_000 });
+  for (let i = 0; i < 40 && !gameFrame(page); i++) await seconds(0.25);
+  if (!gameFrame(page)) throw new Error("the game frame has no game page");
+}
+
+// Both press Quick match at once; the page of each frames the game after the countdown, one as
+// the host and one as the friend.
+async function quickMatch(sides: Side[]): Promise<void> {
+  for (const { page } of sides) {
+    await page.goto(values.url as string);
+    await quickButton(page).waitFor({ timeout: 30_000 }); // not there: the Worker has no quick match
+  }
+  await Promise.all(sides.map(({ page }) => quickButton(page).click()));
+  note("pressed");
+  for (const { page } of sides)
+    await quickCard(page)
+      .getByText(/^Against /)
+      .waitFor({ timeout: 40_000 });
+  await Promise.all(sides.map(({ page, name }) => shot(page, `${name}-quick-met`)));
+  for (const { page } of sides) await framedGame(page);
+  const hosts = sides.filter(({ page }) => isHosting(page)).map(({ name }) => name);
+  if (hosts.length !== 1) throw new Error(`${hosts.length} of the two host the game, not one`);
+  note("started", { host: hosts[0] });
+}
+
+// Both quit, the one who joined first, and each can press Quick match again.
+async function quitQuick(sides: Side[]): Promise<void> {
+  const joinedFirst = [...sides].sort((a, b) => +isHosting(a.page) - +isHosting(b.page));
+  for (const side of joinedFirst) await quitToRoom(side);
+  for (const { page } of sides) await quickButton(page).click({ trial: true, timeout: 15_000 });
+  note("can-press-again");
+}
+
+// A room by its link: made, joined, talked in and started by its host.
+async function roomByLink(host: Side, friend: Side): Promise<void> {
   const link = await createRoom(host);
   await joinRoom(friend, host, link);
   await say(host, friend, "hello from the host");
@@ -269,10 +312,22 @@ try {
   await shot(friend.page, "friend-room");
   await host.page.locator(".room-card .actions").getByRole("button", { name: "Start" }).click();
   note("started");
+}
+
+const lock = await acquireHostLock(hostBrowserLockPath());
+const sides: Side[] = [];
+let code = 0;
+try {
+  const headers = extraHeaders(process.env.CHECK_SITE_HEADERS) ?? undefined;
+  note("site-build", { build: await tourBuild(values.url, { expected: values.build, headers }) });
+  sides.push(await openSide("host"));
+  sides.push(await openSide("friend"));
+  const [host, friend] = sides as [Side, Side];
+  await (values.quick ? quickMatch(sides) : roomByLink(host, friend));
   await untilBothRun(sides);
   await follow(sides, Number(values["play-seconds"]));
   await checkSight(sides);
-  if (values.quit) await quitBoth(host, friend);
+  if (values.quit) await (values.quick ? quitQuick(sides) : quitBoth(host, friend));
 } catch (error) {
   code = 1;
   note("failed", { error: error instanceof Error ? error.message : String(error) });

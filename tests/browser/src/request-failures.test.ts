@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   type FailedRequest,
   isBackgroundRevalidation,
+  isFetchAheadDropped,
   isObjectUrlAbort,
 } from "./request-failures.ts";
 
@@ -37,4 +38,10 @@ test("an abort of the page's own object URL is accepted; another failure of one 
   assert.equal(isObjectUrlAbort(aborted({ url: blob, resourceType: "media" })), true);
   assert.equal(isObjectUrlAbort(aborted({ url: blob, errorText: "net::ERR_FAILED" })), false);
   assert.equal(isObjectUrlAbort(aborted()), false);
+});
+
+test("a fetch ahead that the landing page dropped is accepted; one that failed is not", () => {
+  const fetched = (errorText: string) => aborted({ resourceType: "fetch", errorText });
+  assert.equal(isFetchAheadDropped(fetched("net::ERR_ABORTED")), true);
+  assert.equal(isFetchAheadDropped(fetched("net::ERR_CONNECTION_RESET")), false);
 });

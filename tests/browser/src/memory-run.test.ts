@@ -10,7 +10,7 @@ test("top's sizes are read as MiB", () => {
   assert.equal(topMb("n/a"), null);
 });
 
-test("the Mac log gives the largest web content process at each second", () => {
+test("a Mac's log gives the largest web content process at each second", () => {
   const csv = [
     "epoch,pid,command,mem",
     "100,1,com.apple.WebKit,2G",

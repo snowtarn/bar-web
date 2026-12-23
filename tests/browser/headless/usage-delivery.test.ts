@@ -1,7 +1,7 @@
-// Usage statistics' delivery in a real browser: closing the tab still delivers the last batch,
-// and batches a page could not send are sent again by the next page load.
+// Usage statistics' delivery in a real browser: a batch each minute while something happens,
+// closing the tab still delivers the last batch, and batches a page could not send are sent again by the next page load.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,6 +10,7 @@ import type { Session } from "../src/browser.ts";
 import { launchHeadless } from "../src/browser.ts";
 import { EVENTS_PATH } from "../src/events-stand-in.ts";
 import { startServer } from "../src/static-server.ts";
+import { batchesIn, namesOf, waitFor } from "./usage-events.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname;
 
@@ -22,8 +23,6 @@ const PAGE = `<!doctype html><title>usage</title>
   usage.ready.then(() => (window.ready = true));
 </script>`;
 
-type Batch = { session: string; context: { seq?: number }; events: { name: string }[] };
-
 // A site with the pages and one test page; its events go to `events.jsonl`.
 async function site() {
   const root = mkdtempSync(join(tmpdir(), "usage-site-"));
@@ -31,27 +30,12 @@ async function site() {
   writeFileSync(join(root, "index.html"), PAGE);
   const file = join(root, "events.jsonl");
   const server = await startServer(root, 0, undefined, { events: file });
-  const received = (): Batch[] => {
-    try {
-      return readFileSync(file, "utf8")
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l));
-    } catch {
-      return [];
-    }
-  };
+  const received = () => batchesIn(file);
   const close = async () => {
     await server.close();
     rmSync(root, { recursive: true }); // the symlink goes, not what it points to
   };
   return { origin: `http://localhost:${server.port}`, received, close };
-}
-
-async function waitFor(done: () => boolean, ms = 8000): Promise<void> {
-  for (const start = Date.now(); !done() && Date.now() - start < ms; )
-    await new Promise((resolve) => setTimeout(resolve, 100));
 }
 
 // An address where nothing answers: a request to it fails as a network error.
@@ -68,7 +52,28 @@ async function newContext(session: Session) {
   return session.browser.newContext();
 }
 
-const names = (batches: Batch[]) => batches.flatMap((b) => b.events.map((e) => e.name));
+test("a page left open sends a batch each minute, with what happened in it", async () => {
+  const { origin, received, close } = await site();
+  const session = await launchHeadless();
+  try {
+    const page = await (await newContext(session)).newPage();
+    await page.clock.install(); // the page's minutes pass at once, its requests are real
+    await opened(page, origin);
+    assert.deepEqual(received(), [], "nothing is sent before the minute");
+    for (const minute of [1, 2]) {
+      await page.clock.runFor(60_000);
+      await waitFor(() => received().length === minute);
+    }
+    const [first, second, ...more] = received();
+    assert.deepEqual(namesOf([first, second]), ["start", "entry", "perf", "perf"]);
+    assert.deepEqual([first?.context.seq, second?.context.seq], [0, 1]);
+    assert.equal(second?.session, first?.session);
+    assert.deepEqual(more, []);
+  } finally {
+    await session.close();
+    await close();
+  }
+});
 
 test("closing the tab delivers its last batch", async () => {
   const { origin, received, close } = await site();
@@ -77,8 +82,8 @@ test("closing the tab delivers its last batch", async () => {
     const page = await (await newContext(session)).newPage();
     await opened(page, origin);
     await page.close({ runBeforeUnload: true });
-    await waitFor(() => names(received()).includes("leave"));
-    assert.deepEqual(names(received()).slice(0, 3), ["start", "entry", "leave"]);
+    await waitFor(() => namesOf(received()).includes("leave"));
+    assert.deepEqual(namesOf(received()).slice(0, 3), ["start", "entry", "leave"]);
     assert.deepEqual(
       received().map((b) => b.context.seq),
       [0],
@@ -104,7 +109,7 @@ test("a batch that could not be sent is sent again by the next page load", async
     await waitFor(() => received().length > 0);
     const [batch] = received();
     assert.equal(batch.context.seq, 0);
-    assert.deepEqual(names([batch]).slice(0, 3), ["start", "entry", "leave"], "the first page's");
+    assert.deepEqual(namesOf([batch]).slice(0, 3), ["start", "entry", "leave"], "the first page's");
   } finally {
     await session.close();
     await close();

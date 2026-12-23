@@ -3,6 +3,7 @@
 
 import { checkOrder } from "../../../../pages/player/viewer/skirmish-check.mjs";
 import { checkActions } from "./action-check.mjs";
+import { checkBarb } from "./barb-check.mjs";
 import { checkChat, shownTexts } from "./chat-check.mjs";
 import { checkCoverage } from "./coverage-check.mjs";
 import { checkData } from "./data-check.mjs";
@@ -17,6 +18,13 @@ export { framesPlayed } from "./start-check.mjs";
 export async function runChecks(run, { viewer, channel, options, canvas, chat }) {
   const { hud, play } = run;
   const { skirmish, host } = play;
+  // before the checks that give units, which may give the opponent some
+  if (options.barbCheck)
+    run.barb = await checkBarb({
+      ais: run.setup?.ais ?? [],
+      frames: options.playFrames,
+      units: viewer.units,
+    });
   if (options.orderCheck) run.order = await checkOrder({ viewer, hud, skirmish, team: run.team });
   if (options.coverageCheck)
     run.coverage = await checkCoverage({ viewer, hud, skirmish, channel, host, canvas });

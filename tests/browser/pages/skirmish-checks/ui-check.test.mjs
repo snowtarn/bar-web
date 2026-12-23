@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { choosable, guardResult, labelOf, tooltipTexts } from "./ui-check.mjs";
+import { choosable, guardResult, labelOf, showsKeyHelp, tooltipTexts } from "./ui-check.mjs";
 
 const report = (problems) => ({ panels: [], refused: [], problems });
 
@@ -37,4 +37,13 @@ test("a building is chosen by a picture after the first that is no extractor", (
   );
   assert.equal(choosable(pictures).texture, "unitpics/armwin.dds");
   assert.equal(choosable(pictures.slice(0, 2)), undefined);
+});
+
+test("the key help is shown by the panel that draws it, not by a settings entry", () => {
+  const entry = [{ text: "Keybinds", panel: "gui_options.lua" }];
+  const page = [...entry, { text: "Add Keybind", panel: "gui_options.lua" }];
+  const window = [{ text: "Add Keybind", panel: "gui_keybind_info.lua" }];
+  assert.equal(showsKeyHelp(page, "gui_options.lua"), true);
+  assert.equal(showsKeyHelp(entry, "gui_options.lua"), false);
+  assert.equal(showsKeyHelp(window, "gui_options.lua"), false);
 });

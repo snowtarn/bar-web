@@ -36,6 +36,7 @@ import { connectHost, launchHeadless, type Session } from "../src/browser.ts";
 import { DEFAULT_HOST_PORT, hostBrowserLockPath, hostCdpUrl } from "../src/config.ts";
 import { writeLocalDetails } from "../src/local-replay.ts";
 import { acquireHostLock } from "../src/lock.ts";
+import { whilePageMoves } from "../src/page-watch.ts";
 import { gotoWhenReachable } from "../src/run-page.ts";
 import { startServer } from "../src/static-server.ts";
 import { barHideChecks } from "./bar-hide.ts";
@@ -121,16 +122,16 @@ const USAGE_SITE = siteConfigText({
 // interface (globalThis.ui) and a few frames drawn are waited for instead.
 async function open(page: Page, url: string): Promise<unknown> {
   await gotoWhenReachable(page, url, 120_000);
-  const handle = await page.waitForFunction(
+  const drawn = page.waitForFunction(
     () => {
       const g = globalThis as { result?: unknown; ui?: { viewer?: { framesDrawn: number } } };
       if (g.result) return g.result;
       return (g.ui?.viewer?.framesDrawn ?? 0) > 10 ? { drawing: true } : null;
     },
     null,
-    { timeout: 600_000 },
+    { timeout: 0 },
   );
-  return handle.jsonValue();
+  return (await whilePageMoves(page, drawn, 600_000)).jsonValue();
 }
 
 async function run(session: Session, base: string): Promise<Record<string, unknown>> {

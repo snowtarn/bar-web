@@ -10,20 +10,20 @@
 //   graphs:   the graphs' data grows with the game, never past the frame simulated
 //   landing:  seeks forward while playing and while paused: the frame shown once the
 //             engine has settled is the frame asked for, within a few frames
-//   follow:   following a player's camera moves the camera to where it was
-//             (when the replay file was read and has cameras)
+//   follow:   following a player's camera moves the camera to where it was at the
+//             frame shown, measured paused (when the replay file was read and has cameras)
 // engineUi: what engine-ui.mjs mountEngineUi returns.
 
 import { intensity } from "../../../../pages/player/ui/graph/model.mjs";
 import { cameraAt } from "../../../../pages/player/ui/player-model.mjs";
-import { seconds, until } from "../../../../pages/player/viewer/waits.mjs";
+import { frames, seconds, until } from "../../../../pages/player/viewer/waits.mjs";
 import { clock } from "../../../../pages/ui/clock.mjs";
 import { judgeInterface } from "./interface-judge.mjs";
 import { askPlayback } from "./session.mjs";
 
 const PANELS = ["minimap", "players", "unit"];
 const SEEK_TIMEOUT_MS = 120_000;
-const LANDING_SETTLE_S = 1.5; // for a frame already sent to play out
+const PAUSED_SETTLE_S = 1.5; // for a frame already sent to play out
 
 async function barCheck(ui, transport) {
   ui.ctx.bar.poke();
@@ -98,7 +98,7 @@ async function seekLanding(transport, viewer, { paused, ahead }) {
   await transport.seek(target);
   await until(() => transport.seeking === null, SEEK_TIMEOUT_MS);
   const shown = transport.frame();
-  await seconds(LANDING_SETTLE_S);
+  await seconds(PAUSED_SETTLE_S);
   const settled = paused ? viewer.playback.frame : null;
   return { paused, target, shown, settled, seek: transport.seeks[seeksBefore] ?? null };
 }
@@ -145,12 +145,18 @@ async function followCheck(ui, viewer, transport) {
   const cameras = ui.ctx.cameras;
   const player = cameras?.players.find((p) => (cameras.samples[p.player]?.length ?? 0) > 0);
   if (!player) return { skipped: cameras ? "no player's camera has samples" : "no cameras" };
+  // Paused: playing, the frame shown moves on between the camera's write and this reading of
+  // it, under load by far more game time than the camera may be off.
+  const before = { speed: viewer.playback.wantedSpeed, paused: viewer.playback.paused };
+  await askPlayback(viewer, { speed: 1, paused: true }, () => transport.setPlayback(1, true));
+  await seconds(PAUSED_SETTLE_S);
   ui.ctx.followCamera(player.player);
-  await seconds(0.5);
+  await frames(2); // the interface writes the camera once a frame
   const expected = cameraAt(cameras.samples[player.player], transport.frame());
   const c = viewer.camera;
   const off = Math.hypot(c.target[0] - expected.x, c.target[2] - expected.z);
   ui.ctx.followCamera(null);
+  await askPlayback(viewer, before, () => transport.setPlayback(before.speed, before.paused));
   return { player: player.player, off: Math.round(off), distance: Math.round(c.distance) };
 }
 

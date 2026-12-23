@@ -1,7 +1,7 @@
 // One run of the helper: probe, lock, open a session, run each test, write reports.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connectHost, launchHeadless, type Session } from "./browser.ts";
+import { closeSession, connectHost, launchHeadless, type Session } from "./browser.ts";
 import { probeCdp } from "./cdp-probe.ts";
 import { barWebRoot, EXIT, hostBrowserLockPath, hostCdpUrl } from "./config.ts";
 import { acquireHostLock } from "./lock.ts";
@@ -40,7 +40,7 @@ async function runInSession(options: Options): Promise<number> {
       if (report.failure) failed++;
     }
   } finally {
-    await session.close();
+    await closeSession(session);
   }
   console.log(`${options.tests.length - failed}/${options.tests.length} passed; reports in ${out}`);
   return failed > 0 ? EXIT.fail : EXIT.pass;
@@ -69,6 +69,7 @@ async function runTest(session: Session, test: BrowserTest, options: Options, ou
     const report = await runPage(session.page, {
       url: `http://localhost:${server.port}/${test.path}`,
       timeoutMs: test.timeoutMs,
+      failedPath: join(out, `${test.name}-failed`),
       screenshotPath: test.screenshot ? join(out, `${test.name}.png`) : undefined,
       dropFolder: options.dropFolder,
       chooseFolder: options.chooseFolder,

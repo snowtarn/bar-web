@@ -20,7 +20,7 @@
 #   --storage            serve as a storage or CDN does: Brotli for text, cache headers
 #   --lean-content       the engine's own images replaced by 1x1 stand-ins (pages/site/lean-content.ts)
 #   --port N             port of the page server (default with --profile: 8131)
-#   --headless           headless Chromium in the VM (default: Chrome on the host)
+#   --headless           headless Chromium on this machine (default: Chrome on the host)
 #   --browser B          with --headless: chromium (default), firefox or webkit. Simulation only.
 #   --speed N            playback speed (default 0: game speed); with --viewer also --view speed=N
 #   --setting KEY=VALUE  engine setting for springsettings.cfg (repeatable); overrides REDUCED_SETTINGS
@@ -353,7 +353,7 @@ result_field() {
 
 collect() {
   local out=$1 report
-  report=$(find "$out/browser" -name '*.json' | head -n 1)
+  report=$(find "$out/browser" -name '*.json' ! -name '*-failed.json' | head -n 1)
   [[ -n $report ]] || return 0
   result_field "$report" checksums "$out/checksums.txt"
   result_field "$report" timing "$out/timing.csv"

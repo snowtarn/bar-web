@@ -47,6 +47,14 @@ page_call() {
   grep -q -- "--engine-data $OUT/data --upstream https://data.example/ --upstream-cache $BAR_WEB_ROOT/cache/site-check/upstream --profile $BAR_WEB_ROOT/cache/site-check/profile" "$CALLS"
 }
 
+@test "every page is checked on the same build of the site" {
+  run "$SCRIPTS/check-built-site.sh" "$OUT"
+  [ "$status" -eq 0 ]
+  for page in skirmish skirmish-phone engine-replay landing; do
+    page_call "$page" | grep -q -- "--site-build $OUT/site-build "
+  done
+}
+
 # A kept web build with BARb beside the engine's.
 barb_build() {
   export BARB_WASM_BUILD_DIR="$BATS_TEST_TMPDIR/build-barb"
@@ -76,7 +84,7 @@ barb_build() {
 @test "with a build with BARb a skirmish against BARb is checked too" {
   barb_build
   "$SCRIPTS/check-built-site.sh" "$OUT"
-  page_call skirmish-barb | grep -q -- "--engine-barb-id .* --skirmish difficulty=easy --frames 300"
+  page_call skirmish-barb | grep -q -- "--engine-barb-id .* --skirmish difficulty=easy&barbcheck=1&stop=checked --frames 300"
 }
 
 @test "with a build with BARb the play pages may use only it, the others only the default" {
@@ -185,4 +193,73 @@ package_calls() {
   touch "$WASM_BUILD_DIR/stripped/spring-headless.wasm"
   "$SCRIPTS/check-built-site.sh" "$BATS_TEST_TMPDIR/out2"
   [ "$(package_calls)" -eq 1 ]
+}
+
+# A web build folder $1 made from the source tree $2.
+web_build_from() {
+  mkdir -p "$1"
+  touch "$1/spring-headless.js"
+  echo "CMAKE_HOME_DIRECTORY:INTERNAL=$2" >"$1/CMakeCache.txt"
+}
+
+# A 64-bit build, and a 32-bit one made from the source tree $1.
+both_builds() {
+  export WASM32_BUILD_DIR="$BATS_TEST_TMPDIR/build32"
+  web_build_from "$WASM_BUILD_DIR" /src
+  web_build_from "$WASM32_BUILD_DIR" "$1"
+}
+
+@test "the package carries the 32-bit build of the same source" {
+  both_builds /src
+  run "$SCRIPTS/check-built-site.sh" "$OUT"
+  [ "$status" -eq 0 ]
+  grep -q "^package --wasm32 $WASM32_BUILD_DIR --out " "$CALLS"
+}
+
+@test "the BARb package carries the 32-bit build with BARb" {
+  barb_build
+  export BARB_WASM32_BUILD_DIR="$BATS_TEST_TMPDIR/build32-barb"
+  web_build_from "$BARB_WASM_BUILD_DIR" /src
+  web_build_from "$BARB_WASM32_BUILD_DIR" /src
+  run "$SCRIPTS/check-built-site.sh" "$OUT"
+  [ "$status" -eq 0 ]
+  grep -q "^package --barb --wasm32 $BARB_WASM32_BUILD_DIR --out " "$CALLS"
+}
+
+@test "a 32-bit build of another source is left out, saying so" {
+  both_builds /other
+  run "$SCRIPTS/check-built-site.sh" "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"the package has no wasm32/"* ]]
+  grep -q "^package --out " "$CALLS"
+}
+
+@test "a changed 32-bit build makes the package again and changes the check's inputs" {
+  both_builds /src
+  "$SCRIPTS/check-built-site.sh" "$OUT"
+  before=$("$SCRIPTS/check-built-site.sh" --inputs)
+  echo changed >"$WASM32_BUILD_DIR/spring-headless.js"
+  "$SCRIPTS/check-built-site.sh" "$BATS_TEST_TMPDIR/out2"
+  [ "$(grep -c '^package ' "$CALLS")" -eq 2 ]
+  [ "$("$SCRIPTS/check-built-site.sh" --inputs)" != "$before" ]
+}
+
+# A copy of the repository's scripts, with a packager source for them to see change.
+copied_repo() {
+  repo="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$repo/engine/versions/v1" "$repo/pages/site" "$repo/interface/src/definition"
+  cp -r "$SCRIPTS" "$repo/scripts"
+  echo v1 >"$repo/engine/default-version.txt"
+  echo "export const LIVE_VERSION = 1;" >"$repo/interface/src/definition/version.ts"
+  echo one >"$repo/pages/site/zip-rewrite.ts"
+  git init -q "$repo"
+  git -C "$repo" add -A
+}
+
+@test "the engine package is made again when a source the packager imports changed" {
+  copied_repo
+  "$repo/scripts/check-built-site.sh" "$OUT"
+  echo two >"$repo/pages/site/zip-rewrite.ts"
+  "$repo/scripts/check-built-site.sh" "$BATS_TEST_TMPDIR/out2"
+  [ "$(package_calls)" -eq 2 ]
 }

@@ -13,11 +13,12 @@
 //   topBar     the top bar is drawn (its text at the top)
 //   info       the info panel names the selected commander
 //   tooltip    the pointer resting on the order menu's Move shows BAR's tooltip (new text)
-//   deselect   with nothing selected again, whether the menu hides
+//   deselect   with nothing selected again, whether the menu hides (the commander is stopped first)
 //   hover      with nothing selected, the pointer on the commander: the info panel names it
 //              (LuaUI's trace at the pointer is the page's pick)
-//   keyHelp    the top bar buttons' Keys opens BAR's key help, the wheel over it scrolls its list
-//              (a new draw list), Escape closes it
+//   keyHelp    the top bar buttons' Keys opens BAR's key help (in a game without that button:
+//              the settings window's "Keybinds", which shows it as a page), the wheel over it
+//              scrolls its list (a new draw list), Escape closes it
 //   settings   the top bar buttons' Settings opens BAR's settings window, its Audio tab lists the
 //              master volume, Escape closes it
 //   idle       the idle builders bar shows the idle commander; a click on it selects it
@@ -255,20 +256,46 @@ const buttonLabel = (barui, text) => labelOf(labelsOfPanel(barui, BUTTONS), text
 const labelsShown = (barui, panel, shown = true) =>
   until(() => labelsOfPanel(barui, panel).length > 0 === shown);
 
-// Keys opens the key help; the wheel scrolls it; Escape closes it.
-async function checkKeyHelp(barui, canvas) {
+// Whether panel `panel` shows BAR's key help, known by the button that adds a binding.
+export const showsKeyHelp = (labels, panel) =>
+  labelOf(
+    labels.filter((l) => l.panel === panel),
+    "Add Keybind",
+  ) !== null;
+
+// Clicks the way to the key help and returns the panel that is to draw it, or null without one.
+// The way is the top bar's Keys button, whose window is the key help's own. A game of BAR's
+// without the button draws the help as a page of the settings window, behind its "Keybinds".
+// A game with the button opens its own window from there too, so a missing button fails on it.
+async function openKeyHelp(barui, canvas) {
   const keys = buttonLabel(barui, "Keys");
-  if (!keys) return { ok: false, error: "no Keys button" };
-  clickPoint(canvas, keys.at);
-  const openedMs = await labelsShown(barui, KEY_HELP);
+  if (keys) {
+    clickPoint(canvas, keys.at);
+    return KEY_HELP;
+  }
+  const settings = buttonLabel(barui, "Settings");
+  if (!settings) return null;
+  clickPoint(canvas, settings.at);
+  await labelsShown(barui, OPTIONS);
+  const entry = labelOf(labelsOfPanel(barui, OPTIONS), "Keybinds");
+  if (!entry) return null;
+  clickPoint(canvas, entry.at);
+  return OPTIONS;
+}
+
+// The key help opens; the wheel scrolls it; Escape closes it.
+async function checkKeyHelp(barui, canvas) {
+  const panel = await openKeyHelp(barui, canvas);
+  if (!panel) return { ok: false, error: "no way to the key help" };
+  const openedMs = await until(() => showsKeyHelp(barui.labels(), panel));
   const middle = [canvas.clientWidth / 2, canvas.clientHeight / 2];
   const scrolledMs = await newList(barui, () =>
     canvas.dispatchEvent(new WheelEvent("wheel", { ...pointerAt(canvas, middle), deltaY: 300 })),
   );
   press("Escape", "Escape");
-  const closedMs = await labelsShown(barui, KEY_HELP, false);
+  const closedMs = await labelsShown(barui, panel, false);
   const ok = openedMs !== null && scrolledMs !== null && closedMs !== null;
-  return { openedMs, scrolledMs, closedMs, ok };
+  return { panel, openedMs, scrolledMs, closedMs, ok };
 }
 
 // Settings opens BAR's settings window; its Audio tab shows the master volume; Escape closes it.
@@ -295,17 +322,34 @@ async function checkSettings(barui, canvas) {
 const panelUnits = (barui, panel) =>
   barui.pictures().filter((p) => p.panel === panel && /^unitpics\//i.test(p.texture));
 
-// The commander stopped (the order menu's step gave it a move) and nothing selected: the idle
-// commander is in the idle builders bar; a click on it selects it.
-async function checkIdle(barui, canvas, { viewer, hud, channel }, id) {
+// Stops the commander, which the order menu's step gave a move: the steps after need it standing
+// still, under the resting pointer and idle.
+async function stopCommander({ viewer, hud, channel }, id) {
   hud.select([id]);
   // The order goes to the engine's selection: wait for it there, not only on the page.
   await until(() => channel.engineSelection()?.includes(id));
   channel.order(CommandId.Stop, []);
+  return standsStill(viewer.units, id);
+}
+
+const STILL_FRAMES = 15;
+
+// Ms until unit `id` has not moved for STILL_FRAMES of the game, or null.
+function standsStill(units, id) {
+  let since = units.frame;
+  let place = "";
+  return until(() => {
+    const now = Array.from(units.position(id)).map(Math.round).join();
+    if (now !== place) [place, since] = [now, units.frame];
+    return units.frame >= since + STILL_FRAMES;
+  });
+}
+
+// The stopped commander, nothing selected: it is in the idle builders bar, and a click on it
+// there selects it.
+async function checkIdle(barui, canvas, viewer, id) {
   const shownMs = await until(() => panelUnits(barui, IDLE).length > 0, 3 * WAIT_MS);
   if (shownMs === null) return { ok: false, error: "no idle builder shown" };
-  hud.select([]);
-  await until(() => viewer.selection.length === 0);
   await settled(() => JSON.stringify(panelUnits(barui, IDLE)[0]?.rect)); // the bar moves down
   clickAt(canvas, panelUnits(barui, IDLE)[0].rect);
   const selectedMs = await until(() => viewer.selection.includes(id));
@@ -315,6 +359,7 @@ async function checkIdle(barui, canvas, { viewer, hud, channel }, id) {
 // The commander selected, Ctrl+1 makes group 1: the unit groups bar shows it. Control is held
 // over a few frames, as a player holds it, so that the engine sees it down at the digit.
 async function checkGroups(barui) {
+  const before = panelUnits(barui, GROUPS).length; // no group yet
   const control = { key: "Control", code: "ControlLeft", bubbles: true, ctrlKey: true };
   globalThis.dispatchEvent(new KeyboardEvent("keydown", control));
   await frames(3);
@@ -322,7 +367,7 @@ async function checkGroups(barui) {
   await frames(3);
   globalThis.dispatchEvent(new KeyboardEvent("keyup", { ...control, ctrlKey: false }));
   const shownMs = await until(() => panelUnits(barui, GROUPS).length > 0);
-  return { shownMs, ok: shownMs !== null };
+  return { before, shownMs, ok: before === 0 && shownMs !== null };
 }
 
 // In a scenario: the mission info is open at the start, Escape closes it, Mission opens it.
@@ -330,11 +375,20 @@ async function checkGroups(barui) {
 const codeOf = (c) => (c === " " ? "Space" : `Key${c.toUpperCase()}`);
 const CHAT_TEXT = "chat check";
 
+// One key a frame, as a player types: pressed at once, the text fills the command ring and the
+// Enter after it is lost.
+async function typeText(text) {
+  for (const c of text) {
+    press(c, codeOf(c));
+    await nextFrame();
+  }
+}
+
 // Enter, the text, Enter: BAR's chat sends it; the line the engine echoes shows in its panel.
 async function checkChat(barui) {
   press("Enter", "Enter");
   const openedMs = await until(() => barui.typing());
-  for (const c of CHAT_TEXT) press(c, codeOf(c));
+  await typeText(CHAT_TEXT);
   press("Enter", "Enter");
   const closedMs = await until(() => !barui.typing());
   const echoedMs = await until(() =>
@@ -391,10 +445,11 @@ export async function checkUi({ viewer, hud, host, canvas, channel, scenario = f
   const infoMs = await infoShown(barui, COMMANDER);
   const info = { shownMs: infoMs, ok: infoMs !== null };
   const tooltip = await checkTooltip(barui, canvas);
+  const stoppedMs = await stopCommander({ viewer, hud, channel }, own());
   hud.select([]);
-  const deselect = { hiddenMs: await until(() => unitPictures(barui).length === 0) };
+  const deselect = { stoppedMs, hiddenMs: await until(() => unitPictures(barui).length === 0) };
   const hover = await checkHover(barui, canvas, viewer, own());
-  const idle = await checkIdle(barui, canvas, { viewer, hud, channel }, own());
+  const idle = await checkIdle(barui, canvas, viewer, own());
   const groups = await checkGroups(barui);
   const keyHelp = await checkKeyHelp(barui, canvas);
   const settings = await checkSettings(barui, canvas);

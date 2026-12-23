@@ -50,6 +50,7 @@ export async function demo(root, params) {
   ui.setStats(stats);
   ui.setCameras(fakeCameras(stats));
   document.documentElement.setAttribute("data-has-selection", "");
+  globalThis.demoUi = ui; // for the browser tests
   await ui.ctx.ready;
   return { ready: true, layout: ui.ctx.layout };
 }

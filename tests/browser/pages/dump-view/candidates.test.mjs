@@ -6,7 +6,8 @@ const plain = () => ({
   effects: { skyLight: false, haze: false },
   tileAnisotropy: 1,
   modelAnisotropy: 4,
-  blobShadows: false,
+  shadows: "none",
+  shadowMapSize: 2048,
 });
 
 function fakeViewer() {
@@ -22,10 +23,10 @@ function fakeViewer() {
 }
 
 test("parses candidates, '+' joining several and 'none' a baseline", () => {
-  assert.deepEqual(parseCandidates("none,haze,skyLight+blobShadows"), [
+  assert.deepEqual(parseCandidates("none,haze,skyLight+shadowShapes"), [
     [],
     ["haze"],
-    ["skyLight", "blobShadows"],
+    ["skyLight", "shadowShapes"],
   ]);
   assert.deepEqual(parseCandidates(null), []);
 });
@@ -40,6 +41,11 @@ test("turns candidates on without changing the quality given", () => {
   assert.equal(after.effects.haze, true);
   assert.equal(after.tileAnisotropy, 16);
   assert.deepEqual(before, plain());
+});
+
+test("a shadow map's candidate sets its size too", () => {
+  const { shadows, shadowMapSize } = withCandidates(plain(), ["shadowMap1024"]);
+  assert.deepEqual({ shadows, shadowMapSize }, { shadows: "map", shadowMapSize: 1024 });
 });
 
 test("the viewer has the candidates on for the work and its quality back after it", async () => {

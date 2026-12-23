@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Serve the site built from this checkout with the local engine packages, for a browser on the
-# Mac (Lima forwards the ports). A data host with only the packages, standing in for the
+# Serve the site built from this checkout with the local engine packages, for a browser on a
+# Mac to which the ports are forwarded. A data host with only the packages, standing in for the
 # published one, and the built site, as check-site.sh --engine-data. Fixed ports keep the
 # browser's cache warm. Prints the skirmish page's address (docs/safari.md).
 #

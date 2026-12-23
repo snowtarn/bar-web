@@ -52,12 +52,14 @@
 //        [--play-seconds N]
 //        [--skip-watch] [--skip-play]
 //        [--spectator-say TEXT] [--room --say TEXT | --room --checklist [--map NAME]] [--reload [--reload-after N]] [--place]
-//        [--reload-list]
+//        [--reload-list] [--build ID]
 //        [--phone [--wasm 32|64]] [--public] [--cpu-throttle N]
 //   --url    the online page (e.g. https://bar-dev.snowtarn.dev/online)
 //   --relay  the relay the page uses (kept in the page's storage, e.g. http://localhost:8095)
 //   --public our room is a public one ("Create public game": listed in BAR's battle list, open
 //            to anyone) instead of a private one
+//   --build  status.jsonl starts with the site's build; with this, the tour waits for the site to
+//            serve that build (its start, such as the commit) and fails if it does not
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -70,6 +72,8 @@ import { allowLocalNetwork, isLoopback } from "./local-network.ts";
 import { acquireHostLock } from "./lock.ts";
 import { sendLogin } from "./login-headers.ts";
 import { extraHeaders } from "./origins.ts";
+import { whilePageMoves } from "./page-watch.ts";
+import { tourBuild } from "./tour-build.ts";
 
 const LAPTOP_VIEWPORT = "1440x900";
 const PHONE_VIEWPORT = "844x390";
@@ -100,6 +104,7 @@ const { values } = parseArgs({
     place: { type: "boolean", default: false },
     "reload-after": { type: "string", default: "45" },
     "reload-list": { type: "boolean", default: false },
+    build: { type: "string" },
   },
 });
 const user = process.env.BAR_LOBBY_NAME ?? "";
@@ -229,7 +234,17 @@ async function coverNames(frame: Frame): Promise<void> {
 const online = (page: Page) =>
   page.evaluate(() => (window as unknown as { spectate?: { phase?: string } }).spectate ?? {});
 
-async function untilPhase(page: Page, phases: string[], limitS: number): Promise<string> {
+// A wait of the tour (its steps may be slow while something moves in the page or the game's frame).
+const moving = <T>(page: Page, work: Promise<T>, limitS: number): Promise<T> =>
+  whilePageMoves(page, work, limitS * 1000, {
+    servers: [values.relay as string],
+    tell: (line) => note("moving", { line }),
+  });
+
+const untilPhase = (page: Page, phases: string[], limitS: number): Promise<string> =>
+  moving(page, phaseReached(page, phases, limitS), limitS + 5);
+
+async function phaseReached(page: Page, phases: string[], limitS: number): Promise<string> {
   const started = Date.now();
   let last = "";
   while ((Date.now() - started) / 1000 < limitS) {
@@ -394,6 +409,16 @@ const place = (page: Page, value: string) =>
 const aiIn = (page: Page, ally: number) =>
   page.locator(`#room-chat .team[data-ally="${ally}"] li.ai`);
 
+// The skirmish page's way out mid-game, as BAR's Quit: back to our room.
+async function quitGame(page: Page): Promise<void> {
+  // Leaving closes the frame, so the call is queued rather than awaited inside it.
+  await gameFrame(page).evaluate(() => {
+    const ui = (window as unknown as { ui?: { leave?: () => unknown } }).ui;
+    setTimeout(() => ui?.leave?.(), 0);
+  });
+  await untilPhase(page, ["room"], 90);
+}
+
 // A game in our room against SimpleAI: created, the AI added, Start, the skirmish page in the
 // frame, Ready at the start (the game chooses the commander's spot), the game, its way out.
 async function play(page: Page): Promise<void> {
@@ -412,12 +437,7 @@ async function play(page: Page): Promise<void> {
     note("order-after", await checkOrder(page));
   }
   await followFrame(page, "play", Number(values["play-seconds"]));
-  // Leaving closes the frame, so the call is queued rather than awaited inside it.
-  await gameFrame(page).evaluate(() => {
-    const ui = (window as unknown as { ui?: { leave?: () => unknown } }).ui;
-    setTimeout(() => ui?.leave?.(), 0);
-  });
-  await untilPhase(page, ["room"], 90); // back in our room
+  await quitGame(page);
   await shot(page, "play-left");
 }
 
@@ -434,11 +454,7 @@ async function room(page: Page, say: string): Promise<void> {
   await shot(page, "room-started");
   await sayInGame(page, say);
   await followFrame(page, "room", Number(values["play-seconds"]));
-  await gameFrame(page).evaluate(() => {
-    const ui = (window as unknown as { ui?: { leave?: () => unknown } }).ui;
-    setTimeout(() => ui?.leave?.(), 0);
-  });
-  await untilPhase(page, ["room"], 90); // back in our room
+  await quitGame(page);
   await shot(page, "room-left");
 }
 
@@ -593,11 +609,7 @@ async function checklist(page: Page): Promise<void> {
   await untilGameRuns(page);
   await shot(page, "check-game");
   await followFrame(page, "check-game", Number(values["play-seconds"]));
-  await gameFrame(page).evaluate(() => {
-    const ui = (window as unknown as { ui?: { leave?: () => unknown } }).ui;
-    setTimeout(() => ui?.leave?.(), 0);
-  });
-  await untilPhase(page, ["room"], 90); // back in our room
+  await quitGame(page);
   await shot(page, "check-left");
 }
 
@@ -747,9 +759,14 @@ async function readyAtStart(frame: Frame): Promise<void> {
   }
 }
 
-async function untilGameRuns(page: Page): Promise<Frame> {
+const GAME_START_S = 300;
+
+const untilGameRuns = (page: Page): Promise<Frame> =>
+  moving(page, gameRunning(page), GAME_START_S + 5);
+
+async function gameRunning(page: Page): Promise<Frame> {
   const started = Date.now();
-  while ((Date.now() - started) / 1000 < 300) {
+  while ((Date.now() - started) / 1000 < GAME_START_S) {
     const frame = page.frame({ url: /net=parent/ });
     if (!frame) {
       await seconds(1);
@@ -763,7 +780,7 @@ async function untilGameRuns(page: Page): Promise<Frame> {
     await readyAtStart(frame);
     await seconds(2);
   }
-  throw new Error("the game did not start in 300 s");
+  throw new Error(`the game did not start in ${GAME_START_S} s`);
 }
 
 // The game page in the frame, noted every 5 s for `limit` seconds once it has started to load.
@@ -883,6 +900,17 @@ async function reloadAndBack(page: Page, name: string): Promise<void> {
 // The place check in the game frame once it has the skirmish page's interface (ui.checkPlace):
 // fails the tour when the start could not be placed by a click.
 async function placeAtStart(page: Page): Promise<void> {
+  await moving(page, placeCheckReady(page), GAME_START_S + 5);
+  const place = await gameFrame(page)
+    .evaluate(() => (window as PlaceGlobals).ui?.checkPlace?.())
+    .catch((error: Error) => ({ ok: false, problems: [error.message] }));
+  note("place", place);
+  await shot(page, "play-placed");
+  if (!place?.ok) throw new Error(`the start could not be placed: ${JSON.stringify(place)}`);
+}
+
+// Until the game page in the frame offers its place check.
+async function placeCheckReady(page: Page): Promise<void> {
   const started = Date.now();
   const ready = () =>
     page
@@ -890,17 +918,12 @@ async function placeAtStart(page: Page): Promise<void> {
       ?.evaluate(() => typeof (window as PlaceGlobals).ui?.checkPlace === "function")
       .catch(() => false);
   for (let tick = 0; !(await ready()); tick++) {
-    if ((Date.now() - started) / 1000 > 300) throw new Error("no game page to place in, 300 s");
+    if ((Date.now() - started) / 1000 > GAME_START_S)
+      throw new Error(`no game page to place in, ${GAME_START_S} s`);
     await keepEngineLog(page, "start").catch(() => {});
     if (tick % 15 === 0) await notePlaceWait(page, tick);
     await seconds(1);
   }
-  const place = await gameFrame(page)
-    .evaluate(() => (window as PlaceGlobals).ui?.checkPlace?.())
-    .catch((error: Error) => ({ ok: false, problems: [error.message] }));
-  note("place", place);
-  await shot(page, "play-placed");
-  if (!place?.ok) throw new Error(`the start could not be placed: ${JSON.stringify(place)}`);
 }
 
 // What the wait for the game page sees: the frames' addresses, the page's status line, a picture.
@@ -948,6 +971,8 @@ page.on("console", (message) => lines.push(`${message.type()} ${scrub(message.te
 page.on("pageerror", (error) => note("page-error", { error: error.message }));
 let code = 0;
 try {
+  const headers = extraHeaders(process.env.CHECK_SITE_HEADERS) ?? undefined;
+  note("site-build", { build: await tourBuild(values.url, { expected: values.build, headers }) });
   await logIn(page);
   if (values["reload-list"]) await reloadAtList(page);
   if (values.room) await room(page, values.say ?? "hello");

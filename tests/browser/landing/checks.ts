@@ -22,7 +22,7 @@ export async function openLanding(page: Page, url: string): Promise<Result> {
 
 const shownIds = (page: Page): Promise<string[]> =>
   page.evaluate(() =>
-    [...document.querySelectorAll(".card")].map((c) => (c as HTMLElement).dataset.id ?? ""),
+    [...document.querySelectorAll("#list .card")].map((c) => (c as HTMLElement).dataset.id ?? ""),
   );
 
 // Waits until the list is not adding cards (its feed's aria-busy).
@@ -218,6 +218,27 @@ export async function moreNamesChecks(page: Page, url: string): Promise<Result> 
     noJump &&
     listed === said;
   return { hiddenAtStart, onHover, listed, said, onFocus, dismissed, onTap, afterTap, noJump, ok };
+}
+
+// The site's view counts, answered only once the cards are drawn, still show on them (in an order
+// that does not wait for the counts).
+export async function lateViewsCheck(page: Page, url: string, watched: string): Promise<Result> {
+  const drawn = Promise.withResolvers<void>();
+  await page.route("**/views", async (route) => {
+    await drawn.promise;
+    await route.fulfill({ json: { updated: "", counts: { [watched]: 7 } } });
+  });
+  await page.goto(url); // the page's result waits for the counts
+  const card = page.locator(`#list .card[data-id="${watched}"]`);
+  await card.waitFor();
+  const before = await card.locator(".views").count();
+  drawn.resolve();
+  const says = await card
+    .locator(".views")
+    .textContent({ timeout: 5000 })
+    .catch(() => null);
+  await page.unroute("**/views");
+  return { before, says, ok: before === 0 && says === "7 views" };
 }
 
 // A replay link in the search bar, one the index has and one it has not: answered

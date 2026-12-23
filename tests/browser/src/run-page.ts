@@ -1,5 +1,7 @@
 // Loads one page and collects what it reports: the `window.result` object it sets when
 // done, its console output, uncaught errors and optionally a screenshot.
+import { basename, dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { CDPSession, ConsoleMessage, Page } from "playwright-core";
 import {
   type AllocMode,
@@ -9,11 +11,16 @@ import {
 } from "./alloc-recorder.ts";
 import { coldStart } from "./cold-start.ts";
 import { heapUsage, type TargetHeap } from "./heap-usage.ts";
+import { PageWatch, takePicture } from "./page-watch.ts";
 
 interface PageRun {
   url: string;
-  timeoutMs: number;
+  timeoutMs: number; // the most it may take; it is given up sooner when nothing moves
+  stillMs?: number; // how long nothing may move (page-watch.ts)
+  servers?: string[]; // the addresses it needs: a local one that dies ends the run
   screenshotPath?: string;
+  // Where a failed run leaves the page's picture, state and console: this path + .png and .json.
+  failedPath?: string;
   // A folder on disk to drop onto the page once it waits for one (Chromium only).
   dropFolder?: string;
   // A folder on disk to choose with the page's folder file input (any browser).
@@ -43,6 +50,7 @@ export interface PageReport {
   console: string[];
   pageErrors: string[];
   durationMs: number;
+  longestStillMs: number; // the longest time in which nothing moved
   heap?: TargetHeap[] | null;
   alloc?: PhaseAlloc[];
   timeline?: MemoryPoint[];
@@ -52,6 +60,7 @@ export interface PageReport {
 export async function runPage(page: Page, run: PageRun): Promise<PageReport> {
   const started = Date.now();
   const log = collectLog(page);
+  const watch = new PageWatch(page, { stillMs: run.stillMs, servers: run.servers });
   let result: unknown;
   let failure: string | undefined;
   let heap: TargetHeap[] | null | undefined;
@@ -63,16 +72,17 @@ export async function runPage(page: Page, run: PageRun): Promise<PageReport> {
     if (run.cpuThrottle) throttle = await throttleCpu(page, run.cpuThrottle);
     if (run.cold) await coldStart(page, new URL(run.url).origin);
     if (run.netMbit) network = await limitNetwork(page, run.netMbit, run.netLatencyMs ?? 0);
-    await gotoWhenReachable(page, run.url, run.timeoutMs);
-    if (run.gesture) await page.mouse.click(1, 1);
-    if (run.dropFolder) await dropFolderWhenAsked(page, run.dropFolder, run.timeoutMs);
-    if (run.chooseFolder) await chooseFolderWhenAsked(page, run.chooseFolder, run.timeoutMs);
-    result = await Promise.race([waitForResult(page, run.timeoutMs), log.firstError]);
+    await watch.run(openPage(page, run), run.timeoutMs);
+    result = await watch.run(Promise.race([waitForResult(page, 0), log.firstError]), run.timeoutMs);
     if (run.heap) heap = await heapUsage(page, run.url, run.heapOwners);
-    if (run.screenshotPath) await page.screenshot({ path: run.screenshotPath });
+    if (run.screenshotPath) await takePicture(page, run.screenshotPath);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   } finally {
+    failure ??= resultError(result);
+    if (failure && run.failedPath)
+      await watch.keep(dirname(run.failedPath), basename(run.failedPath), failure);
+    watch.stop();
     log.stop();
     await recorder?.close();
     await unthrottle(throttle).catch(() => {});
@@ -85,10 +95,19 @@ export async function runPage(page: Page, run: PageRun): Promise<PageReport> {
     console: log.console,
     pageErrors: log.pageErrors,
     durationMs: Date.now() - started,
+    longestStillMs: Math.round(watch.longestStillMs),
     ...(heap !== undefined ? { heap } : {}),
     ...(recorder ? { alloc: recorder.phases, timeline: recorder.timeline } : {}),
-    failure: failure ?? resultError(result),
+    failure,
   };
+}
+
+// Opens the page and gives it what the run says it asks for.
+async function openPage(page: Page, run: PageRun): Promise<void> {
+  await gotoWhenReachable(page, run.url, run.timeoutMs);
+  if (run.gesture) await page.mouse.click(1, 1);
+  if (run.dropFolder) await dropFolderWhenAsked(page, run.dropFolder, run.timeoutMs);
+  if (run.chooseFolder) await chooseFolderWhenAsked(page, run.chooseFolder, run.timeoutMs);
 }
 
 // Chromium's CPU throttling of the page, held by its own DevTools session
@@ -131,8 +150,8 @@ async function unthrottle(cdp: CDPSession | null): Promise<void> {
   await cdp.detach();
 }
 
-// The VM forwards a new port to the host only once its guest agent notices the listener,
-// which takes a moment; until then host Chrome gets "connection refused".
+// A virtual machine forwards a new port to the host only once its guest agent notices the
+// listener, which takes a moment; until then host Chrome gets "connection refused".
 const FORWARD_WAIT_MS = 15_000;
 const RETRY_DELAY_MS = 500;
 
@@ -149,6 +168,7 @@ export async function gotoWhenReachable(page: Page, url: string, timeoutMs: numb
   }
 }
 
+const ANSWER_MS = 10_000;
 const WAITING_FOR_FOLDER = "waiting for the BAR data folder";
 
 async function waitUntilAsked(page: Page, timeoutMs: number) {
@@ -198,8 +218,10 @@ export async function waitForResult(page: Page, timeoutMs?: number): Promise<unk
   return handle.jsonValue();
 }
 
+// Undefined for a page that is gone or does not answer.
 async function readIsolation(page: Page): Promise<boolean | undefined> {
-  return page.evaluate(() => crossOriginIsolated).catch(() => undefined);
+  const answer = page.evaluate(() => crossOriginIsolated).catch(() => undefined);
+  return Promise.race([answer, sleep(ANSWER_MS, undefined, { ref: false })]);
 }
 
 function collectLog(page: Page) {

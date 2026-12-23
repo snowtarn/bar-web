@@ -4,7 +4,7 @@
 # run apart: a build shared by every site (--build-only), then one site's configuration
 # (--from-build).
 #
-# Usage: scripts/build-site.sh --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]
+# Usage: scripts/build-site.sh --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--conversions PATH] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]
 #        scripts/build-site.sh --build-only --out DIR [--engine URL... [--engine-barb URL...]]
 #        scripts/build-site.sh --from-build DIR --data URL [--data URL...] --out DIR [the site's options]
 #   --build-only           a build only (DIR: build.json, site/, maps/); prints its id
@@ -17,6 +17,7 @@
 #   --out DIR              the site (must not exist)
 #   --maps DIR             source maps, never served (must not exist; default DIR.maps)
 #   --feedback URL         feedback form endpoint (site path or https); off without it
+#   --conversions PATH     where visitors ask for a replay to be converted (site path); off without it
 #   --source URL           source link in the landing page's foot (https)
 #   --events URL           usage statistics endpoint, OTLP/HTTP JSON logs (site path or https)
 #   --views URL            replay view counts endpoint (site path); no counts without it
@@ -34,13 +35,14 @@ OUT=
 MAPS=
 ENGINE=()
 FEEDBACK=()
+CONVERSIONS=()
 SOURCE=()
 USAGE=()
 INDEXABLE=()
 ONLINE=()
 
 usage() {
-  die "usage: $0 [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]"
+  die "usage: $0 [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--conversions PATH] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]"
 }
 
 parse_args() {
@@ -56,6 +58,7 @@ parse_args() {
       --engine) ENGINE+=(--engine "$(option_value "$@")") ;;
       --engine-barb) ENGINE+=(--engine-barb "$(option_value "$@")") ;;
       --feedback) FEEDBACK=(--feedback "$(option_value "$@")") ;;
+      --conversions) CONVERSIONS=(--conversions "$(option_value "$@")") ;;
       --source) SOURCE=(--source "$(option_value "$@")") ;;
       --indexable) INDEXABLE=(--indexable "$(option_value "$@")") ;;
       --online)
@@ -82,7 +85,7 @@ parse_args() {
 run_build() {
   local maps=()
   [[ -z $MAPS ]] || maps=(--maps "$MAPS")
-  node "$REPO/pages/site/build-site.ts" "${MODE[@]}" "${DATA[@]}" --out "$OUT" "${maps[@]}" "${ENGINE[@]}" "${FEEDBACK[@]}" "${SOURCE[@]}" "${USAGE[@]}" "${INDEXABLE[@]}" "${ONLINE[@]}"
+  node "$REPO/pages/site/build-site.ts" "${MODE[@]}" "${DATA[@]}" --out "$OUT" "${maps[@]}" "${ENGINE[@]}" "${FEEDBACK[@]}" "${CONVERSIONS[@]}" "${SOURCE[@]}" "${USAGE[@]}" "${INDEXABLE[@]}" "${ONLINE[@]}"
 }
 
 main() {

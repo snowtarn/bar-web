@@ -27,7 +27,7 @@ CHECK_FRAME=3000
 SPEED_BEFORE=20
 # Enough to show both work: the check judges neither.
 MEASURE_SECONDS=5
-BENCH_FRAMES=60
+BENCH_FRAMES=10
 # Kept browser profiles hold the game's files (OPFS, per origin: hence a fixed port), so a run
 # downloads only what changed. One for the run, one for the selection check.
 VIEWER_PORT=8139
@@ -103,16 +103,15 @@ wait_for_site() {
 }
 
 # The selection check plays the run's own site in its own engine, beside the run.
-# Its output is printed after the run's.
+# Its lines are marked, as both say how far they are.
 run_both() {
   local build=$1 replay=$2 out=$3 pid viewer=0 selection=0
   run_viewer "$build" "$replay" "$out" &
   pid=$!
   if wait_for_site "$pid" "$out"; then
-    check_selection "$out" >"$out/selection.log" 2>&1 || selection=$?
+    check_selection "$out" 2>&1 | sed -u "s/^/selection check: /" || selection=$?
   fi
   wait "$pid" || viewer=$?
-  [[ ! -f $out/selection.log ]] || { log "selection check:"; cat "$out/selection.log"; }
   ((viewer == 0 && selection == 0))
 }
 

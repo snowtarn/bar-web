@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 // Chrome on the host: its DevTools address comes from the environment, since where the host is
-// depends on the VM (no address is kept in the repository). By IP: Chrome rejects DevTools
+// depends on the setup (no address is kept in the repository). By IP: Chrome rejects DevTools
 // requests whose Host header is a name.
 export const HOST_CDP_ENV = "BAR_WEB_HOST_CDP";
 
@@ -17,7 +17,7 @@ export function hostCdpUrl(override?: string, env = process.env): string {
   return url;
 }
 
-// Port the page server listens on in the VM. The VM forwards it, so Chrome on the
+// Port the page server listens on. It is forwarded to the host, so Chrome on the
 // host reaches it as http://localhost:<port>.
 export const DEFAULT_HOST_PORT = 8123;
 

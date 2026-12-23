@@ -17,3 +17,12 @@ test("skips informational paths", () => {
   const results = { touch: { pinch: { yawChanged: false } } };
   assert.deepEqual(falseChecks(results, new Set(["touch.pinch.yawChanged"])), []);
 });
+
+test("asks the players list to scroll only where its rows fill it", () => {
+  const menu = { taller: false };
+  const players = { taller: false, reachedEnd: false };
+  assert.deepEqual(falseChecks({ touch: { scroll: { menu, players } } }), [
+    "touch.scroll.menu.taller",
+    "touch.scroll.players.reachedEnd",
+  ]);
+});

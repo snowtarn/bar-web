@@ -20,13 +20,13 @@ driver() {
   [ "$status" -eq 0 ]
 }
 
-@test "the raw file's header names the format, the layout version and the block's size" {
+@test "the raw file's header names the format, the layout version, the block's size and what the block has more" {
   driver header
   local version size
   # the driver prints the header's words in hex
   version=$(printf %x "$(grep -oE 'LAYOUT_VERSION = [0-9]+' "$SCRIPTS/../engine/render-interface/generated/RenderInterfaceLayout.h" | grep -oE '[0-9]+')")
   read -r _ _ _ _ _ size _ <<<"${lines[0]}"
-  [[ ${lines[0]} == "32 bytes: 57525242 2 $version $size 0 0 0 0" ]]
+  [[ ${lines[0]} == "32 bytes: 57525242 2 $version $size 1 0 0 0" ]]
   ((16#$size > 0))
 }
 

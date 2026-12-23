@@ -126,11 +126,12 @@ const MADE_UP_MAPS = [
 // The manual tags of every sixth made-up entry.
 export const MADE_UP_TAGS = ["fight-night", "knockout"];
 
-// The details file of the made-up replay `id`: its original's, under the new id.
-function copyDetails(root: string, like: { details?: string } | undefined, id: string) {
+// The details file of the made-up `entry`: its original's, under the new id.
+function copyDetails(root: string, like: { details?: string } | undefined, entry: { id: string }) {
   if (!like?.details) return;
   const details = JSON.parse(readFileSync(join(root, "replays", like.details), "utf8"));
-  writeFileSync(join(root, "replays", `${id}.json`), `${JSON.stringify({ ...details, id })}\n`);
+  const text = `${JSON.stringify({ ...details, id: entry.id, entry })}\n`;
+  writeFileSync(join(root, "replays", `${entry.id}.json`), text);
 }
 
 // (Tests and screenshots only) `count` made-up entries added to the site's
@@ -149,8 +150,7 @@ export function addMadeUp(root: string, count: number, now: number): void {
     );
     const map = `${MADE_UP_MAPS[i % MADE_UP_MAPS.length]} (made up)`;
     const id = `${String(i).padStart(4, "0")}${"f".repeat(28)}`;
-    copyDetails(root, like, id);
-    index.replays.push({
+    const entry = {
       ...like,
       id,
       map,
@@ -162,7 +162,9 @@ export function addMadeUp(root: string, count: number, now: number): void {
       interest: Number(((like?.interest ?? 0.5) * (0.5 + ((i * 37) % 50) / 100)).toFixed(3)),
       thumb: undefined,
       madeUp: true,
-    });
+    };
+    copyDetails(root, like, entry);
+    index.replays.push(entry);
   }
   writeFileSync(path, `${JSON.stringify(index)}\n`);
   writeLocalList(join(root, "replays"), index.replays, index.generated);

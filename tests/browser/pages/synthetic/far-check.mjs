@@ -12,7 +12,7 @@ import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { judgeBuildStream, judgeIcons } from "./judges.mjs";
 
 const SETTLE_S = 0.3;
-const FAR = 7000; // camera distance for the icons: beyond the engine's icon fade (3000)
+const FAR = 7000; // camera distance for the icons: beyond the engine's icon fade (3300)
 const STREAM_HALF = 110; // world units around the builder and its target
 const SNAPSHOT_WIDTH = 600;
 

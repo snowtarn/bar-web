@@ -7,13 +7,12 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Page } from "playwright-core";
+import { drawing } from "./drawing.ts";
 
 // The session id this load shows (its debug handle), once it has drawn.
 async function sessionOfLoad(page: Page, url: string): Promise<string> {
   await page.goto(url);
-  await page.waitForFunction(() => (globalThis.ui?.viewer?.framesDrawn ?? 0) > 2, null, {
-    timeout: 300_000,
-  });
+  await drawing(page);
   await wait(1500); // a batch of the log is sent every 500 ms
   return page.evaluate(
     () => globalThis.ui.ui.ctx.about.text().match(/Session id: (\w+)/)?.[1] ?? "",

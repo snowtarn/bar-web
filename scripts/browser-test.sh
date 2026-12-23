@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The only entry point that starts or connects to a browser. Runs test pages in
-# Chrome on the host, or with --headless in headless Chromium in the VM.
+# Chrome on the host, or with --headless in headless Chromium on this machine.
 #
 # Usage: scripts/browser-test.sh [options] [test...]   (--help lists the options)
 #        scripts/browser-test.sh --selftest   headless Chromium's own tests (WebGPU, canvas)

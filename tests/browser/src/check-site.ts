@@ -34,7 +34,7 @@
 // login's (the login's stand-in, login-stand-in.ts, asks for it); the page's requests carry
 // it only where the browser sends credentials.
 // A request the browser aborts on its own (the background revalidation of a file the page
-// already has: request-failures.ts) is not a failure.
+// already has: request-failures.ts) is not a failure, nor is one the landing page drops.
 // A page that links a web manifest must get it, asked for as the browser asks for it when it
 // offers to install the page (web-manifest.ts).
 // Usage: node src/check-site.ts <url> [--timeout S] [--listen S] [--selection SIZES [--selection-from F]] [--origins A,B] [--sources A,B] [--isolated]
@@ -45,7 +45,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { emulate, PHONE } from "../phone/touch.ts";
 import { beaconProblems, beaconRequests, type SeenRequest } from "./beacon-check.ts";
-import { connectHost, launchHeadless } from "./browser.ts";
+import { closeSession, connectHost, launchHeadless } from "./browser.ts";
 import { coldStart } from "./cold-start.ts";
 import { hostBrowserLockPath, hostCdpUrl } from "./config.ts";
 import { CpuProfiles } from "./cpu-profiles.ts";
@@ -57,11 +57,22 @@ import { acquireHostLock } from "./lock.ts";
 import { sendLogin } from "./login-headers.ts";
 import { measureInPage, startMemorySampler } from "./memory-sampler.ts";
 import { elsewhere, extraHeaders, forbiddenRequest } from "./origins.ts";
+import { PageWatch, takePicture } from "./page-watch.ts";
 import { PolicyViolations } from "./policy-violations.ts";
-import { isBackgroundRevalidation, isObjectUrlAbort } from "./request-failures.ts";
+import {
+  isBackgroundRevalidation,
+  isFetchAheadDropped,
+  isObjectUrlAbort,
+} from "./request-failures.ts";
 import { summarizeRequests } from "./request-summary.ts";
 import { runPage } from "./run-page.ts";
-import { BOX_SIZE, measureSelections, type Phase, selectionProblems } from "./selection.ts";
+import {
+  BOX_SIZE,
+  measureSelections,
+  type Phase,
+  type SelectionRun,
+  selectionProblems,
+} from "./selection.ts";
 import { checkManifest } from "./web-manifest.ts";
 
 const { positionals, values } = parseArgs({
@@ -133,6 +144,7 @@ session.page.on("requestfailed", (r) => {
     errorText: r.failure()?.errorText,
     resourceType: r.resourceType(),
   };
+  if (values.scroll && isFetchAheadDropped(failed)) return;
   if (notFound.includes(failed.url)) failedAtSource.push(failed.url);
   else if (!isBackgroundRevalidation(failed, answered) && !isObjectUrlAbort(failed))
     problems.push(`request failed: ${failed.url} (${failed.errorText})`);
@@ -167,17 +179,35 @@ const LANDING_ORDER = "long";
 const SELECTION_PHASE_S = 10;
 const out = values.out;
 if (out) mkdirSync(out, { recursive: true });
+// The addresses the page needs. One on this machine that dies ends the check.
+const servers = [url, ...(origins ?? [])];
+const failedPath = out ? join(out, "failed") : undefined;
 let report: unknown;
 try {
-  if (values.selection) report = await selected(values.selection);
-  else report = values.listen ? await listened(values.listen) : await visited();
+  if (values.selection) report = await kept(selected(values.selection));
+  else report = values.listen ? await kept(listened(values.listen)) : await visited();
   if (values.beacon) problems.push(...(await beaconAfterLeaving()));
   problems.push(...violations.seen);
   for (const url of notFound) if (!covered(url)) problems.push(`HTTP 404: ${url}`);
   for (const url of failedAtSource) if (!covered(url)) problems.push(`request failed: ${url}`);
+} catch (error) {
+  problems.push(`check: ${error instanceof Error ? error.message : error}`);
 } finally {
-  await session.close();
+  await closeSession(session);
   lock?.release();
+}
+
+// The work, with the page's picture, state and console kept when it fails.
+async function kept<T>(work: Promise<T>): Promise<T> {
+  const watch = new PageWatch(session.page);
+  try {
+    return await work;
+  } catch (error) {
+    if (out) await watch.keep(out, "failed", String(error));
+    throw error;
+  } finally {
+    watch.stop();
+  }
 }
 
 // The page run to its report (window.result), with its errors and console.
@@ -190,6 +220,8 @@ async function visited() {
   const r = await runPage(session.page, {
     url: url as string,
     timeoutMs: Number(values.timeout) * 1000,
+    servers,
+    failedPath,
     ...(out ? { screenshotPath: join(out, "page.png") } : {}),
   });
   const memory = await sampler?.stop();
@@ -198,7 +230,9 @@ async function visited() {
   const manifest = r.failure ? null : await checkManifest(session.page);
   if (manifest) problems.push(manifest);
   const scroll = asked && !r.failure ? await scrolled(asked) : undefined;
-  if (values.isolated && r.crossOriginIsolated !== true)
+  // A page that is gone cannot say: its failure is told above.
+  const gone = r.failure !== undefined && r.crossOriginIsolated === undefined;
+  if (values.isolated && r.crossOriginIsolated !== true && !gone)
     problems.push("the page is not cross-origin isolated");
   for (const e of r.pageErrors) problems.push(`page error: ${e}`);
   for (const line of withoutCovered(r.console, notFound.filter(covered).length))
@@ -230,7 +264,7 @@ async function scrolled(asked: Set<string>) {
   const scroll = await scrollThroughList(session.page, asked);
   const problem = scrollProblem(scroll);
   if (problem) problems.push(`list: ${problem}`);
-  if (out) await session.page.screenshot({ path: join(out, "scrolled.png") });
+  if (out) await takePicture(session.page, join(out, "scrolled.png"));
   console.log(
     `list: ${scroll.cardsBefore} cards, then ${scroll.cardsAfter} after scrolling; pages fetched ${scroll.pagesBefore}, then ${scroll.pagesAfter} of ${scroll.pagesInView} in the view`,
   );
@@ -241,13 +275,18 @@ async function scrolled(asked: Set<string>) {
   return { ...scroll, order };
 }
 
-// The beacon's problems once the page was left (it may report only then).
+// The beacon's problems, those that stay once the page was left (it may report only then).
 async function beaconAfterLeaving() {
-  if (beaconProblems(seen).length > 0) {
-    await session.page.waitForTimeout(REPORT_WAIT_MS);
-    await session.page.goto("about:blank");
-    await session.page.waitForTimeout(REPORT_WAIT_MS);
-  }
+  if ((await beaconReported()).length === 0) return [];
+  await session.page.goto("about:blank");
+  return beaconReported();
+}
+
+// The beacon's problems as soon as there are none, or after REPORT_WAIT_MS.
+async function beaconReported() {
+  const deadline = Date.now() + REPORT_WAIT_MS;
+  while (beaconProblems(seen).length > 0 && Date.now() < deadline)
+    await session.page.waitForTimeout(100);
   return beaconProblems(seen);
 }
 
@@ -264,6 +303,11 @@ function phaseText(p: Phase): string {
   return `${p.name} ${p.simPerSecond}/s (slowest ${p.slowestSecond}, stall ${p.longestStallMs} ms${reads}${assets})`;
 }
 
+function caseText({ kind, box, tries = 1 }: SelectionRun): string {
+  const units = box ? `box around ${box.expected}, ${box.missed.length} missed` : `kind ${kind}`;
+  return tries > 1 ? `${units}, measured ${tries} times` : units;
+}
+
 // The engine viewer playing, groups of units selected (selection.ts): the simulation must not slow down.
 async function selected(sizes: string) {
   const plan = {
@@ -275,7 +319,7 @@ async function selected(sizes: string) {
   problems.push(...selectionProblems(runs));
   for (const run of runs)
     console.log(
-      `selection of ${run.selected} (kind ${run.kind}): ${run.phases.map(phaseText).join(", ")}`,
+      `selection of ${run.selected} (${caseText(run)}): ${run.phases.map(phaseText).join(", ")}`,
     );
   return runs;
 }
@@ -291,7 +335,7 @@ async function listened(seconds: string) {
     if (lines.length < CONSOLE_LINES) lines.push(`${m.type()}: ${m.text()}`);
   });
   const l = await listen(session.page, url as string, Number(seconds));
-  if (out) await session.page.screenshot({ path: join(out, "page.png") });
+  if (out) await takePicture(session.page, join(out, "page.png"));
   const problem = listenProblem(l);
   if (problem) problems.push(problem);
   for (const e of errors) problems.push(`page: ${e}`);
@@ -307,4 +351,4 @@ for (const p of problems) console.error(p);
 console.log(
   problems.length === 0 ? `ok: ${url}` : `FAILED: ${problems.length} problem(s) loading ${url}`,
 );
-process.exitCode = problems.length === 0 ? 0 : 1;
+process.exit(problems.length === 0 ? 0 : 1);

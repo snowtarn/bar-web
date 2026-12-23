@@ -60,7 +60,11 @@ function landingProblems(landings) {
       `a seek to frame ${l.target} while ${state} landed on ${l.settled ?? l.shown} (${offs[i]} frames off)`,
     ];
   });
-  const typical = median(offs.map(Math.abs));
+  // Playing goes on after a seek, by more frames the busier the machine: the typical offset is
+  // taken where each seek ended.
+  const typical = median(
+    landings.map((l) => Math.abs((l.settled ?? l.seek?.shownAt ?? l.shown) - l.target)),
+  );
   if (typical > INTERFACE_LIMITS.maxMedianLandingOff)
     problems.push(`seeks land ${typical} frames off the frame asked for, typically`);
   return problems;

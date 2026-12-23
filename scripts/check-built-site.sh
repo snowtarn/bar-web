@@ -14,6 +14,8 @@
 #   CHECK_SITE_FRAMES  frames each game plays (default 300)
 #   WASM_BUILD_DIR     the web build (default: the kept one for this live version)
 #   BARB_WASM_BUILD_DIR  the web build with BARb (default: the kept one beside it)
+#   WASM32_BUILD_DIR, BARB_WASM32_BUILD_DIR  their 32-bit builds, which the packages carry under
+#                      wasm32/ when built from the same source (default: the kept ones)
 #   CHECK_MIN_FREE_GB  memory the run needs available (default 8)
 #   CHECK_SKIP_FILE    when set, the reason for a skip is written there
 #   CHECK_SITE, PACKAGE_ENGINE  the site check and the packager (tests replace them)
@@ -37,10 +39,11 @@ declare -A PAGES=(
   [landing]="--landing"
 )
 ORDER=(skirmish skirmish-phone engine-replay landing)
-# With a build with BARb: a game against BARb's easy profile, so a broken BARb engine fails here.
+# With a build with BARb: a game against BARb's easy profile, so a broken BARb engine
+# fails here. barbcheck: BARb gives orders.
 # The skirmish pages name their opponent: the kept profile would play the last one chosen.
 BARB_PAGE=skirmish-barb
-PAGES[$BARB_PAGE]="--skirmish difficulty=easy"
+PAGES[$BARB_PAGE]="--skirmish difficulty=easy&barbcheck=1&stop=checked"
 
 skip() {
   log "built site check skipped: $*"
@@ -72,6 +75,24 @@ has_barb_build() {
   [[ -f $build/spring-headless.js && -f $build/AI/Skirmish/BARb/stable/AIInfo.lua ]]
 }
 
+# The 32-bit web build the package of kind $1 (--barb or none) carries.
+wasm32_build_dir() {
+  local kept
+  kept="$(bar_web_root)/builds/live$(live_version)/wasm32-web"
+  if [[ -n $1 ]]; then
+    echo "${BARB_WASM32_BUILD_DIR:-$kept-barb}"
+  else
+    echo "${WASM32_BUILD_DIR:-$kept}"
+  fi
+}
+
+# Whether the 32-bit build $1 is there and made from the source of the wasm64 build $2,
+# as scripts/package-engine.sh demands.
+goes_with() {
+  [[ -f $1/spring-headless.js && -f $1/CMakeCache.txt && -f $2/CMakeCache.txt ]] &&
+    [[ $(source_dir "$1") == "$(source_dir "$2")" ]]
+}
+
 build_files() {
   local build=$1 file
   for file in VERSION spring-headless.js spring-headless.wasm; do
@@ -79,11 +100,17 @@ build_files() {
   done
 }
 
+# The files of web build $1 and of its 32-bit build $2, if that goes with it.
+both_build_files() {
+  build_files "$1"
+  ! goes_with "$2" "$1" || build_files "$2"
+}
+
 inputs() {
-  build_files "$(web_build_dir)"
+  both_build_files "$(web_build_dir)" "$(wasm32_build_dir "")"
   if has_barb_build; then
     echo "barb"
-    build_files "$(barb_web_build_dir)"
+    both_build_files "$(barb_web_build_dir)" "$(wasm32_build_dir --barb)"
   fi
   echo "data $(data_host)"
 }
@@ -111,24 +138,33 @@ package_inputs() {
 }
 
 # Packages a web build once per build and packager (--barb: the build with BARb). Prints its folder.
+# The packager's sources are among the engine key's inputs (engine-key.sh --list).
 engine_package() {
-  local kind=${1:-} key dir build
+  local kind=${1:-} key dir build build32 sources hashed wasm32=()
   if [[ -n $kind ]]; then build=$(barb_web_build_dir); else build=$(web_build_dir); fi
-  key=$(stamp_key "$REPO" "$kind $(package_inputs "$build")" scripts/package-engine.sh scripts/engine-lib.sh \
-    pages/site/engine-package.ts engine/widgets/sync_logger.lua)
+  build32=$(wasm32_build_dir "$kind")
+  hashed=$(package_inputs "$build")
+  if goes_with "$build32" "$build"; then
+    wasm32=(--wasm32 "$build32")
+    hashed+=$'\n'"wasm32 $(package_inputs "$build32")"
+  else
+    log "built site: no 32-bit web build of the same source at $build32: the package has no wasm32/"
+  fi
+  mapfile -t sources < <("$SCRIPTS/engine-key.sh" --list)
+  key=$(stamp_key "$REPO" "$kind $hashed" "${sources[@]}")
   dir="$(cache_dir)/engine/${kind:+barb-}${key:0:16}"
   if [[ ! -f $dir/done ]]; then
     rm -rf "$dir"
     mkdir -p "$dir"
     # set -e does not hold in a command substitution: a failed packaging must not mark it done.
-    "${PACKAGE_ENGINE:-$SCRIPTS/package-engine.sh}" ${kind:+"$kind"} --out "$dir" >&2 || return 1
+    "${PACKAGE_ENGINE:-$SCRIPTS/package-engine.sh}" ${kind:+"$kind"} "${wasm32[@]}" --out "$dir" >&2 || return 1
     touch "$dir/done"
   fi
   find "$dir" -mindepth 2 -maxdepth 2 -name manifest.json -printf '%h\n' | head -n 1
 }
 
 first_engine_replay() {
-  curl -fsS --user-agent bar-web-check/1 "$1replays/engine.json" |
+  curl -fsS --connect-timeout 20 --speed-limit 1 --speed-time 30 --user-agent bar-web-check/1 "$1replays/engine.json" |
     jq -r '[.replays[] | select(.playable)][0].id // empty'
 }
 
@@ -154,7 +190,7 @@ check_page() {
   log "built site: $name"
   "${CHECK_SITE:-$SCRIPTS/check-site.sh}" --engine-data "$data" --upstream "$host" \
     --upstream-cache "$(cache_dir)/upstream" --profile "$(cache_dir)/profile" \
-    "$@" --out "$out/$name"
+    --site-build "$out/site-build" "$@" --out "$out/$name"
 }
 
 # The engine a page may request: BARb's for the skirmish pages, else the default.

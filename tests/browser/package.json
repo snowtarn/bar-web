@@ -11,7 +11,7 @@
     "browser-test": "node src/cli.ts",
     "lint": "biome check . && tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\" \"phone/**/*.test.ts\" \"landing/**/*.test.ts\" \"playback/**/*.test.ts\" \"pages/**/*.test.mjs\"",
-    "test:headless": "node --test --test-concurrency=1 \"headless/*.test.ts\"",
+    "test:headless": "node --test --test-concurrency=2 \"headless/*.test.ts\"",
     "format": "biome check --write ."
   },
   "dependencies": {

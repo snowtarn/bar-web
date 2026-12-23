@@ -25,7 +25,7 @@ const ENGINE_LOG = [
   "[PreGame::AddMapArchivesToVFS] Pinewood_Derby_V1.sd7",
   '[LoadScreen::SetLoadMessage] text="Parsing Map Information"',
   '[LoadScreen::SetLoadMessage] text="Loading Map (Pinewood Derby)"',
-  '[LoadScreen::SetLoadMessage] text="Loading Game (Beyond All Reason test-32159-bd98fc0)"',
+  '[LoadScreen::SetLoadMessage] text="Loading Game (Beyond All Reason test-32334-bd9d324)"',
 ];
 const STEP_FOR = { "engine-map": 2, "engine-game": 3 };
 

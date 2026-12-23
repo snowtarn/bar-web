@@ -25,3 +25,9 @@ export function isBackgroundRevalidation(failed: FailedRequest, answered: Set<st
 export function isObjectUrlAbort(failed: FailedRequest): boolean {
   return failed.errorText === "net::ERR_ABORTED" && failed.url.startsWith("blob:");
 }
+
+// An abort of the landing page's own fetch: it loads the likely next replay's files ahead and
+// drops them for another choice, or when it is left (landing/ahead.mjs).
+export function isFetchAheadDropped(failed: FailedRequest): boolean {
+  return failed.errorText === "net::ERR_ABORTED" && failed.resourceType === "fetch";
+}

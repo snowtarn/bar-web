@@ -12,12 +12,13 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { Page } from "playwright-core";
 import { launchHeadless, type Session } from "../src/browser.ts";
+import { locksFree } from "./helpers.ts";
 
-const PLAYER_DIR = new URL("../../../pages/player/", import.meta.url);
-const MODULE_DIRS = ["/replay/", "/data/"]; // the store's modules and what they import
+const PAGES_DIR = new URL("../../../pages/", import.meta.url);
+const MODULE_DIRS = ["/player/replay/", "/player/data/", "/shared/"]; // the store's modules and what they import
 const NAMES = ["a", "b", "c", "d"];
 const WORKER = `
-import { openCache, syncFiles } from "/replay/opfs-cache.mjs";
+import { openCache, syncFiles } from "/player/replay/opfs-cache.mjs";
 onmessage = async ({ data: { names, limits } }) => {
   const dir = await openCache("test-cache");
   const entries = names.map((n) => ({ path: "files/" + n, url: "/files/" + n, stamp: "s-" + n }));
@@ -54,7 +55,7 @@ before(async () => {
     if (url === "/worker.mjs")
       return void res.writeHead(200, { "content-type": "text/javascript" }).end(WORKER);
     if (MODULE_DIRS.some((dir) => url.startsWith(dir))) {
-      const body = readFileSync(new URL(url.slice(1), PLAYER_DIR));
+      const body = readFileSync(new URL(url.slice(1), PAGES_DIR));
       return void res.writeHead(200, { "content-type": "text/javascript" }).end(body);
     }
     hits[url] = (hits[url] ?? 0) + 1;
@@ -108,8 +109,10 @@ test("a failing download names its file, and the next visit downloads only what 
 
 test("a request that is answered late is retried and the load goes on", async () => {
   silent = new Set(["/files/x"]);
-  setTimeout(() => silent.clear(), 200);
-  const done = await run(["x"]);
+  const load = run(["x"]);
+  await untilAsked("/files/x"); // the first request stays unanswered, the next is answered
+  silent.clear();
+  const done = await load;
   assert.equal(done.result.retries, 1);
   assert.match(done.notes.join("\n"), /retry 1 of files\/x: no bytes/);
 });
@@ -189,6 +192,16 @@ test("two tabs downloading the same files at once fetch each file once, and both
   for (const n of names) assert.equal(files[n], `content of /files/${n}`);
 });
 
+// A dying tab may still write a moment after its locks are free, so not the first visit but a
+// later one may find its temporary files. Each visit leaves its own until the next.
+async function untilSwept(names: string[], timeoutMs = 10_000): Promise<void> {
+  const started = Date.now();
+  while ((await readCache(page)).contexts.length !== 1) {
+    if (Date.now() - started > timeoutMs) throw new Error("temporary files were never swept");
+    await run(names);
+  }
+}
+
 test("a tab killed in the middle of a download leaves no half file, and another tab finishes the file", async () => {
   await clearStore();
   clearHits();
@@ -198,11 +211,12 @@ test("a tab killed in the middle of a download leaves no half file, and another 
   await untilAsked("/files/k"); // the doomed tab is in the middle of k's download
   await doomed.close({ runBeforeUnload: false });
   await lost;
+  await locksFree(page);
   silent = new Set();
   const finished = await run(["k", "l"]);
   assert.ok(finished.result.downloadedFiles >= 1);
-  const { files, contexts } = await readCache(page);
+  const { files } = await readCache(page);
   assert.equal(files.k, "content of /files/k");
   assert.equal(files.l, "content of /files/l");
-  assert.equal(contexts.length, 1, "the killed tab's temporary files were swept");
+  await untilSwept(["k", "l"]);
 });
