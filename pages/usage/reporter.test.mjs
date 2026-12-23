@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeEnv, fakePlayer, REPLAY } from "./fake-page.mjs";
-import { HEARTBEAT_MS, isStall, Reporter } from "./reporter.mjs";
+import { frameStall, HEARTBEAT_MS, Reporter } from "./reporter.mjs";
 import { noteStep, sampling, track, trackError } from "./track.mjs";
 import { BEACON } from "./web-analytics.mjs";
 
@@ -368,9 +368,17 @@ test("the batches carry the visitor id the reporter was given, and none otherwis
   assert.equal("visitor" in (await none.sent())[0].context, false);
 });
 
-test("a frame of a second or more is a stall", () => {
-  assert.equal(isStall({ startTime: 5000, duration: 1200 }), true);
-  assert.equal(isStall({ startTime: 5000, duration: 900 }), false);
+test("a frame of a second or more is a stall, held if tasks held the thread for most of it", () => {
+  const kind = (duration, blockingDuration) => frameStall({ duration, blockingDuration })?.kind;
+  assert.equal(kind(1000, 950), "held-frame"); // one task all through
+  assert.equal(kind(1200, 0), "late-frame");
+  assert.equal(kind(6000, 1100), "late-frame");
+  assert.equal(kind(900, 850), undefined);
+});
+
+test("a frame's stall says how long it was and how long tasks held it", () => {
+  const stall = frameStall({ duration: 1200.4, blockingDuration: 1100.2 });
+  assert.deepEqual(stall, { kind: "held-frame", ms: 1200, held: 1100 });
 });
 
 test("long frames count while hidden too, each saying how the page's visibility was", async () => {
@@ -381,17 +389,17 @@ test("long frames count while hidden too, each saying how the page's visibility 
   hide();
   clock.now = 5000;
   show();
-  longFrame({ startTime: 1000, duration: 1010 }); // begun shown, hidden in it
-  longFrame({ startTime: 3000, duration: 1010 }); // all hidden
-  longFrame({ startTime: 6000, duration: 1500 }); // all shown
+  longFrame({ startTime: 1000, duration: 1010, blockingDuration: 0 }); // begun shown, hidden in it
+  longFrame({ startTime: 3000, duration: 1010, blockingDuration: 0 }); // all hidden
+  longFrame({ startTime: 6000, duration: 1500, blockingDuration: 1450 }); // all shown
   tick();
   const stalls = (await sent()).flatMap((b) => b.events).filter((e) => e.name === "stall");
   assert.deepEqual(
-    stalls.map((s) => [s.ms, s.hidden, s.shifts]),
+    stalls.map((s) => [s.kind, s.ms, s.hidden, s.shifts]),
     [
-      [1010, false, 1],
-      [1010, true, 0],
-      [1500, false, 0],
+      ["late-frame", 1010, false, 1],
+      ["late-frame", 1010, true, 0],
+      ["held-frame", 1500, false, 0],
     ],
   );
 });

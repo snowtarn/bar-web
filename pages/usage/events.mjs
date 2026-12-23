@@ -53,10 +53,29 @@ function referrerKind(referrer, origin) {
   return PATH_WORD.test(word) ? word : "other";
 }
 
+// The product each browser names its version after, the more telling one first: Edge and the
+// like also name Chrome and Safari.
+const VERSIONS = [
+  /\b(?:Edg|EdgA|EdgiOS)\/(\d+)/,
+  /\bOPR\/(\d+)/,
+  /\bVivaldi\/(\d+)/,
+  /\bSamsungBrowser\/(\d+)/,
+  /\b(?:Firefox|FxiOS)\/(\d+)/,
+  /(?:\b|Headless)(?:Chrome|CriOS)\/(\d+)/,
+  /\bVersion\/(\d+)\S*(?: Mobile\/\S+)? Safari\//,
+];
+
+// The browser's major version, nothing else of its user agent; undefined when it names none.
+export function browserMajor(userAgent = "") {
+  const match = VERSIONS.map((version) => version.exec(userAgent)).find(Boolean);
+  return match ? Number(match[1]) : undefined;
+}
+
 // A reload is also the browser's own after it discarded the tab.
-export function entryEvent(navigation, referrer, origin) {
+export function entryEvent(navigation, referrer, origin, userAgent) {
   const nav = NAVIGATIONS.includes(navigation) ? navigation : "navigate";
-  return { name: "entry", nav, from: referrerKind(referrer, origin) };
+  const from = referrerKind(referrer, origin);
+  return { name: "entry", nav, from, browser_major: browserMajor(userAgent) };
 }
 
 export function connectionType(navigator) {

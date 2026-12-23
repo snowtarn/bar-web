@@ -27,6 +27,8 @@ const PANELS = [
   "advanced",
   "feedback",
   "filters",
+  "share",
+  "submit",
 ];
 const SETTINGS = [
   "spoilers",
@@ -35,6 +37,7 @@ const SETTINGS = [
   "cursors",
   "cursor_names",
   "team_colours",
+  "keep_bar",
   "frame_rate",
   "overlay",
   "renderer",
@@ -56,9 +59,21 @@ export const MEASURED = {
     when: "the viewport turned between portrait and landscape (a phone rotated, a window resized across square): the new orientation, its width's class, and whether the page was still loading",
     fields: { to: ORIENTATIONS, width: WIDTHS, state: ["loading", "shown"] },
   },
+  load_stalled: {
+    when: "an engine page's load had no news for a minute (no new step, byte, engine line or frame) and said so, though it goes on: the load's step and seconds since it began; once per load",
+    fields: { step: "word", seconds: "int" },
+  },
   entry: {
-    when: "the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word)",
-    fields: { nav: ["navigate", "reload", "back_forward", "prerender"], from: "word" },
+    when: "the page opened: the browser's navigation (navigate, reload: also the browser's own after it discarded the tab, back_forward) and where from (none, external, or this site's first path word), and the browser's major version (nothing else of its user agent is sent)",
+    fields: {
+      nav: ["navigate", "reload", "back_forward", "prerender"],
+      from: "word",
+      browser_major: "int?",
+    },
+  },
+  old_browser: {
+    when: "the page told a browser older than the site needs so (its major version; the only event of such a visit, sent at once: the sender may not run there)",
+    fields: { browser_major: "int?" },
   },
   page_kind: {
     when: "the engine pages (one name in the statistics) say which they are: a local skirmish, a game in a room by link (room: the room's tag, the same for everyone in it), a game on BAR's server, an engine replay, a battle watched live, the BAR online page",
@@ -77,7 +92,7 @@ export const MEASURED = {
     fields: { ms: "int" },
   },
   watch: {
-    when: "every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the link's measured speed and the kilobytes downloaded since the last",
+    when: "every minute while something happened, and as the page is hidden (hidden: sent then; playback may go on when the page is shown again): seconds watched (wall-clock) and video seconds played (the play head's advance, not seeks; missing in older events), the play head, the seeks begun (also one that another seek replaced before it was shown, which has no seek event), the link's measured speed and the kilobytes downloaded since the last",
     fields: {
       seconds: "number",
       video: "number?",
@@ -119,14 +134,19 @@ export const MEASURED = {
   },
   view: { when: "the replay has played for ten seconds (once per page load)", fields: {} },
   stall: {
-    when: "playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted",
+    when: "playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden): held-frame if tasks held the main thread for most of it, else late-frame (waiting for the GPU or the browser, or a covered window); older events call both main-thread. held: how long a long frame's tasks held the main thread (ms, less 50 for each task). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted",
     fields: {
-      kind: ["network", "retrying", "offline", "main-thread"],
+      kind: ["network", "retrying", "offline", "held-frame", "late-frame"],
       ms: "int",
+      held: "int?",
       position: "int",
       hidden: "bool",
       shifts: "int",
     },
+  },
+  converted_open: {
+    when: "a replay converted on demand became ready while its page waited for it, and opens: the seconds since it was asked for, and how many it was told to take",
+    fields: { waited_s: "int", estimate_s: "int" },
   },
   slow_link: {
     when: "the link is slower than the stream needs",
@@ -193,7 +213,7 @@ export const ACTIONS = {
   },
   share: {
     when: "a link to a replay or moment was shared or copied",
-    fields: { via: ["bar", "menu", "card"] },
+    fields: { via: ["bar", "menu", "card", "waiting"] },
   },
   fullscreen: { when: "fullscreen was entered or left", fields: { on: "bool" } },
   panel: {
@@ -241,8 +261,28 @@ export const LANDING = {
     fields: { item: FILTERS, value: "word?", on: "bool?" },
   },
   replay_open: {
-    when: "a replay was opened from the list",
-    fields: { replay: "replay", via: ["card", "play", "link"] },
+    when: "a replay was opened from the list, or as the next one from the end of another (via next)",
+    fields: { replay: "replay", via: ["card", "play", "link", "next"] },
+  },
+  convert: {
+    when: "a replay was submitted to be converted, and what the site answered: accepted (also when it was on its way already), ready, tried (it was tried before and cannot be converted), paused (the job takes no requests), or why not",
+    fields: {
+      result: [
+        "accepted",
+        "ready",
+        "tried",
+        "paused",
+        "unknown_replay",
+        "engine_version",
+        "too_short",
+        "too_long",
+        "queue_full",
+        "rate_limited",
+        "bar_unanswered",
+        "unavailable",
+        "failed",
+      ],
+    },
   },
   players_more: { when: "a card's hidden players were shown", fields: {} },
 };
@@ -320,6 +360,14 @@ export const ONLINE = {
       action: ["watch", "join", "spectate", "play", "rejoin"],
       result: ["ready", "failed", "left"],
       seconds: "int",
+    },
+  },
+  quick_match: {
+    when: "a press of Quick match on the Open games page ended: a game started with someone (joined: in their waiting room, merged: our waiting room gave way to theirs, met: they came to ours), the skirmish link was followed, it was cancelled (also by leaving the page), or it failed; the seconds since the press",
+    fields: {
+      shape: ["1v1"],
+      result: ["joined", "merged", "met", "skirmish", "cancelled", "failed"],
+      waited_s: "int",
     },
   },
   disconnect: {

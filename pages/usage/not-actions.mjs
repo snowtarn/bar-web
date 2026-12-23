@@ -13,4 +13,8 @@ export const NOT_ACTIONS = [
     selector: "#feedback input, #feedback textarea, #feedback summary",
     why: "the form's own fields: what is typed is never sent, and the form's sending is the event",
   },
+  {
+    selector: "#bar-share input",
+    why: "a link shown to be copied by hand: the share button's press is the event",
+  },
 ];

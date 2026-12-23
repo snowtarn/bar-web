@@ -15,7 +15,7 @@ import {
   keptLayoutProblems,
   siteFiles,
 } from "./build-site.ts";
-import { moduleScripts } from "./page-html.ts";
+import { inlineScriptHashes, moduleScripts } from "./page-html.ts";
 import { headersFor, parseHeaders } from "./site-headers.ts";
 import { enginePolicy, releaseOf, siteConfig } from "./site-json.ts";
 
@@ -34,6 +34,14 @@ test("a site with BAR online names its page", () => {
   const config = JSON.parse(siteConfig({ data: "https://data.example/", online: true }));
   assert.equal(config.pages.online, "/lobby");
   assert.equal(config.pages.room, "/room");
+});
+
+test("a site names where replays are converted only when asked to", () => {
+  const data = "https://data.example/";
+  const conversions = "/api/conversions";
+  assert.equal(JSON.parse(siteConfig({ data })).conversions, undefined);
+  assert.equal(JSON.parse(siteConfig({ data, conversions })).conversions, conversions);
+  assert.throws(() => siteConfig({ data, conversions: "https://evil.example/" }), /conversions/);
 });
 
 test("the data address must be https and a folder", () => {
@@ -336,7 +344,27 @@ test("the hints come before the page's styles and scripts", async () => {
 
 test("a page's data block is no script the policy has to allow", async () => {
   const { page } = await builtSite();
-  assert.doesNotMatch(page("_headers"), /unsafe-inline|nonce-|sha256-/);
+  const headers = parseHeaders(page("_headers"));
+  assert.doesNotMatch(page("_headers"), /unsafe-inline|nonce-/);
+  assert.doesNotMatch(headersFor(headers, "/replays")["content-security-policy"] ?? "", /sha256-/);
+});
+
+test("the watch page carries its early fetch, which its policy alone allows by hash", async () => {
+  const { page } = await builtSite();
+  const headers = parseHeaders(page("_headers"));
+  const policy = (path: string) => headersFor(headers, path)["content-security-policy"] ?? "";
+  const hashes = inlineScriptHashes(page("replays/watch.html"));
+  assert.equal(hashes.length, 1);
+  for (const path of ["/replays/watch", `/replays/watch/${"0".repeat(32)}`])
+    assert.ok(policy(path).includes(` ${hashes[0]}`), path);
+  assert.doesNotMatch(policy("/code/player/watch/player-worker-ABCDEFGH.js"), /sha256-/);
+});
+
+test("the watch page connects to the data's host with the HTML", async () => {
+  const html = (await builtSite()).page("replays/watch.html");
+  const at = (text: string) => html.indexOf(text);
+  assert.ok(at('<link rel="preconnect" href="https://data.example" crossorigin>') > 0);
+  assert.ok(at('rel="preconnect"') < at('rel="stylesheet"'));
 });
 
 test("a built page can be read again by the checks: its data block is no classic script", async () => {

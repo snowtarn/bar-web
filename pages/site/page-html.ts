@@ -1,12 +1,15 @@
 // What a site page's HTML loads, and the page with those references replaced. The pages are our
 // own and written plainly, so patterns over the tags suffice. Anything unexpected is refused.
 
+import { createHash } from "node:crypto";
+
 export interface ModuleScript {
   tag: string; // the whole <script ...>...</script> as written
   src?: string;
   code?: string; // the inline script's text, when there is no src
   async: boolean;
   renderBlocking: boolean; // blocking="render": the page is not drawn before it has run
+  inline: boolean; // data-inline: the built page carries it, for a script that must run at once
 }
 
 export interface InlineStyle {
@@ -44,6 +47,7 @@ export function moduleScripts(html: string): ModuleScript[] {
     const flags = {
       async: hasFlag(attributes, "async"),
       renderBlocking: attribute(attributes, "blocking") === "render",
+      inline: hasFlag(attributes, "data-inline"),
     };
     return src === undefined ? { tag, code: body, ...flags } : { tag, src, ...flags };
   });
@@ -61,8 +65,11 @@ export function stylesheetTag(href: string): string {
   return `<link rel="stylesheet" href="${href}">`;
 }
 
+// Links to the site's own files. A preload with as="fetch" is an answer of the site's Worker or
+// the data host (site-hints.ts), no file.
 export function localLinks(html: string): Link[] {
   return [...html.matchAll(LINK)]
+    .filter(([, attributes = ""]) => attribute(attributes, "as") !== "fetch")
     .map(([tag, attributes = ""]) => ({
       tag,
       rel: attribute(attributes, "rel") ?? "",
@@ -88,6 +95,17 @@ export function scriptTag(
 ): string {
   const flags = `${async ? " async" : ""}${renderBlocking ? ' blocking="render"' : ""}`;
   return `<script type="module"${flags} src="${src}"></script>`;
+}
+
+export function inlineScriptTag(code: string, { async = false }: { async?: boolean } = {}): string {
+  if (/<\/script|<!--/i.test(code)) throw new Error("a script that would end its own tag");
+  return `<script type="module"${async ? " async" : ""}>${code}</script>`;
+}
+
+// What the content security policy names a page's inline scripts by.
+export function inlineScriptHashes(html: string): string[] {
+  const codes = moduleScripts(html).flatMap(({ code }) => (code === undefined ? [] : [code]));
+  return codes.map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
 }
 
 export function replaceTags(html: string, replacements: Map<string, string>): string {

@@ -31,10 +31,13 @@ import { isBeacon } from "./web-analytics.mjs";
 export const HEARTBEAT_MS = 60_000;
 const LONG_FRAME_MS = 1000; // a frame this long is a stall the viewer saw
 
-// A long-animation-frame entry is a stall only if it began while the page was shown (since
-// `shownAt`, the page's clock).
-export function isStall(entry) {
-  return entry.duration >= LONG_FRAME_MS;
+// The stall a long-animation-frame entry is, or null. Its duration also covers waiting for the
+// next frame with the main thread free (a busy GPU process, a covered window): "held-frame" if
+// tasks held the thread for most of it (blockingDuration), else "late-frame".
+export function frameStall({ duration, blockingDuration }) {
+  if (duration < LONG_FRAME_MS) return null;
+  const kind = blockingDuration > duration / 2 ? "held-frame" : "late-frame";
+  return { kind, ms: Math.round(duration), held: Math.round(blockingDuration) };
 }
 // per page load
 const LIMITS = {
@@ -248,14 +251,15 @@ export class Reporter {
     const { env } = this;
     try {
       const observer = env.observe((list) => {
-        for (const entry of list.getEntries())
-          if (isStall(entry))
+        for (const entry of list.getEntries()) {
+          const stall = frameStall(entry);
+          if (stall)
             this.add("stall", {
-              kind: "main-thread",
-              ms: Math.round(entry.duration),
+              ...stall,
               position: Math.round(this.position()),
               ...this.visibility.during(entry.startTime, entry.startTime + entry.duration),
             });
+        }
       });
       observer.observe({ type: "long-animation-frame", buffered: false });
       this.stops.push(() => observer.disconnect());
@@ -310,7 +314,9 @@ export class Reporter {
   addEntry() {
     const { env } = this;
     const navigation = env.performance.getEntriesByType?.("navigation")?.[0]?.type;
-    const entry = entryEvent(navigation, env.document.referrer, env.location?.origin);
+    const { referrer } = env.document;
+    const agent = env.navigator.userAgent;
+    const entry = entryEvent(navigation, referrer, env.location?.origin, agent);
     this.add(entry.name, entry);
   }
 

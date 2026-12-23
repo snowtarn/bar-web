@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { INLINE_CONFIG_ID } from "../shared/site-config.mjs";
-import { configBlock, landingHints, staticImports, withHead } from "./site-hints.ts";
+import { configBlock, landingHints, staticImports, watchHints, withHead } from "./site-hints.ts";
 
 const text = (code: string) => new TextEncoder().encode(code);
 const CONFIG = { version: 2, data: "https://data.example/replays-data/" } as const;
@@ -44,10 +44,24 @@ test("the landing page hints its chunks, the list's head and the data's host", (
   ]);
 });
 
+test("the landing page hints the view counts where the site has them", () => {
+  const hints = landingHints("replays.html", [], { ...CONFIG, usage: { views: "/views" } });
+  assert.equal(hints.at(-1), '<link rel="preload" as="fetch" href="/views">');
+});
+
 test("a site without data hints only its chunks", () => {
   assert.deepEqual(landingHints("replays.html", ["code/chunks/b.mjs"], { version: 2 }), [
     '<link rel="modulepreload" href="./code/chunks/b.mjs">',
   ]);
+});
+
+test("the watch page connects to each data source's host once", () => {
+  const fallbackData = ["https://other.example/", "https://data.example/more/"];
+  assert.deepEqual(watchHints({ ...CONFIG, fallbackData }), [
+    '<link rel="preconnect" href="https://data.example" crossorigin>',
+    '<link rel="preconnect" href="https://other.example" crossorigin>',
+  ]);
+  assert.deepEqual(watchHints({ version: 2 }), []);
 });
 
 test("the tags go in the head, right after the title", () => {

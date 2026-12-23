@@ -8,6 +8,7 @@
 
 import { remember, stored } from "../shared/settings-store.mjs";
 import { readSite } from "../shared/site-config.mjs";
+import { browserStorage } from "../shared/storage.mjs";
 import { SETTING, sessionId, switchedOff, usageConfig } from "./config.mjs";
 import { QUEUE_KEY } from "./delivery.mjs";
 import { watchErrors } from "./errors.mjs";
@@ -27,7 +28,7 @@ export function browserEnv() {
     epoch: () => Date.now(),
     crypto,
     net: globalThis,
-    storage: () => localStorage, // may throw (storage refused): delivery.mjs catches it
+    storage: () => browserStorage(),
     setTimeout: (...a) => setTimeout(...a),
     matchMedia: (query) => matchMedia(query),
     setInterval: (...a) => setInterval(...a),

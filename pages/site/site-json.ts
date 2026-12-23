@@ -33,6 +33,7 @@ export interface SiteFields {
   usage?: UsageOptions;
   engine?: SiteEngine; // also adds the engine index, which switches the engine offers on
   feedback?: string; // a path on the site, or https
+  conversions?: string; // where replays are asked to be converted (a path on the site)
   source?: string; // the landing page's "Source" link (https)
   online?: boolean; // the site has the lobby
   build?: string;
@@ -41,7 +42,7 @@ export interface SiteFields {
 
 export function siteConfig(fields: SiteFields): string {
   const { data, fallbackData = [], usage = {}, engine, online = false } = fields;
-  const { feedback, source, build, release } = fields;
+  const { feedback, conversions, source, build, release } = fields;
   const index = engine ? new URL(ENGINE_INDEX, checkedAddress("data", data)).href : undefined;
   return siteConfigText({
     data,
@@ -51,6 +52,7 @@ export function siteConfig(fields: SiteFields): string {
     pages: pageAddresses(online),
     ...(engine && index ? { engine: { ...engine, index } } : {}),
     ...(feedback === undefined ? {} : { feedback }),
+    ...(conversions === undefined ? {} : { conversions }),
     ...(source === undefined ? {} : { source }),
     ...usageFields(usage),
     ...(release === undefined ? {} : { release }),

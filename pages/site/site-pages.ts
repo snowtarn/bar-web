@@ -1,11 +1,12 @@
-// A built site's pages: scripts and styles bundled under hashed names, inline ones too because
-// the content security policy allows no inline script or style. The pages keep their addresses,
+// A built site's pages: scripts and styles bundled under hashed names, inline ones too. Only a
+// script marked data-inline stays in the page, and the policy allows it by its hash. The pages keep their addresses,
 // since share links name them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { basename, dirname } from "node:path/posix";
 import {
   asksWithCredentials,
+  inlineScriptTag,
   inlineStyles,
   type Link,
   localLinks,
@@ -64,6 +65,12 @@ export class PageBuilder {
     const code: string[] = [];
     let inline = 0;
     for (const script of moduleScripts(html)) {
+      if (script.inline) {
+        const entry = { out: inlineName(page, ++inline), code: script.code ?? "", define };
+        const text = await this.bundler.inlineScript(entry);
+        replacements.set(script.tag, inlineScriptTag(text, script));
+        continue;
+      }
       const entry =
         script.src === undefined
           ? { out: inlineName(page, ++inline), code: script.code ?? "", define }

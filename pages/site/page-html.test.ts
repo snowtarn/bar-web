@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  inlineScriptHashes,
+  inlineScriptTag,
   localLinks,
   moduleScripts,
   pageLinks,
@@ -12,6 +14,7 @@ import {
 const PAGE = `<link rel="icon" href="data:,">
 <link rel="stylesheet" href="../ui/ui.css">
 <link rel="preconnect" href="https://data.example/">
+<link rel="preload" as="fetch" href="/views">
 <script type="module" async>
   import { early } from "./early.mjs";
 </script>
@@ -32,6 +35,18 @@ test("a render-blocking module script stays render-blocking once built", () => {
     scriptTag("./r-HASH.mjs", script),
     '<script type="module" blocking="render" src="./r-HASH.mjs"></script>',
   );
+});
+
+test("an inline script is named by the hash of exactly what its tag holds", () => {
+  const html = `${inlineScriptTag("alert(1)", { async: true })}<script type="module" src="a.mjs"></script>`;
+  // printf 'alert(1)' | openssl dgst -sha256 -binary | base64
+  assert.deepEqual(inlineScriptHashes(html), [
+    "'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='",
+  ]);
+});
+
+test("an inline script that would end its own tag is refused", () => {
+  assert.throws(() => inlineScriptTag('x = "</script>"'), /end its own tag/);
 });
 
 test("a classic script is refused: the build bundles modules only", () => {

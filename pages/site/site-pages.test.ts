@@ -41,6 +41,18 @@ test("the page's scripts become hashed bundles, the async one stays async", asyn
   assert.doesNotMatch(page.html, /import/);
 });
 
+test("a script marked data-inline stays in the page, bundled, and is no file", async () => {
+  const root = tempTree({
+    [`${P}/w/index.html`]:
+      '<!doctype html><script type="module" async data-inline>import "./early.mjs";</script>',
+    [`${P}/w/early.mjs`]: "fetch('/x');",
+  });
+  const bundler = new SiteBundler(root);
+  const page = await new PageBuilder(root, bundler).page(`${P}/w/index.html`);
+  assert.equal(page.html, '<!doctype html><script type="module" async>fetch("/x");</script>');
+  assert.deepEqual([page.code, [...bundler.files.keys()]], [[], []]);
+});
+
 test("stylesheets and icons are linked by their hashed names", async () => {
   const { page } = await built();
   assert.match(page.html, /href="\/code\/ui\/ui-[A-Z2-7]{8}\.css"/);

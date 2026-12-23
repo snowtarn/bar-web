@@ -20,6 +20,9 @@ import {
 import { hashedPath } from "./site-hash.ts";
 
 export const PAGES = "pages";
+// Runs where the bundles cannot, so its syntax is lowered (minifying alone may add newer syntax).
+const OLD_BROWSER = `${PAGES}/ui/old-browser.mjs`;
+const targetOf = (source?: string) => (source === OLD_BROWSER ? "es2017" : "es2023");
 const CHUNKS = `${PAGES}/chunks/[name]-[hash]`;
 const WORKER_URL = /new URL\(\s*(["'])(\.{1,2}\/[^"']+\.m?js)\1\s*,\s*import\.meta\.url\s*\)/g;
 const SCRIPT_SOURCE = /\.(m?js|ts)$/;
@@ -147,6 +150,16 @@ export class SiteBundler {
     return hashed;
   }
 
+  // The bundle's text, for a page that carries the script itself. It writes no file.
+  async inlineScript(entry: ScriptEntry): Promise<string> {
+    const options = { ...this.scriptOptions(entry), splitting: false, sourcemap: false } as const;
+    const [main, ...others] = (await build(options)).outputFiles ?? [];
+    if (!main || others.length > 0) throw new Error(`an inline script of one file: ${entry.out}`);
+    if (/import\.meta/.test(main.text))
+      throw new Error(`an inline script refers to import.meta: ${entry.out}`);
+    return main.text.trim();
+  }
+
   async style(source: string): Promise<string> {
     const result = await build({
       absWorkingDir: this.repo,
@@ -219,7 +232,7 @@ export class SiteBundler {
       splitting: true,
       format: "esm",
       minify: true,
-      target: "es2023",
+      target: targetOf(entry.source),
       chunkNames: CHUNKS,
       sourcemap: "external",
       write: false,

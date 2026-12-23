@@ -1,7 +1,8 @@
 {
   "shared": {
-    "about": "data helpers both pages need: the site's configuration and address rule, the pages' links to each other, replay ids, browser storage",
-    "uses": []
+    "about": "data helpers both pages need: the site's configuration and address rule, the pages' links to each other, replay ids, browser storage, what the game files' store holds",
+    "uses": [],
+    "reaches": ["tests/fixtures/"]
   },
   "usage": {
     "about": "usage statistics and the page's error watch, on every page",
@@ -33,7 +34,12 @@
       "tests/browser/pages/skirmish-checks/",
       "tools/bar-net/dist/"
     ],
-    "tools": ["data/", "replay/sync-check.mjs"]
+    "tools": ["data/", "replay/luaui-stub.mjs", "replay/sync-check.mjs"]
+  },
+  "drift": {
+    "about": "the commands that tell whether a newer BAR game still fits the player, and a newer engine release our patches",
+    "uses": ["player"],
+    "reaches": ["engine/", "scripts/"]
   },
   "site": {
     "about": "the site builder: one site from the packages, and the engine's package (its images are the player's stand-ins)",

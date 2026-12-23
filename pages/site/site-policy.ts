@@ -116,12 +116,18 @@ export function basePolicy(): Directives {
   };
 }
 
-export function pagePolicy(kind: PageKind, site: SiteConfig): Directives {
+// `inline`: the hashes of the page's inline scripts (page-html.ts inlineScriptHashes).
+export function pagePolicy(kind: PageKind, site: SiteConfig, inline: string[] = []): Directives {
   const fetched = [SELF, ...namedOrigins(site)];
   const analytics = beacon(kind, site);
   return {
     ...basePolicy(),
-    "script-src": [SELF, ...(runsEngine(kind, site) ? [WASM] : []), ...(analytics?.script ?? [])],
+    "script-src": [
+      SELF,
+      ...inline,
+      ...(runsEngine(kind, site) ? [WASM] : []),
+      ...(analytics?.script ?? []),
+    ],
     ...(kind === "landing" ? {} : { "worker-src": [SELF] }),
     "connect-src": unique([
       ...fetched,

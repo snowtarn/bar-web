@@ -54,6 +54,17 @@ test("a script, its worker and its lazy part are bundled under hashed names", as
   assert.ok([...bundler.files.keys()].some((p) => /\/chunks\/part-[A-Z2-7]{8}\.mjs$/.test(p)));
 });
 
+test("the old browsers' note is built without the newer syntax the other scripts keep", async () => {
+  const code = "export const f = (a) => a.b?.c ?? a.d;";
+  const paths = [`${P}/ui/old-browser.mjs`, `${P}/ui/other.mjs`];
+  const bundler = new SiteBundler(tempTree(Object.fromEntries(paths.map((p) => [p, code]))));
+  const built = async (path: string) =>
+    new TextDecoder().decode(bundler.files.get(await bundler.script({ source: path, out: path })));
+  const [old, other] = await Promise.all(paths.map(built));
+  assert.doesNotMatch(old ?? "", /\?\.|\?\?/);
+  assert.match(other ?? "", /\?\..*\?\?/);
+});
+
 test("a worker's name is hashed with its policy too: a new policy, a new name", async () => {
   const workerOf = async (policy: string) => {
     const bundler = new SiteBundler(repo(), (path) => (path === `${P}/p/w.mjs` ? policy : ""));

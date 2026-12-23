@@ -19,6 +19,7 @@ import { ENGINE_SCRIPT, MANIFEST } from "./engine-package.ts";
 import { ENGINE_DIR, type SiteEngine, writeEngineManifest } from "./engine-site.ts";
 import { FILE_RULES, siteFileProblems } from "./file-rules.ts";
 import { cardAddress, pagePreview, previewTags } from "./link-preview.ts";
+import { inlineScriptHashes } from "./page-html.ts";
 import {
   BUILD_MAPS,
   BUILD_SITE,
@@ -32,7 +33,7 @@ import {
 } from "./site-build.ts";
 import { isHashed } from "./site-hash.ts";
 import { matches } from "./site-headers.ts";
-import { configBlock, landingHints, staticImports, withHead } from "./site-hints.ts";
+import { configBlock, landingHints, staticImports, watchHints, withHead } from "./site-hints.ts";
 import { checkedOrigin, NOINDEX, robotsTxt, sitemapXml, withCanonical } from "./site-indexing.ts";
 import { releaseOf, siteConfig, type UsageOptions } from "./site-json.ts";
 import { CODE, OPTIONAL_PAGES, type PageName, redirectsFile } from "./site-layout.ts";
@@ -105,19 +106,29 @@ function everyResponse(indexable: boolean): string[] {
   return Object.entries(headers).map(([name, value]) => `  ${name}: ${value}`);
 }
 
-function pageRules(site: SiteConfig): string[] {
-  return Object.entries(PAGE_PATHS).flatMap(([kind, paths]) => {
-    const policy = policyText(pagePolicy(kind as PageKind, site));
+// The hashes of the pages' inline scripts, by the page's kind.
+export type InlineScripts = Partial<Record<PageKind, string[]>>;
+
+// A page's own address allows its inline scripts, its code's paths have no use for them.
+function pageRules(site: SiteConfig, inline: InlineScripts): string[] {
+  return Object.entries(PAGE_PATHS).flatMap(([name, paths]) => {
+    const kind = name as PageKind;
+    const allowed = (path: string) => (path.startsWith(`/${CODE}/`) ? [] : inline[kind]);
     return paths.flatMap((path) => [
       path,
       "  ! Content-Security-Policy",
-      `  Content-Security-Policy: ${policy}`,
+      `  Content-Security-Policy: ${policyText(pagePolicy(kind, site, allowed(path)))}`,
     ]);
   });
 }
 
 // The host's _headers file (docs/site.md, "Cache lifetimes").
-export function headersFile(hashed: string[], site: SiteConfig, indexable = false): string {
+export function headersFile(
+  hashed: string[],
+  site: SiteConfig,
+  indexable = false,
+  inline: InlineScripts = {},
+): string {
   const isolated = isolatedPaths(site).flatMap((path) => [
     path,
     "  Cross-Origin-Opener-Policy: same-origin",
@@ -128,7 +139,7 @@ export function headersFile(hashed: string[], site: SiteConfig, indexable = fals
     "  Cache-Control: no-cache",
     ...everyResponse(indexable),
     ...keptRules(hashed),
-    ...pageRules(site),
+    ...pageRules(site, inline),
     ...isolated,
     "",
   ].join("\n");
@@ -138,6 +149,7 @@ export interface SiteOptions {
   data: string[]; // data source folders, in the order they are asked
   usage?: UsageOptions;
   feedback?: string;
+  conversions?: string;
   source?: string;
   indexable?: string; // the site's public origin, when search engines may index it
   online?: boolean;
@@ -199,9 +211,25 @@ function previewOf(name: PageName, html: string, origin?: string, card?: string)
   return previewTags(pagePreview(html), cardAddress(origin, card));
 }
 
+function hintsOf(
+  name: PageName,
+  { path, code }: BuildPage,
+  files: Map<string, Uint8Array>,
+  site: SiteConfig,
+): string[] {
+  if (name === "watch") return watchHints(site);
+  if (name !== "landing") return [];
+  const scripts = code.filter((p) => p.endsWith(".mjs"));
+  return landingHints(
+    path,
+    scripts.flatMap((p) => staticImports(files, p)),
+    site,
+  );
+}
+
 // Each served page's html with `config` in its head. On an indexable site every page but the
-// watch page gets its link preview, and the landing page its canonical link. The landing page
-// also gets load hints.
+// watch page gets its link preview, and the landing page its canonical link. The landing and
+// watch pages also get load hints.
 export function configuredPages(
   files: Map<string, Uint8Array>,
   pages: Record<PageName, BuildPage>,
@@ -213,17 +241,9 @@ export function configuredPages(
   );
   return new Map(
     names.map((name) => {
-      const { path, code } = pages[name];
+      const { path } = pages[name];
       const html = new TextDecoder().decode(files.get(path));
-      const scripts = code.filter((p) => p.endsWith(".mjs"));
-      const hints =
-        name === "landing"
-          ? landingHints(
-              path,
-              scripts.flatMap((p) => staticImports(files, p)),
-              JSON.parse(config),
-            )
-          : [];
+      const hints = hintsOf(name, pages[name], files, JSON.parse(config));
       const preview = previewOf(name, html, origin, card);
       const configured = withHead(html, [...preview, ...hints, configBlock(config)]);
       const canonical = name === "landing" && origin !== undefined;
@@ -242,9 +262,10 @@ export async function configureSite(
   const build = readBuild(dir);
   const [data, ...fallbackData] = options.data;
   if (data === undefined) throw new Error("a site needs a data source");
-  const { usage, feedback, source, online = false } = options;
+  const { usage, feedback, conversions, source, online = false } = options;
   const origin = options.indexable === undefined ? undefined : checkedOrigin(options.indexable);
-  const fields = { data, fallbackData, usage, feedback, source, online, build: build.id };
+  const site = { usage, feedback, conversions, source, online };
+  const fields = { data, fallbackData, ...site, build: build.id };
   siteConfig(fields); // refused before anything is written
   if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
   cpSync(join(dir, BUILD_SITE), out, { recursive: true });
@@ -265,7 +286,13 @@ export async function configureSite(
   const placed = keptLayoutProblems(siteFiles(out));
   if (placed.length > 0) throw new Error(`kept for good wrongly: ${placed.join("; ")}`);
   const hashed = siteFiles(out).filter(isHashed);
-  writeFileSync(join(out, "_headers"), headersFile(hashed, JSON.parse(configured), !!origin));
+  const inline = {
+    watch: inlineScriptHashes(readFileSync(join(out, build.pages.watch.path), "utf8")),
+  };
+  writeFileSync(
+    join(out, "_headers"),
+    headersFile(hashed, JSON.parse(configured), !!origin, inline),
+  );
   writeFileSync(join(out, "robots.txt"), robotsTxt(origin));
   if (origin !== undefined) writeFileSync(join(out, "sitemap.xml"), sitemapXml(origin));
   writeFileSync(join(out, "_redirects"), redirectsFile(online));
@@ -284,8 +311,8 @@ export async function buildSite(
   options: BuildOptions,
 ): Promise<string[]> {
   const { builds = {}, maps = `${out}.maps`, ...site } = options;
-  const { usage, feedback, source, indexable } = site;
-  siteConfig({ data: site.data[0] ?? "", usage, feedback, source }); // refused before anything is written
+  const { usage, feedback, conversions, source, indexable } = site;
+  siteConfig({ data: site.data[0] ?? "", usage, feedback, conversions, source }); // refused before anything is written
   if (indexable !== undefined) checkedOrigin(indexable);
   checkEngineBuilds(builds);
   if (existsSync(out) || existsSync(maps)) throw new Error("--out and --maps must be new folders");
@@ -308,7 +335,7 @@ export function checkFileRules(root: string) {
 }
 
 const USAGE =
-  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
+  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...]] [--feedback URL] [--conversions PATH] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
 
 function parsed() {
   return parseArgs({
@@ -321,6 +348,7 @@ function parsed() {
       engine: { type: "string", multiple: true },
       "engine-barb": { type: "string", multiple: true },
       feedback: { type: "string" },
+      conversions: { type: "string" },
       source: { type: "string" },
       events: { type: "string" },
       views: { type: "string" },
@@ -349,8 +377,8 @@ async function main() {
     views: values.views,
     webAnalytics: values["web-analytics"],
   };
-  const { feedback, source, indexable, online } = values;
-  const options = { data, usage, feedback, source, indexable, online };
+  const { feedback, conversions, source, indexable, online } = values;
+  const options = { data, usage, feedback, conversions, source, indexable, online };
   if (values["from-build"]) {
     const written = await configureSite(resolve(values["from-build"]), options, out);
     console.log(`site in ${values.out}: ${written.length} files; data at ${data.join(", ")}`);
