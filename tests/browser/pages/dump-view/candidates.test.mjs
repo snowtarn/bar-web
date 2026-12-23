@@ -54,3 +54,10 @@ test("the viewer has the candidates on for the work and its quality back after i
   assert.equal(seen.effects.skyLight, true);
   assert.deepEqual(viewer.quality, plain());
 });
+
+test("a look being tried out is named by its bits", () => {
+  const [names] = parseCandidates("look5+haze");
+  const quality = withCandidates({ effects: {} }, names);
+  assert.equal(quality.look, 5);
+  assert.equal(quality.effects.haze, true);
+});

@@ -30,6 +30,11 @@ const CANDIDATES = {
   noLights: (q) => ({ ...q, lightMapSize: 0 }),
 };
 
+// "look5": the looks being tried out whose bits are 1 and 4 (Quality.look).
+const LOOK = /^look(\d+)$/;
+const candidate = (name) =>
+  CANDIDATES[name] ?? ((q) => ({ ...q, look: Number(LOOK.exec(name)[1]) }));
+
 // "none,haze,skyLight+haze" -> [[], ["haze"], ["skyLight", "haze"]] ("none": a baseline)
 export function parseCandidates(text) {
   if (!text) return [];
@@ -37,14 +42,15 @@ export function parseCandidates(text) {
     if (item === "none") return [];
     const names = item.split("+");
     for (const name of names)
-      if (!Object.hasOwn(CANDIDATES, name)) throw new Error(`try: no candidate named ${name}`);
+      if (!Object.hasOwn(CANDIDATES, name) && !LOOK.test(name))
+        throw new Error(`try: no candidate named ${name}`);
     return names;
   });
 }
 
 // The quality with these candidates on.
 export function withCandidates(quality, names) {
-  return names.reduce((q, name) => CANDIDATES[name](q), quality);
+  return names.reduce((q, name) => candidate(name)(q), quality);
 }
 
 // Runs `work` with the candidates on, then restores the viewer's quality.

@@ -22,6 +22,8 @@ export const Effect = {
 export type EffectName = keyof typeof Effect;
 
 export interface Quality {
+  /** Looks being tried out, as bits the shaders read with look() (none: 0). */
+  look?: number;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;

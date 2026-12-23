@@ -182,7 +182,9 @@ export class FrameUniforms {
 
   // The quality settings' shader effects.
   setQuality(quality: Quality): void {
-    new Uint32Array(this.data.buffer, U.quality * 4, 4)[0] = effectBits(quality);
+    const words = new Uint32Array(this.data.buffer, U.quality * 4, 4);
+    words[0] = effectBits(quality);
+    words[1] = quality.look ?? 0;
   }
 
   // Where the haze starts (distance from the camera), over what

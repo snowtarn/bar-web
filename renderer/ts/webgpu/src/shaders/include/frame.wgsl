@@ -19,7 +19,7 @@ struct Frame {
   pieces: vec4f,       // models: how far the pieces are from their previous towards their current pose (x)
   shots: vec4f,        // shots: the simulation time drawn, in frames (x)
   view: vec4f,         // one ally team's view: shown (x 1), grid width, height, cell size (elmos)
-  quality: vec4u,      // effect bits (quality.ts Effect), unused
+  quality: vec4u,      // effect bits (quality.ts Effect), the looks tried out (Quality.look)
   haze: vec4f,         // haze: distance it starts at, 1 / distance to its most, its most, unused
   fog: vec4f,          // the fog's blend from the grid shown to the newest (x), the coverage view on (y)
   waterAbsorb: vec4f,  // the sea floor's colour lost per elmo (rgb), surface alpha
@@ -55,6 +55,11 @@ const SKY = vec3f(SCENE_SKY_R, SCENE_SKY_G, SCENE_SKY_B);
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 const SKY_ABOVE = vec3f(1.12, 1.16, 1.26); // ambient from the sky, as a factor of the ambient light
 const GROUND_BELOW = vec3f(0.66, 0.62, 0.56); // and from the ground below
+
+// Whether a look being tried out is on (a bit of Quality.look).
+fn look(bit: u32) -> bool {
+  return (frame.quality.y & bit) != 0u;
+}
 
 fn effect(bit: u32) -> bool {
   return (frame.quality.x & bit) != 0u;

@@ -50,6 +50,9 @@ const SKY = vec3f(SCENE_SKY_R, SCENE_SKY_G, SCENE_SKY_B);
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 const SKY_ABOVE = vec3f(1.12, 1.16, 1.26);
 const GROUND_BELOW = vec3f(0.66, 0.62, 0.56);
+fn look(bit: u32) -> bool {
+return (frame.quality.y & bit) != 0u;
+}
 fn effect(bit: u32) -> bool {
 return (frame.quality.x & bit) != 0u;
 }
