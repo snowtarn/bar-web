@@ -46,7 +46,7 @@ test("the details file names the recording and the minimap, the site the content
     content: "https://data.example/content/",
     fallbacks: [],
     minimap: "https://data.example/replays/maps/m.minimap.br",
-    details: { fileName: null, players: [] },
+    details: { fileName: null, players: [], out: [] },
   });
   assert.deepEqual(asked, [
     "https://bar.example/site.json",

@@ -2038,3 +2038,7 @@ canvas.cursor-layer[hidden] {
 .replay-end h2 {
   font-size: 20px;
 }
+.replay-end .winner {
+  color: var(--ui-text);
+  font-weight: 600;
+}

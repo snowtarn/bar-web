@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { endWays, nearEnd, nextLine, pauseAtEnd, playThisMap } from "./replay-end.mjs";
+import { endWays, nearEnd, nextLine, pauseAtEnd, playThisMap, winnerOf } from "./replay-end.mjs";
 
 const PLAY = "https://bar.example/play";
 
@@ -27,6 +27,16 @@ test("the next replay is offered after Watch again, and said which it is", () =>
   assert.deepEqual(ways[1], { label: "Next replay", href: "/w/a", opens: "a" });
   assert.equal(nextLine(next), "Next: Isidis crack 1.1, 1v1, 7:41");
   assert.equal(nextLine({ ...next, size: "" }), "Next: Isidis crack 1.1, 7:41");
+});
+
+test("the winner is the only side left: a lone player by name, more players as their team", () => {
+  const player = (name, allyTeam) => ({ name, allyTeam });
+  const duel = [player("Amy", 0), player("Bo", 1)];
+  assert.equal(winnerOf({ players: duel, out: [0] }), "Bo");
+  assert.equal(winnerOf({ players: [...duel, player("Cy", 1)], out: [0] }), "Team 2");
+  assert.equal(winnerOf({ players: duel, out: [] }), null);
+  assert.equal(winnerOf({ players: duel, out: [0, 1] }), null);
+  assert.equal(winnerOf({ players: [...duel, player("Cy", 2)], out: [0] }), null);
 });
 
 test("the end is near half a minute before it, sooner in the game at a higher speed", () => {

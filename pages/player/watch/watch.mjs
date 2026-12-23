@@ -90,7 +90,7 @@ import { fetchMinimap, minimapLevels } from "./minimap-file.mjs";
 import { fetchAhead, nextReplay } from "./next-replay.mjs";
 import { watchDecodeLimit } from "./notice.mjs";
 import { openRecording } from "./recording-open.mjs";
-import { endAddresses, watchReplayEnd } from "./replay-end.mjs";
+import { endAddresses, watchReplayEnd, winnerOf } from "./replay-end.mjs";
 import { playerTransport, sideFile } from "./transport.mjs";
 import { recordedMusic } from "./watch-music.mjs";
 
@@ -507,6 +507,7 @@ export async function watch(page, params, measures = pageMeasures) {
     watchReplayEnd(document.body, playerTransport(player, viewer), {
       ...pages,
       mapFile: viewer.map.fileName,
+      winner: winnerOf(addresses.details),
       findNext: () => findNext(current),
     }),
   );

@@ -1,5 +1,5 @@
-// The card over the game once it has played to its last frame: Watch again, Next replay, All
-// replays, Play this map. A seek back takes it away.
+// The card over the game once it has played to its last frame: who won, Watch again, Next
+// replay, All replays, Play this map. A seek back takes it away.
 
 import { pageAddress } from "../../shared/page-addresses.mjs";
 import { readSite } from "../../shared/site-config.mjs";
@@ -7,6 +7,7 @@ import { clock } from "../../ui/clock.mjs";
 import { element, tagEvent } from "../../ui/dom.mjs";
 import { MAPS } from "../skirmish/maps.mjs";
 import { homeAddress } from "../ui/home-link.mjs";
+import { allyTeamName } from "../ui/team-name.mjs";
 
 const END_MS = 500; // how often the end is looked for
 const NEAR_END_S = 30; // the next replay is looked for this long before the end
@@ -29,6 +30,17 @@ export function pauseAtEnd(transport) {
 export function nearEnd(transport) {
   const left = (transport.last - transport.frame()) / transport.perSecond;
   return left <= NEAR_END_S * transport.speed();
+}
+
+/**
+ * Who won, when all sides but one were eliminated (`out`): a lone player's name, else the team's.
+ * Null when the replay does not tell.
+ */
+export function winnerOf({ players = [], out = [] }) {
+  const left = players.filter((p) => !out.includes(p.allyTeam));
+  const sides = new Set(left.map((p) => p.allyTeam));
+  if (out.length === 0 || sides.size !== 1) return null;
+  return left.length === 1 && left[0].name ? left[0].name : allyTeamName(left[0].allyTeam);
 }
 
 /** What the next replay is, in a line: "Next: Isidis crack 1.1, 1v1, 7:41". */
@@ -56,7 +68,7 @@ function wayElement(way, primary) {
   return button;
 }
 
-function endCard(ways, next, close) {
+function endCard(ways, { next, winner }, close) {
   const shut = element("button", {
     type: "button",
     className: "button quiet",
@@ -65,6 +77,7 @@ function endCard(ways, next, close) {
   shut.addEventListener("click", close);
   const card = element("section", { className: "problem-card over replay-end" }, [
     element("h2", { textContent: "The replay has ended" }),
+    ...(winner ? [element("p", { className: "winner", textContent: `${winner} won` })] : []),
     ...(next ? [element("p", { textContent: nextLine(next) })] : []),
     element("div", { className: "actions" }, [...ways.map((w, i) => wayElement(w, i === 0)), shut]),
   ]);
@@ -88,7 +101,7 @@ function askedOnce(find) {
 export function watchReplayEnd(
   root,
   transport,
-  { home, play, mapFile, findNext = async () => null },
+  { home, play, mapFile, winner = null, findNext = async () => null },
   every = setInterval,
 ) {
   const next = askedOnce(findNext);
@@ -114,7 +127,7 @@ export function watchReplayEnd(
     if (card || closed) return;
     pauseAtEnd(transport);
     if (!next.known && waited++ < NEXT_WAIT_TICKS) return;
-    card = endCard(endWays({ ...pages, next: next.value }), next.value, () => {
+    card = endCard(endWays({ ...pages, next: next.value }), { next: next.value, winner }, () => {
       closed = true;
       close();
     });

@@ -19,9 +19,14 @@ export function recordedOf(details) {
     ...(minimap ? { minimap: minimap.url } : {}),
     fileName: details.fileName ?? null,
     players: (details.teams ?? []).map(({ name, allyTeam }) => ({ name, allyTeam })),
+    out: outOf(details.events),
     ...(details.entry ? { listed: details.entry } : {}),
   };
 }
+
+// The ally teams that were eliminated in the game.
+const outOf = (events = []) =>
+  events.filter((e) => e.kind === "ally-eliminated").map((e) => e.allyTeam);
 
 // Null when no source has it or its details name a refused address. The first data source that
 // has the details gives them, one that lacks them or fails leaves it to the next.
