@@ -19,7 +19,7 @@ import {
   type UnitSource,
 } from "./unit-batches.ts";
 import { FULL_VIEW, Seen, type Visibility } from "./unit-visibility.ts";
-import { teamAndWear, wearRule } from "./unit-wear.ts";
+import { teamAndWear, teamWearAndUnit, wearRule } from "./unit-wear.ts";
 
 interface Unit {
   def: number;
@@ -588,6 +588,13 @@ test("a damaged unit is worn only in sight, and only if its definition wears", (
   assert.equal(teamOf(Seen.Visible, worn), teamAndWear(3, 0.5, 0));
   assert.equal(teamOf(Seen.Ghost, worn), 3);
   assert.equal(teamOf(Seen.Visible, shapes()), 3);
+});
+
+test("a numbered unit has its own number in its team, worn or not", () => {
+  const b = new UnitBatches(16, 3);
+  b.numbered = true;
+  b.build(source([UNIT, { ...UNIT, team: 3 }]), 1, shapes(), view());
+  assert.equal(instanceAt(b, 1)[3], teamWearAndUnit(3, 0, 1));
 });
 
 test("a unit a few pixels across is drawn without a shadow", () => {

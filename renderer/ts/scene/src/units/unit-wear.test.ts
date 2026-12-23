@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { teamAndWear, wearOf, wearRule } from "./unit-wear.ts";
+import { teamAndWear, teamWearAndUnit, wearOf, wearRule } from "./unit-wear.ts";
 
 const TANK = wearRule("armstump");
 
@@ -24,5 +24,11 @@ test("the wear and the pattern are packed above the team, exact as a float", () 
   assert.equal(teamAndWear(7, 0, 5), 7);
   assert.equal(teamAndWear(7, 1, 5), 7 + 256 * 127 + 65536 * 5);
   const most = teamAndWear(255, 9, 63);
+  assert.equal(Math.fround(most), most);
+});
+
+test("a unit's own number is packed worn or not, exact as a float", () => {
+  assert.equal(teamWearAndUnit(7, 0, 300), 7 + 65536 * 44);
+  const most = teamWearAndUnit(255, 9, 255);
   assert.equal(Math.fround(most), most);
 });

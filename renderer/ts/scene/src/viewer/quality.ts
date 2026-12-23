@@ -19,6 +19,9 @@ export const Effect = {
   unitStateNoise: 1024, // the lightning over paralysed units and the lines over cloaked ones (else a plain tint)
 } as const;
 
+/** The looks (Quality.look) that make units of one type differ: include/unit-variety.wgsl. */
+export const VARIETY_LOOKS = 65536 | 131072 | 262144 | 524288;
+
 export type EffectName = keyof typeof Effect;
 
 export interface Quality {

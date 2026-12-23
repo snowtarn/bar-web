@@ -53,6 +53,7 @@ const CLOAKED = 3.0;
 #include "include/sunlight.wgsl"
 #include "include/unit-states.wgsl"
 #include "include/unit-wear.wgsl"
+#include "include/unit-variety.wgsl"
 #include "include/build-grid.wgsl"
 
 // A normal map's normal in world space, in the frame its texture
@@ -172,6 +173,9 @@ struct Out {
   @location(8) @interpolate(flat) built: f32, // unit-batches.ts unitLook
   @location(9) rest: vec3f, // the vertex's place in the model at rest
   @location(10) @interpolate(flat) worn: vec2f, // its wear and pattern
+  @location(11) @interpolate(flat) unit: f32, // its number (unit-variety)
+  @location(12) restNormal: vec3f, // the vertex's normal in its piece
+  @location(13) @interpolate(flat) turn: vec4f, // from its piece to the world
 }
 
 // A unit under construction, after BAR's unit shader (cus_gl4.frag.glsl,
@@ -224,6 +228,18 @@ fn posed(vertex: In, instance: u32) -> Posed {
   return Posed(world, model, q, pieces[p + 3u].w <= 0.5);
 }
 
+// One rotation after another: `first`, then `then`.
+fn turnedBy(then: vec4f, first: vec4f) -> vec4f {
+  return vec4f(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz), then.w * first.w - dot(then.xyz, first.xyz));
+}
+
+// Where a fragment is on its unit, for the looks that make units differ.
+fn spotOf(in: Out, luma: f32) -> Spot {
+  let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
+  let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
+  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6);
+}
+
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
 
 @vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
@@ -240,6 +256,9 @@ const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
   out.team = worn.team;
   out.worn = vec2f(worn.wear, worn.pattern);
   out.rest = vertex.position;
+  out.unit = worn.unit;
+  out.restNormal = vertex.normal;
+  out.turn = turnedBy(turn, at.turn);
   out.fade = extra.x;
   out.drawHeight = extra.y;
   out.built = extra.w;
@@ -300,9 +319,16 @@ struct ShadowOut {
     mask *= teamThroughSoot(burn);
     material = burntSurface(material, burn);
   }
-  let albedo = mix(base, teams[in.team].rgb, mask);
   let facing = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
-  let n = shadingNormal(facing, in);
+  var n = shadingNormal(facing, in);
+  if (!FEATURES && look(LOOK_VARIETY)) {
+    let spot = spotOf(in, dot(colour.rgb, LUMA));
+    let paint = varied(Paint(base, material, spot.normal), spot, in.worn.x, mask);
+    base = paint.base;
+    material = paint.material;
+    n = normalize(n + rotateBy(in.turn, paint.normal - spot.normal));
+  }
+  let albedo = mix(base, teams[in.team].rgb, mask);
   let perPixel = fwidth(in.world); // here, not where it is used: only some units are being built
   let v = normalize(frame.eye.xyz - in.world);
   let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
