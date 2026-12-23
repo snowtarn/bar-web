@@ -1,6 +1,6 @@
 // Plays the Sound events with Web Audio as BAR's engine would: a panner per sound with the
 // engine's distance model (attenuation.mjs), the listener at the camera, the voice limiter
-// (voices.mjs) and BAR's battle volume by zoom. A sound not decoded yet is skipped and fetched.
+// (voices.mjs) and BAR's battle volume by zoom and by the fight in view (battle-level.mjs). A sound not decoded yet is skipped and fetched.
 
 import { VOICES_STANDARD } from "../ui/settings.mjs";
 import {
@@ -35,9 +35,11 @@ export class SoundEngine {
     this.master = context.createGain();
     this.effects = context.createGain();
     this.effects.connect(this.master);
+    this.fight = context.createGain();
+    this.fight.connect(this.effects);
     this.battleZoom = context.createGain(); // BAR's volume of the battle channel by zoom
     this.battleZoom.gain.value = battleZoomScale(this.listener.distance);
-    this.battleZoom.connect(this.effects);
+    this.battleZoom.connect(this.fight);
     this.channels = new Map(
       Object.keys(CHANNEL_VOLUMES).map((channel) => {
         const gain = context.createGain();
@@ -82,6 +84,11 @@ export class SoundEngine {
     this.battleZoom.gain.value = battleZoomScale(distance);
     for (const { panner, itemRolloff } of this.limiter.voices)
       if (panner) panner.rolloffFactor = rolloffOf(itemRolloff, height);
+  }
+
+  // 0..1, of the battle channel. Sounds do not lose their voices by it: it turns all down alike.
+  setBattleLevel(level) {
+    this.fight.gain.value = level;
   }
 
   // inView(play) answers for plays flagged InView.

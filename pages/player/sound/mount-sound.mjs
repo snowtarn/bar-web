@@ -7,8 +7,10 @@
 import { debugHandle } from "../debug/active.mjs";
 import { soundCostSetting } from "../ui/settings.mjs";
 import { seesUnit } from "../viewer/seen.mjs";
+import { BattleLevel } from "./battle-level.mjs";
 import { MusicPlayer } from "./music-player.mjs";
 import { PageAudio } from "./page-audio.mjs";
+import { SILENT_SPEED } from "./sound-engine.mjs";
 import { EpochGate, freshPlays, soundEvents } from "./sound-events.mjs";
 import { PROBLEM_TEXT, soundProblem } from "./sound-health.mjs";
 import { loadSettings, resetSettings, saveSettings } from "./sound-settings.mjs";
@@ -67,8 +69,9 @@ export function mountSound(viewer, options) {
     lastRead: null,
     expectsSound: (options.preload ?? []).length > 0, // the recording lists sounds
   };
-  listenToEvents(viewer, audio, settings, health, options.seeking ?? (() => false));
-  followCamera(viewer, audio);
+  const battle = new BattleLevel();
+  listenToEvents(viewer, audio, settings, health, battle, options.seeking ?? (() => false));
+  followFrames(viewer, audio, battle);
   const music = new MusicPlayer({
     audio,
     read: (file) => (options.readMusic ?? options.read)(file, { priority: "low" }),
@@ -86,9 +89,13 @@ function countPlayTime(viewer, health) {
   health.lastRead = now;
 }
 
-function followCamera(viewer, audio) {
-  const tick = () => {
+function followFrames(viewer, audio, battle) {
+  let last = performance.now();
+  const tick = (now) => {
+    battle.recover(Math.max(0, now - last) / 1000);
+    last = now;
     if (audio.audible) {
+      audio.engine.setBattleLevel(battle.value);
       audio.syncVoices();
       audio.engine.setListener(listenerOf(viewer.camera));
       audio.bank.pump();
@@ -100,9 +107,10 @@ function followCamera(viewer, audio) {
 
 // A seek ends what is playing: a sound can last half a minute, and it belongs to the moment left.
 // Nothing is played for its state frame or while seeking.
-function listenToEvents(viewer, audio, settings, health, seeking) {
+function listenToEvents(viewer, audio, settings, health, battle, seeking) {
   let items = null;
   const gate = new EpochGate();
+  const inView = (position) => inFrustum(viewer.viewProjection, position);
   viewer.onEvents = (events, epoch) => {
     if (!audio.audible || !settings.effectsOn) {
       health.lastRead = null;
@@ -112,15 +120,20 @@ function listenToEvents(viewer, audio, settings, health, seeking) {
     const started = performance.now();
     items ??= viewer.soundItems();
     const engine = audio.engine;
-    if (!gate.accept(epoch) || seeking()) return engine.stopAll();
+    if (!gate.accept(epoch) || seeking()) {
+      battle.reset();
+      return engine.stopAll();
+    }
     if (!items) return;
     engine.setItems(items);
+    const speed = viewer.playback.paused ? 0 : viewer.playback.speedFactor;
+    if (speed < SILENT_SPEED) battle.takeEvents(events, epoch, viewer.weaponDefs, inView);
     const plays = freshPlays(soundEvents(events, epoch));
     if (plays.length > 0)
       engine.play(plays, {
         // BAR plays an enemy unit's own sounds only while the player's team sees it
-        inView: (p) => inFrustum(viewer.viewProjection, p.position) && seesUnit(viewer, p.unit),
-        speed: viewer.playback.paused ? 0 : viewer.playback.speedFactor,
+        inView: (p) => inView(p.position) && seesUnit(viewer, p.unit),
+        speed,
       });
     engine.stats.ms += performance.now() - started; // the page's time for sound, per read
     engine.stats.reads++;

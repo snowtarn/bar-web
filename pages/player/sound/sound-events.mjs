@@ -3,8 +3,8 @@
 
 import { RenderInterface as RI } from "../../../renderer/ts/scene/dist/index.js";
 
-const EVENT_WORDS = RI.EventRecord.bytes / 4;
-const WORD = {
+export const EVENT_WORDS = RI.EventRecord.bytes / 4;
+export const WORD = {
   frame: RI.EventRecord.frame / 4,
   typeKindSound: RI.EventRecord.type / 4, // type | channel << 8 | sound << 16
   position: RI.EventRecord.position / 4,

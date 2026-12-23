@@ -11,11 +11,15 @@ import { eventCopy, fakeContext, item } from "./tests/testing.mjs";
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+let drawFrame; // the page's frame callback, given the time
+
 // What the page's globals are in a browser, as far as the mount uses them.
 beforeEach(() => {
   globalThis.addEventListener = () => {};
   globalThis.removeEventListener = () => {};
-  globalThis.requestAnimationFrame = () => 0;
+  globalThis.requestAnimationFrame = (tick) => {
+    drawFrame = tick;
+  };
 });
 afterEach(() => {
   delete globalThis.addEventListener;
@@ -30,6 +34,7 @@ function fakeViewer() {
     camera: { eye: [0, 300, 0], target: [0, 0, 0], distance: 300 },
     viewProjection: IDENTITY,
     playback: { paused: false, speedFactor: 1 },
+    weaponDefs: [],
     soundItems: () => [null, item()],
     onEvents: null,
   };
@@ -113,4 +118,15 @@ test("a unit's own sound is played while the shown team sees the unit", async ()
   viewer.sight.seen = () => Seen.Visible;
   unitSound(12);
   assert.equal(context.started.length, 1);
+});
+
+test("a large fight in view turns the battle down", async () => {
+  const { viewer, context } = await startedSound();
+  viewer.weaponDefs = [{ present: true, damage: 100 }];
+  const explosions = Array(500).fill({ type: RI.EventType.Explosion, sound: 0 });
+  read(viewer, 10);
+  viewer.onEvents(eventCopy(explosions), 1);
+  drawFrame(performance.now());
+  const levels = context.gains.map((g) => g.gain.value);
+  assert.ok(levels.some((level) => Math.abs(level - 0.9995 ** 500) < 0.01));
 });
