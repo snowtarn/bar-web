@@ -57,6 +57,10 @@ const SKY_ABOVE = vec3f(1.12, 1.16, 1.26); // ambient from the sky, as a factor 
 const GROUND_BELOW = vec3f(0.66, 0.62, 0.56); // and from the ground below
 
 // Whether a look being tried out is on (a bit of Quality.look).
+const LOOK_BLASTS = 4096u;
+const LOOK_SHOTS = 8192u;
+const LOOK_GLOW = 16384u;
+const LOOK_SMOKE = 32768u;
 fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
 }

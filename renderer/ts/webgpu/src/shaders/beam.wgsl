@@ -36,6 +36,8 @@ const PULSE_WIDTH = 2.0;
 const FLARE = -1.0; // the billboards, in place of a length
 const HIT = -2.0;
 
+fn glowWidth() -> f32 { return select(GLOW_WIDTH, 13.0, look(LOOK_SHOTS)); }
+
 fn squareTo(x: vec3f, otherwise: vec3f) -> vec3f {
   return select(otherwise, normalize(x), dot(x, x) > 1e-6);
 }
@@ -71,9 +73,9 @@ fn squareTo(x: vec3f, otherwise: vec3f) -> vec3f {
   let away = length(toEye);
   let pixel = away / frame.viewport.w;
   let width = b.width * b.strength;
-  let least = max(LEAST_WIDTH * away, pixel);
-  let across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
-  let y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
+  let least = max(LEAST_WIDTH * away, pixel) * select(1.0, 1.35, look(LOOK_SHOTS));
+  let across = max(width * glowWidth(), max(width, least) * PULSE_WIDTH);
+  let y = select(-width * glowWidth(), len + width * glowWidth(), along > 0.0);
   let right = squareTo(cross(forward, toEye), vec3f(1.0, 0.0, 0.0));
   out.position = frame.viewProjection * vec4f(b.start + forward * y + right * side * across, 1.0);
   out.place = vec2f(side * across, y);
@@ -150,7 +152,7 @@ fn pulsesAt(y: f32, len: f32, phase: f32, seconds: f32) -> f32 {
     light += in.colour * pulse * 3.3 * coverage * in.light.x;
   }
   let past = y - clamp(y, 0.0, len);
-  let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
-  light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
+  let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * glowWidth()), 0.0);
+  light += in.colour * pow(glow, 1.8) * select(0.17, 0.4, look(LOOK_SHOTS)) * in.light.z;
   return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
 }

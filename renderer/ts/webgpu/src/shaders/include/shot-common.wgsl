@@ -2,6 +2,7 @@
 // what each weapon definition looks like (shots.ts: colour rgb, size; then
 // thickness, damage radius, kind).
 #include "frame.wgsl"
+#include "noise.wgsl"
 
 @group(0) @binding(1) var<storage, read> weapons: array<vec4f>;
 
@@ -108,6 +109,8 @@ const FLAME = 3u;  // a rocket's exhaust: a cone from the nozzle, white at its r
 const GLOW = 4u;   // the dim glow around a rocket's exhaust
 const SMOKE = 5u;  // a piece of smoke trail (premultiplied, not added)
 const BUBBLE = 6u; // a torpedo's bubble
+const HALO = 8u;   // the glow of its colour around a shot
+const BLAZE = 9u;  // a flame thrower's fire (colour: its heat, unused, its seed)
 const BOLT = 7u;   // a laser bolt: a white core in its colour
 
 // BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
@@ -150,6 +153,15 @@ fn boltColour(d: f32, colour: vec3f) -> vec3f {
   return (colour + core) * edge * edge;
 }
 
+// A puff of a flame thrower's fire: ragged, yellow where it is thick, red at its edges.
+fn blazeColour(at: vec2f, colour: vec4f) -> vec4f {
+  let n = noise(at * 1.8 + colour.b * 97.0) * 0.65 + noise(at * 4.4 + colour.b * 31.0) * 0.35;
+  let thick = 1.0 - smoothstep(0.15, 0.95, length(at) + 0.9 * (n - 0.5));
+  let h = thick * colour.r;
+  let fire = vec3f(1.3 * smoothstep(0.05, 0.5, h), 0.85 * smoothstep(0.2, 0.95, h), 0.5 * smoothstep(0.6, 1.2, h));
+  return vec4f(fire * colour.a, 0.45 * thick * colour.a);
+}
+
 // The engine's bubble texture: a thin bright rim around a faint inside.
 fn bubbleColour(d: f32, alpha: f32) -> vec4f {
   let rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
@@ -170,11 +182,11 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   // across the quad the glow falls off; a round effect (a flash) by distance from its centre
   var d = abs(in.local.x);
-  let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE;
+  let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
   if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
   if (d > 1.0) { discard; }
   let glow = (1.0 - d * d) * in.colour.a;
-  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW;
+  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO;
   if (frame.mode.x == 1u) {
     if (glow < 0.25 || trail) { discard; }
     return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
@@ -185,6 +197,8 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
   if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
   if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+  if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
+  if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour); }
   if (in.round == BOLT) { return vec4f(boltColour(d, in.colour.rgb), 0.0); }
   return vec4f(in.colour.rgb * glow, 0.0);
 }

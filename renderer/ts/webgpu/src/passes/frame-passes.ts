@@ -569,6 +569,7 @@ export class FramePasses {
   // colours) and the map beyond its edges.
   private bindMapTexture(): void {
     this.edge.bind(this.mapTexture.createView(), this.sampler);
+    this.clouds.bind(this.mapTexture.createView(), this.sampler);
     this.minimap.bind({
       uniforms: this.uniformBuffer,
       heights: this.heightBuffer,

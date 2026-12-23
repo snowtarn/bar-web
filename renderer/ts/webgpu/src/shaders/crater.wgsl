@@ -104,5 +104,7 @@ fn relief(packed: vec3f, sunward: vec3f) -> f32 {
   let glowChannel = scar.a * tex.a;
   let hot = temperature(in.alphaHeat.y * glowChannel);
   let glow = hot * glowChannel * 12.0 * in.alphaHeat.x + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.x;
-  return vec4f(glow, 1.0 - a + a * MODULATION * brightness);
+  let kept = 1.0 - a + a * MODULATION * brightness;
+  if (look(LOOK_SMOKE)) { return vec4f(glow, max(kept, mix(1.0, 0.3, a))); } // dug-up earth, not a black hole
+  return vec4f(glow, kept);
 }

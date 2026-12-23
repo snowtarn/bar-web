@@ -22,6 +22,9 @@ struct Out {
   @location(1) @interpolate(flat) light: u32,
 }
 
+// The looks tried out reach further.
+fn reachOf(light: Light) -> f32 { return light.radius * select(1.0, 1.6, look(LOOK_GLOW)); }
+
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
   let light = lights[instance];
   let line = light.end.xz - light.start.xz;
@@ -29,7 +32,7 @@ struct Out {
   let along = select(vec2f(1.0, 0.0), line / max(reach, 1e-3), reach > 1e-3);
   let side = vec2f(-along.y, along.x);
   let corner = array(vec2f(0, -1), vec2f(1, -1), vec2f(0, 1), vec2f(0, 1), vec2f(1, -1), vec2f(1, 1))[index];
-  let ground = mix(light.start.xz - along * light.radius, light.end.xz + along * light.radius, corner.x) + side * corner.y * light.radius;
+  let ground = mix(light.start.xz - along * reachOf(light), light.end.xz + along * reachOf(light), corner.x) + side * corner.y * reachOf(light);
   let across = (ground - frame.lights.xy) * frame.lights.zw;
   return Out(vec4f(across.x, -across.y, 0.0, 1.0), ground, instance);
 }
@@ -45,8 +48,8 @@ struct Sums {
   let t = clamp(dot(in.ground - light.start.xz, line.xz) / max(dot(line.xz, line.xz), 1e-3), 0.0, 1.0);
   let nearest = light.start + line * t;
   let towards = nearest.xz - in.ground;
-  let strength = mix(light.startStrength, light.endStrength, t) * lightFalloff(length(towards) / light.radius);
+  let strength = mix(light.startStrength, light.endStrength, t) * lightFalloff(length(towards) / reachOf(light));
   let colour = light.colour * strength;
   let weight = dot(colour, LUMA);
-  return Sums(vec4f(colour, light.radius * weight), vec4f(towards.x, nearest.y, towards.y, 1.0) * weight);
+  return Sums(vec4f(colour, reachOf(light) * weight), vec4f(towards.x, nearest.y, towards.y, 1.0) * weight);
 }

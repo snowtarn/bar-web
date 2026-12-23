@@ -21,6 +21,9 @@ export const Effect = {
 
 export type EffectName = keyof typeof Effect;
 
+/** The looks being tried out in battles (Quality.look). */
+export const Look = { blasts: 4096, shots: 8192, glow: 16384, smoke: 32768 } as const;
+
 export interface Quality {
   /** Looks being tried out, as bits the shaders read with look() (none: 0). */
   look?: number;

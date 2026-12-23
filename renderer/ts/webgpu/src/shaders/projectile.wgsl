@@ -38,10 +38,30 @@ fn isRocket(kind: u32) -> bool {
   return kind == 5u || kind == 6u;
 }
 
+const CANNON = 1u;
+const FLAMES = 8u;
 const LASER = 3u;
 const DEBRIS = 12u; // drawn by shards.wgsl
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
+
+// The glow of a shot's own colour around it.
+fn halo(weapon: u32, kind: u32, at: vec3f, corner: u32, out: ptr<function, Out>) {
+  let size = weaponSize(weapon);
+  let across = clamp(max(size.x, 2.0 * size.y) * 11.0, 22.0, 90.0);
+  discCorner(at, visibleWidth(across, at, 14.0), corner, out);
+  (*out).round = HALO;
+  (*out).colour = vec4f(weaponColour(weapon, kind), 0.6);
+}
+
+// A flame thrower's fire: it swells and cools on its way.
+const BLAZE_LIFE = 30.0;
+fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
+  let t = clamp(age / BLAZE_LIFE, 0.0, 1.0);
+  discCorner(at, mix(10.0, 58.0, sqrt(t)), corner, out);
+  (*out).round = BLAZE;
+  (*out).colour = vec4f(mix(1.5, 0.75, t), 0.0, fract(f32(slot) * 0.618), 1.0 - 0.5 * t * t);
+}
 
 // Six vertices per slot draw its streak or flame, six more a rocket's glow.
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
@@ -74,7 +94,14 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
     out.colour = vec4f(1.0);
     return out;
   }
-  if (index >= 6u) { return out; }
+  if (look(LOOK_SHOTS) && kind == FLAMES) {
+    if (index < 6u) { blaze(slot, head, now - p.born, corner, &out); }
+    return out;
+  }
+  if (index >= 6u) {
+    if (look(LOOK_SHOTS) && kind != TORPEDO) { halo(weapon, kind, head, corner, &out); }
+    return out;
+  }
   let size = weaponSize(weapon);
   var width = clamp(size.x, 1.5, 6.0) * 1.5;
   var colour = weaponColour(weapon, kind);
@@ -86,6 +113,7 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
     width = 2.0 * size.y;
     out.round = BOLT;
   }
+  if (look(LOOK_SHOTS) && (kind == CANNON || kind == LASER || kind == 4u)) { width *= 1.5; out.round = BOLT; }
   segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
   out.colour = vec4f(colour, 1.0);
   return out;

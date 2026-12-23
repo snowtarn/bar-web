@@ -92,7 +92,7 @@ import { UnitStates } from "../units/unit-states.ts";
 import { NO_UNITS, Seen, TeamView, type Visibility } from "../units/unit-visibility.ts";
 import { wearRule } from "../units/unit-wear.ts";
 import { WreckBars, type WreckSource } from "../units/wreck-bars.ts";
-import { DEFAULT_PRESET, preset, type Quality, type ShadowKind } from "../viewer/quality.ts";
+import { DEFAULT_PRESET, Look, preset, type Quality, type ShadowKind } from "../viewer/quality.ts";
 import { oneColourPerAllyTeam } from "./ally-colours.ts";
 import { Frame } from "./frame.ts";
 import { FrameUniforms, type Heightmap } from "./frame-uniforms.ts";
@@ -412,6 +412,7 @@ export class FrameBuilder {
     if (this.smokeTrails && !quality.smokeTrails) this.frame.trails.restart();
     this.smokeTrails = quality.smokeTrails;
     this.frame.clouds.full = quality.smokeClouds;
+    this.frame.clouds.ordinary = ((quality.look ?? 0) & Look.blasts) !== 0;
     this.frame.fires.full = quality.smokeClouds;
     this.frame.water.full = quality.smokeClouds;
     this.frame.snow.full = quality.smokeClouds;
