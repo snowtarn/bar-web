@@ -12,6 +12,7 @@ Start with the architecture; each other document stands on its own.
 | [snapshot.md](snapshot.md) | The render interface's reference: every record's layout (tables generated from `interface/src/definition/`) |
 | [renderer.md](renderer.md) | The reader, the frame builder, the two backends, the passes, quality and the device profile, render scale, picking, assets, the allocation budget, conformance |
 | [recorded-stream.md](recorded-stream.md) | The recorded flow: the raw recording, the stored format, the decoder and player, the playback buffer, sound, sizes, versions |
+| [recorded-stream-7.md](recorded-stream-7.md) | The next stored format, half the size: named columns, its files, what each column means, the choices still open. Not published unless asked for |
 | [format-ideas.md](format-ideas.md) | A design note: ideas for a later stored format (variable-width integers, more columns, longer chunks decoded as they arrive, older recordings on newer renderers) |
 | [pipeline.md](pipeline.md) | Publishing a replay: the steps, the published layout, the index, asset sets, phone textures, what to redo when something changes |
 | [releases.md](releases.md) | What the hosting gets as built files: the replay tool's bundle and the native recorder, their signed manifest, where releases are made and kept |

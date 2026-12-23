@@ -1,8 +1,10 @@
 # Safari: local engine, local site, memory over time
 
-How to try a change to the engine or the pages in Safari (and Chrome) on the Mac, and how to see
-a page's memory over time there. Everything here runs from a checkout on the development VM; the
-Mac only runs the browsers (and, if wanted, one logging script).
+How to try a change to the engine or the pages in Safari (and Chrome) on a Mac, and how to see
+a page's memory over time there. It takes two machines: a Linux development machine, where the
+checkout is and every command here runs, and "the Mac", which only runs the browsers (and, if
+wanted, one logging script). The setup this is written for is a Linux virtual machine on the Mac
+itself. The Mac then reaches the server's ports as its own `127.0.0.1`, and the two share a folder.
 
 ## On the Mac, once per session
 
@@ -14,10 +16,12 @@ Mac only runs the browsers (and, if wanted, one logging script).
 3. Chrome (for comparisons) with its DevTools port open, as for the other host runs
    ([testing.md](testing.md), "Host browser").
 4. Optional, for the browser's own memory figure: `scripts/mac-memory-log.sh FILE` (copy it to the
-   Mac; FILE on the folder shared with the VM), see "The Mac's figure" below.
+   Mac; FILE where the development machine can read it, such as a shared folder), see "The Mac's
+   figure" below.
 
-On the VM: `export BAR_WEB_SAFARI_WEBDRIVER=http://<host IP>:4444` (no host address is kept in
-the repository; it is the same host as `BAR_WEB_HOST_CDP`).
+On the development machine: `export BAR_WEB_SAFARI_WEBDRIVER=http://<host IP>:4444`, with the
+Mac's address as the development machine reaches it (none is kept in the repository; it is the same
+host as in `BAR_WEB_HOST_CDP`).
 
 ## 1. The engine packages: `scripts/build-local-engine.sh`
 
@@ -48,7 +52,8 @@ is asked of it and cached in `$BAR_WEB_ROOT/cache/local-site/upstream`). Prints 
 address, then serves until stopped (Ctrl-C, or `kill` of the script's PID). `--packages DEFAULT
 BARB` skips the build step; `--port N` moves both ports.
 
-The Mac opens `http://127.0.0.1:8350/...` as it is: Lima forwards the VM's local ports, and
+The Mac opens `http://127.0.0.1:8350/...` as it is when the two ports are forwarded to it (a
+virtual machine's tool usually does that; between two machines, `ssh -L` for both ports), and
 127.0.0.1 is a secure context in both browsers, so the page is cross-origin isolated as on the
 real site. Open that address, not `localhost`: the data host allows the site's origin by name.
 The ports stay the same, so a browser's stored game files make the second visit warm.

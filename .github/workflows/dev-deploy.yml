@@ -142,7 +142,7 @@ jobs:
     if: >-
       !cancelled() && needs.engine.result == 'success' &&
       (needs.publish-engine.result == 'success' || needs.publish-engine.result == 'skipped')
-    # arm64, as the development VM the hosted checks are made on: on the x64 runner the watch
+    # arm64, as the machine the hosted checks were developed on: on the x64 runner the watch
     # page drew 2 frames in 60 s
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
