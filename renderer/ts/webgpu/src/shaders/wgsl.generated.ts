@@ -653,7 +653,7 @@ const SHAPE_SPARK = 8u;
 const SHAPE_BILLOW = 9u;
 const SHAPE_DUST = 10u;
 const SHAPE_FLAT = 0x100u;
-fn groundTone(p: vec3f) -> vec3f {
+fn groundPicture(p: vec3f) -> vec3f {
 return textureSampleLevel(mapTexture, mapSampler, clamp(p.xz / mapSize(), vec2f(0.0), vec2f(1.0)), 2.0).rgb;
 }
 fn sparkCorner(p: Particle, sx: f32, sy: f32) -> vec3f {
@@ -676,7 +676,7 @@ let up = cross(toEye, right);
 let above = p.position.y - groundAt(p.position.x, p.position.z);
 var out: Out;
 out.sun = vec3f(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), dot(frame.sun.xyz, toEye));
-out.ground = groundTone(p.position);
+out.ground = groundPicture(p.position);
 if (p.shape == SHAPE_SPARK) {
 out.world = sparkCorner(p, sx, sy);
 out.position = clipNearer(out.world, p.size);
@@ -714,7 +714,7 @@ let middle = groundAt(p.position.x, p.position.z) + GROUND_LIFT;
 let above = select(0.0, max(p.position.y - middle, 0.0), (p.shape & SHAPE_FLAT) != 0u);
 var out: Out;
 out.sun = frame.sun.xyz;
-out.ground = groundTone(p.position);
+out.ground = groundPicture(p.position);
 out.world = vec3f(x, ground + above, z);
 out.position = clipNearer(out.world, GROUND_NEARER * p.size * 2.0 / f32(cells));
 out.colour = p.colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
