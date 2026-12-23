@@ -15,10 +15,52 @@ import {
 } from "../../../scene/dist/index.js";
 import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import { MINIMAP_SHADER } from "../shaders/wgsl.ts";
-import { ALPHA_BLEND } from "./pipeline.ts";
+import { ALPHA_BLEND, type PipelineSpec } from "./pipeline.ts";
+
+// The one group every pipeline of the minimap reads.
+function minimapGroup(): GPUBindGroupLayoutDescriptor {
+  const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
+  const texture = (binding: number) => ({
+    binding,
+    visibility: GPUShaderStage.FRAGMENT,
+    texture: { sampleType: "float" as const },
+  });
+  return {
+    entries: [
+      { binding: 0, visibility: both, buffer: { type: "uniform" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      texture(4),
+      { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+      { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      { binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+      { binding: 9, visibility: both, buffer: { type: "uniform" } },
+    ],
+  };
+}
+
+// Drawn over the scene: no depth test, nothing written to depth. The entry points are
+// vs<name> and fs<name>.
+const pipeline = (name: string, blend?: GPUBlendState): PipelineSpec => ({
+  code: MINIMAP_SHADER,
+  blend,
+  depthCompare: "always",
+  vertexEntry: `vs${name}`,
+  fragmentEntry: `fs${name}`,
+  groups: () => [minimapGroup()],
+});
+
+export const MINIMAP_PIPELINES = {
+  minimapMap: pipeline("Map"),
+  minimapDots: pipeline("Dot"),
+  minimapOutline: pipeline("Line", ALPHA_BLEND),
+  minimapOrders: pipeline("Order", ALPHA_BLEND),
+  minimapShapes: pipeline("Shape", ALPHA_BLEND),
+} satisfies Record<string, PipelineSpec>;
 
 /** The buffers and textures the minimap reads. */
 interface MinimapSources {
@@ -47,19 +89,16 @@ export class MinimapGpu {
   private shapeCount = 0;
   private dotsVersion = -1; // of the dots uploaded
 
-  constructor(device: GPUDevice, target: RenderTarget) {
+  constructor(
+    device: GPUDevice,
+    pipelines: Record<keyof typeof MINIMAP_PIPELINES, GPURenderPipeline>,
+  ) {
     this.device = device;
-    const module = device.createShaderModule({ code: MINIMAP_SHADER });
-    const pipelineLayout = device.createPipelineLayout({
-      bindGroupLayouts: [bindGroupLayout(device)],
-    });
-    const make = (name: string, blended: boolean) =>
-      pipeline(device, target, { module, layout: pipelineLayout, name, blended });
-    this.map = make("Map", false);
-    this.dots = make("Dot", false);
-    this.outline = make("Line", true);
-    this.orders = make("Order", true);
-    this.shapes = make("Shape", true);
+    this.map = pipelines.minimapMap;
+    this.dots = pipelines.minimapDots;
+    this.outline = pipelines.minimapOutline;
+    this.orders = pipelines.minimapOrders;
+    this.shapes = pipelines.minimapShapes;
     this.uniforms = gpuBuffer(device, MINIMAP_UNIFORM_FLOATS * 4, GPUBufferUsage.UNIFORM);
     this.dotBuffer = new SlotBuffer(device, GPUBufferUsage.STORAGE, DOT_FLOATS * 4);
     this.shapeBuffer = new SlotBuffer(device, GPUBufferUsage.STORAGE, SHAPE_FLOATS * 4);
@@ -135,54 +174,4 @@ export class MinimapGpu {
     pass.setPipeline(this.outline);
     pass.draw(6, 4);
   }
-}
-
-function bindGroupLayout(device: GPUDevice): GPUBindGroupLayout {
-  const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
-  const texture = (binding: number) => ({
-    binding,
-    visibility: GPUShaderStage.FRAGMENT,
-    texture: { sampleType: "float" as const },
-  });
-  return device.createBindGroupLayout({
-    entries: [
-      { binding: 0, visibility: both, buffer: { type: "uniform" } },
-      { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
-      { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
-      { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
-      texture(4),
-      { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
-      { binding: 6, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
-      { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
-      { binding: 8, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
-      { binding: 9, visibility: both, buffer: { type: "uniform" } },
-    ],
-  });
-}
-
-interface PipelineParts {
-  module: GPUShaderModule;
-  layout: GPUPipelineLayout;
-  name: string; // the entry points are vs<name> and fs<name>
-  blended: boolean;
-}
-
-// Drawn over the scene: no depth test, nothing written to depth.
-function pipeline(
-  device: GPUDevice,
-  target: RenderTarget,
-  { module, layout, name, blended }: PipelineParts,
-): GPURenderPipeline {
-  return device.createRenderPipeline({
-    layout,
-    vertex: { module, entryPoint: `vs${name}` },
-    fragment: {
-      module,
-      entryPoint: `fs${name}`,
-      targets: [{ format: target.format, ...(blended ? { blend: ALPHA_BLEND } : {}) }],
-    },
-    primitive: { topology: "triangle-list", cullMode: "none" },
-    depthStencil: { format: target.depthFormat, depthWriteEnabled: false, depthCompare: "always" },
-    multisample: { count: target.samples },
-  });
 }

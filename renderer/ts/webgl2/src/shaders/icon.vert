@@ -10,10 +10,17 @@ layout(location = 1) in vec4 look;  // half size (pixels), alpha, cell, selected
 out vec2 vUv;
 out vec4 vColour;
 flat out uint vTeam;
+flat out vec3 vCell; // its column and row, and how far inside it to sample
 
 const float ATLAS_CELLS = float(SCENE_ATLAS_CELLS);
+const float CELL = float(SCENE_CELL);
 const float SELECTED_WHITE = 0.8; // as icon.wgsl
 const vec2 CORNERS[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+
+// As icon.wgsl's.
+float inset(float pixels) {
+  return 0.5 * exp2(ceil(log2(max(1.0, CELL / pixels)))) / CELL;
+}
 
 void main() {
   vec4 centre = frame.viewProjection * vec4(place.xyz, 1.0);
@@ -23,8 +30,9 @@ void main() {
   uint cell = uint(look.z);
   vec2 at = vec2(float(cell % uint(ATLAS_CELLS)), float(cell / uint(ATLAS_CELLS)));
   gl_Position = centre.w <= 0.0 ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
-  vUv = (at + vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5)) / ATLAS_CELLS;
+  vUv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+  vCell = vec3(at, inset(look.x * 2.0));
   vec3 colour = texelFetch(teams, ivec2(int(team), 0), 0).rgb;
-  vColour = vec4(mix(colour, vec3(1.0), look.w > 0.5 ? SELECTED_WHITE : 0.0), look.y);
+  vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * look.w)), look.y);
   vTeam = team;
 }

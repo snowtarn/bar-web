@@ -6,7 +6,7 @@
 // full-screen triangle (shaders/fog-fold.frag) reading the other.
 
 import { type Frame, fogFieldSize } from "../../../scene/dist/index.js";
-import { bindTexture, makeProgram, type Program } from "../backend/program.ts";
+import { bindTexture, type Program, type ProgramSpec } from "../backend/program.ts";
 import { byteTexture, writeBytes } from "../backend/textures.ts";
 import { FOLD_FRAGMENT, FULL_SCREEN_VERTEX } from "../shaders/glsl.ts";
 
@@ -14,6 +14,11 @@ interface Field {
   texture: WebGLTexture;
   framebuffer: WebGLFramebuffer;
 }
+
+export const FOG_PROGRAM: ProgramSpec = {
+  sources: [FULL_SCREEN_VERTEX, FOLD_FRAGMENT],
+  samplers: ["grid", "shown"],
+};
 
 export class FogGl {
   /** The grid (R8UI), as last copied. */
@@ -30,14 +35,14 @@ export class FogGl {
   private gridCopies = -1;
   private folded = 0;
 
-  constructor(gl: WebGL2RenderingContext, width: number, height: number) {
+  constructor(gl: WebGL2RenderingContext, program: Program, width: number, height: number) {
     this.gl = gl;
     this.cells = { width: Math.max(1, width), height: Math.max(1, height) };
     this.grid = byteTexture(gl, this.cells.width, this.cells.height);
     this.size = fogFieldSize(width, height);
     this.fields = [this.makeField(), this.makeField()];
     this.bytes = 2 * 4 * this.size[0] * this.size[1] + this.cells.width * this.cells.height;
-    this.program = makeProgram(gl, [FULL_SCREEN_VERTEX, FOLD_FRAGMENT], ["grid", "shown"]);
+    this.program = program;
     this.carried = gl.getUniformLocation(this.program.program, "carried");
   }
 

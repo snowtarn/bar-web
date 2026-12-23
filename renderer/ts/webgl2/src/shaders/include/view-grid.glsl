@@ -5,11 +5,11 @@ const uint GRID_AIR_LOS = 2u;
 const uint GRID_RADAR = 4u;
 const uint GRID_SONAR = 8u;
 
+// The cell's byte; off the map the nearest one's, as the engine has it (LosMap.h).
 uint gridCell(int i, int j) {
   int w = int(frame.view.y);
   int h = int(frame.view.z);
-  if (i < 0 || j < 0 || i >= w || j >= h) return 0u;
-  return texelFetch(viewGrid, ivec2(i, j), 0).r;
+  return texelFetch(viewGrid, ivec2(clamp(i, 0, w - 1), clamp(j, 0, h - 1)), 0).r;
 }
 
 bool inSight(vec3 p) {

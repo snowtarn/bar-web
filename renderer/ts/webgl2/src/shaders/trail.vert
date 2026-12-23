@@ -16,7 +16,7 @@ float smokeFade(float t, vec3 e, vec3 dir) {
 
 void bubbleCorner(float age, int c) {
   vec3 at = fromFrame.xyz + vec3(0.0, 0.2 * age, 0.0);
-  if (age > to.x || at.y > 0.0) {
+  if (age > to.x || at.y > 0.0 || !inSight(at)) {
     hide();
     return;
   }

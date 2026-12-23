@@ -16,7 +16,10 @@ import {
 } from "../../../scene/dist/index.js";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
+import { MODEL_SHADER } from "../shaders/wgsl.ts";
 import { type MaterialKey, materialsNaming } from "./material-keys.ts";
+import type { PipelineSpec } from "./pipeline.ts";
+import { SHADOW_FORMAT } from "./shadow-map.ts";
 
 // What the engine uses when a texture cannot be loaded (S3OTextureHandler):
 // tex1 red with a full team colour mask, tex2 no illumination, no reflection, opaque.
@@ -25,7 +28,7 @@ const MISSING_TEX2 = solidTexture([0, 0, 0, 255]);
 // No normal map: the surface's own normal (tangent space up).
 const FLAT_NORMALS = solidTexture([128, 128, 255, 255]);
 
-export const MODEL_VERTEX_LAYOUT: GPUVertexBufferLayout = {
+const MODEL_VERTEX_LAYOUT: GPUVertexBufferLayout = {
   arrayStride: MESH_VERTEX_FLOATS * 4,
   attributes: [
     { shaderLocation: 0, offset: 0, format: "float32x3" },
@@ -34,6 +37,101 @@ export const MODEL_VERTEX_LAYOUT: GPUVertexBufferLayout = {
     { shaderLocation: 3, offset: 32, format: "uint32" }, // the vertex's piece
   ],
 };
+
+// The bind groups of the model pipelines: group 0 uniforms and three storage buffers
+// (instances, teams, pieces), then the shadow map, the light map and the hills' shade but in the pipelines that
+// draw the shadow map; group 1, the same in all so that the materials work with each, two textures, a
+// sampler, the normal map and the surface.
+function modelGroups(readsShadows: boolean): GPUBindGroupLayoutDescriptor[] {
+  const both = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
+  const storage = (binding: number) => ({
+    binding,
+    visibility: both,
+    buffer: { type: "read-only-storage" as const },
+  });
+  const texture = (binding: number) => ({
+    binding,
+    visibility: GPUShaderStage.FRAGMENT,
+    texture: { sampleType: "float" as const },
+  });
+  const frame = [
+    { binding: 0, visibility: both, buffer: { type: "uniform" as const } },
+    storage(1),
+    storage(2),
+    storage(3),
+    ...(readsShadows ? [...shadowMapEntries(), ...lightMapEntries(), groundShadeEntry()] : []),
+  ];
+  const material = [
+    texture(0),
+    texture(1),
+    {
+      binding: 2,
+      visibility: GPUShaderStage.FRAGMENT,
+      sampler: { type: "filtering" as const },
+    },
+    texture(3),
+    { binding: 4, visibility: both, buffer: { type: "uniform" as const } }, // the surface: also a tree's scale
+  ];
+  return [{ entries: frame }, { entries: material }];
+}
+
+function lightMapEntries(): GPUBindGroupLayoutEntry[] {
+  const visibility = GPUShaderStage.FRAGMENT;
+  return [
+    { binding: 6, visibility, texture: { sampleType: "float" } },
+    { binding: 7, visibility, texture: { sampleType: "float" } },
+    { binding: 8, visibility, sampler: { type: "filtering" } },
+  ];
+}
+
+function groundShadeEntry(): GPUBindGroupLayoutEntry {
+  return { binding: 9, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } };
+}
+
+function shadowMapEntries(): GPUBindGroupLayoutEntry[] {
+  const visibility = GPUShaderStage.FRAGMENT;
+  return [
+    { binding: 4, visibility, texture: { sampleType: "depth" } },
+    { binding: 5, visibility, sampler: { type: "comparison" } },
+  ];
+}
+
+// The colour of a ghost over what is there by its alpha (the engine's glBlendFunc), the picture's
+// own alpha left alone.
+const GHOST_BLEND: GPUBlendState = {
+  color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+  alpha: { srcFactor: "zero", dstFactor: "one" },
+};
+
+// Vertex buffers, back faces culled (the engine draws S3O models with GL_BACK culling and
+// counter-clockwise front faces), depth tested and written.
+const MODELS: PipelineSpec = {
+  code: MODEL_SHADER,
+  depthCompare: "less",
+  depthWrite: true,
+  constants: { FEATURES: 0, GHOST: 0 },
+  vertexBuffers: [MODEL_VERTEX_LAYOUT],
+  cullMode: "back",
+  groups: () => modelGroups(true),
+};
+
+// The models as the sun sees them, into the shadow map.
+const SHADOWS: PipelineSpec = {
+  ...MODELS,
+  depthOnly: SHADOW_FORMAT,
+  vertexEntry: "vsShadow",
+  fragmentEntry: "fsShadow",
+  groups: () => modelGroups(false),
+};
+
+export const MODEL_PIPELINES = {
+  models: MODELS,
+  featureModels: { ...MODELS, constants: { FEATURES: 1, GHOST: 0 } },
+  modelShadows: SHADOWS,
+  featureShadows: { ...SHADOWS, constants: { FEATURES: 1, GHOST: 0 } },
+  /** Blended over what is there: a building being placed. */
+  ghosts: { ...MODELS, constants: { FEATURES: 0, GHOST: 1 }, blend: GHOST_BLEND },
+} satisfies Record<string, PipelineSpec>;
 
 interface GpuModel {
   vertices: GPUBuffer;

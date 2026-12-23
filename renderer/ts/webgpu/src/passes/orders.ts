@@ -3,9 +3,14 @@
 import { ORDER_SEGMENTS, type OrderLines, SEGMENT_FLOATS } from "../../../scene/dist/index.js";
 import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { ORDER_SHADER } from "../shaders/wgsl.ts";
-import { ALPHA_BLEND, renderPipeline } from "./pipeline.ts";
+import { ALPHA_BLEND, type PipelineSpec } from "./pipeline.ts";
+
+export const ORDER_PIPELINE: PipelineSpec = {
+  code: ORDER_SHADER,
+  blend: ALPHA_BLEND,
+  depthCompare: "always",
+};
 
 export class OrdersGpu {
   /** How many segments were uploaded (the minimap draws them too). */
@@ -15,14 +20,10 @@ export class OrdersGpu {
   private readonly pipeline: GPURenderPipeline;
   private readonly group: GPUBindGroup;
 
-  constructor(device: GPUDevice, target: RenderTarget, uniforms: GPUBuffer) {
+  constructor(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer) {
     this.device = device;
     this.segments = gpuBuffer(device, ORDER_SEGMENTS * SEGMENT_FLOATS * 4, GPUBufferUsage.STORAGE);
-    this.pipeline = renderPipeline(device, target, {
-      code: ORDER_SHADER,
-      blend: ALPHA_BLEND,
-      depthCompare: "always",
-    });
+    this.pipeline = pipeline;
     this.group = bindGroup(device, this.pipeline, [uniforms, this.segments]);
   }
 

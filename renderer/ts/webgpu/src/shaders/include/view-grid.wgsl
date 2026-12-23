@@ -4,11 +4,11 @@ const GRID_AIR_LOS = 2u;
 const GRID_RADAR = 4u;
 const GRID_SONAR = 8u;
 
+// The cell's byte; off the map the nearest one's, as the engine has it (LosMap.h).
 fn gridCell(i: i32, j: i32) -> u32 {
   let w = i32(frame.view.y);
   let h = i32(frame.view.z);
-  if (i < 0 || j < 0 || i >= w || j >= h) { return 0u; }
-  let n = u32(j * w + i);
+  let n = u32(clamp(j, 0, h - 1) * w + clamp(i, 0, w - 1));
   return (viewGrid[n / 4u] >> ((n % 4u) * 8u)) & 0xffu;
 }
 

@@ -12,8 +12,9 @@ import {
   SEGMENT_FLOATS,
   SHAPE_FLOATS,
 } from "../../../scene/dist/index.js";
+import { mayDraw } from "../backend/first-draws.ts";
 import { vec4Attributes } from "../backend/instances.ts";
-import { bindTexture, makeProgram, type Program } from "../backend/program.ts";
+import { bindTexture, type Made, type Program, type ProgramSpec } from "../backend/program.ts";
 import type { GlSamplers } from "../backend/samplers.ts";
 import { applyState, STATES } from "../backend/state.ts";
 import {
@@ -46,6 +47,17 @@ export interface MinimapInputs {
   samplers: GlSamplers;
 }
 
+export const MINIMAP_PROGRAMS = {
+  minimapMap: {
+    sources: [MAP_VERTEX, MAP_FRAGMENT],
+    samplers: ["mapTexture", "heights", "fogField"],
+  },
+  minimapLine: { sources: [LINE_VERTEX, LINE_FRAGMENT] },
+  minimapDots: { sources: [DOT_VERTEX, DOT_FRAGMENT], samplers: ["teams"] },
+  minimapShapes: { sources: [SHAPE_VERTEX, SHAPE_FRAGMENT] },
+  minimapOrders: { sources: [ORDER_LINE_VERTEX, ORDER_LINE_FRAGMENT] },
+} satisfies Record<string, ProgramSpec>;
+
 export class MinimapGl {
   private readonly gl: WebGL2RenderingContext;
   private readonly uniforms: WebGLBuffer;
@@ -56,30 +68,26 @@ export class MinimapGl {
   private readonly shapes: InstancedPass;
   private dotsVersion = -1; // of the dots uploaded
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, programs: Made<typeof MINIMAP_PROGRAMS>) {
     this.gl = gl;
     this.uniforms = gl.createBuffer();
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.uniforms);
     gl.bufferData(gl.UNIFORM_BUFFER, MINIMAP_UNIFORM_FLOATS * 4, gl.DYNAMIC_DRAW);
-    this.map = makeProgram(gl, [MAP_VERTEX, MAP_FRAGMENT], ["mapTexture", "heights", "fogField"]);
-    this.line = makeProgram(gl, [LINE_VERTEX, LINE_FRAGMENT]);
-    this.dots = new InstancedPass(gl, {
-      sources: [DOT_VERTEX, DOT_FRAGMENT],
-      samplers: ["teams"],
+    this.map = programs.minimapMap;
+    this.line = programs.minimapLine;
+    this.dots = new InstancedPass(gl, programs.minimapDots, {
       attributes: vec4Attributes(0, 1),
       floats: DOT_FLOATS,
       vertices: 6,
       state: STATES.overlay,
     });
-    this.shapes = new InstancedPass(gl, {
-      sources: [SHAPE_VERTEX, SHAPE_FRAGMENT],
+    this.shapes = new InstancedPass(gl, programs.minimapShapes, {
       attributes: vec4Attributes(0, 4),
       floats: SHAPE_FLOATS,
       vertices: 6,
       state: STATES.overlayBlended,
     });
-    this.orders = new InstancedPass(gl, {
-      sources: [ORDER_LINE_VERTEX, ORDER_LINE_FRAGMENT],
+    this.orders = new InstancedPass(gl, programs.minimapOrders, {
       attributes: vec4Attributes(0, 3),
       floats: SEGMENT_FLOATS,
       vertices: 6,
@@ -106,7 +114,7 @@ export class MinimapGl {
 
   /** Draws the minimap (if shown) into a target `height` pixels high; leaves the scissor off. */
   draw(minimap: Minimap, inputs: MinimapInputs, height: number): void {
-    if (!minimap.visible) return;
+    if (!minimap.visible || !mayDraw(this.map)) return;
     const { gl } = this;
     gl.enable(gl.SCISSOR_TEST);
     const [x, y, w, h] = minimap.scissor as unknown as [number, number, number, number];
@@ -121,9 +129,14 @@ export class MinimapGl {
     this.shapes.draw();
     this.dots.bind("teams", inputs.teams).draw();
     this.orders.draw();
+    if (mayDraw(this.line)) this.drawOutline();
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
+  private drawOutline(): void {
+    const { gl } = this;
     applyState(gl, STATES.overlayBlended);
     gl.useProgram(this.line.program);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 4);
-    gl.disable(gl.SCISSOR_TEST);
   }
 }

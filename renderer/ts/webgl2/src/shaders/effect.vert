@@ -4,6 +4,7 @@
 #include "include/vertex.glsl"
 #include "include/shot-vertex.glsl"
 #include "include/view-grid.glsl"
+#include "include/nearer.glsl"
 
 layout(location = 0) in vec4 positionFrame; // position, the event's frame
 layout(location = 1) in vec4 endRadius;     // end point (beams), radius
@@ -18,6 +19,13 @@ float lifetime(uint type_, float radius) {
   if (type_ == EXPLOSION) return clamp(8.0 + radius / 12.0, 8.0, 30.0);
   if (type_ == BEAM) return duration + 6.0;
   return 3.0;
+}
+
+void flashCorner(vec3 p, float size, int c) {
+  discCorner(p, size, c);
+  vec2 corner = squareCorner(c);
+  float nearer = clearOfGround(corner.y, size * 0.5, 0.0, normalize(frame.eye.xyz - p).y);
+  gl_Position = clipNearer(facingCorner(p, size, corner), nearer);
 }
 
 void main() {
@@ -48,7 +56,7 @@ void main() {
     size = max(radius, 6.0) * (0.35 + 0.65 * sqrt(age / life)) * 2.0;
     colour = mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.95, 0.8), fade);
   }
-  discCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
+  flashCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
   vRound = type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES) ? SHAPED : ROUND;
   vColour = vec4(colour, fade);
 }

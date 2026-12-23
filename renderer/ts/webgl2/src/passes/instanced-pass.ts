@@ -1,13 +1,12 @@
 // A pass that draws a few vertices per instance made in its vertex shader,
 // its instances from one buffer of vertex attributes: health bars, icons,
-// selection rings, blob shadows, nano streams, shots, effects, minimap dots.
+// selection rings, shadow shapes, nano streams, shots, effects, minimap dots.
+import { mayDraw } from "../backend/first-draws.ts";
 import { type Attribute, InstanceBuffer, instanceArray } from "../backend/instances.ts";
-import { makeProgram, type Program } from "../backend/program.ts";
+import type { Program } from "../backend/program.ts";
 import { applyState, type DrawState } from "../backend/state.ts";
 
 export interface InstancedPassSpec {
-  sources: readonly [string, string];
-  samplers?: readonly string[];
   attributes: readonly Attribute[];
   /** Floats an instance takes in the buffer. */
   floats: number;
@@ -31,17 +30,17 @@ export class InstancedPass {
   private readonly textures: (WebGLTexture | null)[];
   private readonly samplerObjects: (WebGLSampler | null)[];
 
-  constructor(gl: WebGL2RenderingContext, spec: InstancedPassSpec) {
+  constructor(gl: WebGL2RenderingContext, program: Program, spec: InstancedPassSpec) {
     this.gl = gl;
     this.spec = spec;
-    this.program = makeProgram(gl, spec.sources, spec.samplers ?? []);
+    this.program = program;
     const stride = spec.floats * 4;
     this.instances = new InstanceBuffer(
       gl,
       spec.capacity === undefined ? undefined : Math.max(1, spec.capacity) * stride,
     );
     this.vao = instanceArray(gl, this.instances.buffer, spec.attributes, stride, spec.divisor ?? 1);
-    const units = (spec.samplers ?? []).length;
+    const units = Object.keys(program.units).length;
     this.textures = new Array(units).fill(null);
     this.samplerObjects = new Array(units).fill(null);
   }
@@ -60,15 +59,17 @@ export class InstancedPass {
     return this.instances.bytes;
   }
 
-  /** The frame's `count` instances, from the start of `data`. */
-  upload(data: Float32Array, count: number): void {
+  /** The frame's `count` instances, from the start of `data`; those before `first` are in the buffer already. */
+  upload(data: Float32Array, count: number, first = 0): void {
+    const { floats } = this.spec;
     this.count = count;
-    this.instances.write(data, count * this.spec.floats);
+    if (first === 0) this.instances.write(data, count * floats);
+    else this.instances.writeRange(data, first * floats, (count - first) * floats);
   }
 
   /** Draws `count` instances (default: those uploaded, each `divisor` times), with the textures bound. */
   draw(count = this.count * (this.spec.divisor ?? 1)): void {
-    if (count <= 0) return;
+    if (count <= 0 || !mayDraw(this.program)) return;
     const { gl, program } = this;
     applyState(gl, this.spec.state);
     gl.useProgram(program.program);

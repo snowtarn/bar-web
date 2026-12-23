@@ -28,6 +28,9 @@ waterFresnel: vec4f,
 outside: vec4f,
 ui: vec4f,
 sky: vec4f,
+shadow: mat4x4f,
+shadowLook: vec4f,
+lights: vec4f,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 const FX_SKY_LIGHT = 2u;
@@ -39,6 +42,7 @@ const FX_EXPLOSION_SHAPES = 16u;
 const FX_GROUND_SPECULAR = 32u;
 const FX_NORMAL_MAPS = 64u;
 const FX_GROUND_NORMALS = 128u;
+const FX_UNIT_STATE_NOISE = 1024u;
 const OUTSIDE_ENDLESS_OCEAN = 1u;
 const OUTSIDE_VOID_WATER = 2u;
 const HAZE_COLOUR = vec3f(0.62, 0.68, 0.76);
@@ -100,69 +104,139 @@ return vec2f(f32(frame.terrain.x - 1u), f32(frame.terrain.y - 1u)) * frame.terra
 }
 `;
 
-/** include/heights.wgsl */
-export const HEIGHTS_WGSL = `@group(0) @binding(1) var<storage, read> heights: array<f32>;
-fn heightAt(x: i32, z: i32) -> f32 {
-let w = i32(frame.terrain.x);
-let h = i32(frame.terrain.y);
-return heights[clamp(z, 0, h - 1) * w + clamp(x, 0, w - 1)];
+/** beam.wgsl */
+export const BEAM_WGSL = `${FRAME_WGSL}
+struct Beam {
+start: vec3f,
+width: f32,
+end: vec3f,
+strength: f32,
+colour: vec3f,
+falloff: f32,
+flare: f32,
+phase: f32,
+hit: f32,
+unused: f32,
 }
-`;
-
-/** include/terrain-at.wgsl */
-export const TERRAIN_AT_WGSL = `fn terrainAt(x: f32, z: f32) -> f32 {
-let s = frame.terrainScale.x;
-let gx = x / s;
-let gz = z / s;
-let i = i32(floor(gx));
-let j = i32(floor(gz));
-let fx = gx - floor(gx);
-let fz = gz - floor(gz);
-return mix(mix(heightAt(i, j), heightAt(i + 1, j), fx), mix(heightAt(i, j + 1), heightAt(i + 1, j + 1), fx), fz);
-}
-`;
-
-/** include/ground-at.wgsl */
-export const GROUND_AT_WGSL = `${TERRAIN_AT_WGSL}
-fn groundAt(x: f32, z: f32) -> f32 {
-let h = terrainAt(x, z);
-return select(h, max(h, 0.0), frame.water.w > 0.5);
-}
-`;
-
-/** blob-shadow.wgsl */
-export const BLOB_SHADOW_WGSL = `${FRAME_WGSL}
-${HEIGHTS_WGSL}
-${GROUND_AT_WGSL}
-@group(0) @binding(2) var<storage, read> blobs: array<vec4f>;
-const DARKEST = 0.45;
-const SIZE = 0.8;
-const LIFT = 1.0;
+@group(0) @binding(1) var<storage, read> beams: array<Beam>;
 struct Out {
 @builtin(position) position: vec4f,
-@location(0) local: vec2f,
-@location(1) @interpolate(flat) strength: f32,
+@location(0) place: vec2f,
+@location(1) @interpolate(flat) colour: vec3f,
+@location(2) @interpolate(flat) size: vec4f,
+@location(3) @interpolate(flat) light: vec4f,
+}
+const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
+const LEAST_WIDTH = 0.0018;
+const GLOW_WIDTH = 8.0;
+const PULSE_WIDTH = 2.0;
+const FLARE = -1.0;
+const HIT = -2.0;
+fn squareTo(x: vec3f, otherwise: vec3f) -> vec3f {
+return select(otherwise, normalize(x), dot(x, x) > 1e-6);
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
-let blob = blobs[instance];
-let corners = array(vec2f(-1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, 1));
-let c = corners[index];
-let sun = frame.sun.xyz;
-let above = max(blob.y - groundAt(blob.x, blob.z), 0.0);
-let centre = vec2f(blob.x, blob.z) - sun.xz / max(sun.y, 0.2) * above;
-let r = blob.w * SIZE;
-let p = centre + c * r;
+let b = beams[instance];
+let c = index % 6u;
+let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+let along = select(-1.0, 1.0, c == 1u || c == 2u || c == 4u);
+let len = distance(b.start, b.end);
 var out: Out;
-out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y, 1.0);
-out.local = c;
-out.strength = DARKEST * clamp(1.0 - above / (6.0 * r), 0.2, 1.0);
+out.colour = b.colour;
+out.position = HIDDEN;
+if (len < 0.01) { return out; }
+if (index >= 6u) {
+let hit = index >= 12u;
+let half = select(b.flare, b.hit, hit);
+if (half <= 0.0) { return out; }
+let at = select(b.start, b.end, hit);
+let toEye = normalize(frame.eye.xyz - at);
+let right = squareTo(cross(vec3f(0.0, 1.0, 0.0), toEye), vec3f(1.0, 0.0, 0.0));
+let world = at + (right * side + cross(toEye, right) * along + toEye * select(0.0, 0.5, hit)) * half;
+out.position = frame.viewProjection * vec4f(world, 1.0);
+out.place = vec2f(side, along);
+out.size = vec4f(select(FLARE, HIT, hit), 0.0, 0.0, distance(frame.eye.xyz, at) / frame.viewport.w / half);
+out.light = vec4f(b.strength);
 return out;
 }
+let forward = (b.end - b.start) / len;
+let toEye = frame.eye.xyz - (b.start + b.end) * 0.5;
+let away = length(toEye);
+let pixel = away / frame.viewport.w;
+let width = b.width * b.strength;
+let least = max(LEAST_WIDTH * away, pixel);
+let across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
+let y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
+let right = squareTo(cross(forward, toEye), vec3f(1.0, 0.0, 0.0));
+out.position = frame.viewProjection * vec4f(b.start + forward * y + right * side * across, 1.0);
+out.place = vec2f(side * across, y);
+out.size = vec4f(len, width, least, pixel);
+out.light = vec4f(b.strength, b.falloff, mix(0.2, 1.0, smoothstep(0.6, 1.2, b.width)), b.phase);
+return out;
+}
+fn hot(colour: vec3f, d: f32, pixel: f32) -> vec3f {
+let core = 1.0 - smoothstep(0.02 - pixel * 0.5, max(0.44, 0.02 + pixel), d);
+return mix(colour, min(colour + 0.5, vec3f(1.0)), core) * 1.5 * (1.0 + 1.1 * core);
+}
+fn flareShape(p: vec2f, pixel: f32) -> f32 {
+let disc = 1.0 - smoothstep(0.09, 0.24, length(p));
+let thin = max(0.04, pixel);
+let streak = (1.0 - abs(p.x)) * (1.0 - smoothstep(0.0, thin, abs(p.y))) * 0.04 / thin;
+return max(disc, streak);
+}
+fn hitShape(r: f32) -> f32 {
+let soft = max(1.0 - r, 0.0);
+return pow(soft, 3.0) * 0.45 + (1.0 - smoothstep(0.05, 0.25, r)) * 0.55;
+}
+const PULSE_SPEED = 950.0;
+const PULSE_SPACING = 200.0;
+const PULSE_LENGTH = 35.0;
+fn pulsesAt(y: f32, len: f32, phase: f32, seconds: f32) -> f32 {
+let at = (y - seconds * PULSE_SPEED) / PULSE_SPACING - phase;
+let uneven = (fract(floor(at + 0.5) * 0.618 + phase) - 0.5) * 0.3;
+let away = (fract(at + uneven + 0.5) - 0.5) * PULSE_SPACING / PULSE_LENGTH;
+return exp(-0.5 * away * away) * (1.0 - smoothstep(len - 2.0 * PULSE_LENGTH, len, y));
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-if (frame.mode.x == 1u) { discard; }
-let d = dot(in.local, in.local);
-if (d > 1.0) { discard; }
-return vec4f(0.0, 0.0, 0.0, in.strength * (1.0 - d) * (1.0 - d));
+let classes = frame.mode.x == 1u;
+let pixel = in.size.w;
+let len = in.size.x;
+if (len < 0.0) {
+let r = length(in.place);
+let shape = select(flareShape(in.place, pixel), hitShape(r) * in.light.x, len == HIT);
+if (classes) {
+if (shape < 0.5) { discard; }
+return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+}
+return vec4f(hot(in.colour, r, pixel) * shape, 0.0);
+}
+let x = abs(in.place.x);
+let y = in.place.y;
+let share = clamp(y / len, 0.0, 1.0);
+let seconds = frame.shots.x / 30.0;
+let shimmer = sin(seconds * 40.0 + (in.light.w + share) * 6.28);
+let width = in.size.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
+let body = max(width, in.size.z);
+let coverage = width / body;
+let d = x / body;
+let inside = y >= 0.0 && y <= len;
+if (classes) {
+if (!inside || d > 0.7 || in.light.x < 0.25) { discard; }
+return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+}
+var light = vec3f(0.0);
+if (inside) {
+let edge = max(1.0 - d * d, 0.0);
+let strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
+light = hot(in.colour, d, pixel / body) * strip * sqrt(coverage);
+let across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
+let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
+light += in.colour * pulse * 3.3 * coverage * in.light.x;
+}
+let past = y - clamp(y, 0.0, len);
+let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
+light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
+return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
 }
 `;
 
@@ -194,17 +268,21 @@ let world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
 (*out).position = frame.viewProjection * vec4f(world, 1.0);
 (*out).local = vec2f(side, along);
 }
-fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
-let sx = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
-let sy = select(-1.0, 1.0, c == 1u || c == 2u || c == 4u);
+fn squareCorner(c: u32) -> vec2f {
+return vec2f(select(-1.0, 1.0, c == 2u || c == 4u || c == 5u), select(-1.0, 1.0, c == 1u || c == 2u || c == 4u));
+}
+fn facingCorner(p: vec3f, size: f32, corner: vec2f) -> vec3f {
 let toEye = normalize(frame.eye.xyz - p);
 var right = cross(vec3f(0.0, 1.0, 0.0), toEye);
 if (dot(right, right) < 1e-6) { right = vec3f(1.0, 0.0, 0.0); }
 right = normalize(right);
 let up = cross(toEye, right);
-let world = p + (right * sx + up * sy) * size * 0.5;
-(*out).position = frame.viewProjection * vec4f(world, 1.0);
-(*out).local = vec2f(sx, (sy + 1.0) * 0.5);
+return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
+let corner = squareCorner(c);
+(*out).position = frame.viewProjection * vec4f(facingCorner(p, size, corner), 1.0);
+(*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
 fn weaponHarmless(weapon: u32) -> bool {
 return weapon < arrayLength(&weapons) / 4u && weapons[weapon * 4u + 1u].w > 0.5;
@@ -244,6 +322,7 @@ const FLAME = 3u;
 const GLOW = 4u;
 const SMOKE = 5u;
 const BUBBLE = 6u;
+const BOLT = 7u;
 const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
 fn flameGlow(local: vec2f) -> vec3f {
@@ -263,6 +342,11 @@ fn smokeColour(local: vec2f, colour: vec4f) -> vec4f {
 let d = abs(local.x);
 let a = colour.a * (1.0 - smoothstep(0.2, 1.0, d));
 return vec4f(colour.rgb * a, a);
+}
+fn boltColour(d: f32, colour: vec3f) -> vec3f {
+let edge = 1.0 - d * d;
+let core = 1.0 - smoothstep(0.1, 0.4, d);
+return (colour + core) * edge * edge;
 }
 fn bubbleColour(d: f32, alpha: f32) -> vec4f {
 let rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
@@ -291,6 +375,7 @@ if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
 if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
 if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
 if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+if (in.round == BOLT) { return vec4f(boltColour(d, in.colour.rgb), 0.0); }
 return vec4f(in.colour.rgb * glow, 0.0);
 }
 `;
@@ -332,10 +417,97 @@ return out;
 }
 `;
 
+/** include/noise.wgsl */
+export const NOISE_WGSL = `fn cell(i: vec2f) -> f32 {
+return fract(sin(dot(i, vec2f(127.1, 311.7))) * 43758.5453);
+}
+fn noise(p: vec2f) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+let a = mix(cell(i), cell(i + vec2f(1.0, 0.0)), u.x);
+let b = mix(cell(i + vec2f(0.0, 1.0)), cell(i + vec2f(1.0, 1.0)), u.x);
+return mix(a, b, u.y);
+}
+`;
+
+/** include/heights.wgsl */
+export const HEIGHTS_WGSL = `@group(0) @binding(1) var<storage, read> heights: array<f32>;
+fn heightAt(x: i32, z: i32) -> f32 {
+let w = i32(frame.terrain.x);
+let h = i32(frame.terrain.y);
+return heights[clamp(z, 0, h - 1) * w + clamp(x, 0, w - 1)];
+}
+fn gridNormal(x: i32, z: i32, d: i32) -> vec3f {
+let s = frame.terrainScale.x;
+return vec3f(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * f32(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
+}
+`;
+
+/** include/terrain-at.wgsl */
+export const TERRAIN_AT_WGSL = `fn terrainAt(x: f32, z: f32) -> f32 {
+let s = frame.terrainScale.x;
+let gx = x / s;
+let gz = z / s;
+let i = i32(floor(gx));
+let j = i32(floor(gz));
+let fx = gx - floor(gx);
+let fz = gz - floor(gz);
+return mix(mix(heightAt(i, j), heightAt(i + 1, j), fx), mix(heightAt(i, j + 1), heightAt(i + 1, j + 1), fx), fz);
+}
+`;
+
+/** include/ground-at.wgsl */
+export const GROUND_AT_WGSL = `${TERRAIN_AT_WGSL}
+fn groundAt(x: f32, z: f32) -> f32 {
+let h = terrainAt(x, z);
+return select(h, max(h, 0.0), frame.water.w > 0.5);
+}
+`;
+
+/** include/edge-at.wgsl */
+export const EDGE_AT_WGSL = `fn mirroredOnMap(world: vec2f) -> vec2f {
+let size = mapSize();
+return size - abs(size - abs(world));
+}
+fn outsideMap(world: vec2f) -> vec2f {
+return max(max(-world, world - mapSize()), vec2f(0.0));
+}
+fn extendedHeight(world: vec2f) -> f32 {
+let s = mirroredOnMap(world);
+let bend = outsideMap(world) / f32(SCENE_EDGE_BEND);
+return terrainAt(s.x, s.y) - dot(bend, bend);
+}
+fn edgeAlpha(world: vec2f) -> f32 {
+let r = outsideMap(world) / mapSize();
+return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
+}
+`;
+
+/** include/nearer.wgsl */
+export const NEARER_WGSL = `const NEARER_MOST = 3.0;
+const NEARER_SLOPE = 0.25;
+fn clipNearer(p: vec3f, by: f32) -> vec4f {
+let clip = frame.viewProjection * vec4f(p, 1.0);
+let toEye = frame.eye.xyz - p;
+let share = min(by / length(toEye), 0.5);
+let near = frame.viewProjection * vec4f(p + toEye * share, 1.0);
+return vec4f(clip.xy, near.z / near.w * clip.w, clip.w);
+}
+fn clearOfGround(side: f32, halfWidth: f32, above: f32, rise: f32) -> f32 {
+let under = max(halfWidth * sqrt(1.0 - min(rise * rise, 1.0)) - above, 0.0);
+let nearer = min(under / max(rise, 0.01), NEARER_MOST * halfWidth);
+return select(0.0, nearer, side < 0.0) + NEARER_SLOPE * halfWidth;
+}
+`;
+
 /** cloud.wgsl */
 export const CLOUD_WGSL = `${FRAME_WGSL}
+${NOISE_WGSL}
 ${HEIGHTS_WGSL}
 ${GROUND_AT_WGSL}
+${EDGE_AT_WGSL}
+${NEARER_WGSL}
 struct Particle {
 position: vec3f,
 size: f32,
@@ -351,6 +523,7 @@ struct Out {
 @location(1) local: vec2f,
 @location(2) @interpolate(flat) shape: u32,
 @location(3) @interpolate(flat) seed: f32,
+@location(4) world: vec3f,
 }
 const SHAPE_SMOKE = 0u;
 const SHAPE_PUFF = 1u;
@@ -366,50 +539,52 @@ let p = particles[instance];
 let c = index % 6u;
 let sx = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
 let sy = select(-1.0, 1.0, c == 1u || c == 2u || c == 4u);
-var right = vec3f(1.0, 0.0, 0.0);
-var up = vec3f(0.0, 0.0, 1.0);
-if ((p.shape & SHAPE_FLAT) == 0u) {
 let toEye = normalize(frame.eye.xyz - p.position);
-right = cross(vec3f(0.0, 1.0, 0.0), toEye);
+var right = cross(vec3f(0.0, 1.0, 0.0), toEye);
 right = select(vec3f(1.0, 0.0, 0.0), normalize(right), dot(right, right) > 1e-6);
-up = cross(toEye, right);
-}
+let up = cross(toEye, right);
+let above = p.position.y - groundAt(p.position.x, p.position.z);
 var out: Out;
-out.position = frame.viewProjection * vec4f(p.position + (right * sx + up * sy) * p.size, 1.0);
+if ((p.shape & SHAPE_FLAT) != 0u) {
+out.world = p.position + vec3f(sx, 0.0, sy) * p.size;
+out.position = frame.viewProjection * vec4f(out.world, 1.0);
+} else {
+out.world = p.position + (right * sx + up * sy) * p.size;
+out.position = clipNearer(out.world, clearOfGround(sy, p.size, above, toEye.y));
+}
 out.colour = p.colour;
 out.local = vec2f(sx, sy);
-out.shape = p.shape & 0xffu;
+out.shape = p.shape;
 out.seed = p.seed;
 return out;
 }
 const GROUND_CELLS = u32(SCENE_GROUND_CELLS);
+const SMALL_GROUND_CELLS = u32(SCENE_SMALL_GROUND_CELLS);
 const GROUND_LIFT = 2.0;
+const GROUND_NEARER = 0.35;
+const CLIMB = 0.08;
+const CLIMB_LEAST = 20.0;
 @vertex fn vsGround(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let p = particles[instance];
 let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(1, 1), vec2u(0, 0), vec2u(1, 1), vec2u(0, 1));
+let cells = select(GROUND_CELLS, SMALL_GROUND_CELLS, p.size <= f32(SCENE_SMALL_ON_GROUND));
 let k = index / 6u;
-let c = corners[index % 6u] + vec2u(k % GROUND_CELLS, k / GROUND_CELLS);
-let local = vec2f(c) / f32(GROUND_CELLS) * 2.0 - 1.0;
+let c = corners[index % 6u] + vec2u(k % cells, k / cells);
+let local = vec2f(c) / f32(cells) * 2.0 - 1.0;
 let x = p.position.x + local.x * p.size;
 let z = p.position.z + local.y * p.size;
+let ground = groundAt(x, z) + GROUND_LIFT;
+let climb = CLIMB_LEAST + CLIMB * p.size;
+let middle = groundAt(p.position.x, p.position.z) + GROUND_LIFT;
+let above = select(0.0, max(p.position.y - middle, 0.0), (p.shape & SHAPE_FLAT) != 0u);
 var out: Out;
-out.position = frame.viewProjection * vec4f(x, groundAt(x, z) + GROUND_LIFT, z, 1.0);
-out.colour = p.colour;
+out.world = vec3f(x, ground + above, z);
+out.position = clipNearer(out.world, GROUND_NEARER * p.size * 2.0 / f32(cells));
+out.colour = p.colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
 out.local = local;
 out.shape = p.shape & 0xffu;
 out.seed = p.seed;
 return out;
-}
-fn cell(i: vec2f) -> f32 {
-return fract(sin(dot(i, vec2f(127.1, 311.7))) * 43758.5453);
-}
-fn noise(p: vec2f) -> f32 {
-let i = floor(p);
-let f = fract(p);
-let u = f * f * (3.0 - 2.0 * f);
-let a = mix(cell(i), cell(i + vec2f(1.0, 0.0)), u.x);
-let b = mix(cell(i + vec2f(0.0, 1.0)), cell(i + vec2f(1.0, 1.0)), u.x);
-return mix(a, b, u.y);
 }
 fn uneven(shape: u32) -> bool {
 return shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_FIRE || shape == SHAPE_SOFT;
@@ -427,16 +602,23 @@ case SHAPE_SOFT: { return vec2f(0.55 * (1.0 - smoothstep(0.1, 0.75, r)), 0.95 * 
 default: { let e = smoothstep(0.75, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)); return vec2f(e, e); }
 }
 }
+const FLAT_SOFT = 100.0;
+fn overGround(world: vec3f) -> f32 {
+let place = mirroredOnMap(world.xz);
+return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 let r = length(in.local);
 if (r >= 1.0) { discard; }
+let shape = in.shape & 0xffu;
 var n = 0.5;
-if (uneven(in.shape)) { n = noise(in.local * 2.5 + in.seed * 97.0) * 0.6 + noise(in.local * 5.0 + in.seed * 41.0) * 0.4; }
-let t = texel(in.shape, r, n);
+if (uneven(shape)) { n = noise(in.local * 2.5 + in.seed * 97.0) * 0.6 + noise(in.local * 5.0 + in.seed * 41.0) * 0.4; }
+var t = texel(shape, r, n);
+if ((in.shape & SHAPE_FLAT) != 0u) { t *= overGround(in.world); }
 let a = in.colour.a * t.y;
 if (a <= 0.002 && max(in.colour.r, in.colour.g) * t.x <= 0.002) { discard; }
 if (frame.mode.x == 1u) {
-if (t.y < 0.25 || in.shape == SHAPE_SMOKE || in.shape == SHAPE_PUFF || in.shape == SHAPE_SOFT) { discard; }
+if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_SOFT) { discard; }
 return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 }
 return vec4f(in.colour.rgb * t.x, a);
@@ -459,12 +641,19 @@ struct Out {
 @location(0) uv: vec2f,
 @location(1) @interpolate(flat) alphaHeat: vec2f,
 @location(2) @interpolate(flat) glowAdd: f32,
+@location(3) sunward: vec3f,
 }
 fn gridCorner(index: u32) -> vec2f {
 let cell = index / 6u;
 let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
 let c = vec2u(cell % GRID, cell / GRID) + corners[index % 6u];
 return vec2f(c) / f32(GRID) * 2.0 - 1.0;
+}
+fn sunward(n: vec3f, turn: vec2f) -> vec3f {
+let sun = frame.sun.xyz;
+let t = vec3f(n.x, n.y + 1.0, n.z);
+let lean = t.xz * (dot(sun, t) / t.y) - sun.xz;
+return vec3f(-dot(turn, lean), dot(vec2f(-turn.y, turn.x), lean), dot(sun, n)) * 2.0 * frame.terrainScale.w;
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let shape = craters[instance * 5u];
@@ -483,6 +672,8 @@ out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y,
 out.uv = mix(rect.xz, rect.yw, c * 0.5 + 0.5);
 out.alphaHeat = select(vec2f(alpha, hot), vec2f(0.0), life < 0.0);
 out.glowAdd = heat.w;
+let vertex = vec2i(round(p / frame.terrainScale.x));
+out.sunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
 return out;
 }
 fn temperature(kelvin: f32) -> vec3f {
@@ -496,35 +687,21 @@ c = vec3f(1.29293619 * pow(t - 60.0, -0.13320476), 1.12989086 * pow(t - 60.0, -0
 if (t > 19.0 && t < 66.0) { c.z = 0.54320679 * log(t - 10.0) - 1.19625409; }
 return clamp(c, vec3f(0.0), vec3f(1.0)) * clamp((kelvin - 300.0) * 0.0005, 0.0, 1.0);
 }
+fn relief(packed: vec3f, sunward: vec3f) -> f32 {
+let normal = select(packed * 2.0 - 1.0, vec3f(0.0, 0.0, 1.0), dot(packed, vec3f(1.0)) < 0.001);
+return max(1.0 + dot(normal, sunward), 0.0) / (1.0 + max(sunward.z, 0.0));
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 if (frame.mode.x == 1u) { discard; }
 let tex = textureSample(atlas, atlasSampler, in.uv);
 let a = tex.a * tex.a * in.alphaHeat.x;
 if (a < 0.003 && in.alphaHeat.y < 300.0) { discard; }
-let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
-let glowChannel = textureSample(normals, atlasSampler, in.uv).a * tex.a;
+let scar = textureSample(normals, atlasSampler, in.uv);
+let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114)) * relief(scar.rgb, in.sunward);
+let glowChannel = scar.a * tex.a;
 let hot = temperature(in.alphaHeat.y * glowChannel);
 let glow = hot * glowChannel * 12.0 * in.alphaHeat.x + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.x;
 return vec4f(glow, 1.0 - a + a * MODULATION * brightness);
-}
-`;
-
-/** include/edge-at.wgsl */
-export const EDGE_AT_WGSL = `fn mirroredOnMap(world: vec2f) -> vec2f {
-let size = mapSize();
-return size - abs(size - abs(world));
-}
-fn outsideMap(world: vec2f) -> vec2f {
-return max(max(-world, world - mapSize()), vec2f(0.0));
-}
-fn extendedHeight(world: vec2f) -> f32 {
-let s = mirroredOnMap(world);
-let bend = outsideMap(world) / f32(SCENE_EDGE_BEND);
-return terrainAt(s.x, s.y) - dot(bend, bend);
-}
-fn edgeAlpha(world: vec2f) -> f32 {
-let r = outsideMap(world) / mapSize();
-return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
 }
 `;
 
@@ -551,18 +728,68 @@ if (offset < 0) { return -out; }
 if (offset > 0) { return size + out; }
 return t * size;
 }
-@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) copy: u32) -> Out {
-let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+fn copyVertex(copy: u32, quad: u32, corner: vec2u) -> vec3f {
 let n = u32(SCENE_EDGE_CELLS);
-let quad = index / 6u;
-let t = vec2f(vec2u(quad % n, quad / n) + corners[index % 6u]) / f32(n);
+let cell = vec2u(quad % n, quad / n);
 let offset = copyOffset(copy);
+let seam = (offset.y == 0 && cell.x == 0u) || (offset.x == 0 && cell.y == 0u);
+let t = vec2f(cell + select(corner, vec2u(0u), seam)) / f32(n);
 let size = mapSize();
 let world = vec2f(copyAxis(t.x, offset.x, size.x), copyAxis(t.y, offset.y, size.y));
+return vec3f(world.x, extendedHeight(world), world.y);
+}
+fn alongEdge(p: f32, across: f32, alongX: bool) -> vec2f {
+return select(vec2f(across, p), vec2f(p, across), alongX);
+}
+fn gridHeight(p: f32, size: vec2f, deep: f32, v: f32, far: bool, alongX: bool) -> f32 {
+let cell = size.x / f32(SCENE_EDGE_CELLS);
+let start = floor(p / cell) * cell;
+let u = (p - start) / cell;
+let near = select(-deep, size.y + deep, far);
+let next = select(-2.0 * deep, size.y + 2.0 * deep, far);
+let h10 = extendedHeight(alongEdge(start + cell, near, alongX));
+let h01 = extendedHeight(alongEdge(start, next, alongX));
+if (u + v < 1.0) {
+let h00 = extendedHeight(alongEdge(start, near, alongX));
+return h00 + u * (h10 - h00) + v * (h01 - h00);
+}
+let h11 = extendedHeight(alongEdge(start + cell, next, alongX));
+return h11 + (1.0 - u) * (h01 - h11) + (1.0 - v) * (h10 - h11);
+}
+fn seamVertex(quad: u32, corner: vec2u) -> vec3f {
+let squares = frame.terrain.xy - 1u;
+let alongX = quad / 2u < 2u * squares.x;
+let square = select(quad / 2u - 2u * squares.x, quad / 2u, alongX);
+let count = select(squares.y, squares.x, alongX);
+let size = select(mapSize().yx, mapSize(), vec2<bool>(alongX));
+let far = square / count == 1u;
+let s = frame.terrainScale.x;
+let step = square % count + corner.x;
+let p = f32(step) * s;
+let row = quad % 2u + corner.y;
+if (row == 2u) {
+let deep = size.y * f32(SCENE_EDGE_BAND) / f32(SCENE_EDGE_CELLS);
+let overlap = select(f32(SCENE_SEAM_OVERLAP), 0.0, step == 0u || step == count);
+let world = alongEdge(p, select(-deep - overlap, size.y + deep + overlap, far), alongX);
+return vec3f(world.x, gridHeight(p, size, deep, overlap / deep, far, alongX) - overlap / 8.0, world.y);
+}
+let under = select(0.0, s, row == 0u);
+let world = alongEdge(p, select(under, size.y - under, far), alongX);
+return vec3f(world.x, terrainAt(world.x, world.y) - 0.5 * under, world.y);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
+let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+let corner = corners[index % 6u];
+let quad = index / 6u;
+let cells = u32(SCENE_EDGE_CELLS) * u32(SCENE_EDGE_CELLS);
+let copies = u32(SCENE_EDGE_COPIES) * cells;
+var p: vec3f;
+if (quad < copies) { p = copyVertex(quad / cells, quad % cells, corner); }
+else { p = seamVertex(quad - copies, corner); }
 var out: Out;
-out.height = extendedHeight(world);
-out.position = frame.viewProjection * vec4f(world.x, out.height, world.y, 1.0);
-out.world = world;
+out.height = p.y;
+out.position = frame.viewProjection * vec4f(p, 1.0);
+out.world = p.xz;
 return out;
 }
 fn edgeNormal(world: vec2f) -> vec3f {
@@ -595,8 +822,7 @@ const GRID_SONAR = 8u;
 fn gridCell(i: i32, j: i32) -> u32 {
 let w = i32(frame.view.y);
 let h = i32(frame.view.z);
-if (i < 0 || j < 0 || i >= w || j >= h) { return 0u; }
-let n = u32(j * w + i);
+let n = u32(clamp(j, 0, h - 1) * w + clamp(i, 0, w - 1));
 return (viewGrid[n / 4u] >> ((n % 4u) * 8u)) & 0xffu;
 }
 fn inSight(p: vec3f) -> bool {
@@ -621,6 +847,7 @@ duration: f32,
 @group(0) @binding(2) var<storage, read> events: array<Effect>;
 @group(0) @binding(3) var<storage, read> viewGrid: array<u32>;
 ${VIEW_GRID_WGSL}
+${NEARER_WGSL}
 const EXPLOSION = 1u;
 const FIRED = 2u;
 const BEAM = 3u;
@@ -628,6 +855,12 @@ fn lifetime(type_: u32, radius: f32, duration: f32) -> f32 {
 if (type_ == EXPLOSION) { return clamp(8.0 + radius / 12.0, 8.0, 30.0); }
 if (type_ == BEAM) { return duration + 6.0; }
 return 3.0;
+}
+fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
+discCorner(p, size, c, out);
+let corner = squareCorner(c);
+let nearer = clearOfGround(corner.y, size * 0.5, 0.0, normalize(frame.eye.xyz - p).y);
+(*out).position = clipNearer(facingCorner(p, size, corner), nearer);
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let e = events[instance];
@@ -664,10 +897,138 @@ if (type_ == EXPLOSION) {
 size = max(radius, 6.0) * (0.35 + 0.65 * sqrt(age / life)) * 2.0;
 colour = mix(vec3f(1.0, 0.5, 0.15), vec3f(1.0, 0.95, 0.8), fade);
 }
-discCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
+flashCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
 out.round = select(ROUND, SHAPED, type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES));
 out.colour = vec4f(colour, fade);
 return out;
+}
+`;
+
+/** fire.wgsl */
+export const FIRE_WGSL = `${FRAME_WGSL}
+${NOISE_WGSL}
+struct Particle {
+position: vec3f,
+born: f32,
+velocity: vec3f,
+life: f32,
+size: f32,
+kind: f32,
+seed: f32,
+fogged: f32,
+colour: vec4f,
+}
+@group(0) @binding(1) var<storage, read> particles: array<Particle>;
+@group(0) @binding(2) var<storage, read> viewGrid: array<u32>;
+${VIEW_GRID_WGSL}
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) @interpolate(flat) colour: vec4f,
+@location(1) local: vec2f,
+@location(2) @interpolate(flat) look: vec3f,
+}
+const SMOKE = 0.0;
+const FLAME = 1.0;
+const EMBER = 2.0;
+const TRAIL = 3.0;
+const FLAME_REACH = 0.45;
+fn placeAt(p: Particle, age: f32, t: f32) -> vec3f {
+var at = p.position + p.velocity * (1.0 - exp(-0.1 * age)) * 10.0;
+var sway = 3.5 * t;
+var pace = 0.11;
+if (p.kind == FLAME) { at.y += 8.5 * t * t; sway = mix(0.5, 2.5, t); }
+else if (p.kind == SMOKE) { at.y += 0.02 * age * age; }
+else if (p.kind >= TRAIL) { at.y += 0.004 * age * age; }
+else { at.y += 0.004 * age * age; sway = 1.6; pace = 0.3; }
+let phase = p.seed * 6.283185;
+return at + sway * vec3f(
+sin(age * pace + phase * 2.7),
+0.35 * sin(age * pace * 0.65 + phase * 1.7),
+cos(age * pace * 0.85 + phase * 3.8),
+);
+}
+fn sizeAt(p: Particle, t: f32) -> f32 {
+if (p.kind == EMBER) { return p.size * (1.0 - 0.45 * t); }
+if (p.kind > TRAIL) { return p.size * FLAME_REACH; }
+if (p.kind == TRAIL) { return p.size * (1.0 + 1.05 * t * (1.0 + t)) + 0.11 * t * p.life; }
+let size = p.size * (1.0 + 4.0 * t * (1.0 + 0.6 * t));
+return select(size, size * FLAME_REACH, p.kind == FLAME);
+}
+fn alphaAt(p: Particle, age: f32, t: f32) -> f32 {
+if (p.kind >= TRAIL) { return p.colour.a * (1.0 - smoothstep(0.0, 1.0, t)); }
+let a = p.colour.a * min(t * 8.0, 1.0) * (1.0 - smoothstep(0.6, 1.0, t));
+if (p.kind != EMBER) { return a; }
+return a * (0.55 + 0.45 * sin(age * 0.9 + p.seed * 31.4159));
+}
+fn colourAt(p: Particle, t: f32) -> vec3f {
+if (p.kind <= TRAIL) { return p.colour.rgb; }
+let cooled = min(t * 4.0, 1.0);
+return p.colour.rgb * (1.0 - t) * (1.0 - t) * mix(vec3f(1.0), vec3f(1.0, 0.5, 0.6), cooled);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let p = particles[instance];
+let age = frame.shots.x - p.born;
+var out: Out;
+out.position = vec4f(0.0, 0.0, -1.0, 1.0);
+if (age < 0.0 || age >= p.life) { return out; }
+if (p.fogged == 1.0 && !inSight(p.position)) { return out; }
+let t = age / p.life;
+let at = placeAt(p, age, t);
+let sx = select(-1.0, 1.0, index == 2u || index == 4u || index == 5u);
+let sy = select(-1.0, 1.0, index == 1u || index == 2u || index == 4u);
+let toEye = normalize(frame.eye.xyz - at);
+var right = cross(vec3f(0.0, 1.0, 0.0), toEye);
+right = select(vec3f(1.0, 0.0, 0.0), normalize(right), dot(right, right) > 1e-6);
+let up = cross(toEye, right);
+let turn = fract(p.seed * 61.7) * 6.283185 + age * (p.seed - 0.5) * 0.016;
+let c = cos(turn);
+let s = sin(turn);
+let off = right * (sx * c - sy * s) + up * (sx * s + sy * c);
+out.position = frame.viewProjection * vec4f(at + off * sizeAt(p, t), 1.0);
+out.colour = vec4f(colourAt(p, t), alphaAt(p, age, t));
+out.local = vec2f(sx, sy);
+out.look = vec3f(select(p.kind, p.kind - TRAIL, p.kind >= TRAIL), p.seed, t);
+return out;
+}
+fn flame(local: vec2f, seed: f32, t: f32) -> vec2f {
+let stage = floor(seed * 6.0) + t;
+let grown = smoothstep(0.0, 1.0, stage) * (1.0 - smoothstep(4.0, 5.6, stage));
+let place = local * 2.2 + seed * 97.0 + t;
+let billow = noise(place);
+let ragged = length(local) + 0.9 * (billow - 0.5);
+let ball = 1.0 - smoothstep(0.3 * grown, 0.15 + 0.5 * grown, ragged);
+let thread = 1.0 - abs(2.0 * noise(place * 2.8 + 1.6 * billow) - 1.0);
+let bright = thread * thread;
+return vec2f(0.35 + 0.45 * bright, ball * (0.3 + 0.35 * bright));
+}
+fn smoke(local: vec2f, seed: f32) -> f32 {
+let r = length(local);
+let mottle = noise(local * 3.0 + seed * 97.0);
+return 0.47 * (1.0 - smoothstep(0.35, 0.95, r)) * (0.5 + mottle);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+let kind = in.look.x;
+var colour = in.colour.rgb;
+var a = in.colour.a;
+if (kind == EMBER) {
+let r2 = dot(in.local, in.local);
+let core = exp(-4.0 * r2);
+colour = mix(colour, vec3f(1.0, 0.95, 0.7), core * 0.5);
+a *= core + 0.4 * exp(-1.6 * r2);
+} else if (kind == FLAME) {
+let texel = flame(in.local, in.look.y, in.look.z);
+a *= texel.y;
+colour *= texel.x * vec3f(1.0, 0.93, 0.79) + 0.6 * texel.x * texel.x;
+} else {
+a *= smoke(in.local, in.look.y);
+colour *= 0.56;
+}
+if (a < 0.004) { discard; }
+if (frame.mode.x == 1u) {
+if (kind == SMOKE || a < 0.25) { discard; }
+return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+}
+return vec4f(colour * a, a);
 }
 `;
 
@@ -713,6 +1074,94 @@ next[n] = pack4x8unorm(vec4f(mix(before.rg, before.ba, fold.carried), sum));
 }
 `;
 
+/** include/plate-at.wgsl */
+export const PLATE_AT_WGSL = `const PLATE_LIFT = 1.0;
+fn plateCorner(index: u32) -> vec2f {
+let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+let n = u32(SCENE_PLATE_CELLS);
+let cell = index / 6u;
+let at = vec2u(cell % n, cell / n) + corners[index % 6u];
+return vec2f(at) / f32(n) * 2.0 - 1.0;
+}
+fn plateAt(place: vec3f, sides: vec4f, corner: vec2f) -> vec4f {
+let offset = corner * sides.zw;
+let p = place.xz + sides.xy * offset.x + vec2f(-sides.y, sides.x) * offset.y;
+let height = max(terrainAt(p.x, p.y), min(place.y, 0.0));
+return frame.viewProjection * vec4f(p.x, height + PLATE_LIFT, p.y, 1.0);
+}
+`;
+
+/** ground-blob.wgsl */
+export const GROUND_BLOB_WGSL = `${FRAME_WGSL}
+${HEIGHTS_WGSL}
+${TERRAIN_AT_WGSL}
+${PLATE_AT_WGSL}
+struct Blob {
+place: vec4f,
+sides: vec4f,
+shape: vec4f,
+}
+@group(0) @binding(2) var<storage, read> blobs: array<Blob>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) at: vec2f,
+@location(1) @interpolate(flat) shape: vec4f,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let blob = blobs[instance];
+let corner = plateCorner(index);
+var out: Out;
+out.position = plateAt(blob.place.xyz, blob.sides, corner);
+out.at = corner * blob.sides.zw;
+let height = blob.shape.w;
+let sunk = terrainAt(blob.place.x, blob.place.z) - blob.place.y;
+out.shape = vec4f(blob.shape.xyz, blob.place.w * (1.0 - smoothstep(height * 0.4, height * 0.8, sunk)));
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { discard; }
+let round = min(in.shape.x, in.shape.y) * 0.7;
+let beyond = length(max(abs(in.at) - in.shape.xy + round, vec2f(0.0))) - round;
+let near = max(1.0 - max(beyond, 0.0) / in.shape.z, 0.0);
+return vec4f(0.0, 0.0, 0.0, in.shape.w * near * near);
+}
+`;
+
+/** ground-plate.wgsl */
+export const GROUND_PLATE_WGSL = `${FRAME_WGSL}
+${HEIGHTS_WGSL}
+${TERRAIN_AT_WGSL}
+${PLATE_AT_WGSL}
+struct Plate {
+place: vec4f,
+sides: vec4f,
+rect: vec4f,
+}
+@group(0) @binding(2) var<storage, read> plates: array<Plate>;
+@group(0) @binding(3) var atlas: texture_2d<f32>;
+@group(0) @binding(4) var atlasSampler: sampler;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) uv: vec2f,
+@location(1) @interpolate(flat) alpha: f32,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let plate = plates[instance];
+let corner = plateCorner(index);
+var out: Out;
+out.position = plateAt(plate.place.xyz, plate.sides, corner);
+out.uv = mix(plate.rect.xw, plate.rect.yz, corner * 0.5 + 0.5);
+out.alpha = plate.place.w;
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { discard; }
+let plate = textureSample(atlas, atlasSampler, in.uv);
+let glow = max(-0.2, sin(frame.waterFresnel.z * 2.0 / 30.0)) + 1.2;
+return vec4f(plate.rgb * glow, plate.a * in.alpha);
+}
+`;
+
 /** health-bar.wgsl */
 export const HEALTH_BAR_WGSL = `${FRAME_WGSL}
 @group(0) @binding(1) var<storage, read> bars: array<vec4f>;
@@ -728,13 +1177,33 @@ const MIN_PIXELS = 16.0;
 const MAX_PIXELS = 80.0;
 const GLYPH_HEIGHT = 2.6;
 const GLYPH_MIN_BAR = 40.0;
-const FONT = array<u32, 11>(
-0x7B6Fu, 0x2C97u, 0x73E7u, 0x73CFu, 0x5BC9u, 0x79CFu, 0x79EFu, 0x7249u, 0x7BEFu, 0x7BCFu, 0x54A5u,
+const FONT = array<u32, 14>(
+0x7B6Fu, 0x2C97u, 0x73E7u, 0x73CFu, 0x5BC9u, 0x79CFu, 0x79EFu, 0x7249u, 0x7BEFu, 0x7BCFu, 0x54A5u, 0x079Eu,
+0x2E92u, 0x7EBFu,
 );
-fn glyphOf(slot: u32, percent: u32) -> u32 {
-if (slot == 0u) { return FONT[10]; }
-if (slot == 1u) { return FONT[percent % 10u]; }
-return select(0u, FONT[percent / 10u], percent >= 10u);
+const BUILD = 1.0;
+const EMP = 2.0;
+const PARALYSED = 3.0;
+const SHIELD = 4.0;
+const RELOAD = 5.0;
+const STOCKPILE = 6.0;
+const EMPTY = array(vec3f(0.0), vec3f(1.0), vec3f(0.4, 0.4, 0.67), vec3f(0.6, 0.6, 1.0),
+vec3f(0.15, 0.4, 0.4), vec3f(0.03, 0.4, 0.4), vec3f(0.6), vec3f(0.5, 0.25, 0.0),
+vec3f(0.0, 1.0, 0.0), vec3f(0.75, 0.15, 0.75));
+const FULL = array(vec3f(0.0), vec3f(1.0), vec3f(0.6, 0.6, 1.0), vec3f(0.6, 0.6, 1.0),
+vec3f(0.3, 0.8, 0.8), vec3f(0.05, 0.6, 0.6), vec3f(0.8), vec3f(1.0, 0.5, 0.0),
+vec3f(0.85, 1.0, 0.85), vec3f(1.0, 0.2, 1.0));
+const DECLINE_SECONDS = 40.0;
+fn signOf(kind: f32) -> u32 {
+if (kind == PARALYSED) { return FONT[11]; }
+if (kind == STOCKPILE) { return FONT[12]; }
+return select(FONT[10], FONT[13], kind == RELOAD);
+}
+fn glyphOf(slot: u32, number: u32, kind: f32) -> u32 {
+if (slot == 0u) { return signOf(kind); }
+if (kind == RELOAD) { return 0u; }
+if (slot == 1u) { return FONT[number % 10u]; }
+return select(0u, FONT[number / 10u % 10u], number >= 10u);
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let bar = bars[instance * 2u];
@@ -742,25 +1211,30 @@ let extra = bars[instance * 2u + 1u];
 let centre = frame.viewProjection * vec4f(bar.xyz, 1.0);
 let pixels = clamp(extra.x * frame.viewport.w / max(centre.w, 1e-3), MIN_PIXELS, MAX_PIXELS) * frame.ui.x;
 let high = max(3.0, frame.viewport.z * 0.6) * frame.ui.x * frame.ui.y;
-let value = clamp(bar.w, 0.0, 1.0);
-let isBuild = extra.w > 0.5;
+let stunned = extra.w == PARALYSED;
+let stocked = extra.w == STOCKPILE;
+let value = select(clamp(bar.w, 0.0, 1.0), fract(bar.w), stocked);
+var number = select(value * 100.0, (bar.w - 1.0) * DECLINE_SECONDS, stunned);
+if (stocked) { number = min(floor(bar.w), 99.0); }
 let isGlyph = index >= 12u;
 let fill = index >= 6u && !isGlyph;
 let c = ORDER[index % 6u];
 let u = select(0.0, 1.0, c == 1u || c == 2u);
 let vUp = select(0.0, 1.0, c >= 2u);
-let down = -extra.z * (high + 2.0);
+let tall = high * GLYPH_HEIGHT;
+let numbered = pixels >= GLYPH_MIN_BAR;
+let down = -extra.z * select(high + 2.0, tall + 2.0, numbered && extra.w >= SHIELD);
 let inset = select(0.0, 1.0, fill);
 var x = -0.5 * pixels + inset + u * select(pixels, (pixels - 2.0) * value, fill);
 var y = (vUp - 0.5) * (high - 2.0 * inset) + down;
 var glyph = 0u;
 if (isGlyph) {
 let slot = (index - 12u) / 6u;
-let tall = high * GLYPH_HEIGHT;
 let wide = tall * 0.62;
 x = -0.5 * pixels - 3.0 - wide * f32(slot + 1u) + u * wide * 0.8;
 y = (vUp - 0.5) * tall + down;
-if (isBuild && pixels >= GLYPH_MIN_BAR) { glyph = glyphOf(slot, u32(value * 100.0)); }
+let untold = stunned && bar.w == 1.0;
+if (extra.w >= BUILD && numbered && !untold) { glyph = glyphOf(slot, u32(number), extra.w); }
 }
 let offset = vec2f(x, y) * 2.0 / frame.viewport.xy;
 var out: Out;
@@ -768,8 +1242,10 @@ out.position = vec4f(centre.xy + offset * centre.w, 0.0, centre.w);
 if (centre.w <= 0.0 || (isGlyph && glyph == 0u)) { out.position = vec4f(0.0, 0.0, -1.0, 1.0); }
 let warm = mix(vec3f(0.9, 0.1, 0.05), vec3f(0.95, 0.85, 0.1), clamp(value * 2.0, 0.0, 1.0));
 var colour = mix(warm, vec3f(0.15, 0.85, 0.2), clamp(value * 2.0 - 1.0, 0.0, 1.0));
-if (isBuild) { colour = vec3f(1.0); }
-out.colour = select(vec3f(0.05), colour, fill || isGlyph);
+if (extra.w >= BUILD) { colour = mix(EMPTY[u32(extra.w)], FULL[u32(extra.w)], value); }
+if (isGlyph) { colour = select(colour, vec3f(1.0), extra.w >= EMP); }
+let flash = stunned && frame.shots.x % 10.0 > 4.0;
+out.colour = select(vec3f(select(0.05, 0.55, flash)), colour, fill || isGlyph);
 out.team = u32(extra.y) % 256u;
 out.uv = vec2f(u, 1.0 - vUp);
 out.glyph = glyph;
@@ -792,12 +1268,17 @@ export const ICON_WGSL = `${FRAME_WGSL}
 @group(0) @binding(3) var atlas: texture_2d<f32>;
 @group(0) @binding(4) var atlasSampler: sampler;
 const ATLAS_CELLS = f32(SCENE_ATLAS_CELLS);
+const CELL = f32(SCENE_CELL);
 const SELECTED_WHITE = 0.8;
+fn inset(pixels: f32) -> f32 {
+return 0.5 * exp2(ceil(log2(max(1.0, CELL / pixels)))) / CELL;
+}
 struct Out {
 @builtin(position) position: vec4f,
 @location(0) uv: vec2f,
 @location(1) colour: vec4f,
 @location(2) @interpolate(flat) team: u32,
+@location(3) @interpolate(flat) cell: vec3f,
 }
 const CORNERS = array(vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, -1.0), vec2f(1.0, 1.0), vec2f(-1.0, 1.0));
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -811,19 +1292,126 @@ let cell = vec2f(f32(u32(look.z) % u32(ATLAS_CELLS)), f32(u32(look.z) / u32(ATLA
 var out: Out;
 out.position = vec4f(centre.xy + offset * centre.w, 0.0, centre.w);
 if (centre.w <= 0.0) { out.position = vec4f(0.0, 0.0, -1.0, 1.0); }
-out.uv = (cell + vec2f(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5)) / ATLAS_CELLS;
-out.colour = vec4f(mix(teams[team].rgb, vec3f(1.0), select(0.0, SELECTED_WHITE, look.w > 0.5)), look.y);
+out.uv = vec2f(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+out.colour = vec4f(mix(teams[team].rgb, vec3f(1.0), min(1.0, SELECTED_WHITE * look.w)), look.y);
 out.team = team;
+out.cell = vec3f(cell, inset(look.x * 2.0));
 return out;
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
-let texel = textureSample(atlas, atlasSampler, in.uv);
+let uv = (in.cell.xy + clamp(in.uv, vec2f(in.cell.z), vec2f(1.0 - in.cell.z))) / ATLAS_CELLS;
+let texel = textureSampleGrad(atlas, atlasSampler, uv, dpdx(in.uv) / ATLAS_CELLS, dpdy(in.uv) / ATLAS_CELLS);
 if (texel.a <= 0.05) { discard; }
 if (frame.mode.x == 1u) {
 if (texel.a < 0.5) { discard; }
 return classColour(CLASS_ICON, in.team);
 }
 return vec4f(texel.rgb * in.colour.rgb, texel.a * in.colour.a);
+}
+`;
+
+/** include/build-grid.wgsl */
+export const BUILD_GRID_WGSL = `const GRID = 8.0;
+fn unfinished(built: f32) -> f32 { return smoothstep(0.0, 0.05, 1.0 - built); }
+fn gridLine(place: vec3f, perPixel: vec3f) -> f32 {
+let away = abs(fract(place / GRID - 0.5) - 0.5) * GRID / max(perPixel, vec3f(1e-4));
+let lines = select(vec3f(0.0), 1.0 - away, perPixel > vec3f(1e-3));
+let seen = smoothstep(-0.5, 1.0, 1.0 / max(dot(perPixel, vec3f(1.0)), 1e-4));
+return clamp(max(max(lines.x, lines.y), lines.z), 0.0, 1.0) * seen;
+}
+fn wavering(levels: vec4f, place: vec3f, built: f32) -> vec4f {
+if (!effect(FX_UNIT_STATE_NOISE)) { return levels; }
+let still = spaceNoise(place * 0.1) * 2.0 - 1.0;
+let moving = spaceNoise(place * 0.05 + 31.0) * 2.0 - 1.0;
+let noise = still + moving * sin(frame.shots.x * 0.042342);
+return mix(levels, vec4f(noise), 0.05 * unfinished(built));
+}
+`;
+
+/** include/foam.wgsl */
+export const FOAM_WGSL = `const FOAM = 0u;
+const LACE = 1u;
+const PLUME = 2u;
+const WAVE = 3u;
+const STREAK = 4u;
+const DROPS = 5u;
+const FLASH = 6u;
+const FLARE = 7u;
+const SPRAY = 9u;
+const TURN = mat2x2f(0.8, 0.6, -0.6, 0.8);
+fn specksOf(p: vec2f, seed: f32) -> f32 {
+let q = TURN * p;
+return 0.6 * noise(p + seed * 41.0) + 0.4 * noise(q * 2.3 + seed * 23.0);
+}
+fn foamOf(p: vec2f, seed: f32) -> vec2f {
+let clumps = noise(p * 2.6 + seed * 97.0);
+let r = length(p) + 0.3 * (clumps - 0.5);
+let thick = 0.58 + 0.4 * exp(-10.0 * r * r) + 0.26 * smoothstep(0.35, 0.65, r);
+let cover = thick * (1.0 - smoothstep(0.66, 0.92, r));
+let holes = smoothstep(0.2, 0.7, 0.55 * clumps + 0.45 * noise(p * 6.5 + seed * 41.0));
+let specks = specksOf(p * 11.0, seed);
+let a = cover * holes;
+return vec2f(a * (0.7 + 0.75 * specks), a);
+}
+fn laceOf(p: vec2f, seed: f32) -> vec2f {
+let r = length(p);
+let bend = noise(p * 2.7 + seed * 61.0);
+let q = TURN * p * 4.0 + bend * 2.2 + seed * 97.0;
+let veins = 1.0 - abs(2.0 * noise(q) - 1.0);
+let fine = 1.0 - abs(2.0 * noise(p * 9.0 + bend * 3.0 + seed * 31.0) - 1.0);
+let net = 0.55 * veins * veins * veins + 0.45 * fine * fine * fine;
+let specks = specksOf(p * 14.0, seed);
+let edge = 1.0 - smoothstep(0.5, 0.95, r + 0.35 * (bend - 0.5));
+let c = edge * (0.08 + net * (0.5 + 0.35 * smoothstep(0.3, 0.7, r)) * (0.35 + 1.1 * specks));
+return vec2f(c, edge * 0.3 + 0.5 * c);
+}
+fn plumeOf(p: vec2f, seed: f32) -> vec2f {
+let up = 0.5 * (p.y + 1.0);
+let width = 0.1 + 0.42 * up;
+let across = abs(p.x + 0.25 * (noise(vec2f(up * 2.5, seed * 53.0)) - 0.5)) / width;
+let body = (1.0 - smoothstep(0.35, 1.0, across)) * smoothstep(0.03, 0.2, up) * (1.0 - smoothstep(0.55, 0.95, up));
+let torn = noise(vec2f(p.x * 6.0, p.y * 2.5) + seed * 97.0);
+let specks = specksOf(vec2f(p.x * 12.0, p.y * 7.0), seed);
+let c = body * smoothstep(0.15, 0.75, torn) * (0.45 + 1.1 * specks);
+return vec2f(c, body);
+}
+fn sprayOf(p: vec2f, seed: f32) -> vec2f {
+let clumps = noise(p * 3.2 + seed * 97.0);
+let r = length(p) + 0.75 * (clumps - 0.5);
+let body = exp(-3.0 * r * abs(r)) * (1.0 - smoothstep(0.5, 0.95, length(p)));
+let c = body * (0.3 + 1.1 * specksOf(p * 9.0, seed));
+return vec2f(0.8 * c, 0.7 * body);
+}
+fn waveOf(p: vec2f) -> vec2f {
+let x = p.x + 0.45 * p.y * p.y;
+let c = smoothstep(-0.65, 0.1, x) * (1.0 - smoothstep(0.1, 0.4, x)) * (1.0 - smoothstep(0.45, 0.85, abs(p.y)));
+return vec2f(0.9 * c, c);
+}
+fn streakOf(p: vec2f, seed: f32) -> vec2f {
+let width = 0.05 + 0.2 * (1.0 - smoothstep(-0.8, 0.7, p.x));
+let across = p.y / width;
+let line = exp(-1.5 * across * across) * smoothstep(-1.0, -0.65, p.x) * (1.0 - smoothstep(-0.2, 1.0, p.x));
+let c = line * (0.75 + 0.5 * noise(p * vec2f(5.0, 16.0) + seed * 97.0));
+return vec2f(c, line);
+}
+fn dropsOf(p: vec2f, seed: f32) -> vec2f {
+let c = smoothstep(0.86, 0.94, noise(p * 7.0 + seed * 97.0)) * (1.0 - smoothstep(0.8, 1.0, length(p)));
+return vec2f(c, c);
+}
+fn foamTexel(shape: u32, p: vec2f, seed: f32) -> vec2f {
+let r = length(p);
+switch shape {
+case FOAM: { return foamOf(p, seed); }
+case LACE: { return laceOf(p, seed); }
+case PLUME: { return plumeOf(p, seed); }
+case WAVE: { return waveOf(p); }
+case STREAK: { return streakOf(p, seed); }
+case DROPS: { return dropsOf(p, seed); }
+case FLASH: { return vec2f(1.0 - smoothstep(0.35, 0.92, r), 0.0); }
+case FLARE: { return vec2f(0.95 * (1.0 - r), 0.7 * smoothstep(0.0, 0.2, r) * (1.0 - r)); }
+case SPRAY: { return sprayOf(p, seed); }
+default: { return vec2f(smoothstep(0.4, 0.85, r) * (1.0 - smoothstep(0.88, 1.0, r))); }
+}
 }
 `;
 
@@ -869,6 +1457,52 @@ return coverageShade(colour, fogLevels(world));
 }
 `;
 
+/** include/ground-shade.wgsl */
+export const GROUND_SHADE_WGSL = `const SHADE_EDGE = 6.0;
+fn sunOverHills(world: vec3f) -> f32 {
+let size = vec2f(textureDimensions(groundShade));
+let uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
+return 1.0 - smoothstep(0.0, SHADE_EDGE, textureSampleLevel(groundShade, lightSampler, uv, 0.0).r - world.y);
+}
+`;
+
+/** include/light-falloff.wgsl */
+export const LIGHT_FALLOFF_WGSL = `fn lightFalloff(share: f32) -> f32 {
+let near = clamp(1.0 - share, 0.0, 1.0);
+let near2 = near * near;
+return min(mix(near2 * sqrt(near), near2 * (3.0 - 2.0 * near), 0.17) * (1.0 + 0.22 * near2), 1.0);
+}
+`;
+
+/** include/lights-at.wgsl */
+export const LIGHTS_AT_WGSL = `const LIGHT_STRENGTH = 1.8;
+const LIGHT_TINT = vec2f(0.3, 0.8);
+const LIGHT_MOST = vec2f(0.8, 0.3);
+const LIGHT_LARGE = vec2f(200.0, 600.0);
+const LIGHT_RIM = 0.9;
+fn lightsAt(p: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
+if (frame.lights.z == 0.0) { return vec3f(0.0); }
+let across = (p.xz - frame.lights.xy) * frame.lights.zw;
+let rim = max(abs(across.x), abs(across.y));
+if (rim >= 1.0) { return vec3f(0.0); }
+let uv = across * 0.5 + 0.5;
+let place = textureSampleLevel(lightPlaces, lightSampler, uv, 0.0);
+if (place.w < 1e-4) { return vec3f(0.0); }
+let colour = textureSampleLevel(lightColours, lightSampler, uv, 0.0);
+let mean = place.xyz / place.w;
+let radius = max(colour.a / place.w, 1.0);
+let towards = vec3f(mean.x, mean.y - p.y, mean.z);
+let away = max(length(towards), 1.0);
+let height = min(lightFalloff(away / radius) / max(lightFalloff(length(mean.xz) / radius), 1e-3), 1.0);
+let facing = clamp(dot(normal, towards) / away, 0.0, 1.0);
+let large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
+let tint = mix(vec3f(1.0), 2.0 * max(albedo, vec3f(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
+let light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+let excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
+return light / sqrt(1.0 + excess * excess);
+}
+`;
+
 /** include/sea-floor.wgsl */
 export const SEA_FLOOR_WGSL = `const SMF_INTENSITY_MULT = 210.0 / 256.0 + 1.0 / 256.0 - 1.0 / 2048.0 - 1.0 / 4096.0;
 const SHALLOW_DEPTH = 10.0;
@@ -878,6 +1512,154 @@ let depth = -y;
 let water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
 let sun = min(light * 2.0 + 0.4, 1.0);
 return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
+}
+`;
+
+/** include/sunlight.wgsl */
+export const SUNLIGHT_WGSL = `${GROUND_SHADE_WGSL}
+fn sunlightAt(world: vec3f, normal: vec3f) -> f32 {
+let look = frame.shadowLook;
+if (look.x == 0.0) { return 1.0; }
+let at = frame.shadow * vec4f(world + normal * look.z, 1.0);
+let uv = vec2f(0.5 + 0.5 * at.x, 0.5 - 0.5 * at.y);
+let near = look.w * 0.75;
+let lit = shadowRead(uv + vec2f(-near, -near), at.z) + shadowRead(uv + vec2f(near, -near), at.z)
++ shadowRead(uv + vec2f(-near, near), at.z) + shadowRead(uv + vec2f(near, near), at.z);
+let reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
+return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), look.y);
+}
+fn shadowRead(uv: vec2f, depth: f32) -> f32 {
+return textureSampleCompareLevel(shadowMap, shadowSampler, uv, depth);
+}
+`;
+
+/** include/unit-states.wgsl */
+export const UNIT_STATES_WGSL = `fn frameTime() -> f32 { return frame.waterFresnel.z; }
+fn permute4(x: vec4f) -> vec4f { return ((x * 34.0 + 1.0) * x) % vec4f(289.0); }
+fn permute1(x: f32) -> f32 { return ((x * 34.0 + 1.0) * x) % 289.0; }
+fn gradient4(j: f32, ip: vec3f) -> vec4f {
+let p = floor(fract(vec3f(j) * ip) * 7.0) * ip.z - 1.0;
+let w = 1.5 - dot(abs(p), vec3f(1.0));
+let below = select(vec3f(0.0), vec3f(1.0), p < vec3f(0.0));
+return vec4f(p + (below * 2.0 - 1.0) * select(0.0, 1.0, w < 0.0), w);
+}
+fn simplex4(v: vec4f) -> f32 {
+const SKEW = 0.309016994374947451;
+const UNSKEW = 0.138196601125010504;
+let cell = floor(v + dot(v, vec4f(SKEW)));
+let x0 = v - cell + dot(cell, vec4f(UNSKEW));
+let isX = step(x0.yzw, x0.xxx);
+let isYZ = step(x0.zww, x0.yyz);
+let rank = vec4f(
+isX.x + isX.y + isX.z,
+1.0 - isX.x + isYZ.x + isYZ.y,
+1.0 - isX.y + 1.0 - isYZ.x + isYZ.z,
+1.0 - isX.z + 1.0 - isYZ.y + 1.0 - isYZ.z,
+);
+let i3 = clamp(rank, vec4f(0.0), vec4f(1.0));
+let i2 = clamp(rank - 1.0, vec4f(0.0), vec4f(1.0));
+let i1 = clamp(rank - 2.0, vec4f(0.0), vec4f(1.0));
+let x1 = x0 - i1 + UNSKEW;
+let x2 = x0 - i2 + 2.0 * UNSKEW;
+let x3 = x0 - i3 + 3.0 * UNSKEW;
+let x4 = x0 - 1.0 + 4.0 * UNSKEW;
+let i = cell - 289.0 * floor(cell / 289.0);
+let j0 = permute1(permute1(permute1(permute1(i.w) + i.z) + i.y) + i.x);
+var j1 = permute4(i.w + vec4f(i1.w, i2.w, i3.w, 1.0));
+j1 = permute4(j1 + i.z + vec4f(i1.z, i2.z, i3.z, 1.0));
+j1 = permute4(j1 + i.y + vec4f(i1.y, i2.y, i3.y, 1.0));
+j1 = permute4(j1 + i.x + vec4f(i1.x, i2.x, i3.x, 1.0));
+let ip = vec3f(1.0 / 294.0, 1.0 / 49.0, 1.0 / 7.0);
+let p0 = normalize(gradient4(j0, ip));
+let p1 = normalize(gradient4(j1.x, ip));
+let p2 = normalize(gradient4(j1.y, ip));
+let p3 = normalize(gradient4(j1.z, ip));
+let p4 = normalize(gradient4(j1.w, ip));
+var m0 = max(0.6 - vec3f(dot(x0, x0), dot(x1, x1), dot(x2, x2)), vec3f(0.0));
+var m1 = max(0.6 - vec2f(dot(x3, x3), dot(x4, x4)), vec2f(0.0));
+m0 = m0 * m0;
+m1 = m1 * m1;
+return 49.0 * (dot(m0 * m0, vec3f(dot(p0, x0), dot(p1, x1), dot(p2, x2)))
++ dot(m1 * m1, vec2f(dot(p3, x3), dot(p4, x4))));
+}
+fn lightning(p: vec3f, scale: f32, speed: f32, width: f32, sharpness: f32) -> f32 {
+let at = scale * 0.025 * vec4f(p, frameTime() * speed);
+let noise = 0.45 * simplex4(at * 2.5) + 0.2025 * simplex4(at * 6.25)
++ 0.091125 * simplex4(at * 15.625) + 0.04100625 * simplex4(at * 39.0625);
+return pow(clamp(1.0 - abs(noise) * width, 0.0, 1.0), sharpness);
+}
+const STUNNED_TINT = vec4f(0.49, 0.43, 0.94, 0.35);
+fn paralysed(colour: vec3f, p: vec3f, paralysis: f32) -> vec3f {
+let level = paralysis * paralysis;
+let stunned = level >= 0.9999;
+if (!effect(FX_UNIT_STATE_NOISE)) {
+let pulse = 0.4 + 0.1 * sin(frameTime() * 0.3);
+return mix(colour, STUNNED_TINT.rgb, select(0.25 * level, pulse, stunned));
+}
+if (!stunned) {
+let bolt = lightning(p, 0.15, 0.14, 3.95, 12.8);
+let bolts = mix(vec3f(0.1, 0.1, 0.5), vec3f(0.9), bolt);
+return mix(colour, bolts, min(1.0, bolt * level * 1.4));
+}
+let bolt = lightning(p, 0.31, 0.95, 3.8, 4.8);
+let over = max(STUNNED_TINT, vec4f(mix(vec3f(0.1, 0.1, 1.0), vec3f(1.0), bolt), bolt));
+return mix(colour, over.rgb, over.a);
+}
+fn cloaked(colour: vec3f, team: vec3f, p: vec3f, nDotV: f32, cloak: f32) -> vec4f {
+var lines = 0.0;
+if (effect(FX_UNIT_STATE_NOISE)) {
+let noise = simplex4(vec4f(p * 0.1, 0.0)) * 0.5 + 0.5;
+let sweep = fract(frameTime() * 0.005 + vec2f(0.0, 0.5));
+let near = clamp(1.0 - 20.0 * abs(noise - sweep), vec2f(0.0), vec2f(1.0));
+lines = near.x + near.y;
+}
+let rim = (1.0 - nDotV) * (1.0 - nDotV);
+return vec4f(mix(colour + 0.85 * lines * cloak, team * 3.0, rim * cloak), 1.0 - 0.49 * cloak);
+}
+`;
+
+/** include/unit-wear.wgsl */
+export const UNIT_WEAR_WGSL = `fn spaceCell(i: vec3f) -> f32 {
+var p = fract(i * 0.1031);
+p += dot(p, p.zyx + 31.32);
+return fract((p.x + p.y) * p.z);
+}
+fn spaceNoise(p: vec3f) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+let near = vec4f(spaceCell(i), spaceCell(i + vec3f(1.0, 0.0, 0.0)), spaceCell(i + vec3f(0.0, 1.0, 0.0)), spaceCell(i + vec3f(1.0, 1.0, 0.0)));
+let far = vec4f(spaceCell(i + vec3f(0.0, 0.0, 1.0)), spaceCell(i + vec3f(1.0, 0.0, 1.0)), spaceCell(i + vec3f(0.0, 1.0, 1.0)), spaceCell(i + 1.0));
+let layer = mix(near, far, u.z);
+let row = mix(layer.xy, layer.zw, u.y);
+return mix(row.x, row.y, u.x);
+}
+struct Worn { team: u32, wear: f32, pattern: f32 }
+fn wornTeam(code: f32) -> Worn {
+let bits = u32(code);
+return Worn(bits % 256u, f32((bits / 256u) % 256u) / 127.0, f32(bits / 65536u) * 17.0);
+}
+const DENT = 2.5;
+const DENT_SHARE = 0.12;
+fn dented(at: vec3f, worn: Worn) -> vec3f {
+if (worn.wear < 0.05 || dot(at, at) < 0.01) { return at; }
+let bump = spaceNoise(at * 0.1 + worn.pattern) * 2.0 - 1.0;
+let reach = min(DENT, DENT_SHARE * length(at));
+return at + normalize(at) * bump * reach * min(worn.wear * 0.8, 1.0);
+}
+fn burnt(at: vec3f, worn: vec2f) -> f32 {
+let resistance = 0.35 + 1.3 * spaceNoise(at * 0.1 + worn.y);
+return 0.8 * smoothstep(0.0, resistance, worn.x);
+}
+fn teamThroughSoot(burn: f32) -> f32 {
+return 1.0 - 0.5 * burn;
+}
+fn sooty(base: vec3f, burn: f32) -> vec3f {
+let soot = 0.25 * dot(base, LUMA) + vec3f(0.024, 0.021, 0.018);
+return mix(base, soot, burn);
+}
+fn burntSurface(other: vec3f, burn: f32) -> vec3f {
+return mix(other, vec3f(0.0, 0.25, 0.83), burn) + vec3f(0.0, 0.0, 0.5 * burn);
 }
 `;
 
@@ -933,6 +1715,105 @@ let p = vec3f(world.x, 0.0, world.y);
 let v = normalize(frame.eye.xyz - p);
 let c = waterOver(v, n, shallowScale(depth, v)) * cover;
 return vec4f(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
+}
+`;
+
+/** jet.wgsl */
+export const JET_WGSL = `${FRAME_WGSL}
+${NOISE_WGSL}
+struct Jet {
+start: vec3f,
+halfWidth: f32,
+direction: vec3f,
+length: f32,
+colour: vec3f,
+unused: f32,
+}
+@group(0) @binding(1) var<storage, read> jets: array<Jet>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) place: vec2f,
+@location(1) @interpolate(flat) colour: vec3f,
+@location(2) @interpolate(flat) flow: f32,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let jet = jets[instance];
+let across = select(-1.0, 1.0, index == 2u || index == 4u || index == 5u);
+let along = select(0.0, 1.0, index == 1u || index == 2u || index == 4u);
+let forward = normalize(jet.direction);
+let side = cross(forward, frame.eye.xyz - jet.start);
+let right = select(vec3f(1.0, 0.0, 0.0), normalize(side), dot(side, side) > 1e-6);
+let at = jet.start + forward * along * jet.length + right * across * jet.halfWidth;
+var out: Out;
+out.position = frame.viewProjection * vec4f(at, 1.0);
+out.place = vec2f(across, along);
+out.colour = jet.colour;
+out.flow = (frame.waterFresnel.z % 512.0) * 0.1;
+return out;
+}
+fn flame(across: f32, along: f32) -> f32 {
+let flare = max(1.0 - along * 5.0, 0.0);
+let width = 0.68 * (1.0 - 0.8 * smoothstep(0.4, 1.0, along)) + 0.3 * flare * flare;
+let body = 1.0 - smoothstep(0.4 * width, width, abs(across));
+return 0.92 * pow(1.0 - along, 1.3) * body;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+let across = in.place.x;
+let along = in.place.y;
+let at = vec2f(across * 0.5, in.flow - along);
+let sway = 0.4 * (noise(at * 5.0) - 0.5);
+let flicker = 0.04 + 0.07 * noise(at * 25.0);
+let light = flame(across + sway, along * (1.0 - flicker));
+if (frame.mode.x == 1u) {
+if (light < 0.5) { discard; }
+return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+}
+return vec4f(light * in.colour + pow(light, 5.0), 0.0);
+}
+`;
+
+/** light.wgsl */
+export const LIGHT_WGSL = `${FRAME_WGSL}
+${LIGHT_FALLOFF_WGSL}
+struct Light {
+start: vec3f,
+radius: f32,
+end: vec3f,
+startStrength: f32,
+colour: vec3f,
+endStrength: f32,
+}
+@group(0) @binding(1) var<storage, read> lights: array<Light>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) ground: vec2f,
+@location(1) @interpolate(flat) light: u32,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let light = lights[instance];
+let line = light.end.xz - light.start.xz;
+let reach = length(line);
+let along = select(vec2f(1.0, 0.0), line / max(reach, 1e-3), reach > 1e-3);
+let side = vec2f(-along.y, along.x);
+let corner = array(vec2f(0, -1), vec2f(1, -1), vec2f(0, 1), vec2f(0, 1), vec2f(1, -1), vec2f(1, 1))[index];
+let ground = mix(light.start.xz - along * light.radius, light.end.xz + along * light.radius, corner.x) + side * corner.y * light.radius;
+let across = (ground - frame.lights.xy) * frame.lights.zw;
+return Out(vec4f(across.x, -across.y, 0.0, 1.0), ground, instance);
+}
+struct Sums {
+@location(0) colour: vec4f,
+@location(1) place: vec4f,
+}
+@fragment fn fs(in: Out) -> Sums {
+let light = lights[in.light];
+let line = light.end - light.start;
+let t = clamp(dot(in.ground - light.start.xz, line.xz) / max(dot(line.xz, line.xz), 1e-3), 0.0, 1.0);
+let nearest = light.start + line * t;
+let towards = nearest.xz - in.ground;
+let strength = mix(light.startStrength, light.endStrength, t) * lightFalloff(length(towards) / light.radius);
+let colour = light.colour * strength;
+let weight = dot(colour, LUMA);
+return Sums(vec4f(colour, light.radius * weight), vec4f(towards.x, nearest.y, towards.y, 1.0) * weight);
 }
 `;
 
@@ -1096,6 +1977,7 @@ override GHOST: bool = false;
 const GHOST_FREE = vec4f(0.7, 1.0, 1.0, 0.4);
 const GHOST_BLOCKED = vec4f(1.0, 0.5, 0.5, 0.4);
 const GHOST_QUEUED = vec4f(0.9, 0.9, 0.9, 0.3);
+const CLOAKED = 3.0;
 @group(0) @binding(1) var<storage, read> units: array<vec4f>;
 @group(0) @binding(2) var<storage, read> teams: array<vec4f>;
 @group(0) @binding(3) var<storage, read> pieces: array<vec4f>;
@@ -1104,6 +1986,18 @@ const GHOST_QUEUED = vec4f(0.9, 0.9, 0.9, 0.3);
 @group(1) @binding(2) var modelSampler: sampler;
 @group(1) @binding(3) var normalTex: texture_2d<f32>;
 @group(1) @binding(4) var<uniform> surface: vec4f;
+@group(0) @binding(4) var shadowMap: texture_depth_2d;
+@group(0) @binding(5) var shadowSampler: sampler_comparison;
+@group(0) @binding(6) var lightColours: texture_2d<f32>;
+@group(0) @binding(7) var lightPlaces: texture_2d<f32>;
+@group(0) @binding(8) var lightSampler: sampler;
+@group(0) @binding(9) var groundShade: texture_2d<f32>;
+${LIGHT_FALLOFF_WGSL}
+${LIGHTS_AT_WGSL}
+${SUNLIGHT_WGSL}
+${UNIT_STATES_WGSL}
+${UNIT_WEAR_WGSL}
+${BUILD_GRID_WGSL}
 fn mappedNormal(n: vec3f, dp: mat2x3f, duv: mat2x2f, texel: vec3f) -> vec3f {
 let dp2perp = cross(dp[1], n);
 let dp1perp = cross(n, dp[0]);
@@ -1113,10 +2007,17 @@ let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
 let local = texel * 2.0 - 1.0;
 return normalize(t * scale * local.x + b * scale * local.y + n * local.z);
 }
+fn shadingNormal(facing: vec3f, in: Out) -> vec3f {
+if (!effect(FX_NORMAL_MAPS)) { return facing; }
+let dp = mat2x3f(dpdx(in.world), dpdy(in.world));
+let duv = mat2x2f(dpdx(in.uv), dpdy(in.uv));
+return mappedNormal(facing, dp, duv, textureSample(normalTex, modelSampler, in.uv).xyz);
+}
 const MIN_ROUGHNESS = 0.04;
 const ENV_AMBIENT = 0.23;
 const BRIGHTNESS = 1.5;
 const FEATURE_BRIGHTNESS = 1.3;
+const LIGHTS_ON_MODELS = 1.6;
 const ENV_ZENITH = vec3f(0.70, 0.66, 0.58);
 const ENV_HORIZON = vec3f(0.62, 0.58, 0.50);
 const ENV_GROUND = vec3f(0.30, 0.27, 0.22);
@@ -1133,7 +2034,7 @@ fn barTone(x: vec3f) -> vec3f {
 let c = max(x, vec3f(0.0));
 return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * select(BRIGHTNESS, FEATURE_BRIGHTNESS, FEATURES);
 }
-fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32) -> vec3f {
+fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight: f32) -> vec3f {
 let metal = clamp(other.g, 0.0, 1.0);
 let roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
 let r2 = roughness * roughness;
@@ -1145,7 +2046,7 @@ let nDotL = clamp(nDotLu, 0.0, 1.0);
 let nDotH = clamp(dot(n, h), 0.0, 1.0);
 let nDotV = clamp(dot(n, v), 1e-4, 1.0);
 let vDotH = clamp(dot(v, h), 0.0, 1.0);
-let shadow = smoothstep(0.0, 0.35, nDotLu);
+let shadow = sunlight * smoothstep(0.0, 0.35, nDotLu);
 let f0 = mix(vec3f(0.04), albedo, metal);
 let f90 = vec3f(clamp(max(f0.r, max(f0.g, f0.b)) * 50.0, 0.0, 1.0));
 let brdf = envBrdf(nDotV, roughness);
@@ -1186,13 +2087,16 @@ struct Out {
 @location(4) @interpolate(flat) fade: f32,
 @location(5) ao: f32,
 @location(6) @interpolate(flat) drawHeight: f32,
-@location(7) height: f32,
+@location(7) model: vec3f,
 @location(8) @interpolate(flat) built: f32,
+@location(9) rest: vec3f,
+@location(10) @interpolate(flat) worn: vec2f,
 }
 const NANO_LINE = 100.0;
-fn nanoframe(lit: vec3f, team: vec3f, h: f32, p: f32, nDotL: f32) -> vec3f {
-let levels = pow(vec4f(p), vec4f(3.0, 1.5, 0.7, 0.35));
-let pulse = mix(team, team * 1.78, 0.5 + 0.5 * sin(frame.shots.x * 0.15));
+fn nanoframe(lit: vec3f, team: vec3f, h: f32, p: f32, nDotL: f32, place: vec3f, line: f32) -> vec3f {
+let levels = wavering(pow(vec4f(p), vec4f(3.0, 1.5, 0.7, 0.35)), place, p);
+let beat = 0.5 + 0.5 * sin(frame.shots.x * 0.15);
+let pulse = mix(team, team * 1.78, beat);
 var colour = lit;
 if (h > levels.y) { colour = mix(colour, pulse, smoothstep(levels.y, levels.z, h)); }
 if (h > levels.z) { colour = pulse * clamp(nDotL, 0.3, 1.0); }
@@ -1201,33 +2105,47 @@ let top = smoothstep(levels.w, 1.0, h);
 let alpha = max(0.4, max(p, 1.0 - top));
 colour = pulse * (0.3 + 0.7 * clamp(nDotL * 0.5 + 0.5, top * 0.2, 1.0)) * alpha;
 }
+colour = mix(colour, pulse * (1.0 + 0.4 * beat), line * unfinished(p));
 let lines = clamp(1.0 - NANO_LINE * abs(levels - vec4f(h)), vec4f(0.0), vec4f(1.0));
 return colour + vec3f(dot(lines, vec4f(1.0)));
 }
-@vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
-let place = units[instance * 3u];
-let turn = units[instance * 3u + 1u];
+struct Posed {
+world: vec3f,
+model: vec3f,
+turn: vec4f,
+shown: bool,
+}
+fn posed(vertex: In, instance: u32) -> Posed {
 let extra = units[instance * 3u + 2u];
 let p = (u32(extra.z) + vertex.piece) * 4u;
 let q0 = pieces[p];
 let q1 = pieces[p + 2u];
 let a = frame.pieces.x;
 let q = normalize(mix(select(q0, -q0, dot(q0, q1) < 0.0), q1, a));
-let model = (rotateBy(q, vertex.position) + mix(pieces[p + 1u].xyz, pieces[p + 3u].xyz, a)) * modelScale(extra.w);
-let world = place.xyz + rotateBy(turn, model);
-var out: Out;
-out.position = frame.viewProjection * vec4f(world, 1.0);
-if (pieces[p + 3u].w > 0.5) {
-out.position = vec4f(0.0, 0.0, -1.0, 1.0);
+let at = dented(vertex.position, wornTeam(units[instance * 3u].w));
+let model = (rotateBy(q, at) + mix(pieces[p + 1u].xyz, pieces[p + 3u].xyz, a)) * modelScale(extra.w);
+let world = units[instance * 3u].xyz + rotateBy(units[instance * 3u + 1u], model);
+return Posed(world, model, q, pieces[p + 3u].w <= 0.5);
 }
-out.world = world;
-out.normal = rotateBy(turn, rotateBy(q, vertex.normal));
+const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
+@vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
+let place = units[instance * 3u];
+let turn = units[instance * 3u + 1u];
+let extra = units[instance * 3u + 2u];
+let at = posed(vertex, instance);
+var out: Out;
+out.position = select(HIDDEN, frame.viewProjection * vec4f(at.world, 1.0), at.shown);
+out.world = at.world;
+out.normal = rotateBy(turn, rotateBy(at.turn, vertex.normal));
 out.uv = vec2f(vertex.uv.x, 1.0 - vertex.uv.y);
-out.team = u32(place.w) % 256u;
+let worn = wornTeam(place.w);
+out.team = worn.team;
+out.worn = vec2f(worn.wear, worn.pattern);
+out.rest = vertex.position;
 out.fade = extra.x;
 out.drawHeight = extra.y;
 out.built = extra.w;
-out.height = model.y;
+out.model = at.model;
 out.ao = select(clamp(fract(vertex.uv.x * 16384.0), 0.1, 1.0), 1.0, FEATURES);
 return out;
 }
@@ -1239,12 +2157,21 @@ fn treeLuma(c: vec3f, id: f32) -> vec3f {
 let saturation = clamp(dot(abs(c - c.gbr), vec3f(1.0)), 0.0, 1.0);
 return fract(id * vec3f(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
 }
+struct ShadowOut {
+@builtin(position) position: vec4f,
+@location(0) uv: vec2f,
+}
+@vertex fn vsShadow(vertex: In, @builtin(instance_index) instance: u32) -> ShadowOut {
+let at = posed(vertex, instance);
+let position = select(HIDDEN, frame.shadow * vec4f(at.world, 1.0), at.shown);
+return ShadowOut(position, vec2f(vertex.uv.x, 1.0 - vertex.uv.y));
+}
+@fragment fn fsShadow(in: ShadowOut) {
+if (textureSample(tex2, modelSampler, in.uv).a < 0.5) { discard; }
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 let colour = textureSample(tex1, modelSampler, in.uv);
 let other = textureSample(tex2, modelSampler, in.uv);
-let bump = textureSample(normalTex, modelSampler, in.uv).xyz;
-let dp = mat2x3f(dpdx(in.world), dpdy(in.world));
-let duv = mat2x2f(dpdx(in.uv), dpdy(in.uv));
 let threshold = dither(in.position.xy);
 let building = in.drawHeight < 1e8;
 if (threshold >= in.fade || other.a < 0.5) { discard; }
@@ -1254,22 +2181,144 @@ return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, buil
 }
 var base = colour.rgb;
 if (FEATURES && surface.w > 0.5) { base = base * treeLuma(base, in.built); }
-let albedo = mix(base, teams[in.team].rgb, colour.a);
-var n = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
-if (effect(FX_NORMAL_MAPS)) { n = mappedNormal(n, dp, duv, bump); }
+var mask = colour.a;
+var material = select(other.rgb, surface.xyz, surface.w > 0.5);
+if (in.worn.x > 0.0) {
+let burn = burnt(in.rest, in.worn) * (1.0 - 0.9 * other.r);
+base = sooty(base, burn);
+mask *= teamThroughSoot(burn);
+material = burntSurface(material, burn);
+}
+let albedo = mix(base, teams[in.team].rgb, mask);
+let facing = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
+let n = shadingNormal(facing, in);
+let perPixel = fwidth(in.world);
 let v = normalize(frame.eye.xyz - in.world);
 let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-let lit = barShading(albedo, select(other.rgb, surface.xyz, surface.w > 0.5), n, v, in.ao);
+var lit = barShading(albedo, material, n, v, in.ao, sunlightAt(in.world, facing));
+if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
+if (GHOST && in.built > CLOAKED) {
+let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);
+return vec4f(hazed(look.rgb, in.world), look.a);
+}
 if (GHOST) {
 var tint = select(GHOST_FREE, GHOST_BLOCKED, in.built > 0.5);
 tint = select(tint, GHOST_QUEUED, in.built > 1.5);
 return vec4f(hazed(lit, in.world) * tint.rgb, tint.a);
 }
 if (building) {
-let h = clamp(in.height / in.drawHeight, 0.0, 1.0);
-return vec4f(hazed(nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL), in.world), 1.0);
+let h = clamp(in.model.y / in.drawHeight, 0.0, 1.0);
+let line = gridLine(in.world, perPixel);
+let built = nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL, in.model, line);
+return vec4f(hazed(built, in.world), 1.0);
+}
+if (!FEATURES && in.built > 1.0) {
+return vec4f(hazed(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
 }
 return vec4f(hazed(lit, in.world), 1.0);
+}
+`;
+
+/** orb.wgsl */
+export const ORB_WGSL = `${FRAME_WGSL}
+struct Orb {
+centre: vec3f,
+radius: f32,
+rim: vec3f,
+damage: f32,
+heart: vec3f,
+phase: f32,
+}
+@group(0) @binding(1) var<storage, read> orbs: array<Orb>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) out: vec3f,
+@location(1) toEye: vec3f,
+@location(2) @interpolate(flat) rim: vec3f,
+@location(3) @interpolate(flat) heart: vec3f,
+@location(4) @interpolate(flat) state: vec3f,
+}
+const PI = 3.14159265;
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let orb = orbs[instance];
+let c = index % 6u;
+let cell = index / 6u;
+let side = f32(cell % u32(SCENE_ORB_SIDES)) + select(0.0, 1.0, c == 2u || c == 4u || c == 5u);
+let ring = f32(cell / u32(SCENE_ORB_SIDES)) + select(0.0, 1.0, c == 1u || c == 2u || c == 4u);
+let seconds = (frame.waterFresnel.z / 30.0) % 1024.0;
+let radius = orb.radius * 0.99 + sin(seconds) - 1.0;
+let eye = frame.eye.xyz - orb.centre;
+let away = max(length(eye), radius);
+let ahead = eye / away;
+let right = normalize(cross(vec3f(0.0, 1.0, 1e-3), ahead));
+let up = cross(ahead, right);
+let turn = side / SCENE_ORB_SIDES * 2.0 * PI;
+let tilt = ring / SCENE_ORB_RINGS * acos(radius / away);
+var out: Out;
+out.out = ahead * cos(tilt) + (right * cos(turn) + up * sin(turn)) * sin(tilt);
+let world = orb.centre + out.out * radius;
+out.position = frame.viewProjection * vec4f(world, 1.0);
+out.toEye = frame.eye.xyz - world;
+out.rim = orb.rim;
+out.heart = orb.heart;
+out.state = vec3f(orb.damage, seconds + orb.phase * 120.0, orb.phase * 5.2);
+return out;
+}
+fn cell(p: vec2f, seed: f32) -> f32 {
+var q = fract(vec3f(p, seed) * 44.38975);
+q += dot(q, q.yzx + 19.19);
+return fract((q.x + q.y) * q.z);
+}
+fn noise(p: vec2f, seed: f32) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+let low = mix(cell(i, seed), cell(i + vec2f(1.0, 0.0), seed), u.x);
+let high = mix(cell(i + vec2f(0.0, 1.0), seed), cell(i + vec2f(1.0, 1.0), seed), u.x);
+return mix(low, high, u.y);
+}
+fn cloud(p: vec2f, seed: f32) -> f32 {
+let coarse = 0.64 * noise(p, seed) + 0.512 * noise(p * 1.8, seed);
+if (!effect(FX_UNIT_STATE_NOISE)) { return coarse + 0.3686; }
+return coarse + 0.4096 * noise(p * 3.24, seed) + 0.32768 * noise(p * 5.832, seed);
+}
+fn arcs(around: f32, height: f32, state: vec3f) -> f32 {
+let time = state.y;
+let seed = state.z;
+let half = 1.0 - abs(fract(around) * 2.0 - 1.0);
+let bend = vec2f(half, height) * 3.0 + vec2f(time * 0.3, time * 0.17);
+let at = vec2f(half + cloud(bend, seed) * 0.04, height + cloud(bend + vec2f(7.3, 3.1), seed) * 0.03) * 2.0 - 1.0;
+let strength = 0.06 + 0.18 * state.x;
+let count = select(2, 4, effect(FX_UNIT_STATE_NOISE));
+var light = 0.1;
+for (var k = -count; k <= count; k++) {
+let x = at.x - 0.16 * f32(k);
+let y = at.y + 2.0 * f32(k);
+light += abs(strength / (x + 3.0 * cloud(vec2f(x + time, y + 0.3 * time), seed) - 1.9));
+}
+return light;
+}
+fn globe(n: vec3f) -> vec2f {
+return vec2f(atan2(n.z, n.x) / (2.0 * PI) + 0.5, 1.0 - acos(clamp(n.y, -1.0, 1.0)) / PI);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0); }
+let n = normalize(in.out);
+let time = in.state.y;
+let facing = clamp(dot(n, normalize(in.toEye)), 0.0, 1.0);
+let base = mix(in.rim, in.heart, facing);
+let spin = vec2f(cos(time * 0.5), sin(time * 0.5));
+let turned = vec3f(n.x * spin.x + n.z * spin.y, n.y, n.z * spin.x - n.x * spin.y);
+let pole = smoothstep(0.45, 0.85, abs(n.y));
+var light = 0.0;
+if (pole < 1.0) { let at = globe(turned); light += arcs(at.x, at.y, in.state) * (1.0 - pole); }
+if (pole > 0.0) { let at = globe(vec3f(turned.x, -turned.z, turned.y)); light += arcs(at.x, at.y, in.state) * pole; }
+let peak = clamp(light, 0.0, 3.0) / 3.0;
+var colour = base * light * mix(vec3f(1.0), mix(base, vec3f(1.0), 0.35) / (base + 0.001), peak);
+colour += base * (pow(1.0 - facing, 2.5) * 0.8 + facing * facing * 0.6);
+colour *= 1.2 * (1.0 + 0.08 * sin(time * 2.3) + 0.05 * sin(time * 5.7));
+let alpha = min(length(colour), 1.0);
+return vec4f(min(colour, vec3f(1.0)) * alpha, alpha);
 }
 `;
 
@@ -1344,13 +2393,14 @@ fn trail(kind: u32) -> f32 {
 switch kind {
 case 3u, 4u: { return 2.5; }
 case 7u: { return 8.0; }
-case 12u: { return 0.5; }
 default: { return 1.5; }
 }
 }
 fn isRocket(kind: u32) -> bool {
 return kind == 5u || kind == 6u;
 }
+const LASER = 3u;
+const DEBRIS = 12u;
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
@@ -1363,7 +2413,7 @@ var out: Out;
 out.pixelClass = CLASS_SHOT;
 out.round = 0u;
 out.position = HIDDEN;
-if (kind == 0u || now < p.born) { return out; }
+if (kind == 0u || kind == DEBRIS || now < p.born) { return out; }
 let head = predicted(p, k);
 if (!inSight(head)) { return out; }
 let corner = index % 6u;
@@ -1390,6 +2440,10 @@ var colour = weaponColour(weapon, kind);
 if (kind == TORPEDO) {
 width = 1.5;
 colour = TORPEDO_WAKE;
+}
+if (kind == LASER && size.y > 0.0) {
+width = 2.0 * size.y;
+out.round = BOLT;
 }
 segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
 out.colour = vec4f(colour, 1.0);
@@ -1472,6 +2526,123 @@ return in.colour;
 }
 `;
 
+/** shadow-shape.wgsl */
+export const SHADOW_SHAPE_WGSL = `${FRAME_WGSL}
+${HEIGHTS_WGSL}
+${GROUND_AT_WGSL}
+struct Shape {
+place: vec4f,
+sides: vec4f,
+}
+@group(0) @binding(2) var<storage, read> shapes: array<Shape>;
+const DARKNESS = 0.5;
+const FILLED = 0.8;
+const SOFT = 4.0;
+const LIFT = 1.0;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) local: vec2f,
+@location(1) @interpolate(flat) sweep: vec2f,
+@location(2) @interpolate(flat) half: vec2f,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let shape = shapes[instance];
+let place = shape.place;
+let half = shape.sides.zw * FILLED;
+let fall = -frame.sun.xz / max(frame.sun.y, f32(SCENE_LOWEST_SUN));
+let above = max(place.y - groundAt(place.x, place.z), 0.0);
+let sweep = fall * place.w * FILLED / 2.0;
+let middle = place.xz + fall * above + sweep;
+let along = select(vec2f(1.0, 0.0), normalize(sweep), dot(sweep, sweep) > 0.0);
+let reach = length(half) + SOFT;
+let corner = gridCorner(index) * vec2f(reach + length(sweep), reach);
+let offset = along * corner.x + vec2f(-along.y, along.x) * corner.y;
+let p = middle + offset;
+var out: Out;
+out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y, 1.0);
+out.local = alongSides(offset, shape.sides.xy);
+out.sweep = alongSides(sweep, shape.sides.xy);
+out.half = half;
+return out;
+}
+fn gridCorner(index: u32) -> vec2f {
+let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
+let n = u32(SCENE_SHADOW_SHAPE_CELLS);
+let cell = index / 6u;
+let at = vec2u(cell % n, cell / n) + corners[index % 6u];
+return vec2f(at) / f32(n) * 2.0 - 1.0;
+}
+fn alongSides(v: vec2f, x: vec2f) -> vec2f {
+return vec2f(dot(v, x), dot(v, vec2f(-x.y, x.x)));
+}
+fn outside(p: vec2f, half: vec2f, sweep: vec2f) -> f32 {
+let sides = abs(p) - half - abs(sweep);
+let across = vec2f(-sweep.y, sweep.x) / max(length(sweep), 1e-3);
+return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(half, abs(across)));
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+let shade = 1.0 - smoothstep(-SOFT, SOFT, outside(in.local, in.half, in.sweep));
+if (frame.mode.x == 1u || shade <= 0.0) { discard; }
+return vec4f(0.0, 0.0, 0.0, DARKNESS * shade);
+}
+`;
+
+/** shards.wgsl */
+export const SHARDS_WGSL = `${FRAME_WGSL}
+struct Shard {
+place: vec3f,
+size: f32,
+turn: f32,
+seed: f32,
+heat: f32,
+unused: f32,
+}
+@group(0) @binding(1) var<storage, read> shards: array<Shard>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) world: vec3f,
+@location(1) @interpolate(flat) colour: vec3f,
+}
+const FLAT = 0.45;
+const HOT = vec3f(1.7, 0.62, 0.1);
+fn some(seed: f32, k: f32) -> f32 {
+return fract(seed * (91.7 + k * 37.3) + k * 0.371);
+}
+fn corner(seed: f32, c: u32) -> vec3f {
+let corners = array(vec3f(1.0, 1.0, 1.0), vec3f(1.0, -1.0, -1.0), vec3f(-1.0, 1.0, -1.0), vec3f(-1.0, -1.0, 1.0));
+let k = f32(c) * 3.0;
+let uneven = vec3f(some(seed, k), some(seed, k + 1.0), some(seed, k + 2.0)) * 0.8 + 0.3;
+return corners[c] * uneven * vec3f(1.0, FLAT, 0.7);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let s = shards[instance];
+let face = index / 3u;
+let a = corner(s.seed, (face + 1u) % 4u);
+let b = corner(s.seed, (face + 2u) % 4u);
+let c = corner(s.seed, (face + 3u) % 4u);
+let axis = normalize(vec3f(some(s.seed, 13.0), some(s.seed, 14.0), some(s.seed, 15.0)) - 0.5 + vec3f(0.0, 0.01, 0.0));
+let half = s.turn * 0.5 + s.seed * 3.0;
+let q = vec4f(axis * sin(half), cos(half));
+let across = cross(b - a, c - a);
+let n = rotateBy(q, normalize(across * sign(dot(across, a))));
+let at = array(a, b, c)[index % 3u];
+var out: Out;
+out.world = s.place + rotateBy(q, at) * s.size;
+out.position = frame.viewProjection * vec4f(out.world, 1.0);
+let steel = vec3f(0.32, 0.33, 0.35) * (0.6 + 0.8 * some(s.seed, 16.0));
+let v = normalize(frame.eye.xyz - s.place);
+let glint = pow(max(dot(n, normalize(v + frame.sun.xyz)), 0.0), 12.0);
+let light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(dot(n, frame.sun.xyz), 0.0);
+let cold = steel * light + frame.modelDiffuse.rgb * glint * 0.3;
+out.colour = cold * (1.0 - s.heat) + HOT * s.heat * s.heat * (0.35 + 0.65 * abs(dot(n, v)));
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { return classColour(CLASS_EFFECT, 0u); }
+return vec4f(hazed(in.colour, in.world), 1.0);
+}
+`;
+
 /** sky.wgsl */
 export const SKY_WGSL = `${FRAME_WGSL}
 struct Out {
@@ -1491,6 +2662,136 @@ return out;
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 if (frame.mode.x == 1u) { discard; }
 return vec4f(skyAt(normalize(in.direction)), 1.0);
+}
+`;
+
+/** snow.wgsl */
+export const SNOW_WGSL = `${FRAME_WGSL}
+struct Layer {
+side: f32,
+sunk: f32,
+drift: vec2f,
+number: vec4f,
+}
+@group(0) @binding(1) var<storage, read> layers: array<Layer>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) local: vec2f,
+@location(1) @interpolate(flat) light: f32,
+}
+const FLAKE = 3.8;
+const LEAST = 2.0;
+const COLOUR = vec3f(0.8, 0.8, 0.9);
+const OPACITY = 0.66;
+fn strewn(flake: vec2f, k: f32) -> f32 {
+return fract(sin(dot(flake, vec2f(12.9898, 78.233)) + k * 37.719) * 43758.5453);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let layer = layers[instance];
+let corner = index % 6u;
+let flake = vec2f(f32(index / 6u), layer.number.x);
+let strewnAt = vec3f(strewn(flake, 0.0), strewn(flake, 1.0), strewn(flake, 2.0)) * layer.side;
+let moved = strewnAt + vec3f(layer.drift.x, -layer.sunk, layer.drift.y) - frame.eye.xyz;
+let fromEye = moved - floor(moved / layer.side) * layer.side - 0.5 * layer.side;
+let toEye = -normalize(fromEye);
+let right = normalize(cross(vec3f(0.0, 1.0, 0.0), toEye) + vec3f(1e-5, 0.0, 0.0));
+let up = cross(toEye, right);
+let local = vec2f(
+select(-1.0, 1.0, corner == 2u || corner == 4u || corner == 5u),
+select(-1.0, 1.0, corner == 1u || corner == 2u || corner == 4u),
+);
+let drawn = max(FLAKE, LEAST * length(fromEye) / frame.viewport.w);
+let thinned = FLAKE / drawn;
+var out: Out;
+let at = frame.eye.xyz + fromEye + (right * local.x + up * local.y) * drawn;
+out.position = frame.viewProjection * vec4f(at, 1.0);
+out.local = local;
+out.light = OPACITY * cos(1.5 * strewn(flake, 3.0)) * thinned * thinned;
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { discard; }
+let soft = 1.0 - smoothstep(0.2, 0.7, length(in.local));
+return vec4f(COLOUR * in.light * soft, 0.0);
+}
+`;
+
+/** sparks.wgsl */
+export const SPARKS_WGSL = `${FRAME_WGSL}
+struct Burst {
+place: vec3f,
+reach: f32,
+age: f32,
+seed: f32,
+lightning: f32,
+strength: f32,
+}
+@group(0) @binding(1) var<storage, read> bursts: array<Burst>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) across: f32,
+@location(1) @interpolate(flat) light: vec2f,
+}
+const EDGE = 7.0;
+const TAIL = 0.45;
+const FALL = 0.35;
+const JAGGED = 0.13;
+fn random(n: u32) -> f32 {
+var x = n;
+x = (x ^ (x >> 16u)) * 0x7feb352du;
+x = (x ^ (x >> 15u)) * 0x846ca68bu;
+return f32((x ^ (x >> 16u)) >> 8u) / 16777216.0;
+}
+fn random3(n: u32) -> vec3f {
+return vec3f(random(n), random(n + 1u), random(n + 2u)) * 2.0 - 1.0;
+}
+fn joint(b: Burst, way: vec3f, t: f32, n: u32) -> vec3f {
+if (b.lightning > 0.5) {
+return way * t + random3(n) * b.reach * JAGGED * min(t * 2.0, 1.0);
+}
+let head = 1.0 - (1.0 - b.age) * (1.0 - b.age);
+let at = mix(max(head - TAIL, 0.0), head, t);
+return way * at - vec3f(0.0, b.reach * FALL * at * at, 0.0);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let b = bursts[instance];
+let c = index % 6u;
+let piece = (index / 6u) % u32(SCENE_SPARK_PIECES);
+let streak = index / 6u / u32(SCENE_SPARK_PIECES);
+let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+let far = select(0.0, 1.0, c == 1u || c == 2u || c == 4u);
+let n = u32(b.seed * 65536.0) * 256u + streak * 32u;
+let eye = frame.eye.xyz - b.place;
+let away = length(eye);
+let out3 = normalize(random3(n) + vec3f(0.0, 0.6, 0.0) + eye / away * 0.5);
+let way = out3 * b.reach * (0.5 + 0.5 * random(n + 3u));
+let pieces = f32(SCENE_SPARK_PIECES);
+let start = joint(b, way, f32(piece) / pieces, n + 4u + piece * 3u);
+let end = joint(b, way, f32(piece + 1u) / pieces, n + 7u + piece * 3u);
+let t = (f32(piece) + far) / pieces;
+let width = mix(min(b.reach * 0.035, 0.9) * t, b.reach * 0.024 * (1.0 - 0.7 * t), b.lightning) * 0.5;
+let least = 0.6 * away / frame.viewport.w;
+let drawn = max(width, least);
+let right = normalize(cross(end - start, eye) + vec3f(1e-4, 0.0, 0.0));
+let world = b.place + mix(start, end, far) + right * side * drawn * EDGE;
+let flicker = mix(1.0, step(0.25, random(n + 28u + u32(b.age * 4.0))), b.lightning);
+var out: Out;
+out.position = frame.viewProjection * vec4f(world, 1.0);
+out.across = side;
+out.light = vec2f(b.strength * (1.0 - b.age * b.age) * flicker * width / drawn, b.lightning);
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+let x = abs(in.across);
+let core = 1.0 - smoothstep(0.07, 0.2, x);
+let glow = (1.0 - x) * (1.0 - x) * 0.7;
+if (frame.mode.x == 1u) {
+if (core * in.light.x < 0.5) { discard; }
+return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+}
+let colour = mix(vec3f(1.0, 0.55, 0.2), vec3f(0.4, 0.6, 1.0), in.light.y);
+let heart = mix(vec3f(1.0, 0.85, 0.6), vec3f(0.8, 0.9, 1.0), in.light.y);
+return vec4f((colour * glow + heart * core) * in.light.x, 0.0);
 }
 `;
 
@@ -1523,6 +2824,15 @@ specularTex: vec4u,
 @group(0) @binding(11) var groundNormals: texture_2d<f32>;
 @group(0) @binding(12) var specularTex: texture_2d<f32>;
 @group(0) @binding(13) var<storage, read> drawnTiles: array<vec4u>;
+@group(0) @binding(16) var shadowMap: texture_depth_2d;
+@group(0) @binding(17) var shadowSampler: sampler_comparison;
+@group(0) @binding(18) var lightColours: texture_2d<f32>;
+@group(0) @binding(19) var lightPlaces: texture_2d<f32>;
+@group(0) @binding(20) var lightSampler: sampler;
+@group(0) @binding(21) var groundShade: texture_2d<f32>;
+${LIGHT_FALLOFF_WGSL}
+${LIGHTS_AT_WGSL}
+${SUNLIGHT_WGSL}
 ${FOG_SHADE_WGSL}
 ${WATER_OVER_WGSL}
 ${SEA_FLOOR_WGSL}
@@ -1582,10 +2892,6 @@ let tTangent = normalize(cross(n, vec3f(-1.0, 0.0, 0.0)));
 let sTangent = cross(n, tTangent);
 return sTangent * t.x + tTangent * t.y + n * t.z;
 }
-fn gridNormal(x: i32, z: i32, d: i32) -> vec3f {
-let s = frame.terrainScale.x;
-return vec3f(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * f32(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
-}
 fn groundNormal(in: Out) -> vec3f {
 if (effect(FX_GROUND_NORMALS)) { return surfaceNormal(in.world); }
 return normalize(in.normal);
@@ -1632,9 +2938,11 @@ let range = max(frame.terrainScale.z, 1.0);
 let colour = mix(low, high, clamp(height / range, 0.0, 1.0));
 return lit(colour, surface, 0.35);
 }
+let place = vec3f(in.world.x, height, in.world.y);
+let sunlight = sunlightAt(place, surface);
 if (ground.flags.x == 0u) {
-let d = max(dot(surface, frame.sun.xyz), 0.0);
-return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height);
+let d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
+return minimap * seaFloor(vec3f(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
 }
 let near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
 let diffuse = mix(minimap, tile, near);
@@ -1650,9 +2958,9 @@ splat.y = max(splat.y, 0.01);
 if (ground.flags.w == 1u) { detail = clamp(splat.a, -1.0, 1.0); }
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
 }
-let light = max(dot(normal, frame.sun.xyz), 0.0);
+let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
 let shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(in, height, normal, spec);
+return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 fn groundSpecular(in: Out, height: f32, normal: vec3f, spec: vec4f) -> vec3f {
 if (!effect(FX_GROUND_SPECULAR)) { return vec3f(0.0); }
@@ -1684,7 +2992,7 @@ return clamp((1.0 - t) * (0.7 + abs(dot(e, dir))), 0.0, 1.0);
 fn bubbleCorner(p: Piece, age: f32, c: u32, out: ptr<function, Out>) {
 let life = p.head.x;
 let at = p.tail + vec3f(0.0, 0.2 * age, 0.0);
-if (age > life || at.y > 0.0) { return; }
+if (age > life || at.y > 0.0 || !inSight(at)) { return; }
 let size = p.head.y * (1.0 - 0.6 * pow(0.8, age)) + 0.01 * age;
 discCorner(at, visibleWidth(size * 2.0, at, 1.0), c, out);
 (*out).round = BUBBLE;
@@ -1813,6 +3121,68 @@ return vec4f(hazed(lit(colour, in.normal, 0.45), in.world), 1.0);
 }
 `;
 
+/** water-particle.wgsl */
+export const WATER_PARTICLE_WGSL = `${FRAME_WGSL}
+${NOISE_WGSL}
+${FOAM_WGSL}
+struct Particle {
+position: vec3f,
+size: f32,
+colour: vec4f,
+shape: u32,
+seed: f32,
+axis: vec2f,
+}
+@group(0) @binding(1) var<storage, read> particles: array<Particle>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) colour: vec4f,
+@location(1) local: vec2f,
+@location(2) emerged: f32,
+@location(3) @interpolate(flat) shape: u32,
+@location(4) @interpolate(flat) seed: f32,
+}
+const LIE_FLAT = 1u;
+const LIE_ALONG = 2u;
+const AXIS_DOWN = 0x40u;
+const EMERGES = 0.4;
+fn unitOr(v: vec3f, otherwise: vec3f) -> vec3f {
+return select(otherwise, normalize(v), dot(v, v) > 1e-6);
+}
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let p = particles[instance];
+let sx = select(-1.0, 1.0, index == 2u || index == 4u || index == 5u);
+let sy = select(-1.0, 1.0, index == 1u || index == 2u || index == 4u);
+let lie = (p.shape >> 4u) & 3u;
+let level = sqrt(max(1.0 - dot(p.axis, p.axis), 0.0));
+let axis = vec3f(p.axis.x, select(level, -level, (p.shape & AXIS_DOWN) != 0u), p.axis.y);
+let toEye = normalize(frame.eye.xyz - p.position);
+var right = axis;
+var up = vec3f(-axis.z, 0.0, axis.x);
+if (lie == LIE_ALONG) {
+up = unitOr(cross(toEye, axis), vec3f(0.0, 0.0, 1.0));
+right = cross(up, toEye);
+} else if (lie != LIE_FLAT) {
+right = unitOr(cross(vec3f(0.0, 1.0, 0.0), toEye), vec3f(1.0, 0.0, 0.0));
+up = cross(toEye, right);
+}
+let at = p.position + (right * sx + up * sy) * p.size;
+var out: Out;
+out.position = frame.viewProjection * vec4f(at, 1.0);
+out.colour = p.colour;
+out.local = vec2f(sx, sy);
+out.emerged = select(at.y / (EMERGES * p.size), 1.0, lie == LIE_FLAT);
+out.shape = p.shape & 0xfu;
+out.seed = p.seed;
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u || in.emerged < 0.0 || dot(in.local, in.local) >= 1.0) { discard; }
+let t = foamTexel(in.shape, in.local, in.seed);
+return vec4f(in.colour.rgb * t.x, in.colour.a * t.y) * min(in.emerged, 1.0);
+}
+`;
+
 /** water.wgsl */
 export const WATER_WGSL = `${FRAME_WGSL}
 ${HEIGHTS_WGSL}
@@ -1861,5 +3231,46 @@ let pixels = 60.0 * size.y / 1080.0 * (1.0 - pow(in.position.z, 80.0)) * shallow
 let uv = (in.position.xy + n.xz * pixels) / size;
 let below = textureSampleLevel(refraction, refractionSampler, uv, 0.0).rgb;
 return vec4f(water.rgb + below * (cover - water.a), cover);
+}
+`;
+
+/** wreck-beam.wgsl */
+export const WRECK_BEAM_WGSL = `${FRAME_WGSL}
+struct Column {
+place: vec4f,
+colour: vec4f,
+}
+@group(0) @binding(1) var<storage, read> columns: array<Column>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) local: vec2f,
+@location(1) @interpolate(flat) colour: vec4f,
+}
+const RADIUS = 5.0;
+const HEIGHT = 500.0;
+const SUNK = 50.0;
+const FAR = 4500.0;
+const OPACITY = 0.5;
+@vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
+let c = columns[instance];
+let side = select(-1.0, 1.0, index == 2u || index == 4u || index == 5u);
+let up = select(0.0, 1.0, index == 1u || index == 2u || index == 4u);
+let foot = c.place.xyz - vec3f(0.0, SUNK, 0.0);
+let eye = frame.eye.xyz - foot;
+let away = length(eye) / FAR;
+let right = normalize(vec3f(eye.z, 0.0, -eye.x) + vec3f(1e-3, 0.0, 0.0));
+let world = foot + vec3f(0.0, up * HEIGHT, 0.0) + right * side * RADIUS * clamp(away, 1.0, 2.5);
+var out: Out;
+out.position = frame.viewProjection * vec4f(world, 1.0);
+out.local = vec2f(side, up);
+out.colour = vec4f(c.colour.rgb, OPACITY * clamp(away, 0.25, 1.1));
+return out;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+if (frame.mode.x == 1u) { discard; }
+let one = in.colour.a * (1.0 - sqrt(clamp(in.local.y, 0.0, 1.0)));
+let both = 1.0 - (1.0 - one) * (1.0 - one);
+let a = both * (1.0 - smoothstep(0.7, 1.0, abs(in.local.x)));
+return vec4f(in.colour.rgb * a, a);
 }
 `;

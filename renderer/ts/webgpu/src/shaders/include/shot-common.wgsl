@@ -37,18 +37,26 @@ fn segmentCorner(a: vec3f, b: vec3f, w: f32, c: u32, out: ptr<function, Out>) {
   (*out).local = vec2f(side, along);
 }
 
-// Corner c (0..5) of a square of side size around p, facing the camera.
-fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
-  let sx = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
-  let sy = select(-1.0, 1.0, c == 1u || c == 2u || c == 4u);
+// Corner c (0..5) of a square, across and up (-1 or 1).
+fn squareCorner(c: u32) -> vec2f {
+  return vec2f(select(-1.0, 1.0, c == 2u || c == 4u || c == 5u), select(-1.0, 1.0, c == 1u || c == 2u || c == 4u));
+}
+
+// Where a corner of a square of side size around p is, facing the camera.
+fn facingCorner(p: vec3f, size: f32, corner: vec2f) -> vec3f {
   let toEye = normalize(frame.eye.xyz - p);
   var right = cross(vec3f(0.0, 1.0, 0.0), toEye);
   if (dot(right, right) < 1e-6) { right = vec3f(1.0, 0.0, 0.0); }
   right = normalize(right);
   let up = cross(toEye, right);
-  let world = p + (right * sx + up * sy) * size * 0.5;
-  (*out).position = frame.viewProjection * vec4f(world, 1.0);
-  (*out).local = vec2f(sx, (sy + 1.0) * 0.5);
+  return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+
+// Corner c (0..5) of a square of side size around p, facing the camera.
+fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
+  let corner = squareCorner(c);
+  (*out).position = frame.viewProjection * vec4f(facingCorner(p, size, corner), 1.0);
+  (*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
 
 // A harmless weapon (damages nothing): its events are effects such as a
@@ -65,7 +73,7 @@ fn weaponColour(weapon: u32, kind: u32) -> vec3f {
   return kindColour(kind);
 }
 
-// A colour per kind for weapons whose definition has none (or debris).
+// A colour per kind for weapons whose definition has none.
 fn kindColour(kind: u32) -> vec3f {
   switch kind {
     case 1u, 2u: { return vec3f(1.0, 0.85, 0.5); }    // shells, bombs
@@ -73,7 +81,7 @@ fn kindColour(kind: u32) -> vec3f {
     case 5u, 6u, 7u: { return vec3f(0.9, 0.9, 1.0); } // missiles, torpedoes
     case 8u, 9u: { return vec3f(1.0, 0.55, 0.1); }    // flames, fireballs
     case 10u, 11u: { return vec3f(0.5, 0.8, 1.0); }   // beams, lightning
-    default: { return vec3f(0.7, 0.6, 0.5); }         // debris and others
+    default: { return vec3f(0.7, 0.6, 0.5); }         // others
   }
 }
 
@@ -100,6 +108,7 @@ const FLAME = 3u;  // a rocket's exhaust: a cone from the nozzle, white at its r
 const GLOW = 4u;   // the dim glow around a rocket's exhaust
 const SMOKE = 5u;  // a piece of smoke trail (premultiplied, not added)
 const BUBBLE = 6u; // a torpedo's bubble
+const BOLT = 7u;   // a laser bolt: a white core in its colour
 
 // BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
 // from the nozzle's to the tail's over 70 % of the length, it fades over the
@@ -131,6 +140,14 @@ fn smokeColour(local: vec2f, colour: vec4f) -> vec4f {
   let d = abs(local.x);
   let a = colour.a * (1.0 - smoothstep(0.2, 1.0, d));
   return vec4f(colour.rgb * a, a);
+}
+
+// A laser bolt, as the engine draws it: its colour soft towards the edges, a
+// white core within the middle quarter or so.
+fn boltColour(d: f32, colour: vec3f) -> vec3f {
+  let edge = 1.0 - d * d;
+  let core = 1.0 - smoothstep(0.1, 0.4, d);
+  return (colour + core) * edge * edge;
 }
 
 // The engine's bubble texture: a thin bright rim around a faint inside.
@@ -168,5 +185,6 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
   if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
   if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+  if (in.round == BOLT) { return vec4f(boltColour(d, in.colour.rgb), 0.0); }
   return vec4f(in.colour.rgb * glow, 0.0);
 }

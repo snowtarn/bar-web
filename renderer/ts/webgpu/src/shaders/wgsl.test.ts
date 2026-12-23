@@ -78,3 +78,9 @@ test("the minimap's picture is shaded under water by the terrain's depth, as the
   );
   assert.match(shaders.TERRAIN_SHADER, /fn seaFloor\(/);
 });
+
+test("a unit under soot keeps most of its team's colour", () => {
+  const [, most] = /return ([\d.]+) \* smoothstep\(0\.0, resistance/.exec(wgsl) ?? [];
+  const [, taken] = /return 1\.0 - ([\d.]+) \* burn;/.exec(wgsl) ?? [];
+  assert.ok(Number(most) * Number(taken) <= 0.5, `${most} of the surface, ${taken} of the colour`);
+});

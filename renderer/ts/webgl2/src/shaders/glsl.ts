@@ -37,6 +37,10 @@ export const TERRAIN_SAMPLERS = [
   "specularTex",
   "fogField",
   "waveTexture",
+  "shadowMap",
+  "lightColours",
+  "lightPlaces",
+  "groundShade",
 ] as const;
 export const WATER_VERTEX = shader(glsl.WATER_VERT);
 export const WATER_FRAGMENT = shader(glsl.WATER_FRAG);
@@ -46,21 +50,37 @@ export const EDGE_SAMPLERS = ["heights", "mapTexture", "groundNormals"] as const
 export const SKY_VERTEX = shader(glsl.SKY_VERT);
 export const SKY_FRAGMENT = shader(glsl.SKY_FRAG);
 
-export const MODEL_SAMPLERS = ["palette", "teams", "tex1", "tex2", "normalTex"] as const;
+export const MODEL_SAMPLERS = [
+  "palette",
+  "teams",
+  "tex1",
+  "tex2",
+  "normalTex",
+  "shadowMap",
+  "lightColours",
+  "lightPlaces",
+  "groundShade",
+] as const;
 
-/** What a model program draws: units, features, or ghosts (buildings being placed, translucent). */
-export type ModelKind = "units" | "features" | "ghosts";
+/**
+ * What a model program draws: units, features, or ghosts (buildings being placed, translucent);
+ * units and features into the shadow map.
+ */
+export type ModelKind = "units" | "features" | "ghosts" | "unitShadows" | "featureShadows";
 
 const MODEL_DEFINES: Record<ModelKind, string[]> = {
   units: [],
   features: ["FEATURES"],
   ghosts: ["GHOST"],
+  unitShadows: ["SHADOW"],
+  featureShadows: ["FEATURES", "SHADOW"],
 };
 
 /** The model program's sources for a kind. */
 export function modelSources(kind: ModelKind): [string, string] {
   const names = MODEL_DEFINES[kind];
-  return [shader(glsl.MODEL_VERT, names), shader(glsl.MODEL_FRAG, names)];
+  const fragment = names.includes("SHADOW") ? glsl.MODEL_SHADOW_FRAG : glsl.MODEL_FRAG;
+  return [shader(glsl.MODEL_VERT, names), shader(fragment, names)];
 }
 
 export const SHAPE_SAMPLERS = ["defs", "teams"] as const;
@@ -87,17 +107,41 @@ export const RING_VERTEX = shader(glsl.SELECTION_VERT);
 export const RING_FRAGMENT = shader(glsl.SELECTION_FRAG);
 export const RANGE_RING_VERTEX = shader(glsl.RANGE_RING_VERT);
 export const RANGE_RING_FRAGMENT = shader(glsl.RANGE_RING_FRAG);
-export const BLOB_VERTEX = shader(glsl.BLOB_SHADOW_VERT);
-export const BLOB_FRAGMENT = shader(glsl.BLOB_SHADOW_FRAG);
+export const SHADOW_SHAPE_VERTEX = shader(glsl.SHADOW_SHAPE_VERT);
+export const SHADOW_SHAPE_FRAGMENT = shader(glsl.SHADOW_SHAPE_FRAG);
 export const CRATER_VERTEX = shader(glsl.CRATER_VERT);
 export const CRATER_FRAGMENT = shader(glsl.CRATER_FRAG);
+export const GROUND_PLATE_VERTEX = shader(glsl.GROUND_PLATE_VERT);
+export const GROUND_PLATE_FRAGMENT = shader(glsl.GROUND_PLATE_FRAG);
+export const GROUND_BLOB_VERTEX = shader(glsl.GROUND_BLOB_VERT);
+export const GROUND_BLOB_FRAGMENT = shader(glsl.GROUND_BLOB_FRAG);
+export const JET_VERTEX = shader(glsl.JET_VERT);
+export const JET_FRAGMENT = shader(glsl.JET_FRAG);
+export const ORB_VERTEX = shader(glsl.ORB_VERT);
+export const ORB_FRAGMENT = shader(glsl.ORB_FRAG);
+export const SPARKS_VERTEX = shader(glsl.SPARKS_VERT);
+export const SPARKS_FRAGMENT = shader(glsl.SPARKS_FRAG);
+export const SNOW_VERTEX = shader(glsl.SNOW_VERT);
+export const SNOW_FRAGMENT = shader(glsl.SNOW_FRAG);
+export const WATER_PARTICLE_VERTEX = shader(glsl.WATER_PARTICLE_VERT);
+export const WATER_PARTICLE_FRAGMENT = shader(glsl.WATER_PARTICLE_FRAG);
+export const SHARDS_VERTEX = shader(glsl.SHARDS_VERT);
+export const SHARDS_FRAGMENT = shader(glsl.SHARDS_FRAG);
+export const WRECK_BEAM_VERTEX = shader(glsl.WRECK_BEAM_VERT);
+export const WRECK_BEAM_FRAGMENT = shader(glsl.WRECK_BEAM_FRAG);
 
 export const ORDER_VERTEX = shader(glsl.ORDER_VERT);
 export const ORDER_FRAGMENT = shader(glsl.ORDER_FRAG);
 
+export const BEAM_VERTEX = shader(glsl.BEAM_VERT);
+export const BEAM_FRAGMENT = shader(glsl.BEAM_FRAG);
+export const LIGHT_VERTEX = shader(glsl.LIGHT_VERT);
+export const LIGHT_FRAGMENT = shader(glsl.LIGHT_FRAG);
 export const CLOUD_VERTEX = shader(glsl.CLOUD_VERT);
 export const CLOUD_GROUND_VERTEX = shader(glsl.CLOUD_GROUND_VERT);
 export const CLOUD_FRAGMENT = shader(glsl.CLOUD_FRAG);
+export const FIRE_VERTEX = shader(glsl.FIRE_VERT);
+export const FIRE_FRAGMENT = shader(glsl.FIRE_FRAG);
 
 export const FULL_SCREEN_VERTEX = shader(glsl.FULL_SCREEN_VERT);
 export const FOLD_FRAGMENT = shader(glsl.FOG_FOLD_FRAG);

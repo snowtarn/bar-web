@@ -29,6 +29,7 @@ function page(
       if (adapter === "throws") throw new Error("adapter refused");
       return adapter === "none" ? null : fakeAdapter;
     },
+    getPreferredCanvasFormat: () => "bgra8unorm",
   };
   return { secureContext: secure, gpu: gpu as unknown as GPU, destroyed };
 }
@@ -59,6 +60,7 @@ test("WebGPU starts with its device when an adapter is offered", async () => {
   const start = await startRenderer(null, page(), () => true);
   assert.equal(start.choice.renderer, "webgpu");
   assert.ok(start.gpu?.device);
+  assert.ok(start.pipelines);
   assert.equal(start.gpuFailure, null);
 });
 

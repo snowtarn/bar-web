@@ -25,4 +25,7 @@ layout(std140) uniform Frame {
   vec4 outside;
   vec4 ui;
   vec4 sky;
+  mat4 shadow;
+  vec4 shadowLook;
+  vec4 lights;
 } frame;

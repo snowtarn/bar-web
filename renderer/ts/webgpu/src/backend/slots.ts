@@ -46,9 +46,9 @@ export class SlotBuffer {
     return true;
   }
 
-  /** Writes data[0, floats) at the start of the buffer. */
-  write(data: Float32Array, floats: number): void {
-    if (floats > 0) this.device.queue.writeBuffer(this.gpu, 0, data, 0, floats);
+  /** Writes data[from, floats) where it is in the buffer (from: default the start). */
+  write(data: Float32Array, floats: number, from = 0): void {
+    if (floats > from) this.device.queue.writeBuffer(this.gpu, from * 4, data, from, floats - from);
   }
 
   private create(slots: number): GPUBuffer {

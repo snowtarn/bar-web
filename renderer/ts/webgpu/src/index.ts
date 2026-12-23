@@ -1,7 +1,7 @@
 // The WebGPU backend: the scene's frames (renderer/ts/scene) drawn through WebGPU,
 // and the start of a page's renderer (WebGPU when it can, else WebGL2).
 
-export { WebGpuBackend, type WebGpuOptions, webGpuBackend } from "./backend/backend.ts";
+export { WebGpuBackend, webGpuBackend } from "./backend/backend.ts";
 export {
   type GpuFailure,
   type GpuReason,

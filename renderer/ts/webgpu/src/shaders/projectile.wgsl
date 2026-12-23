@@ -26,7 +26,6 @@ fn trail(kind: u32) -> f32 {
   switch kind {
     case 3u, 4u: { return 2.5; }    // laser bolts, EMG
     case 7u: { return 8.0; }        // torpedoes (BAR's torpedo trail)
-    case 12u: { return 0.5; }       // debris
     default: { return 1.5; }
   }
 }
@@ -39,6 +38,8 @@ fn isRocket(kind: u32) -> bool {
   return kind == 5u || kind == 6u;
 }
 
+const LASER = 3u;
+const DEBRIS = 12u; // drawn by shards.wgsl
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 
@@ -53,7 +54,7 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
   out.pixelClass = CLASS_SHOT;
   out.round = 0u;
   out.position = HIDDEN;
-  if (kind == 0u || now < p.born) { return out; }
+  if (kind == 0u || kind == DEBRIS || now < p.born) { return out; }
   let head = predicted(p, k);
   if (!inSight(head)) { return out; }
   let corner = index % 6u;
@@ -80,6 +81,10 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
   if (kind == TORPEDO) { // BAR's torpedo trail: a thin pale blue wake behind it
     width = 1.5;
     colour = TORPEDO_WAKE;
+  }
+  if (kind == LASER && size.y > 0.0) { // a bolt as wide as the engine's: its thickness to each side
+    width = 2.0 * size.y;
+    out.round = BOLT;
   }
   segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
   out.colour = vec4f(colour, 1.0);

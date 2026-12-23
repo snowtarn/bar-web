@@ -2,6 +2,11 @@
 //
 // BAR's unit shading (webgpu's model.wgsl barShading and its helpers) and the nanoframe.
 #include "include/fragment.glsl"
+#include "include/sunlight.glsl"
+#include "include/lights-at.glsl"
+#include "include/unit-states.glsl"
+#include "include/unit-wear.glsl"
+#include "include/build-grid.glsl"
 
 const float MIN_ROUGHNESS = 0.04;
 const float ENV_AMBIENT = 0.23;
@@ -10,6 +15,7 @@ const float BRIGHTNESS = 1.3; // BAR's brightnessFactor for features
 #else
 const float BRIGHTNESS = 1.5; // and for units
 #endif
+const float LIGHTS_ON_MODELS = 1.6; // webgpu's model.wgsl
 const vec3 ENV_ZENITH = vec3(0.70, 0.66, 0.58);
 const vec3 ENV_HORIZON = vec3(0.62, 0.58, 0.50);
 const vec3 ENV_GROUND = vec3(0.30, 0.27, 0.22);
@@ -19,6 +25,7 @@ const float NANO_LINE = 100.0;
 const vec4 GHOST_FREE = vec4(0.7, 1.0, 1.0, 0.4);
 const vec4 GHOST_BLOCKED = vec4(1.0, 0.5, 0.5, 0.4);
 const vec4 GHOST_QUEUED = vec4(0.9, 0.9, 0.9, 0.3);
+const float CLOAKED = 3.0; // and from here a cloaked unit: CLOAKED + how far it is
 
 vec3 mappedNormal(vec3 n, vec3 dpx, vec3 dpy, vec2 duvx, vec2 duvy, vec3 texel) {
   vec3 dp2perp = cross(dpy, n);
@@ -47,7 +54,7 @@ vec3 barTone(vec3 x) {
   return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * BRIGHTNESS;
 }
 
-vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao) {
+vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight) {
   float metal = clamp(other.g, 0.0, 1.0);
   float roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
   float r2 = roughness * roughness;
@@ -59,7 +66,7 @@ vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao) {
   float nDotH = clamp(dot(n, h), 0.0, 1.0);
   float nDotV = clamp(dot(n, v), 1e-4, 1.0);
   float vDotH = clamp(dot(v, h), 0.0, 1.0);
-  float shadow = smoothstep(0.0, 0.35, nDotLu);
+  float shadow = sunlight * smoothstep(0.0, 0.35, nDotLu);
   vec3 f0 = mix(vec3(0.04), albedo, metal);
   vec3 f90 = vec3(clamp(max(f0.r, max(f0.g, f0.b)) * 50.0, 0.0, 1.0));
   vec2 brdf = envBrdf(nDotV, roughness);
@@ -85,9 +92,10 @@ vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao) {
   return barTone(kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo);
 }
 
-vec3 nanoframe(vec3 shaded, vec3 team, float h, float p, float nDotL) {
-  vec4 levels = pow(vec4(p), vec4(3.0, 1.5, 0.7, 0.35));
-  vec3 pulse = mix(team, team * 1.78, 0.5 + 0.5 * sin(frame.shots.x * 0.15));
+vec3 nanoframe(vec3 shaded, vec3 team, float h, float p, float nDotL, vec3 place, float line) {
+  vec4 levels = wavering(pow(vec4(p), vec4(3.0, 1.5, 0.7, 0.35)), place, p);
+  float beat = 0.5 + 0.5 * sin(frame.shots.x * 0.15);
+  vec3 pulse = mix(team, team * 1.78, beat);
   vec3 c = shaded;
   if (h > levels.y) c = mix(c, pulse, smoothstep(levels.y, levels.z, h));
   if (h > levels.z) c = pulse * clamp(nDotL, 0.3, 1.0);
@@ -96,6 +104,7 @@ vec3 nanoframe(vec3 shaded, vec3 team, float h, float p, float nDotL) {
     float alpha = max(0.4, max(p, 1.0 - top));
     c = pulse * (0.3 + 0.7 * clamp(nDotL * 0.5 + 0.5, top * 0.2, 1.0)) * alpha;
   }
+  c = mix(c, pulse * (1.0 + 0.4 * beat), line * unfinished(p));
   vec4 lines = clamp(1.0 - NANO_LINE * abs(levels - vec4(h)), vec4(0.0), vec4(1.0));
   return c + vec3(dot(lines, vec4(1.0)));
 }
@@ -112,8 +121,10 @@ flat in uint vTeam;
 flat in float vFade;
 in float vAo;
 flat in float vDrawHeight;
-in float vHeight;
+in vec3 vModel;
 flat in float vBuilt;
+in vec3 vRest;
+flat in vec2 vWorn;
 
 // BAR's tree randomization (webgpu's model.wgsl treeLuma); id: the feature's id.
 vec3 treeLuma(vec3 c, float id) {
@@ -121,15 +132,17 @@ vec3 treeLuma(vec3 c, float id) {
   return fract(id * vec3(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
 }
 
+// The surface's normal: from the normal map where the preset has them. Without, nothing is read.
+vec3 shadingNormal(vec3 facing) {
+  if (!effect(FX_NORMAL_MAPS)) return facing;
+  vec3 bump = texture(normalTex, vUv).xyz;
+  // WGSL's dpdy runs down the window, GL's dFdy up it: negated, the normal map's frame is WebGPU's.
+  return mappedNormal(facing, dFdx(vWorld), -dFdy(vWorld), dFdx(vUv), -dFdy(vUv), bump);
+}
+
 void main() {
   vec4 c = texture(tex1, vUv);
   vec4 other = texture(tex2, vUv);
-  vec3 bump = texture(normalTex, vUv).xyz;
-  // WGSL's dpdy runs down the window, GL's dFdy up it: negated, the normal map's frame is WebGPU's.
-  vec3 dpx = dFdx(vWorld);
-  vec3 dpy = -dFdy(vWorld);
-  vec2 duvx = dFdx(vUv);
-  vec2 duvy = -dFdy(vUv);
   bool building = vDrawHeight < 1e8;
   if (dither(pixel()) >= vFade || other.a < 0.5) discard;
 #ifdef FEATURES
@@ -146,20 +159,39 @@ void main() {
 #ifdef FEATURES
   if (surface.w > 0.5) base *= treeLuma(base, vBuilt);
 #endif
-  vec3 albedo = mix(base, team, c.a);
-  vec3 n = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
-  if (effect(FX_NORMAL_MAPS)) n = mappedNormal(n, dpx, dpy, duvx, duvy, bump);
+  float mask = c.a;
+  vec3 material = surface.w > 0.5 ? surface.xyz : other.rgb;
+  if (vWorn.x > 0.0) {
+    float burn = burnt(vRest, vWorn) * (1.0 - 0.9 * other.r); // its lights stay
+    base = sooty(base, burn);
+    mask *= teamThroughSoot(burn);
+    material = burntSurface(material, burn);
+  }
+  vec3 albedo = mix(base, team, mask);
+  vec3 facing = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
+  vec3 n = shadingNormal(facing);
+  vec3 perPixel = fwidth(vWorld); // here, not where it is used: only some units are being built
   vec3 v = normalize(frame.eye.xyz - vWorld);
   float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-  vec3 shaded = barShading(albedo, surface.w > 0.5 ? surface.xyz : other.rgb, n, v, vAo);
+  vec3 shaded = barShading(albedo, material, n, v, vAo, sunlightAt(vWorld, facing));
 #ifdef GHOST
+  if (vBuilt > CLOAKED) {
+    vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+    fragColour = vec4(hazed(look.rgb, vWorld), look.a);
+    return;
+  }
   vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);
   fragColour = vec4(hazed(shaded, vWorld) * tint.rgb, tint.a);
   return;
 #endif
+  shaded += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
   if (building) {
-    float h = clamp(vHeight / vDrawHeight, 0.0, 1.0);
-    shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL);
+    float h = clamp(vModel.y / vDrawHeight, 0.0, 1.0);
+    float line = gridLine(vWorld, perPixel);
+    shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
   }
+#ifndef FEATURES
+  if (vBuilt > 1.0) shaded = paralysed(shaded, vModel, vBuilt - 1.0);
+#endif
   fragColour = vec4(hazed(shaded, vWorld), 1.0);
 }

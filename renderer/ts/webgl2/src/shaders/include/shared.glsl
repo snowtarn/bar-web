@@ -17,11 +17,12 @@ const uint FX_SKY_LIGHT = 2u;
 const uint FX_HAZE = 4u;
 const uint FX_WATER_SKY = 8u;
 const uint FX_WATER_WAVES = 256u;
-const uint FX_WATER_REFRACTION = 512u; // WebGPU only
+const uint FX_WATER_REFRACTION = 512u;
 const uint FX_EXPLOSION_SHAPES = 16u;
 const uint FX_GROUND_SPECULAR = 32u;
 const uint FX_NORMAL_MAPS = 64u;
 const uint FX_GROUND_NORMALS = 128u;
+const uint FX_UNIT_STATE_NOISE = 1024u;
 // What is beyond the map (frame-uniforms.ts Outside), bits of frame.terrain.z.
 const uint OUTSIDE_ENDLESS_OCEAN = 1u;
 const uint OUTSIDE_VOID_WATER = 2u;

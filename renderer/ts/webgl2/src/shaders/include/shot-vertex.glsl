@@ -15,6 +15,7 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint BOLT = 7u;
 
 float visibleWidth(float width, vec3 p, float minPixels) {
   return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
@@ -37,17 +38,23 @@ void segmentCorner(vec3 a, vec3 b, float w, int c) {
 }
 
 // Corner c (0..5) of a square of side size around p, facing the camera.
-void discCorner(vec3 p, float size, int c) {
-  float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
-  float sy = c == 1 || c == 2 || c == 4 ? 1.0 : -1.0;
+vec2 squareCorner(int c) {
+  return vec2(c == 2 || c == 4 || c == 5 ? 1.0 : -1.0, c == 1 || c == 2 || c == 4 ? 1.0 : -1.0);
+}
+
+vec3 facingCorner(vec3 p, float size, vec2 corner) {
   vec3 toEye = normalize(frame.eye.xyz - p);
   vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
   if (dot(right, right) < 1e-6) right = vec3(1.0, 0.0, 0.0);
   right = normalize(right);
   vec3 up = cross(toEye, right);
-  vec3 world = p + (right * sx + up * sy) * size * 0.5;
-  gl_Position = clipOf(world);
-  vLocal = vec2(sx, (sy + 1.0) * 0.5);
+  return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+
+void discCorner(vec3 p, float size, int c) {
+  vec2 corner = squareCorner(c);
+  gl_Position = clipOf(facingCorner(p, size, corner));
+  vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 
 vec4 weaponTexel(uint weapon, int k) {

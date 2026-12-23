@@ -11,9 +11,10 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint BOLT = 7u;
 
 // BAR's thruster flame and glow, a piece of smoke, a bubble (webgpu's include/shot-common.wgsl
-// flameGlow, thrusterGlow, smokeColour, bubbleColour).
+// flameGlow, thrusterGlow, smokeColour, bubbleColour, boltColour).
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
@@ -40,6 +41,12 @@ vec4 bubbleColour(float d, float alpha) {
   float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
   float a = alpha * (0.25 * rim + 0.08);
   return vec4(vec3(0.8, 0.9, 1.0) * a * 1.2, a);
+}
+
+vec3 boltColour(float d, vec3 colour) {
+  float edge = 1.0 - d * d;
+  float core = 1.0 - smoothstep(0.1, 0.4, d);
+  return (colour + core) * edge * edge;
 }
 
 vec3 shapedGlow(float d, vec3 colour, float fade) {
@@ -71,6 +78,10 @@ void main() {
   }
   if (vRound == GLOW) {
     fragColour = vec4(thrusterGlow(d), 0.0);
+    return;
+  }
+  if (vRound == BOLT) {
+    fragColour = vec4(boltColour(d, vColour.rgb), 0.0);
     return;
   }
   // premultiplied, alpha 0: added to what is behind (blended one, one-minus-src-alpha)

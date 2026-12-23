@@ -21,6 +21,22 @@ import {
 import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { SlotBuffer } from "../backend/slots.ts";
+import { EFFECT_SHADER, PROJECTILE_SHADER, TRAIL_SHADER } from "../shaders/wgsl.ts";
+import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
+
+// Added to what is behind (alpha 0: a glow); class mode writes alpha 1 and so replaces it.
+// Depth tested, not written.
+const glowing = (code: string): PipelineSpec => ({
+  code,
+  blend: PREMULTIPLIED_BLEND,
+  depthCompare: "less",
+});
+
+export const SHOT_PIPELINES = {
+  projectiles: glowing(PROJECTILE_SHADER),
+  effects: glowing(EFFECT_SHADER),
+  trails: glowing(TRAIL_SHADER),
+} satisfies Record<string, PipelineSpec>;
 
 export class Shots {
   private readonly device: GPUDevice;
@@ -46,19 +62,15 @@ export class Shots {
   constructor(
     device: GPUDevice,
     uniformBuffer: GPUBuffer,
-    pipelines: {
-      projectile: GPURenderPipeline;
-      effect: GPURenderPipeline;
-      trail: GPURenderPipeline;
-    },
+    pipelines: Record<keyof typeof SHOT_PIPELINES, GPURenderPipeline>,
     viewGrid: GPUBuffer,
   ) {
     this.device = device;
     this.uniformBuffer = uniformBuffer;
     this.viewGrid = viewGrid;
-    this.projectilePipeline = pipelines.projectile;
-    this.effectPipeline = pipelines.effect;
-    this.trailPipeline = pipelines.trail;
+    this.projectilePipeline = pipelines.projectiles;
+    this.effectPipeline = pipelines.effects;
+    this.trailPipeline = pipelines.trails;
     const storage = GPUBufferUsage.STORAGE;
     this.projectileBuffer = new SlotBuffer(device, storage, PROJECTILE_FLOATS * 4);
     this.effectBuffer = gpuBuffer(device, EFFECT_CAPACITY * EFFECT_FLOATS * 4, storage);

@@ -4,6 +4,7 @@
 // the message says why WebGPU is not used.
 
 import { type Choice, chooseRenderer, type Renderer } from "../../../scene/dist/index.js";
+import { DevicePipelines } from "./device-pipelines.ts";
 import {
   type GpuEnvironment,
   type GpuFailure,
@@ -16,6 +17,8 @@ export interface RendererStart {
   choice: Choice;
   /** The device, when WebGPU was chosen. */
   gpu: OpenedGpu | null;
+  /** The device's pipelines: a page starts them, and its renderer takes them. */
+  pipelines: DevicePipelines | null;
   /** Why WebGPU could not start (null when it did, or was not tried). */
   gpuFailure: GpuFailure | null;
 }
@@ -59,9 +62,14 @@ function settle(
   env: GpuEnvironment,
 ): RendererStart {
   const result = opened ?? notTried(env);
-  if (choice.renderer === "webgpu" && result?.ok) return { choice, gpu: result, gpuFailure: null };
+  if (choice.renderer === "webgpu" && result?.ok)
+    return { choice, gpu: result, pipelines: pipelinesFor(result, env), gpuFailure: null };
   if (result?.ok) result.device.destroy();
-  return { choice, gpu: null, gpuFailure: result && !result.ok ? result : null };
+  return { choice, gpu: null, pipelines: null, gpuFailure: result && !result.ok ? result : null };
+}
+
+function pipelinesFor({ device }: OpenedGpu, { gpu }: GpuEnvironment): DevicePipelines {
+  return new DevicePipelines(device, (gpu as GPU).getPreferredCanvasFormat());
 }
 
 // Why WebGPU was not asked for an adapter (no secure context, no navigator.gpu).

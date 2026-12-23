@@ -17,17 +17,13 @@ import type {
   Quality,
   TextureData,
 } from "../../../scene/dist/index.js";
-import { DEPTH_FORMAT, FramePasses } from "../passes/frame-passes.ts";
+import { FramePasses } from "../passes/frame-passes.ts";
+import type { Pipelines } from "../passes/pipelines.ts";
 import { PassAttachments } from "./attachments.ts";
 import { copyOut } from "./readback.ts";
 import type { RenderTarget } from "./render-target.ts";
 import { type ResourceTracker, trackResources } from "./resource-tracker.ts";
 import { GpuTimer } from "./timer.ts";
-
-/** Samples per pixel (4: multisampled; default 1), fixed when the backend is made. */
-export interface WebGpuOptions {
-  samples?: number;
-}
 
 class Offscreen implements DrawTarget {
   readonly texture: GPUTexture;
@@ -42,6 +38,8 @@ class Offscreen implements DrawTarget {
 }
 
 export class WebGpuBackend implements Backend {
+  /** Every frame has everything: its pipelines are made before the backend is. */
+  readonly unfinished = false;
   readonly caps: BackendCaps;
   onLost: ((lost: Lost) => void) | null = null;
   private readonly device: GPUDevice; // makes the resources that dispose frees
@@ -59,13 +57,12 @@ export class WebGpuBackend implements Backend {
     canvas: HTMLCanvasElement,
     frame: Frame,
     sizes: FrameSizes,
-    options: WebGpuOptions = {},
+    pipelines: Pipelines,
   ) {
     this.resources = trackResources(device);
     this.device = this.resources.device;
     this.canvas = canvas;
-    const format = navigator.gpu.getPreferredCanvasFormat();
-    this.target = { format, depthFormat: DEPTH_FORMAT, samples: options.samples ?? 1 };
+    this.target = pipelines.target;
     this.caps = {
       name: "webgpu",
       bc: device.features.has("texture-compression-bc"),
@@ -78,11 +75,11 @@ export class WebGpuBackend implements Backend {
     this.context = canvas.getContext("webgpu") as GPUCanvasContext;
     this.context.configure({
       device,
-      format,
+      format: this.target.format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
       alphaMode: "opaque",
     });
-    this.passes = new FramePasses(this.device, this.target, frame, sizes);
+    this.passes = new FramePasses(this.device, pipelines, frame, sizes);
     this.attachments = new PassAttachments(this.device, this.target);
     // The device may outlive the backend: what it holds is a weak reference.
     const self = new WeakRef(this);
@@ -133,6 +130,10 @@ export class WebGpuBackend implements Backend {
     this.passes.icons.setCell(cell, pixels);
   }
 
+  setPlateAtlas(atlas: TextureData): void {
+    this.passes.groundPlates.setAtlas(atlas);
+  }
+
   setCraterAtlas(colour: TextureData, normals: TextureData): void {
     this.passes.craters.setAtlas(colour, normals);
   }
@@ -175,7 +176,7 @@ export class WebGpuBackend implements Backend {
   }
 
   timer(frames: number): FrameTimer | null {
-    const timer = GpuTimer.create(this.device, frames * 2); // a frame is two passes when the water refracts
+    const timer = GpuTimer.create(this.device, frames * 4); // a frame is up to four passes: the shadow map, the light map, and two when the water refracts
     this.activeTimer = timer;
     if (!timer) return null;
     return {
@@ -201,19 +202,40 @@ export class WebGpuBackend implements Backend {
   private submit(frame: Frame, texture: GPUTexture, readback: boolean) {
     const encoder = this.device.createCommandEncoder();
     const refraction = this.passes.refractionFor(frame, texture.width, texture.height);
-    if (refraction) this.drawSplit(encoder, frame, texture, refraction);
-    else this.drawWhole(encoder, frame, texture);
+    const maps = (frame.shadowMapSize > 0 ? 1 : 0) + (frame.lightMapSize > 0 ? 1 : 0);
+    const timed = this.activeTimer?.next(maps + (refraction ? 2 : 1));
+    this.drawShadows(encoder, frame, timed);
+    if (frame.lightMapSize > 0) this.passes.drawLights(encoder, timed?.shift());
+    if (refraction) this.drawSplit(encoder, frame, texture, refraction, timed);
+    else this.drawWhole(encoder, frame, texture, timed);
     const copy = readback ? copyOut(this.device, encoder, texture) : null;
     this.device.queue.submit([encoder.finish()]);
     return copy;
   }
 
+  // The shadow map the frame reads, if it has one; takes the first of the passes' timestamps.
+  private drawShadows(
+    encoder: GPUCommandEncoder,
+    frame: Frame,
+    timed: GPURenderPassTimestampWrites[] | undefined,
+  ): void {
+    const descriptor = this.passes.shadowPass(frame, timed?.[0]);
+    if (!descriptor) return;
+    timed?.shift();
+    const pass = encoder.beginRenderPass(descriptor);
+    this.passes.drawShadows(pass, frame);
+    pass.end();
+  }
+
   // The frame in one pass.
-  private drawWhole(encoder: GPUCommandEncoder, frame: Frame, texture: GPUTexture): void {
+  private drawWhole(
+    encoder: GPUCommandEncoder,
+    frame: Frame,
+    texture: GPUTexture,
+    timed: GPURenderPassTimestampWrites[] | undefined,
+  ): void {
     this.attachments.single();
-    const pass = encoder.beginRenderPass(
-      this.attachments.into(texture, frame.clear, this.activeTimer?.next()?.[0]),
-    );
+    const pass = encoder.beginRenderPass(this.attachments.into(texture, frame.clear, timed?.[0]));
     this.passes.draw(pass, frame);
     pass.end();
   }
@@ -225,13 +247,9 @@ export class WebGpuBackend implements Backend {
     frame: Frame,
     texture: GPUTexture,
     refraction: GPUTexture,
+    timed: GPURenderPassTimestampWrites[] | undefined,
   ): void {
-    const { below, above } = this.attachments.split(
-      texture,
-      frame.clear,
-      refraction,
-      this.activeTimer?.next(2),
-    );
+    const { below, above } = this.attachments.split(texture, frame.clear, refraction, timed);
     const first = encoder.beginRenderPass(below);
     this.passes.drawBelow(first, frame);
     first.end();
@@ -251,11 +269,11 @@ export class WebGpuBackend implements Backend {
   }
 }
 
-/** The factory a Viewer takes: a WebGPU backend drawing into `canvas` with `device`. */
+/** The factory a Viewer takes: a WebGPU backend drawing into `canvas` with `device`'s `pipelines`. */
 export function webGpuBackend(
   device: GPUDevice,
   canvas: HTMLCanvasElement,
-  options: WebGpuOptions = {},
+  pipelines: Pipelines,
 ): BackendFactory {
-  return (frame, sizes) => new WebGpuBackend(device, canvas, frame, sizes, options);
+  return (frame, sizes) => new WebGpuBackend(device, canvas, frame, sizes, pipelines);
 }

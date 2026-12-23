@@ -2,33 +2,46 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PixelClass, SHADER_CONSTANTS } from "../../../scene/dist/index.js";
 import {
+  CLOUD_SHADER,
+  EFFECT_SHADER,
   FRAME_UNIFORMS,
   MINIMAP_SHADER,
+  SNOW_SHADER,
   TERRAIN_SHADER,
 } from "../../../webgpu/dist/shaders/wgsl.js";
+import { MODEL_FRAG, SNOW_VERT } from "./glsl.generated.ts";
 import {
   BAR_FRAGMENT,
-  BLOB_FRAGMENT,
   blockMembers,
+  CLOUD_FRAGMENT,
+  CLOUD_GROUND_VERTEX,
+  CLOUD_VERTEX,
+  EFFECT_VERTEX,
   FOLD_FRAGMENT,
   FRAME_BLOCK,
   FULL_SCREEN_VERTEX,
   GLOW_FRAGMENT,
+  GROUND_BLOB_FRAGMENT,
+  GROUND_PLATE_FRAGMENT,
   ICON_FRAGMENT,
+  JET_FRAGMENT,
   MAP_FRAGMENT,
   modelSources,
   RANGE_RING_FRAGMENT,
   RING_FRAGMENT,
   SCENE_DEFINES,
+  SHADOW_SHAPE_FRAGMENT,
+  SNOW_FRAGMENT,
   shader,
   shapeSources,
   TERRAIN_FRAGMENT,
   WATER_FRAGMENT,
+  WATER_PARTICLE_FRAGMENT,
 } from "./glsl.ts";
 
 test("the frame block has WGSL's struct Frame's members in its order", () => {
   const wgsl = blockMembers(FRAME_UNIFORMS, "Frame");
-  assert.equal(wgsl.length, 25);
+  assert.equal(wgsl.length, 28);
   assert.deepEqual(blockMembers(FRAME_BLOCK, "Frame"), wgsl);
 });
 
@@ -38,6 +51,28 @@ test("the ground and minimap blocks have WGSL's members in their order", () => {
     blockMembers(TERRAIN_SHADER, "Ground"),
   );
   assert.deepEqual(blockMembers(MAP_FRAGMENT, "Minimap"), blockMembers(MINIMAP_SHADER, "Minimap"));
+});
+
+// The shader's own numbers by name: `const float A = 1.0;`, `const A = vec2f(1.0, 2.0);`
+function numbers(source: string, prefix: RegExp): Record<string, string> {
+  const declared = source.matchAll(/^const (?:float |vec2 )?(\w+) = (?:vec2f?)?([^;]*);/gm);
+  return Object.fromEntries(
+    [...declared].map((m) => [m[1], m[2]]).filter(([name]) => prefix.test(name as string)),
+  );
+}
+
+test("blasts clear the ground and light it by WGSL's numbers", () => {
+  const pairs: [string, string, RegExp, number][] = [
+    [EFFECT_VERTEX, EFFECT_SHADER, /^NEARER_/, 2],
+    [CLOUD_FRAGMENT, CLOUD_SHADER, /^FLAT_SOFT/, 1],
+    [CLOUD_VERTEX, CLOUD_SHADER, /^NEARER_/, 2],
+    [CLOUD_GROUND_VERTEX, CLOUD_SHADER, /^(GROUND_LIFT|GROUND_NEARER|CLIMB)/, 4],
+    [TERRAIN_FRAGMENT, TERRAIN_SHADER, /^LIGHT_/, 5],
+  ];
+  for (const [glsl, wgsl, prefix, count] of pairs) {
+    assert.equal(Object.keys(numbers(wgsl, prefix)).length, count);
+    assert.deepEqual(numbers(glsl, prefix), numbers(wgsl, prefix));
+  }
 });
 
 test("a shader starts with its version, the scene's constants, then its defines", () => {
@@ -73,7 +108,12 @@ const SCENE_FRAGMENTS: Record<string, string> = {
   glow: GLOW_FRAGMENT,
   rings: RING_FRAGMENT,
   ranges: RANGE_RING_FRAGMENT,
-  blobs: BLOB_FRAGMENT,
+  shadowShapes: SHADOW_SHAPE_FRAGMENT,
+  groundPlates: GROUND_PLATE_FRAGMENT,
+  wreckPlates: GROUND_BLOB_FRAGMENT,
+  jets: JET_FRAGMENT,
+  waterEffects: WATER_PARTICLE_FRAGMENT,
+  snow: SNOW_FRAGMENT,
 };
 
 test("every scene fragment shader has its class mode", () => {
@@ -95,7 +135,26 @@ test("the classes are the scene's (pixel-census.ts)", () => {
   assert.deepEqual(declared, expected);
 });
 
+test("what casts a shadow is drawn from the sun and reads no shadow map", () => {
+  const [vertex, fragment] = modelSources("unitShadows");
+  assert.match(vertex, /#define SHADOW\n/);
+  assert.doesNotMatch(fragment, /shadowMap/);
+});
+
 test("the minimap's picture is shaded under water by the terrain's depth, as the ground is", () => {
   assert.match(MAP_FRAGMENT, /seaFloor\(vec3\(1\.0\), 1\.0, terrainAt\(world\.x, world\.y\)\)/);
   assert.match(TERRAIN_FRAGMENT, /vec3 seaFloor\(/);
+});
+
+test("a unit under soot keeps most of its team's colour", () => {
+  const [, most] = /return ([\d.]+) \* smoothstep\(0\.0, resistance/.exec(MODEL_FRAG) ?? [];
+  const [, taken] = /return 1\.0 - ([\d.]+) \* burn;/.exec(MODEL_FRAG) ?? [];
+  assert.ok(Number(most) * Number(taken) <= 0.5, `${most} of the surface, ${taken} of the colour`);
+});
+
+test("snowflakes are as large in both backends, and none under two pixels to twinkle", () => {
+  const sizes = (source: string) =>
+    /const (?:float )?LEAST = 2\.0;/.test(source) && /FLAKE = ([\d.]+)/.exec(source)?.[1];
+  assert.equal(sizes(SNOW_VERT), "3.8");
+  assert.equal(sizes(SNOW_SHADER), "3.8");
 });

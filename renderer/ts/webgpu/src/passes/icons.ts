@@ -10,19 +10,32 @@ import {
   cellOrigin,
   ICON_FLOATS,
   type UnitBatches,
+  type UnitMarks,
 } from "../../../scene/dist/index.js";
-import type { RenderTarget } from "../backend/render-target.ts";
 import { linearSampler } from "../backend/textures.ts";
 import { ICON_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
-import { ALPHA_BLEND } from "./pipeline.ts";
+import { InstancedPass, type InstancedPassSpec } from "./instanced-pass.ts";
+import { ALPHA_BLEND, type PipelineSpec } from "./pipeline.ts";
+
+/** Blended over everything. */
+export const ICON_PIPELINE: PipelineSpec = {
+  code: ICON_SHADER,
+  blend: ALPHA_BLEND,
+  depthCompare: "always",
+};
 
 export class IconGpu {
   private readonly device: GPUDevice;
   private readonly atlas: GPUTexture;
   private readonly pass: InstancedPass;
+  private readonly marks: InstancedPass; // the small pictures over units (unit-marks.ts)
 
-  constructor(device: GPUDevice, target: RenderTarget, uniforms: GPUBuffer, teams: GPUBuffer) {
+  constructor(
+    device: GPUDevice,
+    pipeline: GPURenderPipeline,
+    uniforms: GPUBuffer,
+    teams: GPUBuffer,
+  ) {
     this.device = device;
     const atlas = device.createTexture({
       size: [ATLAS_SIZE, ATLAS_SIZE],
@@ -32,15 +45,13 @@ export class IconGpu {
     });
     const sampler = linearSampler(device);
     this.atlas = atlas;
-    // Blended over everything.
-    this.pass = new InstancedPass(device, target, {
-      code: ICON_SHADER,
-      blend: ALPHA_BLEND,
-      depthCompare: "always",
+    const spec: InstancedPassSpec = {
       floats: ICON_FLOATS,
       vertices: 6,
       resources: (icons) => [uniforms, icons, teams, atlas.createView(), sampler],
-    });
+    };
+    this.pass = new InstancedPass(device, pipeline, spec);
+    this.marks = new InstancedPass(device, pipeline, spec);
   }
 
   /** Writes one icon's pixels (CELL × CELL RGBA8) into its cell of the atlas, every mip level. */
@@ -58,14 +69,16 @@ export class IconGpu {
   }
 
   get bytes(): number {
-    return this.pass.bytes;
+    return this.pass.bytes + this.marks.bytes;
   }
 
-  upload(batches: UnitBatches): void {
+  upload(batches: UnitBatches, marks: UnitMarks): void {
     this.pass.upload(batches.icons, batches.iconCount);
+    this.marks.upload(marks.data, marks.count);
   }
 
   draw(pass: GPURenderPassEncoder): void {
     this.pass.draw(pass);
+    this.marks.draw(pass);
   }
 }

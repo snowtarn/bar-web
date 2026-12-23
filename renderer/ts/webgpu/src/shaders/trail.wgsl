@@ -32,7 +32,7 @@ fn smokeFade(t: f32, e: vec3f, dir: vec3f) -> f32 {
 fn bubbleCorner(p: Piece, age: f32, c: u32, out: ptr<function, Out>) {
   let life = p.head.x;
   let at = p.tail + vec3f(0.0, 0.2 * age, 0.0);
-  if (age > life || at.y > 0.0) { return; }
+  if (age > life || at.y > 0.0 || !inSight(at)) { return; }
   let size = p.head.y * (1.0 - 0.6 * pow(0.8, age)) + 0.01 * age;
   discCorner(at, visibleWidth(size * 2.0, at, 1.0), c, out);
   (*out).round = BUBBLE;

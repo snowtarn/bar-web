@@ -12,8 +12,13 @@
 import { type Frame, fogFieldSize } from "../../../scene/dist/index.js";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { FOG_FOLD_SHADER } from "../shaders/wgsl.ts";
+import type { ShaderModules } from "./pipeline.ts";
 
 const WORKGROUP = 8;
+
+export function fogFoldDescriptor(modules: ShaderModules): GPUComputePipelineDescriptor {
+  return { layout: "auto", compute: { module: modules(FOG_FOLD_SHADER), entryPoint: "main" } };
+}
 
 export class FogGpu {
   /** The two fields; `current` is the one to draw with. */
@@ -31,7 +36,7 @@ export class FogGpu {
   private folded = 0;
 
   /** A fog for a grid of width x height cells (0: none; a texel is made). */
-  constructor(device: GPUDevice, width: number, height: number) {
+  constructor(device: GPUDevice, pipeline: GPUComputePipeline, width: number, height: number) {
     this.device = device;
     this.cells = { width: Math.max(1, width), height: Math.max(1, height) };
     this.grid = device.createTexture({
@@ -45,10 +50,7 @@ export class FogGpu {
     this.buffers = [field(), field()];
     this.bytes = 2 * 4 * texels + this.cells.width * this.cells.height;
     this.uniforms = gpuBuffer(device, 16, GPUBufferUsage.UNIFORM);
-    this.pipeline = device.createComputePipeline({
-      layout: "auto",
-      compute: { module: device.createShaderModule({ code: FOG_FOLD_SHADER }), entryPoint: "main" },
-    });
+    this.pipeline = pipeline;
     this.groups = [this.group(0), this.group(1)];
     this.params[1] = fieldWidth;
     this.params[2] = fieldHeight;

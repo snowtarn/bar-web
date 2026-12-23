@@ -21,12 +21,14 @@ override FEATURES: bool = false;
 // A building being placed (a ghost): the model translucent and tinted as the engine's build
 // preview draws it (CGuiHandler::DrawMapStuff: glColor 0.7 1 1 0.4 where the place is free,
 // 1 0.5 0.5 0.4 where it is not). The instance's build float is 1 where it is blocked, 2 for a
-// building queued by a selected unit (DrawBuildIcons: 0.9 0.9 0.9 0.3).
+// building queued by a selected unit (DrawBuildIcons: 0.9 0.9 0.9 0.3), and from CLOAKED a cloaked
+// unit: CLOAKED + how far it is.
 override GHOST: bool = false;
 const GHOST_FREE = vec4f(0.7, 1.0, 1.0, 0.4);
 const GHOST_BLOCKED = vec4f(1.0, 0.5, 0.5, 0.4);
 const GHOST_QUEUED = vec4f(0.9, 0.9, 0.9, 0.3);
-// x y z team, orientation (quaternion), fade cut pieces built (unit-batches.ts)
+const CLOAKED = 3.0;
+// x y z team (and wear, unit-wear.ts), orientation (quaternion), fade cut pieces built (unit-batches.ts)
 @group(0) @binding(1) var<storage, read> units: array<vec4f>;
 @group(0) @binding(2) var<storage, read> teams: array<vec4f>;
 // Per piece, model space: previous rotation (quaternion), translation (w: 1 if
@@ -39,6 +41,19 @@ const GHOST_QUEUED = vec4f(0.9, 0.9, 0.9, 0.3);
 // BAR's fixed feature surface (feature-surface.ts): emission, metalness,
 // roughness used in place of tex2's when w is 1 (tex2's alpha still tests).
 @group(1) @binding(4) var<uniform> surface: vec4f;
+
+@group(0) @binding(4) var shadowMap: texture_depth_2d;
+@group(0) @binding(5) var shadowSampler: sampler_comparison;
+@group(0) @binding(6) var lightColours: texture_2d<f32>;
+@group(0) @binding(7) var lightPlaces: texture_2d<f32>;
+@group(0) @binding(8) var lightSampler: sampler;
+@group(0) @binding(9) var groundShade: texture_2d<f32>;
+#include "include/light-falloff.wgsl"
+#include "include/lights-at.wgsl"
+#include "include/sunlight.wgsl"
+#include "include/unit-states.wgsl"
+#include "include/unit-wear.wgsl"
+#include "include/build-grid.wgsl"
 
 // A normal map's normal in world space, in the frame its texture
 // coordinates make on the surface (the cotangent frame, from the derivatives
@@ -53,6 +68,14 @@ fn mappedNormal(n: vec3f, dp: mat2x3f, duv: mat2x2f, texel: vec3f) -> vec3f {
   return normalize(t * scale * local.x + b * scale * local.y + n * local.z);
 }
 
+// The surface's normal: from the normal map where the preset has them. Without, nothing is read.
+fn shadingNormal(facing: vec3f, in: Out) -> vec3f {
+  if (!effect(FX_NORMAL_MAPS)) { return facing; }
+  let dp = mat2x3f(dpdx(in.world), dpdy(in.world));
+  let duv = mat2x2f(dpdx(in.uv), dpdy(in.uv));
+  return mappedNormal(facing, dp, duv, textureSample(normalTex, modelSampler, in.uv).xyz);
+}
+
 // How BAR shades its units (its cus_gl4 unit shader, metallic
 // workflow): tex2 is r emission, g metalness, b roughness; a metal reflects in
 // its own colour (F0 = albedo) and has no diffuse light, anything else
@@ -65,6 +88,7 @@ const MIN_ROUGHNESS = 0.04;
 const ENV_AMBIENT = 0.23; // BAR's pbrParams[5]: the share of ambient light the environment replaces
 const BRIGHTNESS = 1.5;   // BAR's brightnessFactor for units
 const FEATURE_BRIGHTNESS = 1.3; // and for features
+const LIGHTS_ON_MODELS = 1.6; // BAR's deferred lights are stronger on models (its modelfactor)
 const ENV_ZENITH = vec3f(0.70, 0.66, 0.58);
 const ENV_HORIZON = vec3f(0.62, 0.58, 0.50);
 const ENV_GROUND = vec3f(0.30, 0.27, 0.22);
@@ -86,7 +110,8 @@ fn barTone(x: vec3f) -> vec3f {
   return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * select(BRIGHTNESS, FEATURE_BRIGHTNESS, FEATURES);
 }
 
-fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32) -> vec3f {
+// sunlight: how much of it no shadow holds back.
+fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight: f32) -> vec3f {
   let metal = clamp(other.g, 0.0, 1.0);
   let roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
   let r2 = roughness * roughness;
@@ -98,7 +123,7 @@ fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32) -> vec3f
   let nDotH = clamp(dot(n, h), 0.0, 1.0);
   let nDotV = clamp(dot(n, v), 1e-4, 1.0);
   let vDotH = clamp(dot(v, h), 0.0, 1.0);
-  let shadow = smoothstep(0.0, 0.35, nDotLu); // BAR's normal-based shadowing
+  let shadow = sunlight * smoothstep(0.0, 0.35, nDotLu); // BAR's normal-based shadowing
   let f0 = mix(vec3f(0.04), albedo, metal);
   let f90 = vec3f(clamp(max(f0.r, max(f0.g, f0.b)) * 50.0, 0.0, 1.0));
   let brdf = envBrdf(nDotV, roughness);
@@ -143,8 +168,10 @@ struct Out {
   @location(4) @interpolate(flat) fade: f32,
   @location(5) ao: f32,
   @location(6) @interpolate(flat) drawHeight: f32, // UNCUT: built
-  @location(7) height: f32, // the vertex's height in the model (posed)
-  @location(8) @interpolate(flat) built: f32,
+  @location(7) model: vec3f, // the vertex's place in the model (posed)
+  @location(8) @interpolate(flat) built: f32, // unit-batches.ts unitLook
+  @location(9) rest: vec3f, // the vertex's place in the model at rest
+  @location(10) @interpolate(flat) worn: vec2f, // its wear and pattern
 }
 
 // A unit under construction, after BAR's unit shader (cus_gl4.frag.glsl,
@@ -156,11 +183,12 @@ struct Out {
 // team-coloured frame with flat light; bright lines mark the four levels. BAR
 // draws that frame translucent (alpha at least 0.4); here it is opaque and as
 // much darker (the pipeline does not blend models), so that the unit's outline
-// is the engine's. BAR's perlin noise, its world grid lines and its bloom are left out.
+// is the engine's. The grid's lines pulse (BAR blooms them); its bloom is left out.
 const NANO_LINE = 100.0; // a level line is 1/100 of the model high
-fn nanoframe(lit: vec3f, team: vec3f, h: f32, p: f32, nDotL: f32) -> vec3f {
-  let levels = pow(vec4f(p), vec4f(3.0, 1.5, 0.7, 0.35));
-  let pulse = mix(team, team * 1.78, 0.5 + 0.5 * sin(frame.shots.x * 0.15));
+fn nanoframe(lit: vec3f, team: vec3f, h: f32, p: f32, nDotL: f32, place: vec3f, line: f32) -> vec3f {
+  let levels = wavering(pow(vec4f(p), vec4f(3.0, 1.5, 0.7, 0.35)), place, p);
+  let beat = 0.5 + 0.5 * sin(frame.shots.x * 0.15);
+  let pulse = mix(team, team * 1.78, beat);
   var colour = lit;
   if (h > levels.y) { colour = mix(colour, pulse, smoothstep(levels.y, levels.z, h)); }
   if (h > levels.z) { colour = pulse * clamp(nDotL, 0.3, 1.0); }
@@ -169,35 +197,53 @@ fn nanoframe(lit: vec3f, team: vec3f, h: f32, p: f32, nDotL: f32) -> vec3f {
     let alpha = max(0.4, max(p, 1.0 - top));
     colour = pulse * (0.3 + 0.7 * clamp(nDotL * 0.5 + 0.5, top * 0.2, 1.0)) * alpha;
   }
+  colour = mix(colour, pulse * (1.0 + 0.4 * beat), line * unfinished(p));
   let lines = clamp(1.0 - NANO_LINE * abs(levels - vec4f(h)), vec4f(0.0), vec4f(1.0));
   return colour + vec3f(dot(lines, vec4f(1.0)));
 }
 
-@vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
-  let place = units[instance * 3u];
-  let turn = units[instance * 3u + 1u];
+// Where a vertex is: its piece between its previous and current pose (the short way round), its
+// model turned and placed.
+struct Posed {
+  world: vec3f,
+  model: vec3f, // in the model
+  turn: vec4f,  // the piece's
+  shown: bool,
+}
+
+fn posed(vertex: In, instance: u32) -> Posed {
   let extra = units[instance * 3u + 2u];
-  // The vertex's piece, between its previous and current pose (the short way round).
   let p = (u32(extra.z) + vertex.piece) * 4u;
   let q0 = pieces[p];
   let q1 = pieces[p + 2u];
   let a = frame.pieces.x;
   let q = normalize(mix(select(q0, -q0, dot(q0, q1) < 0.0), q1, a));
-  let model = (rotateBy(q, vertex.position) + mix(pieces[p + 1u].xyz, pieces[p + 3u].xyz, a)) * modelScale(extra.w);
-  let world = place.xyz + rotateBy(turn, model);
+  let at = dented(vertex.position, wornTeam(units[instance * 3u].w));
+  let model = (rotateBy(q, at) + mix(pieces[p + 1u].xyz, pieces[p + 3u].xyz, a)) * modelScale(extra.w);
+  let world = units[instance * 3u].xyz + rotateBy(units[instance * 3u + 1u], model);
+  return Posed(world, model, q, pieces[p + 3u].w <= 0.5);
+}
+
+const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
+
+@vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
+  let place = units[instance * 3u];
+  let turn = units[instance * 3u + 1u];
+  let extra = units[instance * 3u + 2u];
+  let at = posed(vertex, instance);
   var out: Out;
-  out.position = frame.viewProjection * vec4f(world, 1.0);
-  if (pieces[p + 3u].w > 0.5) {
-    out.position = vec4f(0.0, 0.0, -1.0, 1.0); // a hidden piece: outside the clip volume
-  }
-  out.world = world;
-  out.normal = rotateBy(turn, rotateBy(q, vertex.normal));
+  out.position = select(HIDDEN, frame.viewProjection * vec4f(at.world, 1.0), at.shown);
+  out.world = at.world;
+  out.normal = rotateBy(turn, rotateBy(at.turn, vertex.normal));
   out.uv = vec2f(vertex.uv.x, 1.0 - vertex.uv.y);
-  out.team = u32(place.w) % 256u;
+  let worn = wornTeam(place.w);
+  out.team = worn.team;
+  out.worn = vec2f(worn.wear, worn.pattern);
+  out.rest = vertex.position;
   out.fade = extra.x;
   out.drawHeight = extra.y;
   out.built = extra.w;
-  out.height = model.y;
+  out.model = at.model;
   out.ao = select(clamp(fract(vertex.uv.x * 16384.0), 0.1, 1.0), 1.0, FEATURES);
   return out;
 }
@@ -218,12 +264,25 @@ fn treeLuma(c: vec3f, id: f32) -> vec3f {
   return fract(id * vec3f(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
 }
 
+// The shadow map: the models seen from the sun, their see-through texels left out.
+struct ShadowOut {
+  @builtin(position) position: vec4f,
+  @location(0) uv: vec2f,
+}
+
+@vertex fn vsShadow(vertex: In, @builtin(instance_index) instance: u32) -> ShadowOut {
+  let at = posed(vertex, instance);
+  let position = select(HIDDEN, frame.shadow * vec4f(at.world, 1.0), at.shown);
+  return ShadowOut(position, vec2f(vertex.uv.x, 1.0 - vertex.uv.y));
+}
+
+@fragment fn fsShadow(in: ShadowOut) {
+  if (textureSample(tex2, modelSampler, in.uv).a < 0.5) { discard; }
+}
+
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   let colour = textureSample(tex1, modelSampler, in.uv);
   let other = textureSample(tex2, modelSampler, in.uv);
-  let bump = textureSample(normalTex, modelSampler, in.uv).xyz;
-  let dp = mat2x3f(dpdx(in.world), dpdy(in.world));
-  let duv = mat2x2f(dpdx(in.uv), dpdy(in.uv));
   let threshold = dither(in.position.xy);
   let building = in.drawHeight < 1e8;
   if (threshold >= in.fade || other.a < 0.5) { discard; }
@@ -233,20 +292,39 @@ fn treeLuma(c: vec3f, id: f32) -> vec3f {
   }
   var base = colour.rgb;
   if (FEATURES && surface.w > 0.5) { base = base * treeLuma(base, in.built); }
-  let albedo = mix(base, teams[in.team].rgb, colour.a);
-  var n = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
-  if (effect(FX_NORMAL_MAPS)) { n = mappedNormal(n, dp, duv, bump); }
+  var mask = colour.a;
+  var material = select(other.rgb, surface.xyz, surface.w > 0.5);
+  if (in.worn.x > 0.0) {
+    let burn = burnt(in.rest, in.worn) * (1.0 - 0.9 * other.r); // its lights stay
+    base = sooty(base, burn);
+    mask *= teamThroughSoot(burn);
+    material = burntSurface(material, burn);
+  }
+  let albedo = mix(base, teams[in.team].rgb, mask);
+  let facing = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
+  let n = shadingNormal(facing, in);
+  let perPixel = fwidth(in.world); // here, not where it is used: only some units are being built
   let v = normalize(frame.eye.xyz - in.world);
   let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-  let lit = barShading(albedo, select(other.rgb, surface.xyz, surface.w > 0.5), n, v, in.ao);
+  var lit = barShading(albedo, material, n, v, in.ao, sunlightAt(in.world, facing));
+  if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
+  if (GHOST && in.built > CLOAKED) {
+    let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);
+    return vec4f(hazed(look.rgb, in.world), look.a);
+  }
   if (GHOST) {
     var tint = select(GHOST_FREE, GHOST_BLOCKED, in.built > 0.5);
     tint = select(tint, GHOST_QUEUED, in.built > 1.5);
     return vec4f(hazed(lit, in.world) * tint.rgb, tint.a);
   }
   if (building) {
-    let h = clamp(in.height / in.drawHeight, 0.0, 1.0);
-    return vec4f(hazed(nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL), in.world), 1.0);
+    let h = clamp(in.model.y / in.drawHeight, 0.0, 1.0);
+    let line = gridLine(in.world, perPixel);
+    let built = nanoframe(lit, teams[in.team].rgb, h, clamp(in.built, 0.0, 1.0), nDotL, in.model, line);
+    return vec4f(hazed(built, in.world), 1.0);
+  }
+  if (!FEATURES && in.built > 1.0) {
+    return vec4f(hazed(paralysed(lit, in.model, in.built - 1.0), in.world), 1.0);
   }
   return vec4f(hazed(lit, in.world), 1.0);
 }

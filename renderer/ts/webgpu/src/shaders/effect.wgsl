@@ -1,6 +1,7 @@
 // Effects from the event ring (shots.ts keeps the latest EFFECT_CAPACITY
 // events, decoded on the CPU into shot-instances.ts's layout): explosions as
-// flashes growing to their damage radius, beams as lines that fade, muzzle flashes.
+// flashes growing to their damage radius, lightning as lines that
+// fade, muzzle flashes. Laser beams are drawn by beam.wgsl.
 #include "include/shot-common.wgsl"
 
 // shot-instances.ts EFFECT_FLOATS
@@ -17,6 +18,7 @@ struct Effect {
 @group(0) @binding(2) var<storage, read> events: array<Effect>;
 @group(0) @binding(3) var<storage, read> viewGrid: array<u32>;
 #include "include/view-grid.wgsl"
+#include "include/nearer.wgsl"
 
 const EXPLOSION = 1u;
 const FIRED = 2u;
@@ -27,6 +29,14 @@ fn lifetime(type_: u32, radius: f32, duration: f32) -> f32 {
   if (type_ == EXPLOSION) { return clamp(8.0 + radius / 12.0, 8.0, 30.0); }
   if (type_ == BEAM) { return duration + 6.0; }
   return 3.0;
+}
+
+// Corner c of a flash of width `size` on the ground at p, which does not cut it off.
+fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
+  discCorner(p, size, c, out);
+  let corner = squareCorner(c);
+  let nearer = clearOfGround(corner.y, size * 0.5, 0.0, normalize(frame.eye.xyz - p).y);
+  (*out).position = clipNearer(facingCorner(p, size, corner), nearer);
 }
 
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
@@ -65,7 +75,7 @@ fn lifetime(type_: u32, radius: f32, duration: f32) -> f32 {
     size = max(radius, 6.0) * (0.35 + 0.65 * sqrt(age / life)) * 2.0;
     colour = mix(vec3f(1.0, 0.5, 0.15), vec3f(1.0, 0.95, 0.8), fade);
   }
-  discCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
+  flashCorner(p, visibleWidth(size, p, select(3.0, 5.0, type_ == EXPLOSION)), index, &out);
   out.round = select(ROUND, SHAPED, type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES));
   out.colour = vec4f(colour, fade);
   return out;

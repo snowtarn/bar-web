@@ -9,19 +9,49 @@ export interface Program {
   program: WebGLProgram;
   /** Texture unit of each sampler, by name. */
   units: Record<string, number>;
+  /** Its turn to be drawn with for the first time (first-draws.ts): not asked for, asked for, had. */
+  turn: "none" | "asked" | "had";
 }
 
-export function makeProgram(
-  gl: WebGL2RenderingContext,
-  [vertex, fragment]: readonly [string, string],
-  samplers: readonly string[] = [],
-): Program {
+/** What a pass says of a program it draws with (passes/programs.ts lists them all). */
+export interface ProgramSpec {
+  /** The vertex and the fragment shader. */
+  sources: readonly [string, string];
+  samplers?: readonly string[];
+}
+
+/** The programs of a list of specs, by the same names. */
+export type Made<Specs> = Record<keyof Specs, Program>;
+
+/** Starts compiling and linking, without asking how it went: asking waits for the end. */
+export function startProgram(gl: WebGL2RenderingContext, { sources }: ProgramSpec): WebGLProgram {
   const program = gl.createProgram();
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, vertex));
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  startShader(gl, program, gl.VERTEX_SHADER, sources[0]);
+  startShader(gl, program, gl.FRAGMENT_SHADER, sources[1]);
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(`link: ${gl.getProgramInfoLog(program)}`);
+  return program;
+}
+
+function startShader(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  type: number,
+  source: string,
+): void {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error("createShader failed (context lost?)");
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  gl.attachShader(program, shader);
+}
+
+/** The program started, ready to draw with; throws with the compiler's or the linker's words. */
+export function finishProgram(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram,
+  { samplers = [] }: ProgramSpec,
+): Program {
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(failure(gl, program));
   for (const [name, binding] of Object.entries(BLOCK_BINDINGS)) {
     const block = gl.getUniformBlockIndex(program, name);
     if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, binding);
@@ -32,17 +62,16 @@ export function makeProgram(
     gl.uniform1i(gl.getUniformLocation(program, name), unit);
     units[name] = unit;
   });
-  return { program, units };
+  return { program, units, turn: "none" };
 }
 
-function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error("createShader failed (context lost?)");
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-    throw new Error(`compile: ${gl.getShaderInfoLog(shader)}`);
-  return shader;
+function failure(gl: WebGL2RenderingContext, program: WebGLProgram): string {
+  const broken = (gl.getAttachedShaders(program) ?? []).find(
+    (shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS),
+  );
+  return broken
+    ? `compile: ${gl.getShaderInfoLog(broken)}`
+    : `link: ${gl.getProgramInfoLog(program)}`;
 }
 
 /**

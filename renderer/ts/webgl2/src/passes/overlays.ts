@@ -11,19 +11,24 @@ import {
   cellOrigin,
   ICON_FLOATS,
   type UnitBatches,
+  type UnitMarks,
 } from "../../../scene/dist/index.js";
 import { vec4Attributes } from "../backend/instances.ts";
+import type { Program, ProgramSpec } from "../backend/program.ts";
 import type { GlSamplers } from "../backend/samplers.ts";
 import { STATES } from "../backend/state.ts";
 import { BAR_FRAGMENT, BAR_VERTEX, ICON_FRAGMENT, ICON_VERTEX } from "../shaders/glsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { InstancedPass, type InstancedPassSpec } from "./instanced-pass.ts";
+
+export const BAR_PROGRAM: ProgramSpec = {
+  sources: [BAR_VERTEX, BAR_FRAGMENT],
+};
 
 export class BarsGl {
   private readonly pass: InstancedPass;
 
-  constructor(gl: WebGL2RenderingContext) {
-    this.pass = new InstancedPass(gl, {
-      sources: [BAR_VERTEX, BAR_FRAGMENT],
+  constructor(gl: WebGL2RenderingContext, program: Program) {
+    this.pass = new InstancedPass(gl, program, {
       attributes: vec4Attributes(0, 2),
       floats: BAR_FLOATS,
       vertices: BAR_VERTICES,
@@ -44,26 +49,32 @@ export class BarsGl {
   }
 }
 
+export const ICON_PROGRAM: ProgramSpec = {
+  sources: [ICON_VERTEX, ICON_FRAGMENT],
+  samplers: ["teams", "atlas"],
+};
+
 export class IconsGl {
   /** Bytes of the atlas (its mip levels a third more). */
   readonly bytes = Math.round((ATLAS_SIZE * ATLAS_SIZE * 4 * 4) / 3);
   private readonly gl: WebGL2RenderingContext;
   private readonly atlas: WebGLTexture;
   private readonly pass: InstancedPass;
+  private readonly marks: InstancedPass; // the small pictures over units (unit-marks.ts)
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, program: Program) {
     this.gl = gl;
     this.atlas = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.atlas);
     gl.texStorage2D(gl.TEXTURE_2D, ATLAS_LEVELS, gl.RGBA8, ATLAS_SIZE, ATLAS_SIZE);
-    this.pass = new InstancedPass(gl, {
-      sources: [ICON_VERTEX, ICON_FRAGMENT],
-      samplers: ["teams", "atlas"],
+    const spec: InstancedPassSpec = {
       attributes: vec4Attributes(0, 2),
       floats: ICON_FLOATS,
       vertices: 6,
       state: STATES.overlayBlended,
-    });
+    };
+    this.pass = new InstancedPass(gl, program, spec);
+    this.marks = new InstancedPass(gl, program, spec);
   }
 
   /** Writes one icon's pixels (CELL × CELL RGBA8) into its cell of the atlas, every mip level. */
@@ -88,14 +99,16 @@ export class IconsGl {
   }
 
   get instanceBytes(): number {
-    return this.pass.bytes;
+    return this.pass.bytes + this.marks.bytes;
   }
 
-  upload(units: UnitBatches): void {
+  upload(units: UnitBatches, marks: UnitMarks): void {
     this.pass.upload(units.icons, units.iconCount);
+    this.marks.upload(marks.data, marks.count);
   }
 
   draw(teams: WebGLTexture, samplers: GlSamplers): void {
-    this.pass.bind("teams", teams).bind("atlas", this.atlas, samplers.icon).draw();
+    for (const pass of [this.pass, this.marks])
+      pass.bind("teams", teams).bind("atlas", this.atlas, samplers.icon).draw();
   }
 }

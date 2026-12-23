@@ -1,31 +1,61 @@
-// Model instances drawn with one model pipeline: their buffer, which follows the
-// frame's array, and group 0 (uniforms, instances, team colours, the piece palette),
-// made again when the buffer or the palette is replaced.
+// Model instances drawn with one model pipeline, with one that blends some of them over the
+// picture, and with one that draws them into the shadow map if they cast shadows: their buffer, which follows the
+// frame's array, and group 0 (uniforms, instances, team colours, the piece palette, the shadow map, the light map,
+// the hills' shade),
+// made again when one of them is replaced.
 import { INSTANCE_FLOATS, slotsOf } from "../../../scene/dist/index.js";
 import { bindGroup } from "../backend/bind-groups.ts";
 import { SlotBuffer } from "../backend/slots.ts";
+import type { GroundShadeGpu } from "./ground-shade.ts";
+import type { LightMap } from "./light-map.ts";
 import type { UnitModels } from "./models.ts";
 import type { PiecePalette } from "./palette.ts";
+import type { ShadowMap } from "./shadow-map.ts";
 
 export interface ModelInputs {
   uniforms: GPUBuffer;
   teams: GPUBuffer;
   palette: PiecePalette;
+  shadows: ShadowMap;
+  lights: LightMap;
+  hills: GroundShadeGpu;
+}
+
+/** A pipeline and its group 0 for the instances. */
+interface Drawn {
+  pipeline: GPURenderPipeline;
+  group: GPUBindGroup;
 }
 
 export class ModelInstances {
   private readonly device: GPUDevice;
-  private readonly pipeline: GPURenderPipeline;
   private readonly inputs: ModelInputs;
   private readonly instances: SlotBuffer;
-  private group: GPUBindGroup;
+  private readonly seen: Drawn;
+  private readonly casting: Drawn | null;
+  private readonly blending: Drawn | null;
 
-  constructor(device: GPUDevice, pipeline: GPURenderPipeline, inputs: ModelInputs) {
+  /**
+   * shadowPipeline: draws them into the shadow map (absent: they cast no shadow).
+   * blendPipeline: draws those that are see-through (absent: none are).
+   */
+  constructor(
+    device: GPUDevice,
+    pipeline: GPURenderPipeline,
+    inputs: ModelInputs,
+    shadowPipeline?: GPURenderPipeline,
+    blendPipeline?: GPURenderPipeline,
+  ) {
     this.device = device;
-    this.pipeline = pipeline;
     this.inputs = inputs;
     this.instances = new SlotBuffer(device, GPUBufferUsage.STORAGE, INSTANCE_FLOATS * 4);
-    this.group = this.makeGroup();
+    this.seen = { pipeline, group: this.group(pipeline, true) };
+    this.casting = shadowPipeline
+      ? { pipeline: shadowPipeline, group: this.group(shadowPipeline, false) }
+      : null;
+    this.blending = blendPipeline
+      ? { pipeline: blendPipeline, group: this.group(blendPipeline, true) }
+      : null;
   }
 
   get bytes(): number {
@@ -37,9 +67,11 @@ export class ModelInstances {
     if (this.instances.reserve(slotsOf(models, INSTANCE_FLOATS))) this.rebind();
   }
 
-  /** Binds the palette again (it was replaced). */
+  /** Binds the palette, the shadow map, the light map and the hills' shade again (one was replaced). */
   rebind(): void {
-    this.group = this.makeGroup();
+    this.seen.group = this.group(this.seen.pipeline, true);
+    if (this.casting) this.casting.group = this.group(this.casting.pipeline, false);
+    if (this.blending) this.blending.group = this.group(this.blending.pipeline, true);
   }
 
   write(models: Float32Array, count: number): void {
@@ -48,19 +80,51 @@ export class ModelInstances {
 
   /** Draws the instances by model, from `ranges` (def, first, count). */
   draw(pass: GPURenderPassEncoder, models: UnitModels, ranges: Uint32Array, rangeCount: number) {
+    this.drawWith(this.seen, pass, models, ranges, rangeCount);
+  }
+
+  /** Draws those that are see-through, over what is there. */
+  drawBlended(
+    pass: GPURenderPassEncoder,
+    models: UnitModels,
+    ranges: Uint32Array,
+    rangeCount: number,
+  ) {
+    if (this.blending) this.drawWith(this.blending, pass, models, ranges, rangeCount);
+  }
+
+  /** Draws them into the shadow map. */
+  drawShadows(
+    pass: GPURenderPassEncoder,
+    models: UnitModels,
+    ranges: Uint32Array,
+    rangeCount: number,
+  ) {
+    if (this.casting) this.drawWith(this.casting, pass, models, ranges, rangeCount);
+  }
+
+  private drawWith(
+    { pipeline, group }: Drawn,
+    pass: GPURenderPassEncoder,
+    models: UnitModels,
+    ranges: Uint32Array,
+    rangeCount: number,
+  ): void {
     if (rangeCount === 0) return;
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.group);
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
     models.draw(pass, ranges, rangeCount);
   }
 
-  private makeGroup(): GPUBindGroup {
-    const { uniforms, teams, palette } = this.inputs;
-    return bindGroup(this.device, this.pipeline, [
+  // The shadow map is not bound while it is drawn.
+  private group(pipeline: GPURenderPipeline, readsShadows: boolean): GPUBindGroup {
+    const { uniforms, teams, palette, shadows, lights, hills } = this.inputs;
+    return bindGroup(this.device, pipeline, [
       uniforms,
       this.instances.buffer,
       teams,
       palette.buffer,
+      ...(readsShadows ? [shadows.view, shadows.sampler, ...lights.resources, hills.view] : []),
     ]);
   }
 }

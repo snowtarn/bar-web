@@ -8,7 +8,7 @@
 layout(location = 0) in vec4 positionFrame;     // position, keyframe's frame
 layout(location = 1) in vec4 velocityBorn;      // velocity, frame made
 layout(location = 2) in vec3 acceleration;
-layout(location = 3) in uint kindWeapon;        // kind (0: not drawn) | weapon << 16
+layout(location = 3) in uint kindWeapon;        // kind (0: not drawn, 12: by shards.vert) | weapon << 16
 
 vec3 predicted(float k) {
   return positionFrame.xyz + k * velocityBorn.xyz + (k * (k + 1.0) * 0.5) * acceleration;
@@ -18,7 +18,6 @@ float trail(uint kind) {
   switch (kind) {
     case 3u: case 4u: return 2.5;
     case 7u: return 8.0;
-    case 12u: return 0.5;
     default: return 1.5;
   }
 }
@@ -39,7 +38,7 @@ void main() {
   vClass = CLASS_SHOT;
   vRound = 0u;
   vec3 head = predicted(k);
-  if (kind == 0u || now < velocityBorn.w || !inSight(head)) {
+  if (kind == 0u || kind == 12u || now < velocityBorn.w || !inSight(head)) {
     hide();
     return;
   }
@@ -71,6 +70,10 @@ void main() {
   if (kind == 7u) { // BAR's torpedo trail: a thin pale blue wake (webgpu's projectile.wgsl TORPEDO_WAKE)
     width = 1.5;
     colour = vec3(0.35, 0.65, 0.9);
+  }
+  if (kind == 3u && size.y > 0.0) { // a laser bolt (webgpu's projectile.wgsl LASER)
+    width = 2.0 * size.y;
+    vRound = BOLT;
   }
   segmentCorner(predicted(k - trail(kind)), head, visibleWidth(width, head, 2.0), corner);
   vColour = vec4(colour, 1.0);

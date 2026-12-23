@@ -19,6 +19,7 @@ import {
   WEAPON_FLOATS,
 } from "../../../scene/dist/index.js";
 import { type Attribute, vec4Attributes } from "../backend/instances.ts";
+import type { Made, Program, ProgramSpec } from "../backend/program.ts";
 import { STATES } from "../backend/state.ts";
 import { TableTexture } from "../backend/tables.ts";
 import {
@@ -58,6 +59,14 @@ export function weaponCount(floats: number): number {
   return Math.max(1, Math.floor(floats / WEAPON_FLOATS));
 }
 
+const SHOT_SAMPLERS = ["weapons", "viewGrid"];
+
+export const SHOT_PROGRAMS = {
+  projectiles: { sources: [PROJECTILE_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
+  effects: { sources: [EFFECT_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
+  trails: { sources: [TRAIL_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
+} satisfies Record<string, ProgramSpec>;
+
 export class ShotsGl {
   private readonly gl: WebGL2RenderingContext;
   private readonly projectiles: InstancedPass;
@@ -73,31 +82,27 @@ export class ShotsGl {
   private projectileReads = 0;
   private effectReads = 0;
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, programs: Made<typeof SHOT_PROGRAMS>) {
     this.gl = gl;
-    const spec = { samplers: ["weapons", "viewGrid"], state: STATES.glow };
-    this.projectiles = new InstancedPass(gl, {
-      ...spec,
-      sources: [PROJECTILE_VERTEX, GLOW_FRAGMENT],
+    this.projectiles = new InstancedPass(gl, programs.projectiles, {
       attributes: PROJECTILE_ATTRIBUTES,
       floats: PROJECTILE_FLOATS,
       vertices: 12,
+      state: STATES.glow,
     });
-    this.effects = new InstancedPass(gl, {
-      ...spec,
-      sources: [EFFECT_VERTEX, GLOW_FRAGMENT],
+    this.effects = new InstancedPass(gl, programs.effects, {
       attributes: EFFECT_ATTRIBUTES,
       floats: EFFECT_FLOATS,
       vertices: 6,
       capacity: EFFECT_CAPACITY,
+      state: STATES.glow,
     });
-    this.trails = new InstancedPass(gl, {
-      ...spec,
-      sources: [TRAIL_VERTEX, GLOW_FRAGMENT],
+    this.trails = new InstancedPass(gl, programs.trails, {
       attributes: TRAIL_ATTRIBUTES,
       floats: TRAIL_FLOATS,
       vertices: 6,
       capacity: TRAIL_CAPACITY,
+      state: STATES.glow,
     });
     this.weapons = new TableTexture(gl, WEAPON_FLOATS / 4);
     const passes = [this.projectiles, this.effects, this.trails];
@@ -167,13 +172,16 @@ export class ShotsGl {
   }
 }
 
+export const BUILD_PROGRAM: ProgramSpec = {
+  sources: [BUILD_VERTEX, GLOW_FRAGMENT],
+  samplers: ["teams"],
+};
+
 export class BuildsGl {
   private readonly pass: InstancedPass;
 
-  constructor(gl: WebGL2RenderingContext) {
-    this.pass = new InstancedPass(gl, {
-      sources: [BUILD_VERTEX, GLOW_FRAGMENT],
-      samplers: ["teams"],
+  constructor(gl: WebGL2RenderingContext, program: Program) {
+    this.pass = new InstancedPass(gl, program, {
       attributes: vec4Attributes(0, 3),
       floats: STREAM_FLOATS,
       vertices: 6,

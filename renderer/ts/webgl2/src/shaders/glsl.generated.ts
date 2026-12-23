@@ -36,6 +36,9 @@ vec4 waterFresnel;
 vec4 outside;
 vec4 ui;
 vec4 sky;
+mat4 shadow;
+vec4 shadowLook;
+vec4 lights;
 } frame;
 `;
 
@@ -51,6 +54,7 @@ const uint FX_EXPLOSION_SHAPES = 16u;
 const uint FX_GROUND_SPECULAR = 32u;
 const uint FX_NORMAL_MAPS = 64u;
 const uint FX_GROUND_NORMALS = 128u;
+const uint FX_UNIT_STATE_NOISE = 1024u;
 const uint OUTSIDE_ENDLESS_OCEAN = 1u;
 const uint OUTSIDE_VOID_WATER = 2u;
 const vec3 HAZE_COLOUR = vec3(0.62, 0.68, 0.76);
@@ -127,15 +131,80 @@ return (float(bayer[c.y * 4 + c.x]) + 0.5) / 16.0;
 }
 `;
 
-/** blob-shadow.frag */
-export const BLOB_SHADOW_FRAG = `${FRAGMENT_GLSL}
-in vec2 vLocal;
-flat in float vStrength;
+/** beam.frag */
+export const BEAM_FRAG = `${FRAGMENT_GLSL}
+in vec2 vPlace;
+flat in vec3 vColour;
+flat in vec4 vSize;
+flat in vec4 vLight;
+const float HIT = -2.0;
+const float GLOW_WIDTH = 8.0;
+const float PULSE_WIDTH = 2.0;
+const float PULSE_SPEED = 950.0;
+const float PULSE_SPACING = 200.0;
+const float PULSE_LENGTH = 35.0;
+vec3 hot(float d, float pixelSize) {
+float core = 1.0 - smoothstep(0.02 - pixelSize * 0.5, max(0.44, 0.02 + pixelSize), d);
+return mix(vColour, min(vColour + 0.5, vec3(1.0)), core) * 1.5 * (1.0 + 1.1 * core);
+}
+float flareShape(vec2 p, float pixelSize) {
+float disc = 1.0 - smoothstep(0.09, 0.24, length(p));
+float thin = max(0.04, pixelSize);
+float streak = (1.0 - abs(p.x)) * (1.0 - smoothstep(0.0, thin, abs(p.y))) * 0.04 / thin;
+return max(disc, streak);
+}
+float hitShape(float r) {
+float soft = max(1.0 - r, 0.0);
+return pow(soft, 3.0) * 0.45 + (1.0 - smoothstep(0.05, 0.25, r)) * 0.55;
+}
+float pulsesAt(float y, float len, float phase, float seconds) {
+float at = (y - seconds * PULSE_SPEED) / PULSE_SPACING - phase;
+float uneven = (fract(floor(at + 0.5) * 0.618 + phase) - 0.5) * 0.3;
+float away = (fract(at + uneven + 0.5) - 0.5) * PULSE_SPACING / PULSE_LENGTH;
+return exp(-0.5 * away * away) * (1.0 - smoothstep(len - 2.0 * PULSE_LENGTH, len, y));
+}
 void main() {
-if (classMode()) discard;
-float d = dot(vLocal, vLocal);
-if (d > 1.0) discard;
-fragColour = vec4(0.0, 0.0, 0.0, vStrength * (1.0 - d) * (1.0 - d));
+float pixelSize = vSize.w;
+float len = vSize.x;
+if (len < 0.0) {
+float r = length(vPlace);
+float shape = len == HIT ? hitShape(r) * vLight.x : flareShape(vPlace, pixelSize);
+if (classMode()) {
+if (shape < 0.5) discard;
+fragColour = classColour(CLASS_EFFECT, 0u);
+return;
+}
+fragColour = vec4(hot(r, pixelSize) * shape, 0.0);
+return;
+}
+float x = abs(vPlace.x);
+float y = vPlace.y;
+float share = clamp(y / len, 0.0, 1.0);
+float seconds = frame.shots.x / 30.0;
+float shimmer = sin(seconds * 40.0 + (vLight.w + share) * 6.28);
+float width = vSize.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
+float body = max(width, vSize.z);
+float coverage = width / body;
+float d = x / body;
+bool inside = y >= 0.0 && y <= len;
+if (classMode()) {
+if (!inside || d > 0.7 || vLight.x < 0.25) discard;
+fragColour = classColour(CLASS_EFFECT, 0u);
+return;
+}
+vec3 light = vec3(0.0);
+if (inside) {
+float edge = max(1.0 - d * d, 0.0);
+float strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
+light = hot(d, pixelSize / body) * strip * sqrt(coverage);
+float across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
+float pulse = pulsesAt(y, len, vLight.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
+light += vColour * pulse * 3.3 * coverage * vLight.x;
+}
+float past = y - clamp(y, 0.0, len);
+float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * GLOW_WIDTH), 0.0);
+light += vColour * pow(glow, 1.8) * 0.17 * vLight.z;
+fragColour = vec4(light * vLight.x * (1.0 - vLight.y * share), 0.0);
 }
 `;
 
@@ -150,57 +219,62 @@ return toGl(frame.viewProjection * vec4(world, 1.0));
 }
 `;
 
-/** include/heights.glsl */
-export const HEIGHTS_GLSL = `uniform sampler2D heights;
-float heightAt(int x, int z) {
-int w = int(frame.terrain.x);
-int h = int(frame.terrain.y);
-return texelFetch(heights, ivec2(clamp(x, 0, w - 1), clamp(z, 0, h - 1)), 0).r;
+/** beam.vert */
+export const BEAM_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 startWidth;
+layout(location = 1) in vec4 endStrength;
+layout(location = 2) in vec4 colourFalloff;
+layout(location = 3) in vec4 flarePhaseHit;
+out vec2 vPlace;
+flat out vec3 vColour;
+flat out vec4 vSize;
+flat out vec4 vLight;
+const float LEAST_WIDTH = 0.0018;
+const float GLOW_WIDTH = 8.0;
+const float PULSE_WIDTH = 2.0;
+const float FLARE = -1.0;
+const float HIT = -2.0;
+vec3 squareTo(vec3 x, vec3 otherwise) {
+return dot(x, x) > 1e-6 ? normalize(x) : otherwise;
 }
-`;
-
-/** include/terrain-at.glsl */
-export const TERRAIN_AT_GLSL = `float terrainAt(float x, float z) {
-float s = frame.terrainScale.x;
-float gx = x / s;
-float gz = z / s;
-int i = int(floor(gx));
-int j = int(floor(gz));
-float fx = gx - floor(gx);
-float fz = gz - floor(gz);
-return mix(mix(heightAt(i, j), heightAt(i + 1, j), fx), mix(heightAt(i, j + 1), heightAt(i + 1, j + 1), fx), fz);
-}
-`;
-
-/** include/ground-at.glsl */
-export const GROUND_AT_GLSL = `${TERRAIN_AT_GLSL}
-float groundAt(float x, float z) {
-float h = terrainAt(x, z);
-return frame.water.w > 0.5 ? max(h, 0.0) : h;
-}
-`;
-
-/** blob-shadow.vert */
-export const BLOB_SHADOW_VERT = `${VERTEX_GLSL}
-${HEIGHTS_GLSL}
-${GROUND_AT_GLSL}
-layout(location = 0) in vec4 blob;
-out vec2 vLocal;
-flat out float vStrength;
-const float DARKEST = 0.45;
-const float SIZE = 0.8;
-const float LIFT = 1.0;
 void main() {
-const vec2 corners[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, -1), vec2(1, 1), vec2(-1, 1));
-vec2 c = corners[gl_VertexID];
-vec3 sun = frame.sun.xyz;
-float above = max(blob.y - groundAt(blob.x, blob.z), 0.0);
-vec2 centre = vec2(blob.x, blob.z) - sun.xz / max(sun.y, 0.2) * above;
-float r = blob.w * SIZE;
-vec2 p = centre + c * r;
-gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + LIFT, p.y));
-vLocal = c;
-vStrength = DARKEST * clamp(1.0 - above / (6.0 * r), 0.2, 1.0);
+int c = gl_VertexID % 6;
+float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+float along = c == 1 || c == 2 || c == 4 ? 1.0 : -1.0;
+vec3 start = startWidth.xyz;
+vec3 end = endStrength.xyz;
+float strength = endStrength.w;
+float len = distance(start, end);
+vPlace = vec2(side, along);
+vColour = colourFalloff.rgb;
+vSize = vec4(0.0);
+vLight = vec4(strength, colourFalloff.w, mix(0.2, 1.0, smoothstep(0.6, 1.2, startWidth.w)), flarePhaseHit.y);
+gl_Position = HIDDEN;
+if (len < 0.01) return;
+if (gl_VertexID >= 6) {
+bool hit = gl_VertexID >= 12;
+float size = hit ? flarePhaseHit.z : flarePhaseHit.x;
+if (size <= 0.0) return;
+vec3 at = hit ? end : start;
+vec3 toEye = normalize(frame.eye.xyz - at);
+vec3 right = squareTo(cross(vec3(0.0, 1.0, 0.0), toEye), vec3(1.0, 0.0, 0.0));
+vec3 offset = right * side + cross(toEye, right) * along + toEye * (hit ? 0.5 : 0.0);
+gl_Position = clipOf(at + offset * size);
+vSize = vec4(hit ? HIT : FLARE, 0.0, 0.0, distance(frame.eye.xyz, at) / frame.viewport.w / size);
+return;
+}
+vec3 forward = (end - start) / len;
+vec3 toEye = frame.eye.xyz - (start + end) * 0.5;
+float away = length(toEye);
+float pixelSize = away / frame.viewport.w;
+float width = startWidth.w * strength;
+float least = max(LEAST_WIDTH * away, pixelSize);
+float across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
+float y = along > 0.0 ? len + width * GLOW_WIDTH : -width * GLOW_WIDTH;
+vec3 right = squareTo(cross(forward, toEye), vec3(1.0, 0.0, 0.0));
+gl_Position = clipOf(start + forward * y + right * side * across);
+vPlace = vec2(side * across, y);
+vSize = vec4(len, width, least, pixelSize);
 }
 `;
 
@@ -217,6 +291,7 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint BOLT = 7u;
 float visibleWidth(float width, vec3 p, float minPixels) {
 return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
 }
@@ -234,17 +309,21 @@ vec3 world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
 gl_Position = clipOf(world);
 vLocal = vec2(side, along);
 }
-void discCorner(vec3 p, float size, int c) {
-float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
-float sy = c == 1 || c == 2 || c == 4 ? 1.0 : -1.0;
+vec2 squareCorner(int c) {
+return vec2(c == 2 || c == 4 || c == 5 ? 1.0 : -1.0, c == 1 || c == 2 || c == 4 ? 1.0 : -1.0);
+}
+vec3 facingCorner(vec3 p, float size, vec2 corner) {
 vec3 toEye = normalize(frame.eye.xyz - p);
 vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
 if (dot(right, right) < 1e-6) right = vec3(1.0, 0.0, 0.0);
 right = normalize(right);
 vec3 up = cross(toEye, right);
-vec3 world = p + (right * sx + up * sy) * size * 0.5;
-gl_Position = clipOf(world);
-vLocal = vec2(sx, (sy + 1.0) * 0.5);
+return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+void discCorner(vec3 p, float size, int c) {
+vec2 corner = squareCorner(c);
+gl_Position = clipOf(facingCorner(p, size, corner));
+vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 vec4 weaponTexel(uint weapon, int k) {
 return tableTexel(weapons, int(weapon) * 4 + k);
@@ -328,10 +407,61 @@ vColour = vec4(team, 0.9 * sin(3.14159 * phase));
 }
 `;
 
+/** include/heights.glsl */
+export const HEIGHTS_GLSL = `uniform sampler2D heights;
+float heightAt(int x, int z) {
+int w = int(frame.terrain.x);
+int h = int(frame.terrain.y);
+return texelFetch(heights, ivec2(clamp(x, 0, w - 1), clamp(z, 0, h - 1)), 0).r;
+}
+vec3 gridNormal(int x, int z, int d) {
+float s = frame.terrainScale.x;
+return vec3(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * float(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
+}
+`;
+
+/** include/terrain-at.glsl */
+export const TERRAIN_AT_GLSL = `float terrainAt(float x, float z) {
+float s = frame.terrainScale.x;
+float gx = x / s;
+float gz = z / s;
+int i = int(floor(gx));
+int j = int(floor(gz));
+float fx = gx - floor(gx);
+float fz = gz - floor(gz);
+return mix(mix(heightAt(i, j), heightAt(i + 1, j), fx), mix(heightAt(i, j + 1), heightAt(i + 1, j + 1), fx), fz);
+}
+`;
+
+/** include/ground-at.glsl */
+export const GROUND_AT_GLSL = `${TERRAIN_AT_GLSL}
+float groundAt(float x, float z) {
+float h = terrainAt(x, z);
+return frame.water.w > 0.5 ? max(h, 0.0) : h;
+}
+`;
+
+/** include/nearer.glsl */
+export const NEARER_GLSL = `const float NEARER_MOST = 3.0;
+const float NEARER_SLOPE = 0.25;
+vec4 clipNearer(vec3 p, float by) {
+vec4 clip = clipOf(p);
+vec3 toEye = frame.eye.xyz - p;
+vec4 near = clipOf(p + toEye * min(by / length(toEye), 0.5));
+return vec4(clip.xy, near.z / near.w * clip.w, clip.w);
+}
+float clearOfGround(float side, float halfWidth, float above, float rise) {
+float under = max(halfWidth * sqrt(1.0 - min(rise * rise, 1.0)) - above, 0.0);
+float nearer = min(under / max(rise, 0.01), NEARER_MOST * halfWidth);
+return (side < 0.0 ? nearer : 0.0) + NEARER_SLOPE * halfWidth;
+}
+`;
+
 /** cloud-ground.vert */
 export const CLOUD_GROUND_VERT = `${VERTEX_GLSL}
 ${HEIGHTS_GLSL}
 ${GROUND_AT_GLSL}
+${NEARER_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
@@ -340,38 +470,39 @@ out vec4 vColour;
 out vec2 vLocal;
 flat out uint vShape;
 flat out float vSeed;
+out vec3 vWorld;
 const uint GROUND_CELLS = uint(SCENE_GROUND_CELLS);
+const uint SMALL_GROUND_CELLS = uint(SCENE_SMALL_GROUND_CELLS);
 const float GROUND_LIFT = 2.0;
+const float GROUND_NEARER = 0.35;
+const float CLIMB = 0.08;
+const float CLIMB_LEAST = 20.0;
+const uint SHAPE_FLAT = 0x100u;
 void main() {
 const uvec2 corners[6] = uvec2[6](uvec2(0, 0), uvec2(1, 0), uvec2(1, 1), uvec2(0, 0), uvec2(1, 1), uvec2(0, 1));
 uint index = uint(gl_VertexID);
+float size = positionSize.w;
+uint cells = size <= float(SCENE_SMALL_ON_GROUND) ? SMALL_GROUND_CELLS : GROUND_CELLS;
 uint k = index / 6u;
-uvec2 c = corners[index % 6u] + uvec2(k % GROUND_CELLS, k / GROUND_CELLS);
-vec2 local = vec2(c) / float(GROUND_CELLS) * 2.0 - 1.0;
-float x = positionSize.x + local.x * positionSize.w;
-float z = positionSize.z + local.y * positionSize.w;
-gl_Position = clipOf(vec3(x, groundAt(x, z) + GROUND_LIFT, z));
-vColour = colour;
+uvec2 c = corners[index % 6u] + uvec2(k % cells, k / cells);
+vec2 local = vec2(c) / float(cells) * 2.0 - 1.0;
+float x = positionSize.x + local.x * size;
+float z = positionSize.z + local.y * size;
+float ground = groundAt(x, z) + GROUND_LIFT;
+float climb = CLIMB_LEAST + CLIMB * size;
+float middle = groundAt(positionSize.x, positionSize.z) + GROUND_LIFT;
+float above = (shape & SHAPE_FLAT) != 0u ? max(positionSize.y - middle, 0.0) : 0.0;
+vWorld = vec3(x, ground + above, z);
+gl_Position = clipNearer(vWorld, GROUND_NEARER * size * 2.0 / float(cells));
+vColour = colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
 vLocal = local;
 vShape = shape & 0xffu;
 vSeed = seed;
 }
 `;
 
-/** cloud.frag */
-export const CLOUD_FRAG = `${FRAGMENT_GLSL}
-in vec4 vColour;
-in vec2 vLocal;
-flat in uint vShape;
-flat in float vSeed;
-const uint SHAPE_SMOKE = 0u;
-const uint SHAPE_PUFF = 1u;
-const uint SHAPE_FIRE = 2u;
-const uint SHAPE_GLOW = 3u;
-const uint SHAPE_FLASH = 4u;
-const uint SHAPE_SOFT = 5u;
-const uint SHAPE_FLARE = 6u;
-float cell(vec2 i) {
+/** include/noise.glsl */
+export const NOISE_GLSL = `float cell(vec2 i) {
 return fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453);
 }
 float noise(vec2 p) {
@@ -382,6 +513,46 @@ float a = mix(cell(i), cell(i + vec2(1.0, 0.0)), u.x);
 float b = mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), u.x);
 return mix(a, b, u.y);
 }
+`;
+
+/** include/edge-at.glsl */
+export const EDGE_AT_GLSL = `vec2 mirroredOnMap(vec2 world) {
+vec2 size = mapSize();
+return size - abs(size - abs(world));
+}
+vec2 outsideMap(vec2 world) {
+return max(max(-world, world - mapSize()), vec2(0.0));
+}
+float extendedHeight(vec2 world) {
+vec2 s = mirroredOnMap(world);
+vec2 bend = outsideMap(world) / float(SCENE_EDGE_BEND);
+return terrainAt(s.x, s.y) - dot(bend, bend);
+}
+float edgeAlpha(vec2 world) {
+vec2 r = outsideMap(world) / mapSize();
+return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
+}
+`;
+
+/** cloud.frag */
+export const CLOUD_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+${HEIGHTS_GLSL}
+${GROUND_AT_GLSL}
+${EDGE_AT_GLSL}
+in vec4 vColour;
+in vec2 vLocal;
+flat in uint vShape;
+flat in float vSeed;
+in vec3 vWorld;
+const uint SHAPE_SMOKE = 0u;
+const uint SHAPE_PUFF = 1u;
+const uint SHAPE_FIRE = 2u;
+const uint SHAPE_GLOW = 3u;
+const uint SHAPE_FLASH = 4u;
+const uint SHAPE_SOFT = 5u;
+const uint SHAPE_FLARE = 6u;
+const uint SHAPE_FLAT = 0x100u;
 bool uneven(uint shape) {
 return shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_FIRE || shape == SHAPE_SOFT;
 }
@@ -403,16 +574,23 @@ if (shape == SHAPE_SOFT) return vec2(0.55 * (1.0 - smoothstep(0.1, 0.75, r)), 0.
 float e = smoothstep(0.75, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r));
 return vec2(e, e);
 }
+const float FLAT_SOFT = 100.0;
+float overGround(vec3 world) {
+vec2 place = mirroredOnMap(world.xz);
+return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
+}
 void main() {
 float r = length(vLocal);
 if (r >= 1.0) discard;
+uint shape = vShape & 0xffu;
 float n = 0.5;
-if (uneven(vShape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
-vec2 t = texel(vShape, r, n);
+if (uneven(shape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
+vec2 t = texel(shape, r, n);
+if ((vShape & SHAPE_FLAT) != 0u) t *= overGround(vWorld);
 float a = vColour.a * t.y;
 if (a <= 0.002 && max(vColour.r, vColour.g) * t.x <= 0.002) discard;
 if (frame.mode.x == 1u) {
-if (t.y < 0.25 || vShape == SHAPE_SMOKE || vShape == SHAPE_PUFF || vShape == SHAPE_SOFT) discard;
+if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_SOFT) discard;
 fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 return;
 }
@@ -422,6 +600,9 @@ fragColour = vec4(vColour.rgb * t.x, a);
 
 /** cloud.vert */
 export const CLOUD_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${GROUND_AT_GLSL}
+${NEARER_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
@@ -430,24 +611,29 @@ out vec4 vColour;
 out vec2 vLocal;
 flat out uint vShape;
 flat out float vSeed;
+out vec3 vWorld;
 const uint SHAPE_FLAT = 0x100u;
 void main() {
 int c = gl_VertexID % 6;
 float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
 float sy = c == 1 || c == 2 || c == 4 ? 1.0 : -1.0;
 vec3 p = positionSize.xyz;
-vec3 right = vec3(1.0, 0.0, 0.0);
-vec3 up = vec3(0.0, 0.0, 1.0);
-if ((shape & SHAPE_FLAT) == 0u) {
+float size = positionSize.w;
 vec3 toEye = normalize(frame.eye.xyz - p);
-right = cross(vec3(0.0, 1.0, 0.0), toEye);
+vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
 right = dot(right, right) > 1e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);
-up = cross(toEye, right);
+vec3 up = cross(toEye, right);
+float above = p.y - groundAt(p.x, p.z);
+if ((shape & SHAPE_FLAT) != 0u) {
+vWorld = p + vec3(sx, 0.0, sy) * size;
+gl_Position = clipOf(vWorld);
+} else {
+vWorld = p + (right * sx + up * sy) * size;
+gl_Position = clipNearer(vWorld, clearOfGround(sy, size, above, toEye.y));
 }
-gl_Position = clipOf(p + (right * sx + up * sy) * positionSize.w);
 vColour = colour;
 vLocal = vec2(sx, sy);
-vShape = shape & 0xffu;
+vShape = shape;
 vSeed = seed;
 }
 `;
@@ -459,6 +645,7 @@ uniform sampler2D normals;
 in vec2 vUv;
 flat in vec2 vAlphaHeat;
 flat in float vGlowAdd;
+in vec3 vSunward;
 const float MODULATION = 1.6;
 vec3 temperature(float kelvin) {
 float t = clamp(kelvin, 1000.0, 40000.0) / 100.0;
@@ -468,13 +655,18 @@ vec3 c = t <= 66.0
 if (t > 19.0 && t < 66.0) c.z = 0.54320679 * log(t - 10.0) - 1.19625409;
 return clamp(c, 0.0, 1.0) * clamp((kelvin - 300.0) * 0.0005, 0.0, 1.0);
 }
+float relief(vec3 texel, vec3 sunward) {
+vec3 normal = dot(texel, vec3(1.0)) < 0.001 ? vec3(0.0, 0.0, 1.0) : texel * 2.0 - 1.0;
+return max(1.0 + dot(normal, sunward), 0.0) / (1.0 + max(sunward.z, 0.0));
+}
 void main() {
 if (classMode()) discard;
 vec4 tex = texture(atlas, vUv);
 float a = tex.a * tex.a * vAlphaHeat.x;
 if (a < 0.003 && vAlphaHeat.y < 300.0) discard;
-float brightness = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-float glowChannel = texture(normals, vUv).a * tex.a;
+vec4 scar = texture(normals, vUv);
+float brightness = dot(tex.rgb, vec3(0.299, 0.587, 0.114)) * relief(scar.rgb, vSunward);
+float glowChannel = scar.a * tex.a;
 vec3 hot = temperature(vAlphaHeat.y * glowChannel);
 vec3 glow = hot * glowChannel * 12.0 * vAlphaHeat.x + vGlowAdd * dot(hot, vec3(1.0)) * hot * vAlphaHeat.x;
 fragColour = vec4(glow, 1.0 - a + a * MODULATION * brightness);
@@ -493,6 +685,7 @@ layout(location = 4) in vec4 more;
 out vec2 vUv;
 flat out vec2 vAlphaHeat;
 flat out float vGlowAdd;
+out vec3 vSunward;
 const int GRID = 8;
 const float LIFT = 1.5;
 vec2 gridCorner(int index) {
@@ -500,6 +693,12 @@ const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1
 int cell = index / 6;
 ivec2 c = ivec2(cell % GRID, cell / GRID) + corners[index % 6];
 return vec2(c) / float(GRID) * 2.0 - 1.0;
+}
+vec3 sunward(vec3 n, vec2 turn) {
+vec3 sun = frame.sun.xyz;
+vec3 t = vec3(n.x, n.y + 1.0, n.z);
+vec2 lean = t.xz * (dot(sun, t) / t.y) - sun.xz;
+return vec3(-dot(turn, lean), dot(vec2(-turn.y, turn.x), lean), dot(sun, n)) * 2.0 * frame.terrainScale.w;
 }
 void main() {
 vec2 c = gridCorner(gl_VertexID);
@@ -512,25 +711,8 @@ gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + LIFT, p.y));
 vUv = mix(rect.xz, rect.yw, c * 0.5 + 0.5);
 vAlphaHeat = life < 0.0 ? vec2(0.0) : vec2(alpha, hot);
 vGlowAdd = heat.w;
-}
-`;
-
-/** include/edge-at.glsl */
-export const EDGE_AT_GLSL = `vec2 mirroredOnMap(vec2 world) {
-vec2 size = mapSize();
-return size - abs(size - abs(world));
-}
-vec2 outsideMap(vec2 world) {
-return max(max(-world, world - mapSize()), vec2(0.0));
-}
-float extendedHeight(vec2 world) {
-vec2 s = mirroredOnMap(world);
-vec2 bend = outsideMap(world) / float(SCENE_EDGE_BEND);
-return terrainAt(s.x, s.y) - dot(bend, bend);
-}
-float edgeAlpha(vec2 world) {
-vec2 r = outsideMap(world) / mapSize();
-return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
+ivec2 vertex = ivec2(floor(p / frame.terrainScale.x + 0.5));
+vSunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
 }
 `;
 
@@ -582,17 +764,65 @@ if (offset < 0) return -out_;
 if (offset > 0) return size + out_;
 return t * size;
 }
-void main() {
-const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
+vec3 copyVertex(int copy, int quad, ivec2 corner) {
 int n = SCENE_EDGE_CELLS;
-int quad = gl_VertexID / 6;
-vec2 t = vec2(ivec2(quad % n, quad / n) + corners[gl_VertexID % 6]) / float(n);
-ivec2 offset = copyOffset(gl_InstanceID);
+ivec2 cell = ivec2(quad % n, quad / n);
+ivec2 offset = copyOffset(copy);
+bool seam = (offset.y == 0 && cell.x == 0) || (offset.x == 0 && cell.y == 0);
+vec2 t = vec2(cell + (seam ? ivec2(0) : corner)) / float(n);
 vec2 size = mapSize();
 vec2 world = vec2(copyAxis(t.x, offset.x, size.x), copyAxis(t.y, offset.y, size.y));
-vHeight = extendedHeight(world);
-vWorld = world;
-gl_Position = clipOf(vec3(world.x, vHeight, world.y));
+return vec3(world.x, extendedHeight(world), world.y);
+}
+vec2 alongEdge(float p, float across, bool alongX) {
+return alongX ? vec2(p, across) : vec2(across, p);
+}
+float gridHeight(float p, vec2 size, float deep, float v, bool far, bool alongX) {
+float cell = size.x / float(SCENE_EDGE_CELLS);
+float start = floor(p / cell) * cell;
+float u = (p - start) / cell;
+float near = far ? size.y + deep : -deep;
+float next = far ? size.y + 2.0 * deep : -2.0 * deep;
+float h10 = extendedHeight(alongEdge(start + cell, near, alongX));
+float h01 = extendedHeight(alongEdge(start, next, alongX));
+if (u + v < 1.0) {
+float h00 = extendedHeight(alongEdge(start, near, alongX));
+return h00 + u * (h10 - h00) + v * (h01 - h00);
+}
+float h11 = extendedHeight(alongEdge(start + cell, next, alongX));
+return h11 + (1.0 - u) * (h01 - h11) + (1.0 - v) * (h10 - h11);
+}
+vec3 seamVertex(int quad, ivec2 corner) {
+ivec2 squares = ivec2(frame.terrain.xy) - 1;
+bool alongX = quad / 2 < 2 * squares.x;
+int square = alongX ? quad / 2 : quad / 2 - 2 * squares.x;
+int count = alongX ? squares.x : squares.y;
+vec2 size = alongX ? mapSize() : mapSize().yx;
+bool far = square / count == 1;
+float s = frame.terrainScale.x;
+int step_ = square % count + corner.x;
+float p = float(step_) * s;
+int row = quad % 2 + corner.y;
+if (row == 2) {
+float deep = size.y * float(SCENE_EDGE_BAND) / float(SCENE_EDGE_CELLS);
+float overlap = step_ == 0 || step_ == count ? 0.0 : float(SCENE_SEAM_OVERLAP);
+vec2 world = alongEdge(p, far ? size.y + deep + overlap : -deep - overlap, alongX);
+return vec3(world.x, gridHeight(p, size, deep, overlap / deep, far, alongX) - overlap / 8.0, world.y);
+}
+float under = row == 0 ? s : 0.0;
+vec2 world = alongEdge(p, far ? size.y - under : under, alongX);
+return vec3(world.x, terrainAt(world.x, world.y) - 0.5 * under, world.y);
+}
+void main() {
+const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
+ivec2 corner = corners[gl_VertexID % 6];
+int quad = gl_VertexID / 6;
+int cells = SCENE_EDGE_CELLS * SCENE_EDGE_CELLS;
+int copies = SCENE_EDGE_COPIES * cells;
+vec3 p = quad < copies ? copyVertex(quad / cells, quad % cells, corner) : seamVertex(quad - copies, corner);
+vHeight = p.y;
+vWorld = p.xz;
+gl_Position = clipOf(p);
 }
 `;
 
@@ -605,8 +835,7 @@ const uint GRID_SONAR = 8u;
 uint gridCell(int i, int j) {
 int w = int(frame.view.y);
 int h = int(frame.view.z);
-if (i < 0 || j < 0 || i >= w || j >= h) return 0u;
-return texelFetch(viewGrid, ivec2(i, j), 0).r;
+return texelFetch(viewGrid, ivec2(clamp(i, 0, w - 1), clamp(j, 0, h - 1)), 0).r;
 }
 bool inSight(vec3 p) {
 if (frame.view.x == 0.0) return true;
@@ -619,6 +848,7 @@ return (gridCell(c.x, c.y) & (GRID_LOS | GRID_AIR_LOS)) != 0u;
 export const EFFECT_VERT = `${VERTEX_GLSL}
 ${SHOT_VERTEX_GLSL}
 ${VIEW_GRID_GLSL}
+${NEARER_GLSL}
 layout(location = 0) in vec4 positionFrame;
 layout(location = 1) in vec4 endRadius;
 layout(location = 2) in uvec3 typeKindWeapon;
@@ -630,6 +860,12 @@ float lifetime(uint type_, float radius) {
 if (type_ == EXPLOSION) return clamp(8.0 + radius / 12.0, 8.0, 30.0);
 if (type_ == BEAM) return duration + 6.0;
 return 3.0;
+}
+void flashCorner(vec3 p, float size, int c) {
+discCorner(p, size, c);
+vec2 corner = squareCorner(c);
+float nearer = clearOfGround(corner.y, size * 0.5, 0.0, normalize(frame.eye.xyz - p).y);
+gl_Position = clipNearer(facingCorner(p, size, corner), nearer);
 }
 void main() {
 uint type_ = typeKindWeapon.x;
@@ -659,9 +895,146 @@ if (type_ == EXPLOSION) {
 size = max(radius, 6.0) * (0.35 + 0.65 * sqrt(age / life)) * 2.0;
 colour = mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.95, 0.8), fade);
 }
-discCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
+flashCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
 vRound = type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES) ? SHAPED : ROUND;
 vColour = vec4(colour, fade);
+}
+`;
+
+/** fire.frag */
+export const FIRE_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+flat in vec4 vColour;
+in vec2 vLocal;
+flat in vec3 vLook;
+const float SMOKE = 0.0;
+const float FLAME = 1.0;
+const float EMBER = 2.0;
+vec2 flame(vec2 local, float seed, float t) {
+float stage = floor(seed * 6.0) + t;
+float grown = smoothstep(0.0, 1.0, stage) * (1.0 - smoothstep(4.0, 5.6, stage));
+vec2 place = local * 2.2 + seed * 97.0 + t;
+float billow = noise(place);
+float ragged = length(local) + 0.9 * (billow - 0.5);
+float ball = 1.0 - smoothstep(0.3 * grown, 0.15 + 0.5 * grown, ragged);
+float thread = 1.0 - abs(2.0 * noise(place * 2.8 + 1.6 * billow) - 1.0);
+float bright = thread * thread;
+return vec2(0.35 + 0.45 * bright, ball * (0.3 + 0.35 * bright));
+}
+float smoke(vec2 local, float seed) {
+float r = length(local);
+float mottle = noise(local * 3.0 + seed * 97.0);
+return 0.47 * (1.0 - smoothstep(0.35, 0.95, r)) * (0.5 + mottle);
+}
+void main() {
+float kind = vLook.x;
+vec3 colour = vColour.rgb;
+float a = vColour.a;
+if (kind == EMBER) {
+float r2 = dot(vLocal, vLocal);
+float core = exp(-4.0 * r2);
+colour = mix(colour, vec3(1.0, 0.95, 0.7), core * 0.5);
+a *= core + 0.4 * exp(-1.6 * r2);
+} else if (kind == FLAME) {
+vec2 texel = flame(vLocal, vLook.y, vLook.z);
+a *= texel.y;
+colour *= texel.x * vec3(1.0, 0.93, 0.79) + 0.6 * texel.x * texel.x;
+} else {
+a *= smoke(vLocal, vLook.y);
+colour *= 0.56;
+}
+if (a < 0.004) discard;
+if (frame.mode.x == 1u) {
+if (kind == SMOKE || a < 0.25) discard;
+fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+return;
+}
+fragColour = vec4(colour * a, a);
+}
+`;
+
+/** fire.vert */
+export const FIRE_VERT = `${VERTEX_GLSL}
+${VIEW_GRID_GLSL}
+layout(location = 0) in vec4 positionBorn;
+layout(location = 1) in vec4 velocityLife;
+layout(location = 2) in vec4 look;
+layout(location = 3) in vec4 colour;
+flat out vec4 vColour;
+out vec2 vLocal;
+flat out vec3 vLook;
+const float SMOKE = 0.0;
+const float FLAME = 1.0;
+const float EMBER = 2.0;
+const float TRAIL = 3.0;
+const float FLAME_REACH = 0.45;
+vec3 placeAt(float age, float t) {
+vec3 at = positionBorn.xyz + velocityLife.xyz * (1.0 - exp(-0.1 * age)) * 10.0;
+float sway = 3.5 * t;
+float pace = 0.11;
+if (look.y == FLAME) {
+at.y += 8.5 * t * t;
+sway = mix(0.5, 2.5, t);
+} else if (look.y == SMOKE) {
+at.y += 0.02 * age * age;
+} else if (look.y >= TRAIL) {
+at.y += 0.004 * age * age;
+} else {
+at.y += 0.004 * age * age;
+sway = 1.6;
+pace = 0.3;
+}
+float phase = look.z * 6.283185;
+return at + sway * vec3(
+sin(age * pace + phase * 2.7),
+0.35 * sin(age * pace * 0.65 + phase * 1.7),
+cos(age * pace * 0.85 + phase * 3.8)
+);
+}
+float sizeAt(float t) {
+if (look.y == EMBER) return look.x * (1.0 - 0.45 * t);
+if (look.y > TRAIL) return look.x * FLAME_REACH;
+if (look.y == TRAIL) return look.x * (1.0 + 1.05 * t * (1.0 + t)) + 0.11 * t * velocityLife.w;
+float size = look.x * (1.0 + 4.0 * t * (1.0 + 0.6 * t));
+return look.y == FLAME ? size * FLAME_REACH : size;
+}
+float alphaAt(float age, float t) {
+if (look.y >= TRAIL) return colour.a * (1.0 - smoothstep(0.0, 1.0, t));
+float a = colour.a * min(t * 8.0, 1.0) * (1.0 - smoothstep(0.6, 1.0, t));
+if (look.y != EMBER) return a;
+return a * (0.55 + 0.45 * sin(age * 0.9 + look.z * 31.4159));
+}
+vec3 colourAt(float t) {
+if (look.y <= TRAIL) return colour.rgb;
+float cooled = min(t * 4.0, 1.0);
+return colour.rgb * (1.0 - t) * (1.0 - t) * mix(vec3(1.0), vec3(1.0, 0.5, 0.6), cooled);
+}
+void main() {
+float age = frame.shots.x - positionBorn.w;
+float life = velocityLife.w;
+gl_Position = HIDDEN;
+vColour = vec4(0.0);
+vLocal = vec2(0.0);
+vLook = vec3(0.0);
+if (age < 0.0 || age >= life) return;
+if (look.w == 1.0 && !inSight(positionBorn.xyz)) return;
+float t = age / life;
+vec3 at = placeAt(age, t);
+int i = gl_VertexID;
+float sx = i == 2 || i == 4 || i == 5 ? 1.0 : -1.0;
+float sy = i == 1 || i == 2 || i == 4 ? 1.0 : -1.0;
+vec3 toEye = normalize(frame.eye.xyz - at);
+vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
+right = dot(right, right) > 1e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);
+vec3 up = cross(toEye, right);
+float turn = fract(look.z * 61.7) * 6.283185 + age * (look.z - 0.5) * 0.016;
+float c = cos(turn);
+float s = sin(turn);
+vec3 off = right * (sx * c - sy * s) + up * (sx * s + sy * c);
+gl_Position = clipOf(at + off * sizeAt(t));
+vColour = vec4(colourAt(t), alphaAt(age, t));
+vLocal = vec2(sx, sy);
+vLook = vec3(look.y >= TRAIL ? look.y - TRAIL : look.y, look.z, t);
 }
 `;
 
@@ -716,6 +1089,7 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint BOLT = 7u;
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
@@ -739,6 +1113,11 @@ vec4 bubbleColour(float d, float alpha) {
 float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
 float a = alpha * (0.25 * rim + 0.08);
 return vec4(vec3(0.8, 0.9, 1.0) * a * 1.2, a);
+}
+vec3 boltColour(float d, vec3 colour) {
+float edge = 1.0 - d * d;
+float core = 1.0 - smoothstep(0.1, 0.4, d);
+return (colour + core) * edge * edge;
 }
 vec3 shapedGlow(float d, vec3 colour, float fade) {
 float core = pow(max(1.0 - d / max(fade, 0.15), 0.0), 2.0);
@@ -770,6 +1149,10 @@ if (vRound == GLOW) {
 fragColour = vec4(thrusterGlow(d), 0.0);
 return;
 }
+if (vRound == BOLT) {
+fragColour = vec4(boltColour(d, vColour.rgb), 0.0);
+return;
+}
 if (vRound == SHAPED) {
 fragColour = vec4(shapedGlow(d, vColour.rgb, vColour.a), 0.0);
 return;
@@ -779,6 +1162,86 @@ fragColour = vec4(flameGlow(vLocal), 0.0);
 return;
 }
 fragColour = vec4(vColour.rgb * glow, 0.0);
+}
+`;
+
+/** ground-blob.frag */
+export const GROUND_BLOB_FRAG = `${FRAGMENT_GLSL}
+in vec2 vAt;
+flat in vec4 vShape;
+void main() {
+if (classMode()) discard;
+float round = min(vShape.x, vShape.y) * 0.7;
+float beyond = length(max(abs(vAt) - vShape.xy + round, vec2(0.0))) - round;
+float near = max(1.0 - max(beyond, 0.0) / vShape.z, 0.0);
+fragColour = vec4(0.0, 0.0, 0.0, vShape.w * near * near);
+}
+`;
+
+/** include/plate-at.glsl */
+export const PLATE_AT_GLSL = `const float PLATE_LIFT = 1.0;
+vec2 plateCorner(int index) {
+const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
+int n = SCENE_PLATE_CELLS;
+int cell = index / 6;
+return vec2(ivec2(cell % n, cell / n) + corners[index % 6]) / float(n) * 2.0 - 1.0;
+}
+vec4 plateAt(vec3 place, vec4 sides, vec2 corner) {
+vec2 offset = corner * sides.zw;
+vec2 p = place.xz + sides.xy * offset.x + vec2(-sides.y, sides.x) * offset.y;
+float height = max(terrainAt(p.x, p.y), min(place.y, 0.0));
+return clipOf(vec3(p.x, height + PLATE_LIFT, p.y));
+}
+`;
+
+/** ground-blob.vert */
+export const GROUND_BLOB_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${TERRAIN_AT_GLSL}
+${PLATE_AT_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 sides;
+layout(location = 2) in vec4 shape;
+out vec2 vAt;
+flat out vec4 vShape;
+void main() {
+vec2 corner = plateCorner(gl_VertexID);
+gl_Position = plateAt(place.xyz, sides, corner);
+vAt = corner * sides.zw;
+float height = shape.w;
+float sunk = terrainAt(place.x, place.z) - place.y;
+vShape = vec4(shape.xyz, place.w * (1.0 - smoothstep(height * 0.4, height * 0.8, sunk)));
+}
+`;
+
+/** ground-plate.frag */
+export const GROUND_PLATE_FRAG = `${FRAGMENT_GLSL}
+uniform sampler2D atlas;
+in vec2 vUv;
+flat in float vAlpha;
+void main() {
+if (classMode()) discard;
+vec4 plate = texture(atlas, vUv);
+float glow = max(-0.2, sin(frame.waterFresnel.z * 2.0 / 30.0)) + 1.2;
+fragColour = vec4(plate.rgb * glow, plate.a * vAlpha);
+}
+`;
+
+/** ground-plate.vert */
+export const GROUND_PLATE_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${TERRAIN_AT_GLSL}
+${PLATE_AT_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 sides;
+layout(location = 2) in vec4 rect;
+out vec2 vUv;
+flat out float vAlpha;
+void main() {
+vec2 corner = plateCorner(gl_VertexID);
+gl_Position = plateAt(place.xyz, sides, corner);
+vUv = mix(rect.xw, rect.yz, corner * 0.5 + 0.5);
+vAlpha = place.w;
 }
 `;
 
@@ -810,45 +1273,72 @@ const float MIN_PIXELS = 16.0;
 const float MAX_PIXELS = 80.0;
 const float GLYPH_HEIGHT = 2.6;
 const float GLYPH_MIN_BAR = 40.0;
-const uint FONT[11] = uint[11](
-0x7B6Fu, 0x2C97u, 0x73E7u, 0x73CFu, 0x5BC9u, 0x79CFu, 0x79EFu, 0x7249u, 0x7BEFu, 0x7BCFu, 0x54A5u
+const uint FONT[14] = uint[14](
+0x7B6Fu, 0x2C97u, 0x73E7u, 0x73CFu, 0x5BC9u, 0x79CFu, 0x79EFu, 0x7249u, 0x7BEFu, 0x7BCFu, 0x54A5u, 0x079Eu,
+0x2E92u, 0x7EBFu
 );
-uint glyphOf(int slot, uint percent) {
-if (slot == 0) return FONT[10];
-if (slot == 1) return FONT[percent % 10u];
-return percent >= 10u ? FONT[percent / 10u] : 0u;
+const float BUILD = 1.0;
+const float EMP = 2.0;
+const float PARALYSED = 3.0;
+const float SHIELD = 4.0;
+const float RELOAD = 5.0;
+const float STOCKPILE = 6.0;
+const vec3 EMPTY[10] = vec3[10](vec3(0.0), vec3(1.0), vec3(0.4, 0.4, 0.67), vec3(0.6, 0.6, 1.0),
+vec3(0.15, 0.4, 0.4), vec3(0.03, 0.4, 0.4), vec3(0.6), vec3(0.5, 0.25, 0.0),
+vec3(0.0, 1.0, 0.0), vec3(0.75, 0.15, 0.75));
+const vec3 FULL[10] = vec3[10](vec3(0.0), vec3(1.0), vec3(0.6, 0.6, 1.0), vec3(0.6, 0.6, 1.0),
+vec3(0.3, 0.8, 0.8), vec3(0.05, 0.6, 0.6), vec3(0.8), vec3(1.0, 0.5, 0.0),
+vec3(0.85, 1.0, 0.85), vec3(1.0, 0.2, 1.0));
+const float DECLINE_SECONDS = 40.0;
+uint signOf(float kind) {
+if (kind == PARALYSED) return FONT[11];
+if (kind == STOCKPILE) return FONT[12];
+return kind == RELOAD ? FONT[13] : FONT[10];
+}
+uint glyphOf(int slot, uint number, float kind) {
+if (slot == 0) return signOf(kind);
+if (kind == RELOAD) return 0u;
+if (slot == 1) return FONT[number % 10u];
+return number >= 10u ? FONT[number / 10u % 10u] : 0u;
 }
 void main() {
 int index = gl_VertexID;
 vec4 centre = frame.viewProjection * vec4(bar.xyz, 1.0);
 float pixels = clamp(extra.x * frame.viewport.w / max(centre.w, 1e-3), MIN_PIXELS, MAX_PIXELS) * frame.ui.x;
 float high = max(3.0, frame.viewport.z * 0.6) * frame.ui.x * frame.ui.y;
-float value = clamp(bar.w, 0.0, 1.0);
-bool isBuild = extra.w > 0.5;
+bool stunned = extra.w == PARALYSED;
+bool stocked = extra.w == STOCKPILE;
+float value = stocked ? fract(bar.w) : clamp(bar.w, 0.0, 1.0);
+float number = stunned ? (bar.w - 1.0) * DECLINE_SECONDS : value * 100.0;
+if (stocked) number = min(floor(bar.w), 99.0);
 bool isGlyph = index >= 12;
 bool fill = index >= 6 && !isGlyph;
 int c = ORDER[index % 6];
 float u = c == 1 || c == 2 ? 1.0 : 0.0;
 float vUp = c >= 2 ? 1.0 : 0.0;
-float down = -extra.z * (high + 2.0);
+float tall = high * GLYPH_HEIGHT;
+bool numbered = pixels >= GLYPH_MIN_BAR;
+float down = -extra.z * (numbered && extra.w >= SHIELD ? tall + 2.0 : high + 2.0);
 float inset = fill ? 1.0 : 0.0;
 float x = -0.5 * pixels + inset + u * (fill ? (pixels - 2.0) * value : pixels);
 float y = (vUp - 0.5) * (high - 2.0 * inset) + down;
 uint glyph = 0u;
 if (isGlyph) {
 int slot = (index - 12) / 6;
-float tall = high * GLYPH_HEIGHT;
 float wide = tall * 0.62;
 x = -0.5 * pixels - 3.0 - wide * float(slot + 1) + u * wide * 0.8;
 y = (vUp - 0.5) * tall + down;
-if (isBuild && pixels >= GLYPH_MIN_BAR) glyph = glyphOf(slot, uint(value * 100.0));
+bool untold = stunned && bar.w == 1.0;
+if (extra.w >= BUILD && numbered && !untold) glyph = glyphOf(slot, uint(number), extra.w);
 }
 vec2 offset = vec2(x, y) * 2.0 / frame.viewport.xy;
 gl_Position = centre.w <= 0.0 || (isGlyph && glyph == 0u) ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
 vec3 warm = mix(vec3(0.9, 0.1, 0.05), vec3(0.95, 0.85, 0.1), clamp(value * 2.0, 0.0, 1.0));
 vec3 colour = mix(warm, vec3(0.15, 0.85, 0.2), clamp(value * 2.0 - 1.0, 0.0, 1.0));
-if (isBuild) colour = vec3(1.0);
-vColour = fill || isGlyph ? colour : vec3(0.05);
+if (extra.w >= BUILD) colour = mix(EMPTY[int(extra.w)], FULL[int(extra.w)], value);
+if (isGlyph && extra.w >= EMP) colour = vec3(1.0);
+bool flash = stunned && mod(frame.shots.x, 10.0) > 4.0;
+vColour = fill || isGlyph ? colour : vec3(flash ? 0.55 : 0.05);
 vTeam = uint(extra.y) % 256u;
 vUv = vec2(u, 1.0 - vUp);
 vGlyph = glyph;
@@ -861,8 +1351,11 @@ uniform sampler2D atlas;
 in vec2 vUv;
 in vec4 vColour;
 flat in uint vTeam;
+flat in vec3 vCell;
+const float ATLAS_CELLS = float(SCENE_ATLAS_CELLS);
 void main() {
-vec4 texel = texture(atlas, vUv);
+vec2 uv = (vCell.xy + clamp(vUv, vec2(vCell.z), vec2(1.0 - vCell.z))) / ATLAS_CELLS;
+vec4 texel = textureGrad(atlas, uv, dFdx(vUv) / ATLAS_CELLS, dFdy(vUv) / ATLAS_CELLS);
 if (texel.a <= 0.05) discard;
 if (classMode()) {
 if (texel.a < 0.5) discard;
@@ -881,9 +1374,14 @@ layout(location = 1) in vec4 look;
 out vec2 vUv;
 out vec4 vColour;
 flat out uint vTeam;
+flat out vec3 vCell;
 const float ATLAS_CELLS = float(SCENE_ATLAS_CELLS);
+const float CELL = float(SCENE_CELL);
 const float SELECTED_WHITE = 0.8;
 const vec2 CORNERS[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+float inset(float pixels) {
+return 0.5 * exp2(ceil(log2(max(1.0, CELL / pixels)))) / CELL;
+}
 void main() {
 vec4 centre = frame.viewProjection * vec4(place.xyz, 1.0);
 vec2 corner = CORNERS[gl_VertexID];
@@ -892,10 +1390,116 @@ uint team = uint(place.w) % 256u;
 uint cell = uint(look.z);
 vec2 at = vec2(float(cell % uint(ATLAS_CELLS)), float(cell / uint(ATLAS_CELLS)));
 gl_Position = centre.w <= 0.0 ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
-vUv = (at + vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5)) / ATLAS_CELLS;
+vUv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+vCell = vec3(at, inset(look.x * 2.0));
 vec3 colour = texelFetch(teams, ivec2(int(team), 0), 0).rgb;
-vColour = vec4(mix(colour, vec3(1.0), look.w > 0.5 ? SELECTED_WHITE : 0.0), look.y);
+vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * look.w)), look.y);
 vTeam = team;
+}
+`;
+
+/** include/build-grid.glsl */
+export const BUILD_GRID_GLSL = `const float GRID = 8.0;
+float unfinished(float built) {
+return smoothstep(0.0, 0.05, 1.0 - built);
+}
+float gridLine(vec3 place, vec3 perPixel) {
+vec3 away = abs(fract(place / GRID - 0.5) - 0.5) * GRID / max(perPixel, vec3(1e-4));
+vec3 lines = (1.0 - away) * step(vec3(1e-3), perPixel);
+float seen = smoothstep(-0.5, 1.0, 1.0 / max(dot(perPixel, vec3(1.0)), 1e-4));
+return clamp(max(max(lines.x, lines.y), lines.z), 0.0, 1.0) * seen;
+}
+vec4 wavering(vec4 levels, vec3 place, float built) {
+if (!effect(FX_UNIT_STATE_NOISE)) return levels;
+float still = spaceNoise(place * 0.1) * 2.0 - 1.0;
+float moving = spaceNoise(place * 0.05 + 31.0) * 2.0 - 1.0;
+float noise = still + moving * sin(frame.shots.x * 0.042342);
+return mix(levels, vec4(noise), 0.05 * unfinished(built));
+}
+`;
+
+/** include/foam.glsl */
+export const FOAM_GLSL = `const uint FOAM = 0u;
+const uint LACE = 1u;
+const uint PLUME = 2u;
+const uint WAVE = 3u;
+const uint STREAK = 4u;
+const uint DROPS = 5u;
+const uint FLASH = 6u;
+const uint FLARE = 7u;
+const uint SPRAY = 9u;
+const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
+float specksOf(vec2 p, float seed) {
+vec2 q = TURN * p;
+return 0.6 * noise(p + seed * 41.0) + 0.4 * noise(q * 2.3 + seed * 23.0);
+}
+vec2 foamOf(vec2 p, float seed) {
+float clumps = noise(p * 2.6 + seed * 97.0);
+float r = length(p) + 0.3 * (clumps - 0.5);
+float thick = 0.58 + 0.4 * exp(-10.0 * r * r) + 0.26 * smoothstep(0.35, 0.65, r);
+float cover = thick * (1.0 - smoothstep(0.66, 0.92, r));
+float holes = smoothstep(0.2, 0.7, 0.55 * clumps + 0.45 * noise(p * 6.5 + seed * 41.0));
+float specks = specksOf(p * 11.0, seed);
+float a = cover * holes;
+return vec2(a * (0.7 + 0.75 * specks), a);
+}
+vec2 laceOf(vec2 p, float seed) {
+float r = length(p);
+float bend = noise(p * 2.7 + seed * 61.0);
+vec2 q = TURN * p * 4.0 + bend * 2.2 + seed * 97.0;
+float veins = 1.0 - abs(2.0 * noise(q) - 1.0);
+float fine = 1.0 - abs(2.0 * noise(p * 9.0 + bend * 3.0 + seed * 31.0) - 1.0);
+float net = 0.55 * veins * veins * veins + 0.45 * fine * fine * fine;
+float specks = specksOf(p * 14.0, seed);
+float edge = 1.0 - smoothstep(0.5, 0.95, r + 0.35 * (bend - 0.5));
+float c = edge * (0.08 + net * (0.5 + 0.35 * smoothstep(0.3, 0.7, r)) * (0.35 + 1.1 * specks));
+return vec2(c, edge * 0.3 + 0.5 * c);
+}
+vec2 plumeOf(vec2 p, float seed) {
+float up = 0.5 * (p.y + 1.0);
+float width = 0.1 + 0.42 * up;
+float across = abs(p.x + 0.25 * (noise(vec2(up * 2.5, seed * 53.0)) - 0.5)) / width;
+float body = (1.0 - smoothstep(0.35, 1.0, across)) * smoothstep(0.03, 0.2, up) * (1.0 - smoothstep(0.55, 0.95, up));
+float torn = noise(vec2(p.x * 6.0, p.y * 2.5) + seed * 97.0);
+float specks = specksOf(vec2(p.x * 12.0, p.y * 7.0), seed);
+float c = body * smoothstep(0.15, 0.75, torn) * (0.45 + 1.1 * specks);
+return vec2(c, body);
+}
+vec2 sprayOf(vec2 p, float seed) {
+float clumps = noise(p * 3.2 + seed * 97.0);
+float r = length(p) + 0.75 * (clumps - 0.5);
+float body = exp(-3.0 * r * abs(r)) * (1.0 - smoothstep(0.5, 0.95, length(p)));
+float c = body * (0.3 + 1.1 * specksOf(p * 9.0, seed));
+return vec2(0.8 * c, 0.7 * body);
+}
+vec2 waveOf(vec2 p) {
+float x = p.x + 0.45 * p.y * p.y;
+float c = smoothstep(-0.65, 0.1, x) * (1.0 - smoothstep(0.1, 0.4, x)) * (1.0 - smoothstep(0.45, 0.85, abs(p.y)));
+return vec2(0.9 * c, c);
+}
+vec2 streakOf(vec2 p, float seed) {
+float width = 0.05 + 0.2 * (1.0 - smoothstep(-0.8, 0.7, p.x));
+float across = p.y / width;
+float line = exp(-1.5 * across * across) * smoothstep(-1.0, -0.65, p.x) * (1.0 - smoothstep(-0.2, 1.0, p.x));
+float c = line * (0.75 + 0.5 * noise(p * vec2(5.0, 16.0) + seed * 97.0));
+return vec2(c, line);
+}
+vec2 dropsOf(vec2 p, float seed) {
+float c = smoothstep(0.86, 0.94, noise(p * 7.0 + seed * 97.0)) * (1.0 - smoothstep(0.8, 1.0, length(p)));
+return vec2(c, c);
+}
+vec2 foamTexel(uint shape, vec2 p, float seed) {
+float r = length(p);
+if (shape == FOAM) return foamOf(p, seed);
+if (shape == LACE) return laceOf(p, seed);
+if (shape == PLUME) return plumeOf(p, seed);
+if (shape == WAVE) return waveOf(p);
+if (shape == STREAK) return streakOf(p, seed);
+if (shape == DROPS) return dropsOf(p, seed);
+if (shape == FLASH) return vec2(1.0 - smoothstep(0.35, 0.92, r), 0.0);
+if (shape == FLARE) return vec2(0.95 * (1.0 - r), 0.7 * smoothstep(0.0, 0.2, r) * (1.0 - r));
+if (shape == SPRAY) return sprayOf(p, seed);
+return vec2(smoothstep(0.4, 0.85, r) * (1.0 - smoothstep(0.88, 1.0, r)));
 }
 `;
 
@@ -935,6 +1539,56 @@ return coverageShade(colour, fogLevels(world));
 }
 `;
 
+/** include/ground-shade.glsl */
+export const GROUND_SHADE_GLSL = `uniform highp sampler2D groundShade;
+const float SHADE_EDGE = 6.0;
+float sunOverHills(vec3 world) {
+vec2 size = vec2(textureSize(groundShade, 0));
+vec2 uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
+return 1.0 - smoothstep(0.0, SHADE_EDGE, textureLod(groundShade, uv, 0.0).r - world.y);
+}
+`;
+
+/** include/light-falloff.glsl */
+export const LIGHT_FALLOFF_GLSL = `float lightFalloff(float share) {
+float near = clamp(1.0 - share, 0.0, 1.0);
+float near2 = near * near;
+return min(mix(near2 * sqrt(near), near2 * (3.0 - 2.0 * near), 0.17) * (1.0 + 0.22 * near2), 1.0);
+}
+`;
+
+/** include/lights-at.glsl */
+export const LIGHTS_AT_GLSL = `${LIGHT_FALLOFF_GLSL}
+uniform sampler2D lightColours;
+uniform sampler2D lightPlaces;
+const float LIGHT_STRENGTH = 1.8;
+const vec2 LIGHT_TINT = vec2(0.3, 0.8);
+const vec2 LIGHT_MOST = vec2(0.8, 0.3);
+const vec2 LIGHT_LARGE = vec2(200.0, 600.0);
+const float LIGHT_RIM = 0.9;
+vec3 lightsAt(vec3 p, vec3 normal, vec3 albedo) {
+if (frame.lights.z == 0.0) return vec3(0.0);
+vec2 across = (p.xz - frame.lights.xy) * frame.lights.zw;
+float rim = max(abs(across.x), abs(across.y));
+if (rim >= 1.0) return vec3(0.0);
+vec2 uv = across * 0.5 + 0.5;
+vec4 place = textureLod(lightPlaces, uv, 0.0);
+if (place.w < 1e-4) return vec3(0.0);
+vec4 colour = textureLod(lightColours, uv, 0.0);
+vec3 mean = place.xyz / place.w;
+float radius = max(colour.a / place.w, 1.0);
+vec3 towards = vec3(mean.x, mean.y - p.y, mean.z);
+float away = max(length(towards), 1.0);
+float height = min(lightFalloff(away / radius) / max(lightFalloff(length(mean.xz) / radius), 1e-3), 1.0);
+float facing = clamp(dot(normal, towards) / away, 0.0, 1.0);
+float large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
+vec3 tint = mix(vec3(1.0), 2.0 * max(albedo, vec3(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
+vec3 light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+float excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
+return light / sqrt(1.0 + excess * excess);
+}
+`;
+
 /** include/minimap.glsl */
 export const MINIMAP_GLSL = `layout(std140) uniform Minimap {
 vec4 rect;
@@ -967,6 +1621,156 @@ float depth = -y;
 vec3 water = max(frame.waterMin.rgb, frame.waterBase.rgb - frame.waterAbsorb.rgb * min(depth, 1023.0));
 float sun = min(light * 2.0 + 0.4, 1.0);
 return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1.0));
+}
+`;
+
+/** include/sunlight.glsl */
+export const SUNLIGHT_GLSL = `${GROUND_SHADE_GLSL}
+uniform highp sampler2DShadow shadowMap;
+float sunlightAt(vec3 world, vec3 normal) {
+vec4 look = frame.shadowLook;
+if (look.x == 0.0) return 1.0;
+vec3 at = (frame.shadow * vec4(world + normal * look.z, 1.0)).xyz;
+vec2 uv = 0.5 + 0.5 * at.xy;
+float near = look.w * 0.75;
+float lit = texture(shadowMap, vec3(uv + vec2(-near, -near), at.z)) + texture(shadowMap, vec3(uv + vec2(near, -near), at.z))
++ texture(shadowMap, vec3(uv + vec2(-near, near), at.z)) + texture(shadowMap, vec3(uv + near, at.z));
+float reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
+return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), look.y);
+}
+`;
+
+/** include/unit-states.glsl */
+export const UNIT_STATES_GLSL = `float frameTime() { return frame.waterFresnel.z; }
+vec4 permute4(vec4 x) { return mod((x * 34.0 + 1.0) * x, 289.0); }
+float permute1(float x) { return mod((x * 34.0 + 1.0) * x, 289.0); }
+vec4 gradient4(float j, vec3 ip) {
+vec3 p = floor(fract(vec3(j) * ip) * 7.0) * ip.z - 1.0;
+float w = 1.5 - dot(abs(p), vec3(1.0));
+vec3 below = vec3(lessThan(p, vec3(0.0)));
+return vec4(p + (below * 2.0 - 1.0) * (w < 0.0 ? 1.0 : 0.0), w);
+}
+float simplex4(vec4 v) {
+const float SKEW = 0.309016994374947451;
+const float UNSKEW = 0.138196601125010504;
+vec4 cell = floor(v + dot(v, vec4(SKEW)));
+vec4 x0 = v - cell + dot(cell, vec4(UNSKEW));
+vec3 isX = step(x0.yzw, x0.xxx);
+vec3 isYZ = step(x0.zww, x0.yyz);
+vec4 rank = vec4(
+isX.x + isX.y + isX.z,
+1.0 - isX.x + isYZ.x + isYZ.y,
+1.0 - isX.y + 1.0 - isYZ.x + isYZ.z,
+1.0 - isX.z + 1.0 - isYZ.y + 1.0 - isYZ.z
+);
+vec4 i3 = clamp(rank, vec4(0.0), vec4(1.0));
+vec4 i2 = clamp(rank - 1.0, vec4(0.0), vec4(1.0));
+vec4 i1 = clamp(rank - 2.0, vec4(0.0), vec4(1.0));
+vec4 x1 = x0 - i1 + UNSKEW;
+vec4 x2 = x0 - i2 + 2.0 * UNSKEW;
+vec4 x3 = x0 - i3 + 3.0 * UNSKEW;
+vec4 x4 = x0 - 1.0 + 4.0 * UNSKEW;
+vec4 i = cell - 289.0 * floor(cell / 289.0);
+float j0 = permute1(permute1(permute1(permute1(i.w) + i.z) + i.y) + i.x);
+vec4 j1 = permute4(i.w + vec4(i1.w, i2.w, i3.w, 1.0));
+j1 = permute4(j1 + i.z + vec4(i1.z, i2.z, i3.z, 1.0));
+j1 = permute4(j1 + i.y + vec4(i1.y, i2.y, i3.y, 1.0));
+j1 = permute4(j1 + i.x + vec4(i1.x, i2.x, i3.x, 1.0));
+vec3 ip = vec3(1.0 / 294.0, 1.0 / 49.0, 1.0 / 7.0);
+vec4 p0 = normalize(gradient4(j0, ip));
+vec4 p1 = normalize(gradient4(j1.x, ip));
+vec4 p2 = normalize(gradient4(j1.y, ip));
+vec4 p3 = normalize(gradient4(j1.z, ip));
+vec4 p4 = normalize(gradient4(j1.w, ip));
+vec3 m0 = max(0.6 - vec3(dot(x0, x0), dot(x1, x1), dot(x2, x2)), vec3(0.0));
+vec2 m1 = max(0.6 - vec2(dot(x3, x3), dot(x4, x4)), vec2(0.0));
+m0 = m0 * m0;
+m1 = m1 * m1;
+return 49.0 * (dot(m0 * m0, vec3(dot(p0, x0), dot(p1, x1), dot(p2, x2)))
++ dot(m1 * m1, vec2(dot(p3, x3), dot(p4, x4))));
+}
+float lightning(vec3 p, float scale, float speed, float width, float sharpness) {
+vec4 at = scale * 0.025 * vec4(p, frameTime() * speed);
+float noise = 0.45 * simplex4(at * 2.5) + 0.2025 * simplex4(at * 6.25)
++ 0.091125 * simplex4(at * 15.625) + 0.04100625 * simplex4(at * 39.0625);
+return pow(clamp(1.0 - abs(noise) * width, 0.0, 1.0), sharpness);
+}
+const vec4 STUNNED_TINT = vec4(0.49, 0.43, 0.94, 0.35);
+vec3 paralysed(vec3 colour, vec3 p, float paralysis) {
+float level = paralysis * paralysis;
+bool stunned = level >= 0.9999;
+if (!effect(FX_UNIT_STATE_NOISE)) {
+float pulse = 0.4 + 0.1 * sin(frameTime() * 0.3);
+return mix(colour, STUNNED_TINT.rgb, stunned ? pulse : 0.25 * level);
+}
+if (!stunned) {
+float bolt = lightning(p, 0.15, 0.14, 3.95, 12.8);
+vec3 bolts = mix(vec3(0.1, 0.1, 0.5), vec3(0.9), bolt);
+return mix(colour, bolts, min(1.0, bolt * level * 1.4));
+}
+float bolt = lightning(p, 0.31, 0.95, 3.8, 4.8);
+vec4 over = max(STUNNED_TINT, vec4(mix(vec3(0.1, 0.1, 1.0), vec3(1.0), bolt), bolt));
+return mix(colour, over.rgb, over.a);
+}
+vec4 cloaked(vec3 colour, vec3 team, vec3 p, float nDotV, float cloak) {
+float lines = 0.0;
+if (effect(FX_UNIT_STATE_NOISE)) {
+float noise = simplex4(vec4(p * 0.1, 0.0)) * 0.5 + 0.5;
+vec2 sweep = fract(frameTime() * 0.005 + vec2(0.0, 0.5));
+vec2 near = clamp(1.0 - 20.0 * abs(noise - sweep), vec2(0.0), vec2(1.0));
+lines = near.x + near.y;
+}
+float rim = (1.0 - nDotV) * (1.0 - nDotV);
+return vec4(mix(colour + 0.85 * lines * cloak, team * 3.0, rim * cloak), 1.0 - 0.49 * cloak);
+}
+`;
+
+/** include/unit-wear.glsl */
+export const UNIT_WEAR_GLSL = `float spaceCell(vec3 i) {
+vec3 p = fract(i * 0.1031);
+p += dot(p, p.zyx + 31.32);
+return fract((p.x + p.y) * p.z);
+}
+float spaceNoise(vec3 p) {
+vec3 i = floor(p);
+vec3 f = fract(p);
+vec3 u = f * f * (3.0 - 2.0 * f);
+vec4 near = vec4(spaceCell(i), spaceCell(i + vec3(1.0, 0.0, 0.0)), spaceCell(i + vec3(0.0, 1.0, 0.0)), spaceCell(i + vec3(1.0, 1.0, 0.0)));
+vec4 far = vec4(spaceCell(i + vec3(0.0, 0.0, 1.0)), spaceCell(i + vec3(1.0, 0.0, 1.0)), spaceCell(i + vec3(0.0, 1.0, 1.0)), spaceCell(i + 1.0));
+vec4 layer = mix(near, far, u.z);
+vec2 row = mix(layer.xy, layer.zw, u.y);
+return mix(row.x, row.y, u.x);
+}
+struct Worn {
+uint team;
+float wear;
+float pattern;
+};
+Worn wornTeam(float code) {
+uint bits = uint(code);
+return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float(bits / 65536u) * 17.0);
+}
+const float DENT = 2.5;
+const float DENT_SHARE = 0.12;
+vec3 dented(vec3 at, Worn worn) {
+if (worn.wear < 0.05 || dot(at, at) < 0.01) { return at; }
+float bump = spaceNoise(at * 0.1 + worn.pattern) * 2.0 - 1.0;
+float reach = min(DENT, DENT_SHARE * length(at));
+return at + normalize(at) * bump * reach * min(worn.wear * 0.8, 1.0);
+}
+float burnt(vec3 at, vec2 worn) {
+float resistance = 0.35 + 1.3 * spaceNoise(at * 0.1 + worn.y);
+return 0.8 * smoothstep(0.0, resistance, worn.x);
+}
+float teamThroughSoot(float burn) {
+return 1.0 - 0.5 * burn;
+}
+vec3 sooty(vec3 base, float burn) {
+vec3 soot = 0.25 * dot(base, LUMA) + vec3(0.024, 0.021, 0.018);
+return mix(base, soot, burn);
+}
+vec3 burntSurface(vec3 other, float burn) {
+return mix(other, vec3(0.0, 0.25, 0.83), burn) + vec3(0.0, 0.0, 0.5 * burn);
 }
 `;
 
@@ -1015,11 +1819,111 @@ colour += frame.waterSpecular.rgb * highlight;
 }
 return vec4(colour, 1.0 - below);
 }
-vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
+vec4 waterWith(vec2 world, vec3 n, float depth, float cover) {
 vec3 p = vec3(world.x, 0.0, world.y);
 vec3 v = normalize(frame.eye.xyz - p);
-vec4 c = waterOver(v, waveNormal(world, footprint), shallowScale(depth, v)) * cover;
+vec4 c = waterOver(v, n, shallowScale(depth, v)) * cover;
 return vec4(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
+}
+vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
+return waterWith(world, waveNormal(world, footprint), depth, cover);
+}
+`;
+
+/** jet.frag */
+export const JET_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+in vec2 vPlace;
+flat in vec3 vColour;
+flat in float vFlow;
+float flame(float across, float along) {
+float flare = max(1.0 - along * 5.0, 0.0);
+float width = 0.68 * (1.0 - 0.8 * smoothstep(0.4, 1.0, along)) + 0.3 * flare * flare;
+float body = 1.0 - smoothstep(0.4 * width, width, abs(across));
+return 0.92 * pow(1.0 - along, 1.3) * body;
+}
+void main() {
+float across = vPlace.x;
+float along = vPlace.y;
+vec2 at = vec2(across * 0.5, vFlow - along);
+float sway = 0.4 * (noise(at * 5.0) - 0.5);
+float flicker = 0.04 + 0.07 * noise(at * 25.0);
+float light = flame(across + sway, along * (1.0 - flicker));
+if (classMode()) {
+if (light < 0.5) discard;
+fragColour = classColour(CLASS_EFFECT, 0u);
+return;
+}
+fragColour = vec4(light * vColour + pow(light, 5.0), 0.0);
+}
+`;
+
+/** jet.vert */
+export const JET_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 startWidth;
+layout(location = 1) in vec4 directionLength;
+layout(location = 2) in vec4 colour;
+out vec2 vPlace;
+flat out vec3 vColour;
+flat out float vFlow;
+void main() {
+int i = gl_VertexID;
+float across = i == 2 || i == 4 || i == 5 ? 1.0 : -1.0;
+float along = i == 1 || i == 2 || i == 4 ? 1.0 : 0.0;
+vec3 forward = normalize(directionLength.xyz);
+vec3 side = cross(forward, frame.eye.xyz - startWidth.xyz);
+vec3 right = dot(side, side) > 1e-6 ? normalize(side) : vec3(1.0, 0.0, 0.0);
+gl_Position = clipOf(startWidth.xyz + forward * along * directionLength.w + right * across * startWidth.w);
+vPlace = vec2(across, along);
+vColour = colour.rgb;
+vFlow = mod(frame.waterFresnel.z, 512.0) * 0.1;
+}
+`;
+
+/** light.frag */
+export const LIGHT_FRAG = `${SHARED_GLSL}
+${LIGHT_FALLOFF_GLSL}
+in vec2 vGround;
+flat in vec4 vStart;
+flat in vec4 vEnd;
+flat in vec4 vColour;
+layout(location = 0) out vec4 colourSum;
+layout(location = 1) out vec4 placeSum;
+void main() {
+vec3 line = vEnd.xyz - vStart.xyz;
+float radius = vStart.w;
+float t = clamp(dot(vGround - vStart.xz, line.xz) / max(dot(line.xz, line.xz), 1e-3), 0.0, 1.0);
+vec3 nearest = vStart.xyz + line * t;
+vec2 towards = nearest.xz - vGround;
+vec3 colour = vColour.rgb * mix(vEnd.w, vColour.w, t) * lightFalloff(length(towards) / radius);
+float weight = dot(colour, LUMA);
+colourSum = vec4(colour, radius * weight);
+placeSum = vec4(towards.x, nearest.y, towards.y, 1.0) * weight;
+}
+`;
+
+/** light.vert */
+export const LIGHT_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 startRadius;
+layout(location = 1) in vec4 endStrength;
+layout(location = 2) in vec4 colourStrength;
+out vec2 vGround;
+flat out vec4 vStart;
+flat out vec4 vEnd;
+flat out vec4 vColour;
+const vec2 CORNERS[6] = vec2[6](vec2(0, -1), vec2(1, -1), vec2(0, 1), vec2(0, 1), vec2(1, -1), vec2(1, 1));
+void main() {
+vec2 line = endStrength.xz - startRadius.xz;
+float reach = length(line);
+vec2 along = reach > 1e-3 ? line / reach : vec2(1.0, 0.0);
+vec2 side = vec2(-along.y, along.x);
+vec2 corner = CORNERS[gl_VertexID];
+float radius = startRadius.w;
+vGround = mix(startRadius.xz - along * radius, endStrength.xz + along * radius, corner.x) + side * corner.y * radius;
+vStart = startRadius;
+vEnd = endStrength;
+vColour = colourStrength;
+gl_Position = vec4((vGround - frame.lights.xy) * frame.lights.zw, 0.0, 1.0);
 }
 `;
 
@@ -1191,8 +2095,22 @@ gl_Position = minimapClip(vUv * minimap.rect.zw);
 }
 `;
 
+/** model-shadow.frag */
+export const MODEL_SHADOW_FRAG = `${PRECISION_GLSL}
+uniform sampler2D tex2;
+in vec2 vUv;
+void main() {
+if (texture(tex2, vUv).a < 0.5) discard;
+}
+`;
+
 /** model.frag */
 export const MODEL_FRAG = `${FRAGMENT_GLSL}
+${SUNLIGHT_GLSL}
+${LIGHTS_AT_GLSL}
+${UNIT_STATES_GLSL}
+${UNIT_WEAR_GLSL}
+${BUILD_GRID_GLSL}
 const float MIN_ROUGHNESS = 0.04;
 const float ENV_AMBIENT = 0.23;
 #ifdef FEATURES
@@ -1200,6 +2118,7 @@ const float BRIGHTNESS = 1.3;
 #else
 const float BRIGHTNESS = 1.5;
 #endif
+const float LIGHTS_ON_MODELS = 1.6;
 const vec3 ENV_ZENITH = vec3(0.70, 0.66, 0.58);
 const vec3 ENV_HORIZON = vec3(0.62, 0.58, 0.50);
 const vec3 ENV_GROUND = vec3(0.30, 0.27, 0.22);
@@ -1207,6 +2126,7 @@ const float NANO_LINE = 100.0;
 const vec4 GHOST_FREE = vec4(0.7, 1.0, 1.0, 0.4);
 const vec4 GHOST_BLOCKED = vec4(1.0, 0.5, 0.5, 0.4);
 const vec4 GHOST_QUEUED = vec4(0.9, 0.9, 0.9, 0.3);
+const float CLOAKED = 3.0;
 vec3 mappedNormal(vec3 n, vec3 dpx, vec3 dpy, vec2 duvx, vec2 duvy, vec3 texel) {
 vec3 dp2perp = cross(dpy, n);
 vec3 dp1perp = cross(n, dpx);
@@ -1230,7 +2150,7 @@ vec3 barTone(vec3 x) {
 vec3 c = max(x, vec3(0.0));
 return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * BRIGHTNESS;
 }
-vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao) {
+vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight) {
 float metal = clamp(other.g, 0.0, 1.0);
 float roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
 float r2 = roughness * roughness;
@@ -1242,7 +2162,7 @@ float nDotL = clamp(nDotLu, 0.0, 1.0);
 float nDotH = clamp(dot(n, h), 0.0, 1.0);
 float nDotV = clamp(dot(n, v), 1e-4, 1.0);
 float vDotH = clamp(dot(v, h), 0.0, 1.0);
-float shadow = smoothstep(0.0, 0.35, nDotLu);
+float shadow = sunlight * smoothstep(0.0, 0.35, nDotLu);
 vec3 f0 = mix(vec3(0.04), albedo, metal);
 vec3 f90 = vec3(clamp(max(f0.r, max(f0.g, f0.b)) * 50.0, 0.0, 1.0));
 vec2 brdf = envBrdf(nDotV, roughness);
@@ -1267,9 +2187,10 @@ float specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0
 vec3 environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * compensation;
 return barTone(kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo);
 }
-vec3 nanoframe(vec3 shaded, vec3 team, float h, float p, float nDotL) {
-vec4 levels = pow(vec4(p), vec4(3.0, 1.5, 0.7, 0.35));
-vec3 pulse = mix(team, team * 1.78, 0.5 + 0.5 * sin(frame.shots.x * 0.15));
+vec3 nanoframe(vec3 shaded, vec3 team, float h, float p, float nDotL, vec3 place, float line) {
+vec4 levels = wavering(pow(vec4(p), vec4(3.0, 1.5, 0.7, 0.35)), place, p);
+float beat = 0.5 + 0.5 * sin(frame.shots.x * 0.15);
+vec3 pulse = mix(team, team * 1.78, beat);
 vec3 c = shaded;
 if (h > levels.y) c = mix(c, pulse, smoothstep(levels.y, levels.z, h));
 if (h > levels.z) c = pulse * clamp(nDotL, 0.3, 1.0);
@@ -1278,6 +2199,7 @@ float top = smoothstep(levels.w, 1.0, h);
 float alpha = max(0.4, max(p, 1.0 - top));
 c = pulse * (0.3 + 0.7 * clamp(nDotL * 0.5 + 0.5, top * 0.2, 1.0)) * alpha;
 }
+c = mix(c, pulse * (1.0 + 0.4 * beat), line * unfinished(p));
 vec4 lines = clamp(1.0 - NANO_LINE * abs(levels - vec4(h)), vec4(0.0), vec4(1.0));
 return c + vec3(dot(lines, vec4(1.0)));
 }
@@ -1293,20 +2215,22 @@ flat in uint vTeam;
 flat in float vFade;
 in float vAo;
 flat in float vDrawHeight;
-in float vHeight;
+in vec3 vModel;
 flat in float vBuilt;
+in vec3 vRest;
+flat in vec2 vWorn;
 vec3 treeLuma(vec3 c, float id) {
 float saturation = clamp(dot(abs(c - c.gbr), vec3(1.0)), 0.0, 1.0);
 return fract(id * vec3(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
 }
+vec3 shadingNormal(vec3 facing) {
+if (!effect(FX_NORMAL_MAPS)) return facing;
+vec3 bump = texture(normalTex, vUv).xyz;
+return mappedNormal(facing, dFdx(vWorld), -dFdy(vWorld), dFdx(vUv), -dFdy(vUv), bump);
+}
 void main() {
 vec4 c = texture(tex1, vUv);
 vec4 other = texture(tex2, vUv);
-vec3 bump = texture(normalTex, vUv).xyz;
-vec3 dpx = dFdx(vWorld);
-vec3 dpy = -dFdy(vWorld);
-vec2 duvx = dFdx(vUv);
-vec2 duvy = -dFdy(vUv);
 bool building = vDrawHeight < 1e8;
 if (dither(pixel()) >= vFade || other.a < 0.5) discard;
 #ifdef FEATURES
@@ -1323,27 +2247,47 @@ vec3 base = c.rgb;
 #ifdef FEATURES
 if (surface.w > 0.5) base *= treeLuma(base, vBuilt);
 #endif
-vec3 albedo = mix(base, team, c.a);
-vec3 n = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
-if (effect(FX_NORMAL_MAPS)) n = mappedNormal(n, dpx, dpy, duvx, duvy, bump);
+float mask = c.a;
+vec3 material = surface.w > 0.5 ? surface.xyz : other.rgb;
+if (vWorn.x > 0.0) {
+float burn = burnt(vRest, vWorn) * (1.0 - 0.9 * other.r);
+base = sooty(base, burn);
+mask *= teamThroughSoot(burn);
+material = burntSurface(material, burn);
+}
+vec3 albedo = mix(base, team, mask);
+vec3 facing = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
+vec3 n = shadingNormal(facing);
+vec3 perPixel = fwidth(vWorld);
 vec3 v = normalize(frame.eye.xyz - vWorld);
 float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-vec3 shaded = barShading(albedo, surface.w > 0.5 ? surface.xyz : other.rgb, n, v, vAo);
+vec3 shaded = barShading(albedo, material, n, v, vAo, sunlightAt(vWorld, facing));
 #ifdef GHOST
+if (vBuilt > CLOAKED) {
+vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+fragColour = vec4(hazed(look.rgb, vWorld), look.a);
+return;
+}
 vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);
 fragColour = vec4(hazed(shaded, vWorld) * tint.rgb, tint.a);
 return;
 #endif
+shaded += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
 if (building) {
-float h = clamp(vHeight / vDrawHeight, 0.0, 1.0);
-shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL);
+float h = clamp(vModel.y / vDrawHeight, 0.0, 1.0);
+float line = gridLine(vWorld, perPixel);
+shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
 }
+#ifndef FEATURES
+if (vBuilt > 1.0) shaded = paralysed(shaded, vModel, vBuilt - 1.0);
+#endif
 fragColour = vec4(hazed(shaded, vWorld), 1.0);
 }
 `;
 
 /** model.vert */
 export const MODEL_VERT = `${VERTEX_GLSL}
+${UNIT_WEAR_GLSL}
 uniform sampler2D palette;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -1359,8 +2303,10 @@ flat out uint vTeam;
 flat out float vFade;
 out float vAo;
 flat out float vDrawHeight;
-out float vHeight;
+out vec3 vModel;
 flat out float vBuilt;
+out vec3 vRest;
+flat out vec2 vWorn;
 #ifdef FEATURES
 uniform vec4 surface;
 #endif
@@ -1378,22 +2324,134 @@ vec4 q1 = tableTexel(palette, p + 2);
 vec4 t1 = tableTexel(palette, p + 3);
 float a = frame.pieces.x;
 vec4 q = normalize(mix(dot(q0, q1) < 0.0 ? -q0 : q0, q1, a));
-vec3 model = (rotateBy(q, position) + mix(t0.xyz, t1.xyz, a)) * modelScale(extra.w);
+Worn worn = wornTeam(place.w);
+vec3 model = (rotateBy(q, dented(position, worn)) + mix(t0.xyz, t1.xyz, a)) * modelScale(extra.w);
 vec3 world = place.xyz + rotateBy(turn, model);
-gl_Position = t1.w > 0.5 ? HIDDEN : clipOf(world);
+#ifdef SHADOW
+vec4 clip = toGl(frame.shadow * vec4(world, 1.0));
+#else
+vec4 clip = clipOf(world);
+#endif
+gl_Position = t1.w > 0.5 ? HIDDEN : clip;
 vWorld = world;
 vNormal = rotateBy(turn, rotateBy(q, normal));
 vUv = vec2(uv.x, 1.0 - uv.y);
-vTeam = uint(place.w) % 256u;
+vTeam = worn.team;
+vWorn = vec2(worn.wear, worn.pattern);
+vRest = position;
 vFade = extra.x;
 vDrawHeight = extra.y;
 vBuilt = extra.w;
-vHeight = model.y;
+vModel = model;
 #ifdef FEATURES
 vAo = 1.0;
 #else
 vAo = clamp(fract(uv.x * 16384.0), 0.1, 1.0);
 #endif
+}
+`;
+
+/** orb.frag */
+export const ORB_FRAG = `${FRAGMENT_GLSL}
+in vec3 vOut;
+in vec3 vToEye;
+flat in vec3 vRim;
+flat in vec3 vHeart;
+flat in vec3 vState;
+const float PI = 3.14159265;
+float cell(vec2 p, float seed) {
+vec3 q = fract(vec3(p, seed) * 44.38975);
+q += dot(q, q.yzx + 19.19);
+return fract((q.x + q.y) * q.z);
+}
+float noise(vec2 p, float seed) {
+vec2 i = floor(p);
+vec2 f = fract(p);
+vec2 u = f * f * (3.0 - 2.0 * f);
+float low = mix(cell(i, seed), cell(i + vec2(1.0, 0.0), seed), u.x);
+float high = mix(cell(i + vec2(0.0, 1.0), seed), cell(i + vec2(1.0, 1.0), seed), u.x);
+return mix(low, high, u.y);
+}
+float cloud(vec2 p, float seed) {
+float coarse = 0.64 * noise(p, seed) + 0.512 * noise(p * 1.8, seed);
+if (!effect(FX_UNIT_STATE_NOISE)) { return coarse + 0.3686; }
+return coarse + 0.4096 * noise(p * 3.24, seed) + 0.32768 * noise(p * 5.832, seed);
+}
+float arcs(float around, float height, vec3 state) {
+float time = state.y;
+float seed = state.z;
+float mirrored = 1.0 - abs(fract(around) * 2.0 - 1.0);
+vec2 bend = vec2(mirrored, height) * 3.0 + vec2(time * 0.3, time * 0.17);
+vec2 at = vec2(mirrored + cloud(bend, seed) * 0.04, height + cloud(bend + vec2(7.3, 3.1), seed) * 0.03) * 2.0 - 1.0;
+float strength = 0.06 + 0.18 * state.x;
+int count = effect(FX_UNIT_STATE_NOISE) ? 4 : 2;
+float light = 0.1;
+for (int k = -count; k <= count; k++) {
+float x = at.x - 0.16 * float(k);
+float y = at.y + 2.0 * float(k);
+light += abs(strength / (x + 3.0 * cloud(vec2(x + time, y + 0.3 * time), seed) - 1.9));
+}
+return light;
+}
+vec2 globe(vec3 n) {
+return vec2(atan(n.z, n.x) / (2.0 * PI) + 0.5, 1.0 - acos(clamp(n.y, -1.0, 1.0)) / PI);
+}
+void main() {
+if (classMode()) {
+fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
+return;
+}
+vec3 n = normalize(vOut);
+float time = vState.y;
+float facing = clamp(dot(n, normalize(vToEye)), 0.0, 1.0);
+vec3 base = mix(vRim, vHeart, facing);
+vec2 spin = vec2(cos(time * 0.5), sin(time * 0.5));
+vec3 turned = vec3(n.x * spin.x + n.z * spin.y, n.y, n.z * spin.x - n.x * spin.y);
+float pole = smoothstep(0.45, 0.85, abs(n.y));
+float light = 0.0;
+if (pole < 1.0) { vec2 at = globe(turned); light += arcs(at.x, at.y, vState) * (1.0 - pole); }
+if (pole > 0.0) { vec2 at = globe(vec3(turned.x, -turned.z, turned.y)); light += arcs(at.x, at.y, vState) * pole; }
+float peak = clamp(light, 0.0, 3.0) / 3.0;
+vec3 colour = base * light * mix(vec3(1.0), mix(base, vec3(1.0), 0.35) / (base + 0.001), peak);
+colour += base * (pow(1.0 - facing, 2.5) * 0.8 + facing * facing * 0.6);
+colour *= 1.2 * (1.0 + 0.08 * sin(time * 2.3) + 0.05 * sin(time * 5.7));
+float alpha = min(length(colour), 1.0);
+fragColour = vec4(min(colour, vec3(1.0)) * alpha, alpha);
+}
+`;
+
+/** orb.vert */
+export const ORB_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 centreRadius;
+layout(location = 1) in vec4 rimDamage;
+layout(location = 2) in vec4 heartPhase;
+out vec3 vOut;
+out vec3 vToEye;
+flat out vec3 vRim;
+flat out vec3 vHeart;
+flat out vec3 vState;
+const float PI = 3.14159265;
+void main() {
+int c = gl_VertexID % 6;
+int cell = gl_VertexID / 6;
+float side = float(cell % SCENE_ORB_SIDES) + (c == 2 || c == 4 || c == 5 ? 1.0 : 0.0);
+float ring = float(cell / SCENE_ORB_SIDES) + (c == 1 || c == 2 || c == 4 ? 1.0 : 0.0);
+float seconds = mod(frame.waterFresnel.z / 30.0, 1024.0);
+float radius = centreRadius.w * 0.99 + sin(seconds) - 1.0;
+vec3 eye = frame.eye.xyz - centreRadius.xyz;
+float away = max(length(eye), radius);
+vec3 ahead = eye / away;
+vec3 right = normalize(cross(vec3(0.0, 1.0, 1e-3), ahead));
+vec3 up = cross(ahead, right);
+float turn = side / float(SCENE_ORB_SIDES) * 2.0 * PI;
+float tilt = ring / float(SCENE_ORB_RINGS) * acos(radius / away);
+vOut = ahead * cos(tilt) + (right * cos(turn) + up * sin(turn)) * sin(tilt);
+vec3 world = centreRadius.xyz + vOut * radius;
+gl_Position = clipOf(world);
+vToEye = frame.eye.xyz - world;
+vRim = rimDamage.rgb;
+vHeart = heartPhase.rgb;
+vState = vec3(rimDamage.w, seconds + heartPhase.w * 120.0, heartPhase.w * 5.2);
 }
 `;
 
@@ -1464,7 +2522,6 @@ float trail(uint kind) {
 switch (kind) {
 case 3u: case 4u: return 2.5;
 case 7u: return 8.0;
-case 12u: return 0.5;
 default: return 1.5;
 }
 }
@@ -1481,7 +2538,7 @@ bool second = gl_VertexID >= 6;
 vClass = CLASS_SHOT;
 vRound = 0u;
 vec3 head = predicted(k);
-if (kind == 0u || now < velocityBorn.w || !inSight(head)) {
+if (kind == 0u || kind == 12u || now < velocityBorn.w || !inSight(head)) {
 hide();
 return;
 }
@@ -1513,6 +2570,10 @@ vec3 colour = weaponColour(weapon, kind);
 if (kind == 7u) {
 width = 1.5;
 colour = vec3(0.35, 0.65, 0.9);
+}
+if (kind == 3u && size.y > 0.0) {
+width = 2.0 * size.y;
+vRound = BOLT;
 }
 segmentCorner(predicted(k - trail(kind)), head, visibleWidth(width, head, 2.0), corner);
 vColour = vec4(colour, 1.0);
@@ -1589,6 +2650,64 @@ float x = ring.x + cos(angle) * r;
 float z = ring.y + sin(angle) * r;
 gl_Position = clipOf(vec3(x, groundAt(x, z) + LIFT, z));
 vColour = vec4(texelFetch(teams, ivec2(int(uint(ring.w) % 256u), 0), 0).rgb, 0.9);
+}
+`;
+
+/** shadow-shape.frag */
+export const SHADOW_SHAPE_FRAG = `${FRAGMENT_GLSL}
+in vec2 vLocal;
+flat in vec2 vSweep;
+flat in vec2 vHalf;
+const float DARKNESS = 0.5;
+const float SOFT = 4.0;
+float outside(vec2 p, vec2 halfSize, vec2 sweep) {
+vec2 sides = abs(p) - halfSize - abs(sweep);
+vec2 across = vec2(-sweep.y, sweep.x) / max(length(sweep), 1e-3);
+return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(halfSize, abs(across)));
+}
+void main() {
+float shade = 1.0 - smoothstep(-SOFT, SOFT, outside(vLocal, vHalf, vSweep));
+if (classMode() || shade <= 0.0) discard;
+fragColour = vec4(0.0, 0.0, 0.0, DARKNESS * shade);
+}
+`;
+
+/** shadow-shape.vert */
+export const SHADOW_SHAPE_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${GROUND_AT_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 sides;
+out vec2 vLocal;
+flat out vec2 vSweep;
+flat out vec2 vHalf;
+const float FILLED = 0.8;
+const float SOFT = 4.0;
+const float LIFT = 1.0;
+vec2 gridCorner(int index) {
+const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
+int n = SCENE_SHADOW_SHAPE_CELLS;
+int cell = index / 6;
+return vec2(ivec2(cell % n, cell / n) + corners[index % 6]) / float(n) * 2.0 - 1.0;
+}
+vec2 alongSides(vec2 v, vec2 x) {
+return vec2(dot(v, x), dot(v, vec2(-x.y, x.x)));
+}
+void main() {
+vec2 halfSize = sides.zw * FILLED;
+vec2 fall = -frame.sun.xz / max(frame.sun.y, float(SCENE_LOWEST_SUN));
+float above = max(place.y - groundAt(place.x, place.z), 0.0);
+vec2 sweep = fall * place.w * FILLED / 2.0;
+vec2 middle = place.xz + fall * above + sweep;
+vec2 along = dot(sweep, sweep) > 0.0 ? normalize(sweep) : vec2(1.0, 0.0);
+float reach = length(halfSize) + SOFT;
+vec2 corner = gridCorner(gl_VertexID) * vec2(reach + length(sweep), reach);
+vec2 offset = along * corner.x + vec2(-along.y, along.x) * corner.y;
+vec2 p = middle + offset;
+gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + LIFT, p.y));
+vLocal = alongSides(offset, sides.xy);
+vSweep = alongSides(sweep, sides.xy);
+vHalf = halfSize;
 }
 `;
 
@@ -1690,6 +2809,60 @@ vLocal = vec2(0.0);
 }
 `;
 
+/** shards.frag */
+export const SHARDS_FRAG = `${FRAGMENT_GLSL}
+in vec3 vWorld;
+flat in vec3 vColour;
+void main() {
+if (classMode()) {
+fragColour = classColour(CLASS_EFFECT, 0u);
+return;
+}
+fragColour = vec4(hazed(vColour, vWorld), 1.0);
+}
+`;
+
+/** shards.vert */
+export const SHARDS_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 placeSize;
+layout(location = 1) in vec4 state;
+out vec3 vWorld;
+flat out vec3 vColour;
+const float FLAT = 0.45;
+const vec3 HOT = vec3(1.7, 0.62, 0.1);
+const vec3 CORNERS[4] = vec3[4](vec3(1.0, 1.0, 1.0), vec3(1.0, -1.0, -1.0), vec3(-1.0, 1.0, -1.0), vec3(-1.0, -1.0, 1.0));
+float some(float seed, float k) {
+return fract(seed * (91.7 + k * 37.3) + k * 0.371);
+}
+vec3 corner(float seed, int c) {
+float k = float(c) * 3.0;
+vec3 uneven = vec3(some(seed, k), some(seed, k + 1.0), some(seed, k + 2.0)) * 0.8 + 0.3;
+return CORNERS[c] * uneven * vec3(1.0, FLAT, 0.7);
+}
+void main() {
+float seed = state.y;
+int face = gl_VertexID / 3;
+vec3 a = corner(seed, (face + 1) % 4);
+vec3 b = corner(seed, (face + 2) % 4);
+vec3 c = corner(seed, (face + 3) % 4);
+vec3 axis = normalize(vec3(some(seed, 13.0), some(seed, 14.0), some(seed, 15.0)) - 0.5 + vec3(0.0, 0.01, 0.0));
+float turned = state.x * 0.5 + seed * 3.0;
+vec4 q = vec4(axis * sin(turned), cos(turned));
+vec3 across = cross(b - a, c - a);
+vec3 n = rotateBy(q, normalize(across * sign(dot(across, a))));
+int which = gl_VertexID % 3;
+vec3 at = which == 0 ? a : which == 1 ? b : c;
+vWorld = placeSize.xyz + rotateBy(q, at) * placeSize.w;
+gl_Position = clipOf(vWorld);
+vec3 steel = vec3(0.32, 0.33, 0.35) * (0.6 + 0.8 * some(seed, 16.0));
+vec3 v = normalize(frame.eye.xyz - placeSize.xyz);
+float glint = pow(max(dot(n, normalize(v + frame.sun.xyz)), 0.0), 12.0);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(dot(n, frame.sun.xyz), 0.0);
+vec3 cold = steel * light + frame.modelDiffuse.rgb * glint * 0.3;
+vColour = cold * (1.0 - state.z) + HOT * state.z * state.z * (0.35 + 0.65 * abs(dot(n, v)));
+}
+`;
+
 /** sky.frag */
 export const SKY_FRAG = `${FRAGMENT_GLSL}
 in vec3 vDirection;
@@ -1712,6 +2885,126 @@ vDirection = corner;
 }
 `;
 
+/** snow.frag */
+export const SNOW_FRAG = `${FRAGMENT_GLSL}
+in vec2 vLocal;
+flat in float vLight;
+const vec3 COLOUR = vec3(0.8, 0.8, 0.9);
+void main() {
+if (classMode()) discard;
+float soft = 1.0 - smoothstep(0.2, 0.7, length(vLocal));
+fragColour = vec4(COLOUR * vLight * soft, 0.0);
+}
+`;
+
+/** snow.vert */
+export const SNOW_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 sideSunkDrift;
+layout(location = 1) in vec4 number;
+out vec2 vLocal;
+flat out float vLight;
+const float FLAKE = 3.8;
+const float LEAST = 2.0;
+const float OPACITY = 0.66;
+float strewn(vec2 flake, float k) {
+return fract(sin(dot(flake, vec2(12.9898, 78.233)) + k * 37.719) * 43758.5453);
+}
+void main() {
+int corner = gl_VertexID % 6;
+vec2 flake = vec2(float(gl_VertexID / 6), number.x);
+float side = sideSunkDrift.x;
+vec3 strewnAt = vec3(strewn(flake, 0.0), strewn(flake, 1.0), strewn(flake, 2.0)) * side;
+vec3 moved = strewnAt + vec3(sideSunkDrift.z, -sideSunkDrift.y, sideSunkDrift.w) - frame.eye.xyz;
+vec3 fromEye = moved - floor(moved / side) * side - 0.5 * side;
+vec3 toEye = -normalize(fromEye);
+vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toEye) + vec3(1e-5, 0.0, 0.0));
+vec3 up = cross(toEye, right);
+vLocal = vec2(
+corner == 2 || corner == 4 || corner == 5 ? 1.0 : -1.0,
+corner == 1 || corner == 2 || corner == 4 ? 1.0 : -1.0
+);
+float drawn = max(FLAKE, LEAST * length(fromEye) / frame.viewport.w);
+float thinned = FLAKE / drawn;
+gl_Position = clipOf(frame.eye.xyz + fromEye + (right * vLocal.x + up * vLocal.y) * drawn);
+vLight = OPACITY * cos(1.5 * strewn(flake, 3.0)) * thinned * thinned;
+}
+`;
+
+/** sparks.frag */
+export const SPARKS_FRAG = `${FRAGMENT_GLSL}
+in float vAcross;
+flat in vec2 vLight;
+void main() {
+float x = abs(vAcross);
+float core = 1.0 - smoothstep(0.07, 0.2, x);
+float glow = (1.0 - x) * (1.0 - x) * 0.7;
+if (classMode()) {
+if (core * vLight.x < 0.5) discard;
+fragColour = classColour(CLASS_EFFECT, 0u);
+return;
+}
+vec3 colour = mix(vec3(1.0, 0.55, 0.2), vec3(0.4, 0.6, 1.0), vLight.y);
+vec3 heart = mix(vec3(1.0, 0.85, 0.6), vec3(0.8, 0.9, 1.0), vLight.y);
+fragColour = vec4((colour * glow + heart * core) * vLight.x, 0.0);
+}
+`;
+
+/** sparks.vert */
+export const SPARKS_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 placeReach;
+layout(location = 1) in vec4 state;
+out float vAcross;
+flat out vec2 vLight;
+const float EDGE = 7.0;
+const float TAIL = 0.45;
+const float FALL = 0.35;
+const float JAGGED = 0.13;
+float random(uint n) {
+uint x = n;
+x = (x ^ (x >> 16u)) * 0x7feb352du;
+x = (x ^ (x >> 15u)) * 0x846ca68bu;
+return float((x ^ (x >> 16u)) >> 8u) / 16777216.0;
+}
+vec3 random3(uint n) {
+return vec3(random(n), random(n + 1u), random(n + 2u)) * 2.0 - 1.0;
+}
+vec3 joint(vec3 way, float t, uint n) {
+float reach = placeReach.w;
+if (state.z > 0.5) return way * t + random3(n) * reach * JAGGED * min(t * 2.0, 1.0);
+float head = 1.0 - (1.0 - state.x) * (1.0 - state.x);
+float at = mix(max(head - TAIL, 0.0), head, t);
+return way * at - vec3(0.0, reach * FALL * at * at, 0.0);
+}
+void main() {
+int c = gl_VertexID % 6;
+int piece = (gl_VertexID / 6) % SCENE_SPARK_PIECES;
+int streak = gl_VertexID / 6 / SCENE_SPARK_PIECES;
+float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+float far = c == 1 || c == 2 || c == 4 ? 1.0 : 0.0;
+float age = state.x;
+float lightning = state.z;
+float reach = placeReach.w;
+uint n = uint(state.y * 65536.0) * 256u + uint(streak) * 32u;
+vec3 eye = frame.eye.xyz - placeReach.xyz;
+float away = length(eye);
+vec3 out3 = normalize(random3(n) + vec3(0.0, 0.6, 0.0) + eye / away * 0.5);
+vec3 way = out3 * reach * (0.5 + 0.5 * random(n + 3u));
+float pieces = float(SCENE_SPARK_PIECES);
+vec3 start = joint(way, float(piece) / pieces, n + 4u + uint(piece) * 3u);
+vec3 end = joint(way, float(piece + 1) / pieces, n + 7u + uint(piece) * 3u);
+float t = (float(piece) + far) / pieces;
+float width = mix(min(reach * 0.035, 0.9) * t, reach * 0.024 * (1.0 - 0.7 * t), lightning) * 0.5;
+float least = 0.6 * away / frame.viewport.w;
+float drawn = max(width, least);
+vec3 right = normalize(cross(end - start, eye) + vec3(1e-4, 0.0, 0.0));
+vec3 world = placeReach.xyz + mix(start, end, far) + right * side * drawn * EDGE;
+float flicker = mix(1.0, step(0.25, random(n + 28u + uint(age * 4.0))), lightning);
+gl_Position = clipOf(world);
+vAcross = side;
+vLight = vec2(state.w * (1.0 - age * age) * flicker * width / drawn, lightning);
+}
+`;
+
 /** terrain.frag */
 export const TERRAIN_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
@@ -1730,6 +3023,8 @@ vec4 specular;
 uvec4 specularTex;
 } ground;
 ${FOG_SHADE_GLSL}
+${SUNLIGHT_GLSL}
+${LIGHTS_AT_GLSL}
 uniform sampler2D mapTexture;
 uniform sampler2DArray tiles;
 uniform sampler2D distribution;
@@ -1780,9 +3075,11 @@ float range = max(frame.terrainScale.z, 1.0);
 vec3 c = mix(vec3(0.42, 0.40, 0.33), vec3(0.62, 0.62, 0.60), clamp(height / range, 0.0, 1.0));
 return lit(c, surface, 0.35);
 }
+vec3 place = vec3(vWorld.x, height, vWorld.y);
+float sunlight = sunlightAt(place, surface);
 if (ground.flags.x == 0u) {
-float d = max(dot(surface, frame.sun.xyz), 0.0);
-return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height);
+float d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
+return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
 }
 float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
 vec3 diffuse = mix(minimap, tile, near);
@@ -1796,9 +3093,9 @@ splat.y = max(splat.y, 0.01);
 if (ground.flags.w == 1u) detail = clamp(splat.a, -1.0, 1.0);
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
 }
-float light = max(dot(normal, frame.sun.xyz), 0.0);
+float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
 vec3 shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + groundSpecular(height, normal, spec);
+return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(height, normal, spec) + lightsAt(place, normal, diffuse);
 }
 vec3 underWater(vec3 seen, float depth, float cover, float footprint) {
 if (frame.water.w < 0.5 || vHeight <= 0.0 || cover <= 0.0) return seen;
@@ -1859,10 +3156,6 @@ uint x = min(snapped(tile.x + i * step, alongX), frame.terrain.x - 1u);
 uint z = min(snapped(tile.y + j * step, alongZ), frame.terrain.y - 1u);
 return ivec3(int(x), int(z), int(max(alongX, alongZ)));
 }
-vec3 gridNormal(int x, int z, int d) {
-float s = frame.terrainScale.x;
-return vec3(heightAt(x - d, z) - heightAt(x + d, z), 2.0 * float(d) * s, heightAt(x, z - d) - heightAt(x, z + d));
-}
 void main() {
 ivec3 v = patchVertex(uint(gl_VertexID));
 int x = v.x;
@@ -1891,7 +3184,7 @@ return clamp((1.0 - t) * (0.7 + abs(dot(e, dir))), 0.0, 1.0);
 }
 void bubbleCorner(float age, int c) {
 vec3 at = fromFrame.xyz + vec3(0.0, 0.2 * age, 0.0);
-if (age > to.x || at.y > 0.0) {
+if (age > to.x || at.y > 0.0 || !inSight(at)) {
 hide();
 return;
 }
@@ -1938,6 +3231,68 @@ else smokeCorner(weapon, age, gl_VertexID);
 }
 `;
 
+/** water-particle.frag */
+export const WATER_PARTICLE_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+${FOAM_GLSL}
+in vec4 vColour;
+in vec2 vLocal;
+in float vEmerged;
+flat in uint vShape;
+flat in float vSeed;
+void main() {
+if (classMode() || vEmerged < 0.0 || dot(vLocal, vLocal) >= 1.0) discard;
+vec2 t = foamTexel(vShape, vLocal, vSeed);
+fragColour = vec4(vColour.rgb * t.x, vColour.a * t.y) * min(vEmerged, 1.0);
+}
+`;
+
+/** water-particle.vert */
+export const WATER_PARTICLE_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 positionSize;
+layout(location = 1) in vec4 colour;
+layout(location = 2) in uint shape;
+layout(location = 3) in vec3 seedAxis;
+out vec4 vColour;
+out vec2 vLocal;
+out float vEmerged;
+flat out uint vShape;
+flat out float vSeed;
+const uint LIE_FLAT = 1u;
+const uint LIE_ALONG = 2u;
+const uint AXIS_DOWN = 0x40u;
+const float EMERGES = 0.4;
+vec3 unitOr(vec3 v, vec3 otherwise) {
+return dot(v, v) > 1e-6 ? normalize(v) : otherwise;
+}
+void main() {
+int i = gl_VertexID;
+float sx = i == 2 || i == 4 || i == 5 ? 1.0 : -1.0;
+float sy = i == 1 || i == 2 || i == 4 ? 1.0 : -1.0;
+uint lie = (shape >> 4u) & 3u;
+vec2 a = seedAxis.yz;
+float level = sqrt(max(1.0 - dot(a, a), 0.0));
+vec3 axis = vec3(a.x, (shape & AXIS_DOWN) != 0u ? -level : level, a.y);
+vec3 toEye = normalize(frame.eye.xyz - positionSize.xyz);
+vec3 right = axis;
+vec3 up = vec3(-axis.z, 0.0, axis.x);
+if (lie == LIE_ALONG) {
+up = unitOr(cross(toEye, axis), vec3(0.0, 0.0, 1.0));
+right = cross(up, toEye);
+} else if (lie != LIE_FLAT) {
+right = unitOr(cross(vec3(0.0, 1.0, 0.0), toEye), vec3(1.0, 0.0, 0.0));
+up = cross(toEye, right);
+}
+vec3 at = positionSize.xyz + (right * sx + up * sy) * positionSize.w;
+gl_Position = clipOf(at);
+vColour = colour;
+vLocal = vec2(sx, sy);
+vEmerged = lie == LIE_FLAT ? 1.0 : at.y / (EMERGES * positionSize.w);
+vShape = shape & 0xfu;
+vSeed = seedAxis.x;
+}
+`;
+
 /** water.frag */
 export const WATER_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
@@ -1946,6 +3301,13 @@ ${EDGE_AT_GLSL}
 ${WATER_OVER_GLSL}
 ${OCEAN_GLSL}
 in vec2 vWorld;
+uniform sampler2D refraction;
+vec3 refracted(vec3 n, float depth) {
+vec3 v = normalize(frame.eye.xyz - vec3(vWorld.x, 0.0, vWorld.y));
+vec2 size = vec2(textureSize(refraction, 0));
+float pixels = 60.0 * size.y / 1080.0 * (1.0 - pow(gl_FragCoord.z, 80.0)) * shallowScale(depth, v);
+return textureLod(refraction, (gl_FragCoord.xy + vec2(n.x, -n.z) * pixels) / size, 0.0).rgb;
+}
 void main() {
 bool onMap = all(equal(outsideMap(vWorld), vec2(0.0)));
 float depth = onMap ? -terrainAt(vWorld.x, vWorld.y) : -extendedHeight(vWorld);
@@ -1958,7 +3320,10 @@ if (!onMap) discard;
 fragColour = classColour(CLASS_WATER, 0u);
 return;
 }
-fragColour = waterAt(vWorld, depth, cover, footprint);
+vec3 n = waveNormal(vWorld, footprint);
+vec4 water = waterWith(vWorld, n, depth, cover);
+if (effect(FX_WATER_REFRACTION)) water = vec4(water.rgb + refracted(n, depth) * (cover - water.a), cover);
+fragColour = water;
 }
 `;
 
@@ -1973,5 +3338,43 @@ vec2 world = corners[gl_VertexID] * mapSize();
 if (outsideHas(OUTSIDE_ENDLESS_OCEAN)) world = disc.xy + (corners[gl_VertexID] * 2.0 - 1.0) * disc.z;
 gl_Position = clipOf(vec3(world.x, 0.0, world.y));
 vWorld = world;
+}
+`;
+
+/** wreck-beam.frag */
+export const WRECK_BEAM_FRAG = `${FRAGMENT_GLSL}
+in vec2 vLocal;
+flat in vec4 vColour;
+void main() {
+if (classMode()) discard;
+float one = vColour.a * (1.0 - sqrt(clamp(vLocal.y, 0.0, 1.0)));
+float both = 1.0 - (1.0 - one) * (1.0 - one);
+float a = both * (1.0 - smoothstep(0.7, 1.0, abs(vLocal.x)));
+fragColour = vec4(vColour.rgb * a, a);
+}
+`;
+
+/** wreck-beam.vert */
+export const WRECK_BEAM_VERT = `${VERTEX_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 colour;
+out vec2 vLocal;
+flat out vec4 vColour;
+const float RADIUS = 5.0;
+const float HEIGHT = 500.0;
+const float SUNK = 50.0;
+const float FAR = 4500.0;
+const float OPACITY = 0.5;
+void main() {
+int i = gl_VertexID;
+float side = i == 2 || i == 4 || i == 5 ? 1.0 : -1.0;
+float up = i == 1 || i == 2 || i == 4 ? 1.0 : 0.0;
+vec3 foot = place.xyz - vec3(0.0, SUNK, 0.0);
+vec3 eye = frame.eye.xyz - foot;
+float away = length(eye) / FAR;
+vec3 right = normalize(vec3(eye.z, 0.0, -eye.x) + vec3(1e-3, 0.0, 0.0));
+gl_Position = clipOf(foot + vec3(0.0, up * HEIGHT, 0.0) + right * side * RADIUS * clamp(away, 1.0, 2.5));
+vLocal = vec2(side, up);
+vColour = vec4(colour.rgb, OPACITY * clamp(away, 0.25, 1.1));
 }
 `;

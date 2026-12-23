@@ -8,7 +8,7 @@ struct Frame {
   viewProjection: mat4x4f,
   sun: vec4f,          // direction towards the sun (xyz), ambient light (w)
   terrain: vec4u,      // heightmap width, height (vertices), what is beyond the map (OUTSIDE_* bits), unused
-  terrainScale: vec4f, // square size, lowest height, highest height, unused
+  terrainScale: vec4f, // square size, lowest height, highest height, the sun's strength on the ground (frame-uniforms.ts setGroundSun)
   viewport: vec4f,     // width and height in pixels, marker size in pixels, pixels per world unit at distance 1
   water: vec4f,        // (water-look.ts) surface colour (rgb), 1 if the map has water
   mode: vec4u,         // class mode, terrain textured, markers on, unused
@@ -30,6 +30,9 @@ struct Frame {
   outside: vec4f,      // (map-surroundings.ts) the map's water plane colour (rgb), 1 if it sets one
   ui: vec4f,           // the bars' scale (x) and height factor (y) (frame-uniforms.ts setBars), the selection rings' opacity (z), the fog's strength (w) (setLooks)
   sky: vec4f,          // the map's sky and horizon colour (rgb), 1 if it sets one (frame-uniforms.ts setSky)
+  shadow: mat4x4f,     // world to the shadow map's clip space (shadow-view.ts)
+  shadowLook: vec4f,   // (setShadow) 1 if a shadow map is drawn, how dark its shadows are, the offset out of a surface's own shadow, a texel's share of its side
+  lights: vec4f,       // the light map: its middle (x, z), one over half its sides (0: no lights) (light-view.ts)
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 
@@ -43,6 +46,7 @@ const FX_EXPLOSION_SHAPES = 16u;
 const FX_GROUND_SPECULAR = 32u;
 const FX_NORMAL_MAPS = 64u;
 const FX_GROUND_NORMALS = 128u;
+const FX_UNIT_STATE_NOISE = 1024u;
 // What is beyond the map (frame-uniforms.ts Outside), bits of frame.terrain.z.
 const OUTSIDE_ENDLESS_OCEAN = 1u;
 const OUTSIDE_VOID_WATER = 2u;

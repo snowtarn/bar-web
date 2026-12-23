@@ -37,6 +37,9 @@ const DARKEN: BlendFactors = [GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ZERO, GL.
 // Glow plus the ground scaled by the alpha written, the alpha left as it is.
 const SCALE_GROUND: BlendFactors = [GL.ONE, GL.SRC_ALPHA, GL.ZERO, GL.ONE];
 
+// Everything added up.
+const SUM: BlendFactors = [GL.ONE, GL.ONE, GL.ONE, GL.ONE];
+
 /** The states the passes draw with (the WebGPU pipeline each mirrors in brackets). */
 export const STATES = {
   /** Terrain, boxes, markers, feature shapes (webgpu's passes/frame-passes.ts pipeline, not blended). */
@@ -53,10 +56,12 @@ export const STATES = {
   glow: { blend: PREMULTIPLIED, depthFunc: GL.LESS, depthWrite: false, cullBack: false },
   /** Selection rings (ringPipeline). */
   rings: { blend: ALPHA, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
-  /** Blob shadows (blobPipeline). */
+  /** Shadow shapes (webgpu's passes/shadow-shapes.ts). */
   shadows: { blend: DARKEN, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
   /** Scorch marks: glow plus the ground scaled by the alpha written (crater.frag). */
   craters: { blend: SCALE_GROUND, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
+  /** The light map's lights (webgpu's passes/light-map.ts). */
+  lights: { blend: SUM, depthFunc: GL.ALWAYS, depthWrite: false, cullBack: false },
   /** Health bars (overlayPipeline). */
   overlay: { blend: null, depthFunc: GL.ALWAYS, depthWrite: false, cullBack: false },
   /** Icons, the minimap's outline (iconPipeline, minimap's blended pipeline). */

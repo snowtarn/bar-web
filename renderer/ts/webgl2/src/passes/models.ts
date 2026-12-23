@@ -18,11 +18,14 @@ import {
   type TextureData,
   textureBytes,
 } from "../../../scene/dist/index.js";
+import { mayDraw } from "../backend/first-draws.ts";
 import { pointAttributes, vec4Attributes } from "../backend/instances.ts";
-import { bindTexture, makeProgram, type Program } from "../backend/program.ts";
+import { bindTexture, type Program, type ProgramSpec } from "../backend/program.ts";
 import { applyState, STATES } from "../backend/state.ts";
 import { type GlCaps, uploadTexture } from "../backend/textures.ts";
 import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
+import type { GroundShadeGl } from "./ground-shade.ts";
+import type { LightMapGl } from "./light-map.ts";
 
 // The engine's stand-ins for a texture that cannot be loaded, and a flat normal map (webgpu's passes/models.ts).
 const MISSING = [
@@ -54,9 +57,21 @@ interface GlMaterial {
 export interface ModelInputs {
   palette: WebGLTexture;
   teams: WebGLTexture;
+  /** null: drawn into the shadow map, which is not read then. */
+  shadowMap: WebGLTexture | null;
+  lightMap: LightMapGl;
+  hills: GroundShadeGl;
   sampler: WebGLSampler;
   instances: WebGLBuffer;
 }
+
+export const MODEL_PROGRAMS = {
+  units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS },
+  features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS },
+  ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS },
+  unitShadows: { sources: modelSources("unitShadows"), samplers: MODEL_SAMPLERS },
+  featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
+} satisfies Record<ModelKind, ProgramSpec>;
 
 export class ModelsGl implements ModelSink {
   readonly stats: ModelStats = {
@@ -77,15 +92,10 @@ export class ModelsGl implements ModelSink {
   private readonly materialIds = new Map<string, number>();
   private readonly missing: WebGLTexture[];
 
-  constructor(gl: WebGL2RenderingContext, caps: GlCaps) {
+  constructor(gl: WebGL2RenderingContext, caps: GlCaps, programs: Record<ModelKind, Program>) {
     this.gl = gl;
     this.caps = caps;
-    const program = (kind: ModelKind) => makeProgram(gl, modelSources(kind), MODEL_SAMPLERS);
-    this.programs = {
-      units: program("units"),
-      features: program("features"),
-      ghosts: program("ghosts"),
-    };
+    this.programs = programs;
     this.missing = MISSING.map((t) => uploadTexture(gl, caps, t));
     const surface = (kind: ModelKind) =>
       gl.getUniformLocation(this.programs[kind].program, "surface");
@@ -93,6 +103,8 @@ export class ModelsGl implements ModelSink {
       units: surface("units"),
       features: surface("features"),
       ghosts: surface("ghosts"),
+      unitShadows: surface("unitShadows"),
+      featureShadows: surface("featureShadows"),
     };
   }
 
@@ -147,15 +159,18 @@ export class ModelsGl implements ModelSink {
     return this.byDef[def] !== undefined;
   }
 
-  /** Draws the instances by `ranges` ((definition, first, count) triples) as units, features or ghosts. */
+  /** Draws the instances by `ranges` ((definition, first, count) triples) as `kind`. */
   draw(kind: ModelKind, inputs: ModelInputs, ranges: Uint32Array, rangeCount: number): void {
-    if (rangeCount === 0) return;
-    const { gl } = this;
     const program = this.programs[kind];
+    if (rangeCount === 0 || !mayDraw(program)) return;
+    const { gl } = this;
     applyState(gl, kind === "ghosts" ? STATES.ghosts : STATES.models);
     gl.useProgram(program.program);
     bindTexture(gl, program, "palette", inputs.palette);
     bindTexture(gl, program, "teams", inputs.teams);
+    if (inputs.shadowMap) bindTexture(gl, program, "shadowMap", inputs.shadowMap);
+    inputs.lightMap.bind(program);
+    inputs.hills.bind(program);
     let material = -1;
     for (let r = 0; r < rangeCount; r++) {
       const model = this.byDef[ranges[r * 3] as number];
