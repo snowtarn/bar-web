@@ -1149,7 +1149,7 @@ const vec3 WAKE_TAIL = vec3(0.16, 0.34, 0.68);
 vec3 wakeGlow(vec2 local, float seed) {
 float t = 1.0 - local.y;
 float uneven = noise(vec2(14.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
-float d = min(abs(local.x + 0.8 * uneven) / mix(0.9, 0.35, t), 1.0);
+float d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
 float blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
 return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
