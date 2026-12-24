@@ -238,6 +238,8 @@ dump_query() {
   [[ -z $PHONE ]] || query+="&phone=/phone/"
   [[ -z $OVERLAY ]] || query+="&overlay=/overlay"
   ((UPDATE == 0)) || query+="&update=1"
+  # the host's goldens are a retina screen's, whatever zoom its Chrome is set to
+  [[ $KIND != conformance || -n $WHERE ]] || query+="&ratio=2"
   ((${#BEFORE[@]} == 0)) || query+="&trailsfrom=$(before_urls)"
   echo "$query"
 }

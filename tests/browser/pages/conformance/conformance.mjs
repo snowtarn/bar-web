@@ -30,7 +30,7 @@
 //                --phone) in place of the originals; the views then differ from the
 //                goldens by the variants' error, which the report states
 //   churn=N      instead: N viewers made and disposed in turn on one device (churn.mjs)
-//   pixels=WxH   the canvas in the screen's own pixels, whatever the browser's zoom (a retina screen's goldens: 1280x720)
+//   ratio=N      the page's pixel ratio, whatever the browser's zoom (a retina screen's goldens: 2)
 //   pictures=1   also report each view's picture when comparing
 //   texsize=S    with textures=: the variants' full (default) or half size
 
@@ -50,7 +50,6 @@ import {
   PieceCopy,
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
-import { sizeCanvas } from "../canvas-pixels.mjs";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { battleSpot, fieldSpot } from "../viewer/views.mjs";
@@ -211,8 +210,13 @@ async function drawPath(viewer, reader, goldens, update, pictures, orderUnits, p
   return views;
 }
 
+// Icons, names and the canvas's size all follow the page's pixel ratio, which a zoom changes.
+function fixPixelRatio(ratio) {
+  Object.defineProperty(globalThis, "devicePixelRatio", { value: ratio });
+}
+
 export async function runConformance(canvas, params) {
-  sizeCanvas(canvas, params);
+  if (params.has("ratio")) fixPixelRatio(Number(params.get("ratio")));
   const dump = params.get("dump") ?? "cbb8";
   const update = params.get("update") === "1";
   const block = await fetchGunzipped(new URL(`${dump}.block.gz`, FIXTURES));
