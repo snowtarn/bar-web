@@ -96,6 +96,12 @@ async function specularTexture(bytes, path, options) {
   return { ...texture, levels: texture.levels.filter((l) => l.width <= maxSize) };
 }
 
+async function blendNormals(bytes, path, options) {
+  const texture = await mapTexture(bytes, path, options);
+  if (texture.levels.length === 0) throw new Error("no stored level is small enough");
+  return texture;
+}
+
 function phoneTiles(smf, ktx) {
   const pageTiles = pageTilesFor(smf.width / 4, smf.height / 4);
   const pagesX = Math.ceil(smf.width / 4 / pageTiles);
@@ -164,11 +170,11 @@ async function loadParts(record, smf, read, options, used) {
   if (normals.length === 4) parts.splatNormals = await splatNormals(normals);
   step("blend normals");
   const blend = await file(read, record.blendNormalsTex, used, "blendNormals");
-  if (blend) {
-    const texture = await mapTexture(blend, record.blendNormalsTex, options);
-    if (texture.levels.length > 0) parts.blendNormals = texture;
-    else used.blendNormals = { skipped: "no stored level is small enough: drawn without them" };
-  }
+  if (blend)
+    parts.blendNormals = await blendNormals(blend, record.blendNormalsTex, options).catch((e) => {
+      used.blendNormals = { skipped: `drawn without them: ${e.message}` };
+      return null;
+    });
   step("specular");
   if (options.specular !== false) await loadSpecular(record, read, options, used, parts);
   else
