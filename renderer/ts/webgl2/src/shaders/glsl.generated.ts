@@ -293,6 +293,7 @@ const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
+const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
 float visibleWidth(float width, vec3 p, float minPixels) {
 return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
@@ -1131,17 +1132,25 @@ const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
+const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
 float t = 1.0 - local.y;
-float round = sqrt(min(t * 6.0, 1.0)) + 1e-3;
-float d = abs(local.x) / (mix(1.0, 0.25, t) * round);
-if (d > 1.0) return vec3(0.0);
+float d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
 vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
-float blob = (1.0 - d * d) * pow(1.0 - t, 1.5);
-return colour * 2.0 * blob * (1.0 - smoothstep(0.6, 1.0, t));
+float blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
+return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
+}
+const vec3 WAKE_ROOT = vec3(0.75, 0.95, 1.15);
+const vec3 WAKE_TAIL = vec3(0.12, 0.26, 0.5);
+vec3 wakeGlow(vec2 local, float seed) {
+float t = 1.0 - local.y;
+float uneven = noise(vec2(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+float d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+float blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
+return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
 }
 const vec3 GLOW_COLOUR = vec3(0.1, 0.06, 0.012) * 1.1 * 0.3;
 vec3 thrusterGlow(float d) {
@@ -1244,6 +1253,10 @@ return;
 }
 if (vRound == SHAPED) {
 fragColour = vec4(shapedGlow(d, vColour.rgb, vColour.a), 0.0);
+return;
+}
+if (vRound == WAKE) {
+fragColour = vec4(wakeGlow(vLocal, vColour.x) * vColour.y, 0.0);
 return;
 }
 if (vRound == FLAME) {
@@ -2317,6 +2330,10 @@ if (!effect(FX_NORMAL_MAPS)) return facing;
 vec3 bump = texture(normalTex, vUv).xyz;
 return mappedNormal(facing, dFdx(vWorld), -dFdy(vWorld), dFdx(vUv), -dFdy(vUv), bump);
 }
+const float SHOT_BRIGHTNESS = 1.15;
+vec3 shotShading(vec3 lit, vec3 albedo, float nDotL, float sunlight) {
+return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
+}
 void main() {
 vec4 c = texture(tex1, vUv);
 vec4 other = texture(tex2, vUv);
@@ -2350,7 +2367,11 @@ vec3 n = shadingNormal(facing);
 vec3 perPixel = fwidth(vWorld);
 vec3 v = normalize(frame.eye.xyz - vWorld);
 float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-vec3 shaded = barShading(albedo, material, n, v, vAo, sunlightAt(vWorld, facing));
+float sunlight = sunlightAt(vWorld, facing);
+vec3 shaded = barShading(albedo, material, n, v, vAo, sunlight);
+#ifndef FEATURES
+if (vBuilt < 0.0) shaded = shotShading(shaded, albedo, nDotL, sunlight);
+#endif
 #ifdef GHOST
 if (vBuilt > CLOAKED) {
 vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
@@ -2653,9 +2674,19 @@ tongueCorner(at, way, size, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
 vRound = BLAZE;
 vColour = vec4(t, seed, 0.0, 1.0);
 }
+const float WAKE_FRAMES = 5.5;
+const float WAKE_WIDTH = 3.4;
+const float WAKE_DEPTH = 90.0;
 void torpedoWake(vec3 head, float k, int corner) {
-segmentCorner(predicted(k - 8.0), head, visibleWidth(1.5, head, 2.0), corner);
-vColour = vec4(0.35, 0.65, 0.9, 1.0);
+vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
+float frames = min(WAKE_FRAMES, frame.shots.x - velocityBorn.w);
+segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner);
+vRound = WAKE;
+vColour = vec4(float(gl_InstanceID % 64) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+float flicker() {
+float seed = float(gl_InstanceID % 512) + 0.37 * floor(mod(frame.shots.x, 1024.0));
+return 1.0 + 0.3 * fract(sin(seed * 12.9898) * 43758.5453);
 }
 bool isRocket(uint kind) {
 return kind == 5u || kind == 6u;
@@ -2678,17 +2709,18 @@ if (isRocket(kind)) {
 vec4 flame = weaponFlame(weapon);
 vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
 vec3 along = dot(motion, motion) > 1e-8 ? normalize(motion) : vec3(0.0, 1.0, 0.0);
+vec3 root = head - along * flame.w;
 vColour = vec4(1.0);
 if (second) {
 if (flame.z <= 0.0) {
 hide();
 return;
 }
-discCorner(head - along * flame.x * 0.4, flame.z * 2.2, corner);
+discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner);
 vRound = GLOW;
 return;
 }
-segmentCorner(head - along * flame.x, head, visibleWidth(flame.y * 2.0, head, 2.0), corner);
+segmentCorner(root - along * flame.x * flicker(), root, visibleWidth(flame.y * 2.0, head, 2.0), corner);
 vRound = FLAME;
 return;
 }

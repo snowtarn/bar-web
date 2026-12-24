@@ -14,6 +14,7 @@ const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
+const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
 
 // BAR's thruster flame and glow, a piece of smoke, a bubble (webgpu's include/shot-common.wgsl
@@ -22,12 +23,21 @@ const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
   float t = 1.0 - local.y;
-  float round = sqrt(min(t * 6.0, 1.0)) + 1e-3;
-  float d = abs(local.x) / (mix(1.0, 0.25, t) * round);
-  if (d > 1.0) return vec3(0.0);
+  float d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
   vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
-  float blob = (1.0 - d * d) * pow(1.0 - t, 1.5);
-  return colour * 2.0 * blob * (1.0 - smoothstep(0.6, 1.0, t));
+  float blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
+  return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
+}
+
+// A torpedo's wake (webgpu's wakeGlow).
+const vec3 WAKE_ROOT = vec3(0.75, 0.95, 1.15);
+const vec3 WAKE_TAIL = vec3(0.12, 0.26, 0.5);
+vec3 wakeGlow(vec2 local, float seed) {
+  float t = 1.0 - local.y;
+  float uneven = noise(vec2(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+  float d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+  float blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
+  return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
 }
 
 const vec3 GLOW_COLOUR = vec3(0.1, 0.06, 0.012) * 1.1 * 0.3;
@@ -145,6 +155,10 @@ void main() {
   // premultiplied, alpha 0: added to what is behind (blended one, one-minus-src-alpha)
   if (vRound == SHAPED) {
     fragColour = vec4(shapedGlow(d, vColour.rgb, vColour.a), 0.0);
+    return;
+  }
+  if (vRound == WAKE) {
+    fragColour = vec4(wakeGlow(vLocal, vColour.x) * vColour.y, 0.0);
     return;
   }
   if (vRound == FLAME) {

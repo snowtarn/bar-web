@@ -17,6 +17,7 @@ const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
+const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
 
 float visibleWidth(float width, vec3 p, float minPixels) {
@@ -104,7 +105,7 @@ vec4 weaponTexel(uint weapon, int k) {
   return tableTexel(weapons, int(weapon) * 4 + k);
 }
 
-// The weapon's flame (length, half width, glow size, trail) and smoke
+// The weapon's flame (length, half width, glow size, how far behind it begins) and smoke
 // (lifetime, growth, tone, opacity): weapon-looks.ts.
 vec4 weaponFlame(uint weapon) {
   return int(weapon) < weaponCount ? weaponTexel(weapon, 2) : vec4(0.0);

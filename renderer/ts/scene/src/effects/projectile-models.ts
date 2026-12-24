@@ -34,6 +34,9 @@ export const MISSILE_FORWARD = 0.9;
 /** Whether the shown team sees world point (x, z) (always, without a team view). */
 export type Sight = (x: number, z: number) => boolean;
 
+/** In the place of a unit's state (unitLook, from 0 being built to 1 and up): a shot, lit as the engine lights one. */
+const SHOT_LOOK = -1;
+
 const NONE = -1;
 const PLACED = 8; // x y z team, orientation
 
@@ -218,7 +221,7 @@ export class ProjectileModels implements Growable {
       this.models[at + 8] = 1; // fade: the model, whole
       this.models[at + 9] = UNCUT;
       this.models[at + 10] = this.restBase[model] as number;
-      this.models[at + 11] = 1;
+      this.models[at + 11] = SHOT_LOOK;
     }
   }
 }

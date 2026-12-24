@@ -134,7 +134,7 @@ fn kindColour(kind: u32) -> vec3f {
   }
 }
 
-// The weapon's flame: length, half width, glow size, trail (weapon-looks.ts).
+// The weapon's flame: length, half width, glow size, how far behind it begins (weapon-looks.ts).
 fn weaponFlame(weapon: u32) -> vec4f {
   if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 2u]; }
   return vec4f(0.0);
@@ -161,23 +161,34 @@ const HALO = 8u;   // the glow around a muzzle
 const BLAZE = 9u;  // a tongue of a flame thrower's fire (blazeCorner)
 const COMET = 10u; // a shell, bullet or bolt in flight: a hot round head drawn out into a pointed tail (cometCorner)
 const STREAK = 12u; // the light around a shot and behind it (cometCorner)
+const WAKE = 15u;  // the froth behind a torpedo
 const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
 
 // BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
 // from the nozzle's to the tail's over 70 % of the length, it fades over the
 // last 40 %, and it is drawn twice as bright as its texture, whose core is
-// near white (so the root is white-hot). At (across, along) the quad, along 1
-// at the nozzle; the texture's shape: widest at the nozzle, narrowing to the tail.
+// near white. At (across, along) the quad, along 1 at the nozzle; the texture's
+// shape: a spindle, widest and brightest at a fifth of its length, pointed at the tail.
 const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
 fn flameGlow(local: vec2f) -> vec3f {
   let t = 1.0 - local.y;
-  let round = sqrt(min(t * 6.0, 1.0)) + 1e-3; // at the nozzle
-  let d = abs(local.x) / (mix(1.0, 0.25, t) * round);
-  if (d > 1.0) { return vec3f(0.0); }
+  let d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
   let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
-  let blob = (1.0 - d * d) * pow(1.0 - t, 1.5); // the texture: brightest at the nozzle
-  return colour * 2.0 * blob * (1.0 - smoothstep(0.6, 1.0, t));
+  let blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
+  return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
+}
+
+// BAR's torpedo trail: white-blue froth at the screw that thins, darkens and is gone at the end of
+// its run (along 1 at the torpedo), uneven as water is. seed: its own unevenness, that runs with it.
+const WAKE_ROOT = vec3f(0.75, 0.95, 1.15);
+const WAKE_TAIL = vec3f(0.12, 0.26, 0.5);
+fn wakeGlow(local: vec2f, seed: f32) -> vec3f {
+  let t = 1.0 - local.y;
+  let uneven = noise(vec2f(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+  let d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+  let blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
+  return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
 }
 
 // BAR's thruster glow: a camera-facing billboard of its glow texture (grey,
@@ -311,6 +322,7 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
   // premultiplied and alpha 0: added to what is behind (the pipeline blends one, one-minus-src-alpha)
   if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
+  if (in.round == WAKE) { return vec4f(wakeGlow(in.local, in.colour.x) * in.colour.y, 0.0); }
   if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
   if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
   if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }

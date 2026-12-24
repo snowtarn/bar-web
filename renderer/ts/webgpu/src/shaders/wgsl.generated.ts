@@ -475,17 +475,25 @@ const HALO = 8u;
 const BLAZE = 9u;
 const COMET = 10u;
 const STREAK = 12u;
+const WAKE = 15u;
 const LIGHTNING = 11u;
 const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
 fn flameGlow(local: vec2f) -> vec3f {
 let t = 1.0 - local.y;
-let round = sqrt(min(t * 6.0, 1.0)) + 1e-3;
-let d = abs(local.x) / (mix(1.0, 0.25, t) * round);
-if (d > 1.0) { return vec3f(0.0); }
+let d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
 let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
-let blob = (1.0 - d * d) * pow(1.0 - t, 1.5);
-return colour * 2.0 * blob * (1.0 - smoothstep(0.6, 1.0, t));
+let blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
+return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
+}
+const WAKE_ROOT = vec3f(0.75, 0.95, 1.15);
+const WAKE_TAIL = vec3f(0.12, 0.26, 0.5);
+fn wakeGlow(local: vec2f, seed: f32) -> vec3f {
+let t = 1.0 - local.y;
+let uneven = noise(vec2f(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+let d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+let blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
+return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
 }
 const GLOW_COLOUR = vec3f(0.1, 0.06, 0.012) * 1.1 * 0.3;
 fn thrusterGlow(d: f32) -> vec3f {
@@ -584,6 +592,7 @@ if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
 if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
 if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
 if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
+if (in.round == WAKE) { return vec4f(wakeGlow(in.local, in.colour.x) * in.colour.y, 0.0); }
 if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
 if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
 if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
@@ -3063,6 +3072,10 @@ let environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * 
 let colour = kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo;
 return barTone(colour);
 }
+const SHOT_BRIGHTNESS = 1.15;
+fn shotShading(lit: vec3f, albedo: vec3f, nDotL: f32, sunlight: f32) -> vec3f {
+return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
+}
 struct In {
 @location(0) position: vec3f,
 @location(1) normal: vec3f,
@@ -3213,6 +3226,7 @@ let sunlight = sunlightAt(in.world, facing);
 let near = around(ground, mask, n, sunlight);
 var lit = barShading(albedo, material, n, v, in.ao * footShade(in.model.y), sunlight, near);
 lit = groundedRange(standingOut(lit, teams[in.team].rgb, mask, n, v), near);
+if (!FEATURES && in.built < 0.0) { lit = shotShading(lit, albedo, nDotL, sunlight); }
 if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
 if (GHOST && in.built > CLOAKED) {
 let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);
@@ -3441,7 +3455,6 @@ const FLAMES = 8u;
 const LASER = 3u;
 const DEBRIS = 12u;
 const TORPEDO = 7u;
-const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 const BLAZE_WIDTH = 0.17;
 const BLAZE_RISE = 0.09;
 const BLAZE_HALF_STEP = 0.7;
@@ -3460,9 +3473,18 @@ tongueCorner(at, way, size, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index % 6u, 
 (*out).round = BLAZE;
 (*out).colour = vec4f(t, seed, 0.0, 1.0);
 }
-fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
-segmentCorner(predicted(p, k - 8.0), head, visibleWidth(1.5, head, 2.0), corner, out);
-(*out).colour = vec4f(TORPEDO_WAKE, 1.0);
+const WAKE_FRAMES = 5.5;
+const WAKE_WIDTH = 3.4;
+const WAKE_DEPTH = 90.0;
+fn torpedoWake(slot: u32, p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+let motion = p.velocity + (k + 0.5) * p.acceleration;
+let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
+segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
+(*out).round = WAKE;
+(*out).colour = vec4f(f32(slot % 64u) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+fn flicker(slot: u32) -> f32 {
+return 1.0 + 0.3 * hashOf(f32(slot % 512u) + 0.37 * floor(frame.shots.x % 1024.0));
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
 let p = slots[slot];
@@ -3482,14 +3504,15 @@ if (isRocket(kind)) {
 let flame = weaponFlame(weapon);
 let motion = p.velocity + (k + 0.5) * p.acceleration;
 let along = select(vec3f(0.0, 1.0, 0.0), normalize(motion), dot(motion, motion) > 1e-8);
+let root = head - along * flame.w;
 if (index >= 6u) {
 if (flame.z <= 0.0) { return out; }
-discCorner(head - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
+discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
 out.round = GLOW;
 return out;
 }
 let width = visibleWidth(flame.y * 2.0, head, 2.0);
-segmentCorner(head - along * flame.x, head, width, corner, &out);
+segmentCorner(root - along * flame.x * flicker(slot), root, width, corner, &out);
 out.round = FLAME;
 out.colour = vec4f(1.0);
 return out;
@@ -3499,7 +3522,7 @@ blaze(slot, p, weaponFlame(weapon).x, index, &out);
 return out;
 }
 if (kind == TORPEDO) {
-if (index < 6u) { torpedoWake(p, k, head, corner, &out); }
+if (index < 6u) { torpedoWake(slot, p, k, head, corner, &out); }
 return out;
 }
 let streak = index >= 6u;

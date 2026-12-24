@@ -125,7 +125,7 @@ test("an instance is placed at the drawn time, in its team, in the rest pose, wh
   const m = build(models(), [{ weapon: 3, z: -50, team: 5 }], 2);
   const [x, y, z, team] = instance(m, 0);
   assert.deepEqual([x, y, z, team], [4, 0, -50, 5]);
-  assert.deepEqual(instance(m, 0).slice(8), [1, UNCUT, REST_BASE, 1]);
+  assert.deepEqual(instance(m, 0).slice(8), [1, UNCUT, REST_BASE, -1]);
 });
 
 test("a missile's model is moved forward along its motion by 0.9 of its radius", () => {

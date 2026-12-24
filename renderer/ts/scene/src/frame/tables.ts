@@ -33,7 +33,8 @@ export function unitSizes(defs: readonly UnitDefInfo[]): Float32Array {
 
 // Colour and sizes per weapon definition id: rgb, size; thickness, damage radius,
 // kind, and 1 for a harmless weapon, whose events draw no effect, or a burning tree's (tree-fires.ts draws it); then its look
-// (weapon-looks.ts): flame length, flame half width, glow size, trail; smoke
+// (weapon-looks.ts): flame length, flame half width, glow size, how far
+// behind the shot the flame begins; smoke
 // time, smoke growth, smoke tone, smoke opacity.
 export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
   const count = defs.reduce((n, def) => Math.max(n, def.id + 1), 1);
@@ -52,7 +53,7 @@ export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
         look.flameLength,
         look.flameWidth,
         look.glowSize,
-        look.trail,
+        look.flameBack,
         look.smokeTime,
         look.smokeSize,
         look.smokeTone,
