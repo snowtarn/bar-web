@@ -40,7 +40,7 @@ import { OrdersGl } from "../passes/orders.ts";
 import { BarsGl, IconsGl } from "../passes/overlays.ts";
 import { PalettesGl } from "../passes/palette.ts";
 import type { PassName } from "../passes/pass-list.ts";
-import type { Programs } from "../passes/programs.ts";
+import { PROGRAMS, type Programs } from "../passes/programs.ts";
 import { RangeRingsGl } from "../passes/range-rings.ts";
 import { RefractionGl } from "../passes/refraction.ts";
 import { ShadowMapGl } from "../passes/shadow-map.ts";
@@ -55,6 +55,7 @@ import { WreckBeamsGl } from "../passes/wreck-beams.ts";
 import { WreckPlatesGl } from "../passes/wreck-plates.ts";
 import { FirstDraws } from "./first-draws.ts";
 import { InstanceBuffer } from "./instances.ts";
+import { LookPrograms } from "./look-programs.ts";
 import { BLOCK_BINDINGS } from "./program.ts";
 import { GlSamplers } from "./samplers.ts";
 import { TableTexture } from "./tables.ts";
@@ -148,6 +149,7 @@ export class GlBackend implements Backend {
   private readonly minimap: MinimapGl;
   private readonly refraction: RefractionGl;
   private readonly firstDraws: FirstDraws;
+  private readonly lookPrograms: LookPrograms;
   private refracting = false;
   private readonly multisampled: Multisampled | null;
   private readonly uploaded = new TableVersions();
@@ -226,6 +228,7 @@ export class GlBackend implements Backend {
     this.minimap = new MinimapGl(gl, programs);
     this.refraction = new RefractionGl(gl);
     this.firstDraws = new FirstDraws(gl, Object.values(programs));
+    this.lookPrograms = new LookPrograms(gl, PROGRAMS, programs);
     this.unitInputs = this.modelInputs(this.units.models);
     this.featureInputs = this.modelInputs(this.features.models);
     this.projectileInputs = this.modelInputs(this.projectileModels);
@@ -241,7 +244,7 @@ export class GlBackend implements Backend {
   }
 
   get unfinished(): boolean {
-    return this.firstDraws.waiting;
+    return this.firstDraws.waiting || this.lookPrograms.waiting;
   }
 
   get modelStats(): ModelStats {
@@ -329,6 +332,7 @@ export class GlBackend implements Backend {
   setQuality(quality: Quality): void {
     this.samplers.setQuality(quality);
     this.refracting = quality.effects.waterRefraction;
+    this.lookPrograms.want((quality.look ?? 0) !== 0);
   }
 
   resize(width: number, height: number): void {
@@ -385,7 +389,8 @@ export class GlBackend implements Backend {
     const into = target instanceof GlFramebuffer ? target : null;
     const width = into?.width ?? this.gl.drawingBufferWidth;
     const height = into?.height ?? this.gl.drawingBufferHeight;
-    if (into) this.firstDraws.all();
+    if (into) this.everyProgram();
+    this.lookPrograms.begin();
     this.firstDraws.begin(performance.now());
     const timer = this.activeTimer;
     timer?.begin();
@@ -401,12 +406,18 @@ export class GlBackend implements Backend {
 
   readback(frame: Frame): Promise<PixelImage> {
     try {
-      this.firstDraws.all();
+      this.everyProgram();
       this.render(frame);
       return Promise.resolve(this.readPixels());
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  // For a picture that must have everything.
+  private everyProgram(): void {
+    this.firstDraws.all();
+    this.lookPrograms.all();
   }
 
   /** The canvas as drawn (right after render): rows top to bottom, RGBA. */

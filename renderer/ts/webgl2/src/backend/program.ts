@@ -5,10 +5,19 @@
 /** Uniform block bindings by block name. */
 export const BLOCK_BINDINGS: Readonly<Record<string, number>> = { Frame: 0, Ground: 1, Minimap: 2 };
 
-export interface Program {
+/** A program linked. */
+export interface Linked {
   program: WebGLProgram;
   /** Texture unit of each sampler, by name. */
   units: Record<string, number>;
+  /** The locations asked for so far (uniformOf). */
+  uniforms: Map<string, WebGLUniformLocation | null>;
+}
+
+/** What a pass draws with: the version of it linked last (look-programs.ts), so keep no location of it. */
+export interface Program extends Linked {
+  /** Whether that version has the looks. */
+  looks: boolean;
   /** Its turn to be drawn with for the first time (first-draws.ts): not asked for, asked for, had. */
   turn: "none" | "asked" | "had";
 }
@@ -18,6 +27,8 @@ export interface ProgramSpec {
   /** The vertex and the fragment shader. */
   sources: readonly [string, string];
   samplers?: readonly string[];
+  /** Its shaders ask for a look (look(), hazed()): it has a second version for them (look-programs.ts). */
+  looks?: boolean;
 }
 
 /** The programs of a list of specs, by the same names. */
@@ -62,7 +73,20 @@ export function finishProgram(
     gl.uniform1i(gl.getUniformLocation(program, name), unit);
     units[name] = unit;
   });
-  return { program, units, turn: "none" };
+  return { program, units, uniforms: new Map(), looks: false, turn: "none" };
+}
+
+/** The location of uniform `name` in the version drawn with now. */
+export function uniformOf(
+  gl: WebGL2RenderingContext,
+  { program, uniforms }: Program,
+  name: string,
+): WebGLUniformLocation | null {
+  const known = uniforms.get(name);
+  if (known !== undefined) return known;
+  const at = gl.getUniformLocation(program, name);
+  uniforms.set(name, at);
+  return at;
 }
 
 function failure(gl: WebGL2RenderingContext, program: WebGLProgram): string {

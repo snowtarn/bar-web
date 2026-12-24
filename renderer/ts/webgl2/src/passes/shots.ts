@@ -73,7 +73,6 @@ export class ShotsGl {
   private readonly effects: InstancedPass;
   private readonly trails: InstancedPass;
   private readonly weapons: TableTexture;
-  private readonly weaponCounts: (WebGLUniformLocation | null)[];
   private weaponsHeld = 1; // the most weapons the table has had (WebGPU's buffer only grows)
   private effectsDrawn = 0;
   private trailsDrawn = 0;
@@ -105,8 +104,6 @@ export class ShotsGl {
       state: STATES.glow,
     });
     this.weapons = new TableTexture(gl, WEAPON_FLOATS / 4);
-    const passes = [this.projectiles, this.effects, this.trails];
-    this.weaponCounts = passes.map((p) => p.uniform("weaponCount"));
   }
 
   get instanceBytes(): number {
@@ -131,15 +128,15 @@ export class ShotsGl {
 
   // Smoke first (it hides what is behind), then the flames and effects added over it.
   draw(viewGrid: WebGLTexture): void {
-    if (this.trailsDrawn > 0) this.prepare(this.trails, 2, viewGrid).draw(this.trailsDrawn);
-    this.prepare(this.projectiles, 0, viewGrid).draw(this.slots);
-    this.prepare(this.effects, 1, viewGrid).draw(this.effectsDrawn);
+    if (this.trailsDrawn > 0) this.prepare(this.trails, viewGrid).draw(this.trailsDrawn);
+    this.prepare(this.projectiles, viewGrid).draw(this.slots);
+    this.prepare(this.effects, viewGrid).draw(this.effectsDrawn);
   }
 
-  // The pass (k: its weapon count's location) with the weapons and the grid bound.
-  private prepare(pass: InstancedPass, k: number, viewGrid: WebGLTexture): InstancedPass {
+  // The pass with the weapons and the grid bound.
+  private prepare(pass: InstancedPass, viewGrid: WebGLTexture): InstancedPass {
     this.gl.useProgram(pass.program.program);
-    this.gl.uniform1i(this.weaponCounts[k] ?? null, this.weaponsHeld);
+    this.gl.uniform1i(pass.uniform("weaponCount"), this.weaponsHeld);
     return pass.bind("weapons", this.weapons.texture).bind("viewGrid", viewGrid);
   }
 
