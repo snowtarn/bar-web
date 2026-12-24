@@ -31,7 +31,7 @@ interface Care {
   acrossEdges: boolean;
 }
 
-// From the fewest triangles to the truest paint: a level is made with the first that looks right.
+// From the fewest triangles to the truest paint.
 const CARES: readonly Care[] = [
   { texture: 0.3, acrossEdges: true },
   { texture: 1, acrossEdges: true },
@@ -39,10 +39,26 @@ const CARES: readonly Care[] = [
   { texture: 1, acrossEdges: false },
 ];
 
+/** How far of the error merging may go: less far also when no care is enough for the paint. */
+const PARTS = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.35, 0.25] as const;
+/** A level may start with this many times the triangles it is to have: going piece by piece saves some. */
+const ROOM = 1.4;
+/** A piece is tried again only with at most this part of its triangles. */
+const FEWER = 0.95;
+
 /** Whether a level looks like the full model at the distance its error is for (paint.ts). */
 export type LooksRight = (level: MadeLevel) => boolean;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
+
+/** A piece and its vertices that stay in every level. */
+interface HeldPiece {
+  piece: Piece;
+  held: Uint8Array;
+}
+
+/** What is left of each piece, by the mesh's vertices. */
+type Merged = readonly Uint32Array[];
 
 /**
  * The levels of `mesh`, finest first. The vertices `kept` (points.ts) are in each of them. An
@@ -56,31 +72,64 @@ export function makeLevels(
 ): MadeLevel[] {
   const pieces = piecesOf(mesh).map((piece) => ({ piece, held: heldOf(piece, kept) }));
   const levels: MadeLevel[] = [];
-  const levelOf = (error: number, care: Care): MadeLevel => {
-    const left = pieces.map(({ piece, held }) => simplified(piece, held, error, care));
-    return { ...inOrderOfUse(mesh.vertices, joined(left)), error };
-  };
   for (const error of errors) {
+    const levelOf = (merged: Merged) => ({
+      ...inOrderOfUse(mesh.vertices, joined(merged)),
+      error,
+    });
     const most = (levels.at(-1)?.indices.length ?? Number.POSITIVE_INFINITY) * WORTH_IT;
-    const level = firstRight(error, most, levelOf, looksRight);
-    if (level) levels.push(level);
+    const least = fewestRight(waysToMerge(pieces, error), most, (way) => looksRight(levelOf(way)));
+    if (least) levels.push(levelOf(least));
   }
   return levels;
 }
 
-// The level with the least care that looks right, if it has at most `most` indices.
-function firstRight(
-  error: number,
+// The pieces merged in every way, the one with the fewest triangles first.
+function waysToMerge(pieces: readonly HeldPiece[], error: number): Merged[] {
+  const ways = PARTS.flatMap((part) =>
+    CARES.map((care) =>
+      pieces.map(({ piece, held }) => simplified(piece, held, error * part, care)),
+    ),
+  );
+  return ways.filter((way) => size(way) > 0).sort((a, b) => size(a) - size(b));
+}
+
+const size = (merged: Merged) => merged.reduce((sum, piece) => sum + piece.length, 0);
+
+// The fewest triangles found that look right, if they have at most `most` indices.
+function fewestRight(
+  ways: readonly Merged[],
   most: number,
-  levelOf: (error: number, care: Care) => MadeLevel,
-  looksRight: LooksRight,
-): MadeLevel | null {
-  for (const care of CARES) {
-    const level = levelOf(error, care);
-    if (level.indices.length === 0 || level.indices.length > most) continue;
-    if (looksRight(level)) return level;
-  }
-  return null;
+  right: (way: Merged) => boolean,
+): Merged | null {
+  const even = ways.find((way) => size(way) <= most * ROOM && right(way));
+  if (!even) return null;
+  const least = pieceByPiece(even, ways, right);
+  return size(least) <= most ? least : null;
+}
+
+// `start` with each piece, the largest first, merged as far as the whole still looks right: the
+// paint of most pieces allows more than that of the one that shows it first.
+function pieceByPiece(
+  start: Merged,
+  ways: readonly Merged[],
+  right: (way: Merged) => boolean,
+): Merged {
+  const largestFirst = [...start.keys()].sort((a, b) => sizeAt(start, b) - sizeAt(start, a));
+  return largestFirst.reduce((best, i) => {
+    const others = fewerOf(ways, i, sizeAt(best, i) * FEWER).map((piece) => best.with(i, piece));
+    return others.find(right) ?? best;
+  }, start);
+}
+
+const sizeAt = (merged: Merged, i: number) => (merged[i] as Uint32Array).length;
+
+// What the ways leave of piece `i`, each size below `limit` once, the smallest first.
+function fewerOf(ways: readonly Merged[], i: number, limit: number): Uint32Array[] {
+  const bySize = new Map(ways.map((way) => [sizeAt(way, i), way[i] as Uint32Array]));
+  return [...bySize.values()]
+    .filter(({ length }) => length < limit)
+    .sort((a, b) => a.length - b.length);
 }
 
 /** The part of a mesh that is one piece: its triangles by its own vertices. */

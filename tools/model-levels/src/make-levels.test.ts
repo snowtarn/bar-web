@@ -108,16 +108,21 @@ test("a vertex to keep is in every level", () => {
   assert.equal(has(makeLevels(mesh, [2], new Set([kept]))[0] as LevelMesh), true);
 });
 
-test("a level that does not look right is made with more care", () => {
-  const seen: number[] = [];
-  const [level] = makeLevels(
-    domes(1),
-    [1],
-    new Set(),
-    ({ indices }) => seen.push(indices.length) === 2,
-  );
-  assert.equal(seen.length, 2);
-  assert.equal(level?.indices.length, seen[1]);
+test("a level that does not look right has more triangles", () => {
+  const enough = 2 * trianglesOf(makeLevels(domes(1), [1])[0] as LevelMesh);
+  const [level] = makeLevels(domes(1), [1], new Set(), (made) => trianglesOf(made) >= enough);
+  assert.ok(trianglesOf(level as LevelMesh) >= enough);
+  assert.equal(level?.error, 1); // it is still for the same distance
+});
+
+test("only the piece whose paint shows it is merged less", () => {
+  const ofPiece = (mesh: LevelMesh, i: number) => (piecesOf(mesh)[i]?.indices.length ?? 0) / 3;
+  const coarse = makeLevels(domes(2), [1])[0] as LevelMesh;
+  const enough = 2 * ofPiece(coarse, 0);
+  const right = (made: LevelMesh) => ofPiece(made, 0) >= enough;
+  const level = makeLevels(domes(2), [1], new Set(), right)[0] as LevelMesh;
+  assert.ok(right(level));
+  assert.equal(ofPiece(level, 1), ofPiece(coarse, 1));
 });
 
 test("an error whose level never looks right has none", () => {

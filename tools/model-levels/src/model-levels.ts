@@ -1,10 +1,11 @@
 // Makes the levels of detail of the models in a folder of replacement files (renderer-page.sh
 // dump-view --overlay), which hold the game's own paths,
 // the models' textures too:
-//   node tools/model-levels/src/model-levels.ts FOLDER OUT
+//   node tools/model-levels/src/model-levels.ts FOLDER OUT [PART]
 // Writes OUT/<model>.<level>.level (level-file.ts) and OUT/index.json (LevelIndex), and prints a line
 // per level: its error, triangles and bytes, plain and compressed with Brotli as a server sends it.
-// A level whose paint is not where the full model's is (paint.ts) is not written.
+// A level whose paint is not where the full model's is (paint.ts) is not written. PART (1) is the
+// part of the paint's limits that is allowed: less for a model whose markings go within them.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
@@ -46,7 +47,7 @@ function writeLevels(
 const paintLine = (error: number, { team, colour, spots }: PaintDifference) =>
   `paint at ${error}: team ${team.toFixed(3)}, colour ${colour.toFixed(1)}, spots ${spots.toFixed(3)}`;
 
-function levelsOf(folder: string, path: string, out: string): LevelledModel {
+function levelsOf(folder: string, path: string, out: string, part: number): LevelledModel {
   const model = readS3o(readFileSync(join(folder, path)));
   const started = performance.now();
   const baked = bakeMesh(model);
@@ -55,7 +56,7 @@ function levelsOf(folder: string, path: string, out: string): LevelledModel {
   const elmos = elmosPerUv(pieceOf(mesh.vertices, mesh.indices));
   const texture = readFileSync(join(folder, "unittextures", model.textures[0] as string));
   const check = paintCheck(mesh, placesOf(mesh), readPaint(texture, elmos));
-  const levels = makeLevels(mesh, LEVEL_ERRORS, verticesAtPoints(mesh), paintedRight(check));
+  const levels = makeLevels(mesh, LEVEL_ERRORS, verticesAtPoints(mesh), paintedRight(check, part));
   console.log(
     `${path}: ${Math.round(performance.now() - started)} ms, ${doubled} doubled triangles`,
   );
@@ -72,12 +73,14 @@ const modelsIn = (folder: string) =>
     path.toLowerCase().endsWith(".s3o"),
   );
 
-async function main([folder, out]: string[]): Promise<void> {
-  if (!folder || !out) throw new Error("usage: model-levels.ts FOLDER OUT");
+async function main([folder, out, part = "1"]: string[]): Promise<void> {
+  if (!folder || !out || !(Number(part) > 0))
+    throw new Error("usage: model-levels.ts FOLDER OUT [PART]");
   await ready;
   mkdirSync(out, { recursive: true });
   const models: LevelIndex["models"] = {};
-  for (const path of modelsIn(folder)) models[path.toLowerCase()] = levelsOf(folder, path, out);
+  for (const path of modelsIn(folder))
+    models[path.toLowerCase()] = levelsOf(folder, path, out, Number(part));
   writeFileSync(join(out, "index.json"), `${JSON.stringify({ models }, null, 1)}\n`);
 }
 
