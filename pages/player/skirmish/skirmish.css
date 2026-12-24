@@ -310,6 +310,7 @@ canvas {
 
 /* The bar's body: a scrolling command grid with Queue and Deselect pinned below. */
 .phone-body {
+  --cmd-h: 48px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -321,14 +322,46 @@ canvas {
   width: 112px;
   display: grid;
   grid-template-columns: repeat(2, 52px);
-  grid-auto-rows: 48px;
+  grid-auto-rows: var(--cmd-h);
   gap: 6px;
   align-content: start;
   overflow-y: auto;
   pointer-events: auto;
   scrollbar-width: none;
 }
+/* the commands end at a whole row, with an arrow under them while more lie below; the
+   66 px are the arrow and Queue with their gaps */
+.phone-body:has(.phone-more) {
+  container-type: size;
+}
+.phone-grid:has(+ .phone-more) {
+  flex: 0 1 auto;
+  max-height: calc(round(down, 100cqh - 66px, var(--cmd-h) + 6px) - 6px);
+  scroll-snap-type: y mandatory;
+}
+.phone-grid:has(+ .phone-more) > * {
+  scroll-snap-align: start;
+}
+.phone-more {
+  width: 112px;
+  height: 12px;
+  display: grid;
+  place-items: center;
+  color: var(--ui-text);
+  background: #101216cc;
+  visibility: hidden;
+}
+.phone-more.on {
+  visibility: visible;
+}
+/* held sideways, five rows fit beside the arrow */
+@media (max-height: 500px) {
+  .phone-body {
+    --cmd-h: 45px;
+  }
+}
 .phone-foot {
+  margin-top: auto;
   width: 112px;
   display: grid;
   grid-template-columns: repeat(2, 52px);
@@ -337,7 +370,7 @@ canvas {
 }
 .phone-cmd {
   box-sizing: border-box;
-  min-height: 48px;
+  min-height: var(--cmd-h);
   padding: 0 2px;
   overflow: hidden;
   font: 600 12px / 1.1 var(--ui-font);
@@ -407,9 +440,17 @@ canvas {
 .phone-res-cell.low .phone-res-text {
   color: var(--ui-accent-hi);
 }
+.phone-res-name,
 .phone-res-text,
 .phone-res-net {
   position: relative;
+}
+.phone-res-name {
+  font: 600 11px / 1 var(--ui-font);
+  color: var(--ui-dim);
+}
+.phone-res-text {
+  margin-right: auto;
 }
 /* the storage, as BAR's top bar shows it */
 .phone-res-max {
@@ -424,14 +465,23 @@ canvas {
 .phone-res-net.losing {
   color: var(--ui-accent-hi);
 }
-/* upright there is room for two short lines: the stock over the income, without the storage */
+/* upright there is room for three short lines: name, stock and income, without the storage */
 @media (orientation: portrait) {
+  .phone-res {
+    height: 48px;
+  }
+  .phone-res-text {
+    margin-right: 0;
+  }
   .phone-res-cell {
     flex-direction: column;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     padding: 0 2px;
     font-size: 14px;
+  }
+  .phone-res-name {
+    font-size: 10px;
   }
   .phone-res-max {
     display: none;

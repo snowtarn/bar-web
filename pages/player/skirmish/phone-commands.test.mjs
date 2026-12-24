@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { barModel, buttonOf, commandButtons, groupsHeld } from "./phone-commands.mjs";
+import { barModel, buttonOf, commandButtons, groupsHeld, moreBelow } from "./phone-commands.mjs";
 
 const stop = { id: 0, type: 0, title: "Stop", action: "stop" };
 const move = { id: 10, type: 10, title: "Move", action: "move" };
@@ -51,4 +51,10 @@ test("with a selection the bar shows commands, with none the quick selections an
 
 test("empty groups are left out", () => {
   assert.deepEqual(groupsHeld([0, 0, 0]), []);
+});
+
+test("a list has more below until it is scrolled to its end", () => {
+  const list = { scrollHeight: 400, clientHeight: 150 };
+  assert.equal(moreBelow({ ...list, scrollTop: 0 }), true);
+  assert.equal(moreBelow({ ...list, scrollTop: 249.5 }), false);
 });
