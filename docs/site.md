@@ -124,6 +124,8 @@ The site's `_headers` keeps the hashed files with a few path patterns, `/code/*`
 - **Maps and packages** are `application/octet-stream` without `Content-Encoding`: the archive is 7z, the package gzip.
 - **JSON** (manifests, assets lists, statistics, the index, the lists) is stored plain and compressed on the way by the CDN for each request.
 
+A download that breaks off goes on with an HTTP `Range` request, which counts the bytes as stored. So only files without a `Content-Encoding` and with a strong `ETag` are continued: pool files, packages, bundles and maps, which are nearly all of a load's bytes. The engine's files (`.br`) start anew: browsers ask for a range with `Accept-Encoding: identity`, and the host then sends the whole file decoded. So does the JSON, whose compressed answers carry a weak `ETag`. `Range` alone needs no preflight in current browsers, and the data host's rules allow it for older ones, but not `If-Range`, so the page compares the `ETag` and the size in `Content-Range` itself. The data host exposes both headers.
+
 `scripts/check-encoding.sh` checks that the data host keeps these encodings apart ([testing.md](testing.md)).
 
 ## Content security policy and other headers

@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { fakeDirectory } from "../../../tests/fixtures/player/fake-opfs.mjs";
 import { aliveLock, evict } from "../../shared/content-store/content-items.mjs";
 import { holdWhileAlive } from "../../shared/content-store/file-locks.mjs";
-import { LoadError } from "./download.mjs";
+import { LoadError } from "./load-error.mjs";
 import {
   DEFAULT_CONCURRENCY,
   encodePath,
@@ -25,6 +25,7 @@ const LIMITS = { stallMs: 30_000, attempts: 2, backoffMs: 1 };
 const STALLING = { ...LIMITS, stallMs: 250 };
 const hits = new Map(); // path -> requests
 let silent = new Set(); // paths the server accepts but never answers
+let gone = new Set(); // paths the server says it has not
 let server;
 let base;
 
@@ -62,7 +63,7 @@ before(async () => {
   server = createServer((req, res) => {
     hits.set(req.url, (hits.get(req.url) ?? 0) + 1);
     if (silent.has(req.url)) return;
-    const bytes = byUrl.get(req.url);
+    const bytes = !gone.has(req.url) && byUrl.get(req.url);
     if (bytes)
       res.setHeader("content-length", bytes.length).end(bytes); // also for HEAD
     else res.writeHead(404).end();
@@ -169,18 +170,26 @@ test("a second visit downloads nothing", async () => {
 test("a download that fails names the file, and the next visit resumes with the rest", async () => {
   hits.clear();
   const dir = fakeDirectory();
-  silent = new Set([`/${files[2].path}`]);
-  await assert.rejects(sync(dir, files, { limits: STALLING, concurrency: 1 }), (error) => {
+  gone = new Set([`/${files[2].path}`]);
+  await assert.rejects(sync(dir, files, { concurrency: 1 }), (error) => {
     assert.ok(error instanceof LoadError);
     assert.equal(error.file, files[2].path);
     return true;
   });
-  silent = new Set();
+  gone = new Set();
   hits.clear();
   const resumed = await sync(dir, files);
   assert.equal(resumed.reusedFiles, 2); // the two before the failing one were kept
   assert.equal(resumed.downloadedFiles, 2);
   assert.equal(requests(), 2);
+});
+
+test("a file that fails ends the call although others are still waited for", async () => {
+  silent = new Set([`/${files[0].path}`]);
+  gone = new Set([`/${files[1].path}`]);
+  await assert.rejects(sync(fakeDirectory(), files), { file: files[1].path });
+  silent = new Set();
+  gone = new Set();
 });
 
 const storedAt = (dir, path) => {
@@ -225,9 +234,9 @@ function leftInTmp(dir) {
 
 test("a file is stored by moving a finished one: no temporary file is left, none at a failed name", async () => {
   const dir = fakeDirectory();
-  silent = new Set([`/${singles[1].path}`]);
-  await assert.rejects(sync(dir, singles, { limits: STALLING, concurrency: 1 }));
-  silent = new Set();
+  gone = new Set([`/${singles[1].path}`]);
+  await assert.rejects(sync(dir, singles, { concurrency: 1 }));
+  gone = new Set();
   assert.ok(storedAt(dir, singles[0].path));
   assert.equal(storedAt(dir, singles[1].path), undefined);
   assert.deepEqual(leftInTmp(dir), []);

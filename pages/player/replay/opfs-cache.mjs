@@ -40,6 +40,8 @@ import { noteStampsUsed, removeUnusedStamps } from "../../shared/content-store/s
 import { storageRoot } from "../../shared/content-store/storage-root.mjs";
 import { poolPath } from "../data/rapid.mjs";
 import { downloadFile } from "./download.mjs";
+import { limiter } from "./game-files.mjs";
+import { createLine } from "./line.mjs";
 import { createPackIndex, createPackWriter, packable, storePack } from "./pack-store.mjs";
 import { bundleProblem, problemWith } from "./verify-file.mjs";
 
@@ -405,12 +407,18 @@ async function downloadBundle(entry, run) {
   await storePack(run.dir, await packsOf(run.dir), sha256, [store.bytes()], rows);
 }
 
-async function fetchInto(entry, store, { stats, limits, onProgress, onNote, fetchFn }) {
+async function fetchInto(
+  entry,
+  store,
+  { stats, limits, line, signal, onProgress, onNote, fetchFn },
+) {
   const bytes = await downloadFile(entry, store, {
     limits,
+    line,
+    signal,
     fetchFn,
     onBytes: (n) => {
-      stats.receivedBytes += n; // also the bytes of attempts that failed
+      stats.receivedBytes += n; // fewer again when a file starts anew
       stats.lastByteAt = performance.now();
       onProgress(stats);
     },
@@ -464,10 +472,14 @@ function plan(stats, kept, missing) {
 
 // Thousands of small files are bound by the round trip, not bandwidth.
 export const DEFAULT_CONCURRENCY = 48;
+// Large files are bound by bandwidth: more at once only leave more of them half there when the
+// line breaks or the page is closed.
+const LARGE_BYTES = 2 ** 20;
+export const LARGE_AT_ONCE = 4;
 
 // Entries: {path, url, size?, stamp?, md5?, byStamp?}. onPhase("verify-files" | "download").
-// A file that cannot be downloaded ends the call with a LoadError (download.mjs) once the files
-// in flight are done; the finished ones stay.
+// A file that cannot be downloaded ends the call with a LoadError (download.mjs) and stops the
+// others; the finished ones stay.
 export async function syncFiles(
   dir,
   entries,
@@ -477,6 +489,7 @@ export async function syncFiles(
     onNote = () => {},
     onPhase = () => {},
     limits,
+    line = createLine(limits),
     full = false,
     fetchFn = fetch,
   } = {},
@@ -484,7 +497,7 @@ export async function syncFiles(
   const started = performance.now();
   const stats = emptyStats(entries.length);
   const writer = createPackWriter(dir, await packsOf(dir), { onNote });
-  const run = { dir, stats, limits, full, onProgress, onNote, fetchFn, writer };
+  const run = { dir, stats, limits, line, full, onProgress, onNote, fetchFn, writer };
   await sweepDeadContexts(dir);
   await keepStamps(dir, entries, onNote);
   onPhase("verify-files");
@@ -505,13 +518,22 @@ export async function syncFiles(
 }
 
 async function downloadAll(missing, run, concurrency) {
+  const stop = new AbortController();
+  const large = limiter(LARGE_AT_ONCE);
+  const fetchOrStop = (entry, options) => {
+    const start = () => fetchOne(entry, { ...run, signal: stop.signal }, options);
+    return (expectedBytes(entry) < LARGE_BYTES ? start() : large(start)).catch((error) => {
+      stop.abort();
+      throw error;
+    });
+  };
   const taken = [];
   await forEachLimited(missing, concurrency, async (entry) => {
-    if ((await fetchOne(entry, run, { wait: false })) === BUSY) taken.push(entry);
+    if ((await fetchOrStop(entry, { wait: false })) === BUSY) taken.push(entry);
   });
   if (taken.length === 0) return;
   run.onNote(`${taken.length} files are being downloaded by another tab; waiting for them`);
-  await forEachLimited(taken, concurrency, (entry) => fetchOne(entry, run, { wait: true }));
+  await forEachLimited(taken, concurrency, (entry) => fetchOrStop(entry, { wait: true }));
 }
 
 // (stamp-cleanup.mjs)
@@ -532,11 +554,24 @@ async function keepStamps(dir, entries, onNote) {
 // How long the store waits after the last downloaded pool file before it writes a pack.
 const IDLE_FLUSH_MS = 2000;
 
-export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetch } = {}) {
+export async function openStore(
+  dir,
+  { limits, line = createLine(limits), onNote = () => {}, fetchFn = fetch } = {},
+) {
   await sweepDeadContexts(dir);
   const stats = emptyStats(0);
   const writer = idleFlushed(createPackWriter(dir, await packsOf(dir), { onNote }));
-  const run = { dir, stats, limits, full: false, onProgress: () => {}, onNote, fetchFn, writer };
+  const run = {
+    dir,
+    stats,
+    limits,
+    line,
+    full: false,
+    onProgress: () => {},
+    onNote,
+    fetchFn,
+    writer,
+  };
   const asked = new Map(); // path -> Promise<File>
   const load = async (entry) => {
     const [kept] = (await sortEntries(dir, [entry])).kept;
