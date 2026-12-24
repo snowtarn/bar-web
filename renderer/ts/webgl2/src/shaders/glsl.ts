@@ -41,7 +41,11 @@ export const TERRAIN_SAMPLERS = [
   "lightColours",
   "lightPlaces",
   "groundShade",
+  "matterTexture",
+  "matterMap",
 ] as const;
+export const GROUND_MATTER_MAP_VERTEX = shader(glsl.GROUND_MATTER_MAP_VERT);
+export const GROUND_MATTER_MAP_FRAGMENT = shader(glsl.GROUND_MATTER_MAP_FRAG);
 export const WATER_VERTEX = shader(glsl.WATER_VERT);
 export const WATER_FRAGMENT = shader(glsl.WATER_FRAG);
 export const EDGE_VERTEX = shader(glsl.EDGE_VERT);
