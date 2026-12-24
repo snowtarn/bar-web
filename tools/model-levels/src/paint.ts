@@ -77,12 +77,16 @@ export function paintCheck(full: LevelMesh, places: readonly Point[], paint: Pai
 const cellFor = (view: View, error: number) =>
   Math.max(error * CELL, (view.side * SAMPLES) / MOST_SAMPLES);
 
-export const withinLimits = ({ team, colour, spots }: PaintDifference): boolean =>
-  team <= PAINT_LIMITS.team && colour <= PAINT_LIMITS.colour && spots <= PAINT_LIMITS.spots;
+/** `part` of the limits: less than 1 for a model whose markings are seen to go within them. */
+export const withinLimits = ({ team, colour, spots }: PaintDifference, part = 1): boolean =>
+  team <= PAINT_LIMITS.team * part &&
+  colour <= PAINT_LIMITS.colour * part &&
+  spots <= PAINT_LIMITS.spots * part;
 
 /** The test makeLevels needs: of the level as its file holds it, rounded. */
-export function paintedRight(check: ReturnType<typeof paintCheck>): LooksRight {
-  return (level) => withinLimits(check({ ...readLevel(writeLevel(level)), error: level.error }));
+export function paintedRight(check: ReturnType<typeof paintCheck>, part = 1): LooksRight {
+  return (level) =>
+    withinLimits(check({ ...readLevel(writeLevel(level)), error: level.error }), part);
 }
 
 /** Cells of CHANNELS values each, both pictures' in the same order. */

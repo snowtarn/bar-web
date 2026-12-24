@@ -58,3 +58,9 @@ test("the team's colour gone is all of it", () => {
   for (let i = 6; i < vertices.length; i += LEVEL_VERTEX_WORDS) vertices[i] = 0.25; // all grey
   assert.equal(check({ vertices, indices, error: 1 }).team, 1);
 });
+
+test("a model can be held to a part of the limits", () => {
+  const seen = { team: 0.15, colour: 0, spots: 0 };
+  assert.equal(withinLimits(seen), true);
+  assert.equal(withinLimits(seen, 0.5), false);
+});
