@@ -1525,12 +1525,11 @@ next[n] = pack4x8unorm(vec4f(mix(before.rg, before.ba, fold.carried), sum));
 
 /** include/plate-at.wgsl */
 export const PLATE_AT_WGSL = `const PLATE_LIFT = 1.0;
-fn plateCorner(index: u32) -> vec2f {
+fn plateCorner(index: u32, cells: u32) -> vec2f {
 let corners = array(vec2u(0, 0), vec2u(1, 0), vec2u(0, 1), vec2u(1, 0), vec2u(1, 1), vec2u(0, 1));
-let n = u32(SCENE_PLATE_CELLS);
 let cell = index / 6u;
-let at = vec2u(cell % n, cell / n) + corners[index % 6u];
-return vec2f(at) / f32(n) * 2.0 - 1.0;
+let at = vec2u(cell % cells, cell / cells) + corners[index % 6u];
+return vec2f(at) / f32(cells) * 2.0 - 1.0;
 }
 fn plateAt(place: vec3f, sides: vec4f, corner: vec2f) -> vec4f {
 let offset = corner * sides.zw;
@@ -1558,7 +1557,7 @@ struct Out {
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let blob = blobs[instance];
-let corner = plateCorner(index);
+let corner = plateCorner(index, u32(SCENE_PLATE_CELLS));
 var out: Out;
 out.position = plateAt(blob.place.xyz, blob.sides, corner);
 out.at = corner * blob.sides.zw;
@@ -1600,7 +1599,7 @@ struct Out {
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let place = contacts[instance].place;
 let sides = contacts[instance].sides;
-let corner = plateCorner(index);
+let corner = plateCorner(index, u32(SCENE_PLATE_CELLS));
 let at = corner * sides.zw;
 var out: Out;
 out.position = plateAt(place.xyz, sides, corner);
@@ -1665,7 +1664,7 @@ struct Out {
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let plate = plates[instance];
-let corner = plateCorner(index);
+let corner = plateCorner(index, u32(SCENE_BUILDING_PLATE_CELLS));
 var out: Out;
 out.position = plateAt(plate.place.xyz, plate.sides, corner);
 out.uv = mix(plate.rect.xw, plate.rect.yz, corner * 0.5 + 0.5);
@@ -1703,7 +1702,7 @@ struct Out {
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let track = tracks[instance];
-let corner = plateCorner(index);
+let corner = plateCorner(index, u32(SCENE_PLATE_CELLS));
 let sides = track.sides;
 var out: Out;
 out.position = plateAt(track.place.xyz, sides, corner);

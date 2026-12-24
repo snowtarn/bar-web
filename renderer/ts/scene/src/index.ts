@@ -95,6 +95,7 @@ export {
   RING_FLOATS,
 } from "./overlays/discs.ts";
 export {
+  BUILDING_PLATE_CELLS,
   PLATE_ATLAS,
   PLATE_ATLAS_TABLE,
   PLATE_CELLS,
