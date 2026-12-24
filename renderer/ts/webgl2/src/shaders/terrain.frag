@@ -3,22 +3,15 @@
 #include "include/fragment.glsl"
 #include "include/heights.glsl"
 #include "include/terrain-at.glsl"
+#ifdef LOOKS
+uniform sampler2DArray matterTexture; // passes/ground-matter.ts: with the waves in it, as no texture unit is left for them
+#define WAVES_IN_MATTER
+#endif
 #include "include/water-over.glsl"
 #include "include/sea-floor.glsl"
 #include "include/water-depth.glsl"
 
-// The ground's textures beyond the minimap (ground-data.ts groundUniforms: the same words).
-layout(std140) uniform Ground {
-  uvec4 flags;
-  uvec4 flips;
-  vec4 pages;
-  vec4 splatScales;
-  vec4 splatMults;
-  vec4 ambient;
-  vec4 diffuse;
-  vec4 specular;
-  uvec4 specularTex;
-} ground;
+#include "include/ground-block.glsl"
 #include "include/fog-shade.glsl"
 #include "include/sunlight.glsl"
 #include "include/lights-at.glsl"
@@ -29,6 +22,10 @@ uniform sampler2DArray splatNormals;
 uniform sampler2D blendNormals;
 uniform sampler2D groundNormals;
 uniform sampler2D specularTex;
+#ifdef LOOKS
+#include "include/ground-look.glsl"
+#include "include/ground-matter.glsl"
+#endif
 in float vHeight;
 in vec2 vUv;
 in vec2 vWorld;
@@ -90,18 +87,45 @@ vec3 groundColour(float height, vec3 surface, vec3 minimap, float footprint, vec
   }
   float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
   vec3 diffuse = mix(minimap, tile, near);
+#ifdef LOOKS
+  float cliff = cliffAt(surface);
+  Place at = Place(place, vec3(dFdx(vWorld.x), dFdx(height), dFdx(vWorld.y)), vec3(dFdy(vWorld.x), dFdy(height), dFdy(vWorld.y)));
+  if (cliff > 0.0) diffuse = mix(diffuse, mix(minimap, tileLevel(vWorld, 3.0), near), cliff);
+  if (look(LOOK_VARIETY)) diffuse *= variety(vWorld);
+#endif
   vec3 normal = surface;
   if (ground.flags.z == 1u) normal = normalize(mix(normal, stn(surface, blend.xyz * 2.0 - 1.0), blend.a));
   float detail = 0.0;
+  float sky = 1.0;
   if (ground.flags.y == 1u) {
     float strength = min(1.0, dot(cofac, vec4(1.0)));
     vec4 splat = n0 * cofac.r + n1 * cofac.g + n2 * cofac.b + n3 * cofac.a;
+#ifdef LOOKS
+    if (look(LOOK_RELIEF)) splat *= vec4(1.8, 1.8, 1.0, 1.5);
+#endif
     splat.y = max(splat.y, 0.01);
     if (ground.flags.w == 1u) detail = clamp(splat.a, -1.0, 1.0);
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
+#ifdef LOOKS
+    if (cliff > 0.0) {
+      vec4 side = cliffDetail(at, surface, cofac);
+      normal = normalize(mix(normal, side.xyz, cliff));
+      sky = cliffSky(side.xyz, surface, cliff);
+      if (ground.flags.w == 1u) detail = mix(detail, side.w, cliff);
+    }
+#endif
   }
+#ifdef LOOKS
+  if (look(LOOK_RELIEF)) normal = normalize(mix(relief(normal, vWorld, footprint), normal, cliff));
+  float shown = matterShown(height, cliff, footprint);
+  if (shown > 0.0) {
+    Matter matter = matterAt(at, vUv, footprint);
+    normal = normalize(normal - vec3(matter.bend.x, 0.0, matter.bend.y) * shown);
+    diffuse *= 1.0 + matter.shade * shown;
+  }
+#endif
   float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-  vec3 shade = (ground.ambient.rgb * ambientTint() + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+  vec3 shade = (ground.ambient.rgb * ambientTint() * sky + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
   return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, float(height < 0.0))) + sunlight * calmGleam(groundSpecular(height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 

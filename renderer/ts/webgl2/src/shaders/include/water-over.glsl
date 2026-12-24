@@ -3,7 +3,17 @@ const float SHORE_DEPTH = 3.0;
 const vec3 WATER_SKY = vec3(0.55, 0.66, 0.80);
 
 // The engine's bump-mapped surface (webgpu's water-over.wgsl waveNormal).
+#ifdef WAVES_IN_MATTER
+const float WAVE_LAYER = 6.0; // of matterTexture, twice across it (passes/ground-matter.ts)
+vec3 waveTexel(vec2 uv, float level) {
+  return textureLod(matterTexture, vec3(uv * 0.5, WAVE_LAYER), level).rgb;
+}
+#else
 uniform sampler2D waveTexture;
+vec3 waveTexel(vec2 uv, float level) {
+  return textureLod(waveTexture, uv, level).rgb;
+}
+#endif
 const float WAVE_SIZE = 256.0;
 const float WAVE_AMPLITUDE = 0.9;
 const float WAVE_DRIFT = 0.001;
@@ -17,7 +27,7 @@ vec3 waveNormal(vec2 world, float footprint) {
   for (int i = 0; i < 4; i++) {
     vec2 uv = world * scale + vec2(i == 1 ? -drift : drift);
     float level = max(log2(footprint * scale * WAVE_SIZE), 0.0);
-    sum += (textureLod(waveTexture, uv, level).rgb * 2.0 - 1.0) * strength;
+    sum += (waveTexel(uv, level) * 2.0 - 1.0) * strength;
     scale *= 3.0;
     strength *= WAVE_AMPLITUDE;
   }

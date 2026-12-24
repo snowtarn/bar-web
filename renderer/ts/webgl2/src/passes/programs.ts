@@ -10,6 +10,7 @@ import { CRATER_PROGRAM } from "./craters.ts";
 import { DISC_PROGRAMS } from "./discs.ts";
 import { FIRE_PROGRAM } from "./fires.ts";
 import { FOG_PROGRAM } from "./fog.ts";
+import { GROUND_MATTER_MAP_PROGRAM } from "./ground-matter-map.ts";
 import { GROUND_PLATE_PROGRAM } from "./ground-plates.ts";
 import { JET_PROGRAM } from "./jets.ts";
 import { LIGHT_PROGRAM } from "./light-map.ts";
@@ -31,6 +32,7 @@ import { WRECK_PLATE_PROGRAM } from "./wreck-plates.ts";
 
 export const PROGRAMS = {
   ...TERRAIN_PROGRAMS,
+  groundMatterMap: GROUND_MATTER_MAP_PROGRAM,
   fogFold: FOG_PROGRAM,
   icons: ICON_PROGRAM,
   ...MINIMAP_PROGRAMS,
