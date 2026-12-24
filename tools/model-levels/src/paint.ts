@@ -226,7 +226,8 @@ function addTexel(
   u: number,
   v: number,
 ): void {
-  const texel = (repeated(v, height) * width + repeated(u, width)) * 4;
+  // The first row is at v = 1: the renderers draw 1 - v (model.vert, model.wgsl).
+  const texel = (repeated(1 - v, height) * width + repeated(u, width)) * 4;
   const share = 1 / (SAMPLES * SAMPLES);
   const team = (data[texel + 3] as number) / 255;
   for (let k = 0; k < 3; k++)
