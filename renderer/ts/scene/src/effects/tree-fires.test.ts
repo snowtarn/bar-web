@@ -138,17 +138,13 @@ test("thinned, half the flames are left and no smoke", () => {
 test("laying the particles allocates nothing per particle", () => {
   const { fires } = forest(100);
   let time = 99;
-  const bytes = bytesPerCall(
-    () => {
-      time += 0.5;
-      if (time > 400) {
-        fires.restart();
-        time = 100;
-      }
-      fires.update(time);
-    },
-    50_000,
-    BUDGET,
-  );
+  const bytes = bytesPerCall(() => {
+    time += 0.5;
+    if (time > 400) {
+      fires.restart();
+      time = 100;
+    }
+    fires.update(time);
+  }, 50_000);
   assert.ok(bytes < BUDGET, `${bytes} bytes per update`);
 });

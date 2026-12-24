@@ -185,15 +185,11 @@ test("the foam behind twenty tanks allocates nothing per ring", () => {
   }
   const out = new WaterParticles();
   let time = 200;
-  const bytes = bytesPerCall(
-    () => {
-      time = 200 + ((time + 0.13) % 1);
-      out.clear();
-      wakes.build(time, FULL_SIGHT, VIEW, out);
-    },
-    5000,
-    160,
-  );
+  const bytes = bytesPerCall(() => {
+    time = 200 + ((time + 0.13) % 1);
+    out.clear();
+    wakes.build(time, FULL_SIGHT, VIEW, out);
+  }, 5000);
   assert.ok(out.count > 80, `${out.count} rings`);
   assert.ok(bytes < 2 * out.count, `${bytes} bytes per frame`);
 });

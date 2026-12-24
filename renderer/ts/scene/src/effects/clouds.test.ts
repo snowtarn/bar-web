@@ -390,14 +390,10 @@ test("an explosion under water looks the same after a seek, and drawing it makes
   assert.ok(before.length > 0);
   assert.deepEqual(drawn(), before);
   let time = 100;
-  const bytes = bytesPerCall(
-    () => {
-      c.build(time, FULL_SIGHT);
-      time = time > 130 ? 100 : time + 0.25;
-    },
-    FRAME_CALLS,
-    BUDGET,
-  );
+  const bytes = bytesPerCall(() => {
+    c.build(time, FULL_SIGHT);
+    time = time > 130 ? 100 : time + 0.25;
+  }, FRAME_CALLS);
   assert.ok(bytes < BUDGET, `${bytes} bytes per build, budget ${BUDGET}`);
 });
 

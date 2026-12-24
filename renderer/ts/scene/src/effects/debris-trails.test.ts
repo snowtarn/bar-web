@@ -120,18 +120,14 @@ test("laying the trails allocates nothing", () => {
   const pieces = thrown({ born: BORN, slots: 40 });
   const fires = trailsOf(pieces);
   let time = BORN;
-  const bytes = bytesPerCall(
-    () => {
-      // the pieces fly on: each frame is their eleventh
-      for (let slot = 0; slot < 40; slot++) {
-        const at = slot * PROJECTILE_FLOATS;
-        pieces.data[at + ProjectileFloat.born] = time - 10;
-        pieces.data[at + ProjectileFloat.frame] = time - 10;
-      }
-      fires.update(time++);
-    },
-    20_000,
-    BUDGET,
-  );
+  const bytes = bytesPerCall(() => {
+    // the pieces fly on: each frame is their eleventh
+    for (let slot = 0; slot < 40; slot++) {
+      const at = slot * PROJECTILE_FLOATS;
+      pieces.data[at + ProjectileFloat.born] = time - 10;
+      pieces.data[at + ProjectileFloat.frame] = time - 10;
+    }
+    fires.update(time++);
+  }, 20_000);
   assert.ok(bytes < BUDGET, `${bytes} bytes per update, budget ${BUDGET}`);
 });

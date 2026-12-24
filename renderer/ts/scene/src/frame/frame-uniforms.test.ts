@@ -33,7 +33,7 @@ test("the height range of a large map is found without garbage", () => {
   // Per run, once the loop is optimised: until then it boxes the numbers it reads, as many as
   // it runs unoptimised, which depends on how busy the machine is (3 to 30 MB a run). Iterators
   // would make 120 MB a run, optimised or not.
-  assert.ok(bytesPerCall(build, CALLS, MEGABYTE) < MEGABYTE);
+  assert.ok(bytesPerCall(build, CALLS) < MEGABYTE);
 });
 
 test("markers start on, colour mode, untextured", () => {

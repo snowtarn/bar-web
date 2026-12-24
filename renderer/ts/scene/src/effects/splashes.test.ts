@@ -164,15 +164,11 @@ test("a splash allocates nothing per particle", () => {
   takes(s);
   const out = new WaterParticles();
   let age = 5;
-  const bytes = bytesPerCall(
-    () => {
-      age = 5 + ((age + 0.13) % 1);
-      out.clear();
-      s.build(FRAME + age, FULL_SIGHT, VIEW, out);
-    },
-    5000,
-    160,
-  );
+  const bytes = bytesPerCall(() => {
+    age = 5 + ((age + 0.13) % 1);
+    out.clear();
+    s.build(FRAME + age, FULL_SIGHT, VIEW, out);
+  }, 5000);
   assert.ok(out.count > 80, `${out.count} particles`);
   assert.ok(bytes < 2 * out.count, `${bytes} bytes per frame`);
 });

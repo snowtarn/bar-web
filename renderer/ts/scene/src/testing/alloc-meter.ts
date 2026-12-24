@@ -15,8 +15,6 @@ setFlagsFromString("--no-concurrent-sparkplug");
 const WARM_ROUNDS = 3;
 const ROUNDS = 5;
 const CALLS = 200_000;
-const TRIES_AGAIN = 3;
-const PAUSE_MS = 100;
 
 function round(fn: () => void, calls: number): number {
   const before = getHeapStatistics().total_allocated_bytes;
@@ -31,32 +29,14 @@ function round(fn: () => void, calls: number): number {
  */
 export const FRAME_CALLS = 20_000;
 
-/** What counts as "allocates nothing": a few bytes of the meter's own noise per call. */
-export const NO_ALLOCATION = 4;
-
-/**
- * The heap bytes one call of `fn` allocates (the least over a few rounds of `calls` calls).
- * On a busy machine the optimised code can come after those rounds. So a function over its
- * `budget` is measured again after a pause: one that really allocates more will still do so.
- */
-export function bytesPerCall(fn: () => void, calls = CALLS, budget = NO_ALLOCATION): number {
+/** The heap bytes one call of `fn` allocates (the least over a few rounds of `calls` calls). */
+export function bytesPerCall(fn: () => void, calls = CALLS): number {
   for (let i = 0; i < WARM_ROUNDS; i++) round(fn, calls);
-  let least = leastOfRounds(fn, calls);
-  for (let i = 0; i < TRIES_AGAIN && least >= budget; i++) {
-    pause(PAUSE_MS);
-    least = Math.min(least, leastOfRounds(fn, calls));
-  }
-  return least;
-}
-
-function leastOfRounds(fn: () => void, calls: number): number {
   return Math.min(...Array.from({ length: ROUNDS }, () => round(fn, calls)));
 }
 
-// Leaves the processor to V8's compiler thread.
-function pause(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
+/** What counts as "allocates nothing": a few bytes of the meter's own noise per call. */
+export const NO_ALLOCATION = 4;
 
 /** The heap bytes one run of `fn` allocates (one run: for code that runs once, cold). */
 export function allocatedBy(fn: () => void): number {
