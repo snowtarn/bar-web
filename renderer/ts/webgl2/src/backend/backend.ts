@@ -13,6 +13,7 @@ import {
   type FrameTimer,
   type GroundTextures,
   INSTANCE_FLOATS,
+  type LevelSink,
   type Lost,
   Mode,
   type ModelStats,
@@ -245,6 +246,10 @@ export class GlBackend implements Backend {
 
   get unfinished(): boolean {
     return this.firstDraws.waiting || this.lookPrograms.waiting;
+  }
+
+  get levels(): LevelSink {
+    return this.models;
   }
 
   get modelStats(): ModelStats {
@@ -495,15 +500,8 @@ export class GlBackend implements Backend {
     const { gl, models, unitInputs, featureInputs } = this;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.shadowMap.begin();
-    const { casting: ofUnits } = units;
-    models.draw("unitShadows", this.casting(unitInputs), ofUnits.ranges, ofUnits.rangeCount);
-    const { casting: ofFeatures } = features;
-    models.draw(
-      "featureShadows",
-      this.casting(featureInputs),
-      ofFeatures.ranges,
-      ofFeatures.rangeCount,
-    );
+    models.draw("unitShadows", this.casting(unitInputs), units.casting);
+    models.draw("featureShadows", this.casting(featureInputs), features.casting);
   }
 
   // The lights of shots, beams and explosions over the ground in view.
@@ -560,18 +558,12 @@ export class GlBackend implements Backend {
     if (this.drawn("groundPlates")) this.groundPlates.draw(this.terrain.heights, this.samplers);
     if (this.drawn("wreckPlates")) this.wreckPlates.draw(this.terrain.heights);
     if (this.drawn("features"))
-      this.models.draw(
-        "features",
-        this.refresh(this.featureInputs),
-        features.ranges,
-        features.rangeCount,
-      );
+      this.models.draw("features", this.refresh(this.featureInputs), features);
     if (this.drawn("featureShapes")) this.featureShapes.draw(features.otherCount, teams);
     if (this.drawn("rings")) this.discs.drawRings(this.terrain.heights, teams);
     if (this.drawn("ranges")) this.ranges.draw(this.terrain.heights);
     if (this.drawn("shadowShapes")) this.discs.drawShadowShapes(this.terrain.heights);
-    if (this.drawn("units"))
-      this.models.draw("units", this.refresh(this.unitInputs), units.ranges, units.rangeCount);
+    if (this.drawn("units")) this.models.draw("units", this.refresh(this.unitInputs), units);
     if (this.drawn("projectileModels")) this.drawProjectileModels(frame);
     if (this.drawn("unitShapes")) this.unitShapes.draw(units.otherCount, teams);
     if (this.drawn("shards")) this.shards.draw();
@@ -604,21 +596,18 @@ export class GlBackend implements Backend {
 
   // Projectiles drawn as their weapon's model: the units' program over their own instances.
   private drawProjectileModels(frame: Frame): void {
-    const { ranges, rangeCount } = frame.projectileModels;
-    this.models.draw("units", this.refresh(this.projectileInputs), ranges, rangeCount);
+    this.models.draw("units", this.refresh(this.projectileInputs), frame.projectileModels);
   }
 
   // Cloaked units: see-through, the ghosts' program over the units' instances.
   private drawCloaked(frame: Frame): void {
-    const { ranges, rangeCount } = frame.units.cloaked;
-    this.models.draw("ghosts", this.refresh(this.unitInputs), ranges, rangeCount);
+    this.models.draw("ghosts", this.refresh(this.unitInputs), frame.units.cloaked);
   }
 
   // Buildings being placed: translucent models (not in the classes pass, which picks what is there).
   private drawGhosts(frame: Frame): void {
-    const { ranges, rangeCount } = frame.ghosts;
     if (frame.uniforms.mode === Mode.Classes) return;
-    this.models.draw("ghosts", this.refresh(this.ghostInputs), ranges, rangeCount);
+    this.models.draw("ghosts", this.refresh(this.ghostInputs), frame.ghosts);
   }
 
   private drawn(pass: PassName): boolean {

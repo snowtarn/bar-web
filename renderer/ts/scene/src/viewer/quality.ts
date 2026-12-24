@@ -45,7 +45,7 @@ export interface Quality {
   look?: number;
   /**
    * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
-   * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   * many CSS pixels (level-choice.ts; none or 0: as their own model).
    */
   levelErrorPixels?: number;
   /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */

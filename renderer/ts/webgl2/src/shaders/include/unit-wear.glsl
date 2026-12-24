@@ -32,7 +32,7 @@ struct Worn {
 };
 Worn wornTeam(float code) {
   uint bits = uint(code);
-  return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float(bits / 65536u) * 17.0);
+  return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0);
 }
 
 // How far a vertex at `at` of the model is pushed in or out.

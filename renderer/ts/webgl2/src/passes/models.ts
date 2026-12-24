@@ -1,5 +1,5 @@
 // Unit and feature models for WebGL2 (webgpu's passes/models.ts's counterpart, the model
-// loader's sink): one vertex array per definition holding its mesh, textures
+// loader's sink): one vertex array per definition and level of detail holding its mesh, textures
 // shared by name, a material per three textures (tex1, tex2, the normal map)
 // and a surface (feature-surface.ts, the uniform `surface`),
 // and the programs for units and for features (FEATURES). WebGL2 has no base
@@ -7,12 +7,16 @@
 // instance instead.
 import {
   INSTANCE_FLOATS,
+  type InstanceRanges,
+  type LevelMesh,
+  type LevelSink,
   MATTE_SURFACE,
   MESH_VERTEX_FLOATS,
   type ModelMesh,
   type ModelSink,
   type ModelStats,
   meshBytes,
+  OWN_MODEL,
   Surface,
   solidTexture,
   type TextureData,
@@ -43,6 +47,8 @@ const MODEL_INSTANCE = vec4Attributes(4, 3);
 
 interface GlModel {
   vao: WebGLVertexArrayObject;
+  buffers: WebGLBuffer[]; // vertices, indices
+  bytes: number;
   indexType: number;
   indexCount: number;
   material: number;
@@ -73,8 +79,9 @@ export const MODEL_PROGRAMS = {
   featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
 } satisfies Record<ModelKind, ProgramSpec>;
 
-export class ModelsGl implements ModelSink {
-  readonly stats: ModelStats = {
+export class ModelsGl implements ModelSink, LevelSink {
+  readonly stats: ModelStats & { triangles: number } = {
+    triangles: 0,
     models: 0,
     textures: 0,
     materials: 0,
@@ -85,6 +92,7 @@ export class ModelsGl implements ModelSink {
   private readonly caps: GlCaps;
   private readonly programs: Record<ModelKind, Program>;
   private readonly byDef: (GlModel | undefined)[] = [];
+  private readonly levels: (GlModel | undefined)[][] = []; // by definition and level (from 1)
   private readonly textures = new Map<string, WebGLTexture>();
   private readonly textureSizes = new Map<string, number>(); // bytes, by key
   private readonly materials: GlMaterial[] = [];
@@ -134,23 +142,32 @@ export class ModelsGl implements ModelSink {
       known.material = material;
       return;
     }
-    const sixteen = mesh.indices instanceof Uint16Array;
-    this.byDef[def] = {
-      vao: this.vertexArray(mesh),
-      indexType: sixteen ? this.gl.UNSIGNED_SHORT : this.gl.UNSIGNED_INT,
-      indexCount: mesh.indices.length,
-      material,
-    };
+    this.byDef[def] = this.upload(mesh, material);
     this.stats.models++;
-    this.stats.modelBytes += meshBytes(mesh);
+  }
+
+  setLevel(def: number, level: number, mesh: LevelMesh, material: number): void {
+    this.dropLevel(def, level);
+    this.levels[def] ??= [];
+    (this.levels[def] as GlModel[])[level] = this.upload(mesh, material);
+  }
+
+  dropLevel(def: number, level: number): void {
+    const known = this.levels[def]?.[level];
+    if (!known) return;
+    this.gl.deleteVertexArray(known.vao);
+    for (const buffer of known.buffers) this.gl.deleteBuffer(buffer);
+    this.stats.modelBytes -= known.bytes;
+    (this.levels[def] as (GlModel | undefined)[])[level] = undefined;
   }
 
   has(def: number): boolean {
     return this.byDef[def] !== undefined;
   }
 
-  /** Draws the instances by `ranges` ((definition, first, count) triples) as `kind`. */
-  draw(kind: ModelKind, inputs: ModelInputs, ranges: Uint32Array, rangeCount: number): void {
+  /** Draws the instances of `drawn` as `kind`. */
+  draw(kind: ModelKind, inputs: ModelInputs, drawn: InstanceRanges): void {
+    const { ranges, rangeCount, levels } = drawn;
     const program = this.programs[kind];
     if (rangeCount === 0 || !mayDraw(program)) return;
     const { gl } = this;
@@ -163,7 +180,7 @@ export class ModelsGl implements ModelSink {
     inputs.hills.bind(program);
     let material = -1;
     for (let r = 0; r < rangeCount; r++) {
-      const model = this.byDef[ranges[r * 3] as number];
+      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
       if (!model || model.indexCount === 0) continue;
       if (model.material !== material) {
         material = model.material;
@@ -173,6 +190,7 @@ export class ModelsGl implements ModelSink {
       pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, ranges[r * 3 + 1]);
       const count = ranges[r * 3 + 2] as number;
       gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
+      this.stats.triangles += (count * model.indexCount) / 3;
     }
     gl.bindVertexArray(null);
   }
@@ -188,11 +206,33 @@ export class ModelsGl implements ModelSink {
     bindTexture(this.gl, program, "normalTex", normals as WebGLTexture, sampler);
   }
 
-  private vertexArray(mesh: ModelMesh): WebGLVertexArrayObject {
+  private modelAt(def: number, level: number): GlModel | undefined {
+    return level === OWN_MODEL ? this.byDef[def] : this.levels[def]?.[level];
+  }
+
+  private upload(mesh: LevelMesh, material: number): GlModel {
+    const { gl } = this;
+    const bytes = meshBytes(mesh);
+    this.stats.modelBytes += bytes;
+    const buffers = [gl.createBuffer(), gl.createBuffer()] as [WebGLBuffer, WebGLBuffer];
+    return {
+      vao: this.vertexArray(mesh, buffers),
+      buffers,
+      bytes,
+      indexType: mesh.indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
+      indexCount: mesh.indices.length,
+      material,
+    };
+  }
+
+  private vertexArray(
+    mesh: LevelMesh,
+    [vertices, indices]: [WebGLBuffer, WebGLBuffer],
+  ): WebGLVertexArrayObject {
     const { gl } = this;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_BYTES, 0);
@@ -202,7 +242,7 @@ export class ModelsGl implements ModelSink {
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_BYTES, 24);
     gl.enableVertexAttribArray(3);
     gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, VERTEX_BYTES, 32); // the vertex's piece
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
     for (const { location } of MODEL_INSTANCE) {
       gl.enableVertexAttribArray(location);
