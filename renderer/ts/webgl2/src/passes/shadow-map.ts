@@ -1,25 +1,34 @@
 // The shadow map on WebGL2 (webgpu's passes/shadow-map.ts): a depth texture read with a
-// comparison, and the framebuffer it is drawn through.
+// comparison, and the framebuffer it is drawn through. Soft shadows read its depths as they are
+// besides, and what they are around each place (shadow-range.ts).
+import { bindTexture, type Made, type Program } from "../backend/program.ts";
+import { type SHADOW_RANGE_PROGRAMS, ShadowRangeGl } from "./shadow-range.ts";
 
 export class ShadowMapGl {
-  /** Bound while no shadow map is drawn, too (one texel). */
-  texture: WebGLTexture;
+  private texture: WebGLTexture; // bound while no shadow map is drawn, too (one texel)
   private readonly gl: WebGL2RenderingContext;
   private readonly framebuffer: WebGLFramebuffer;
+  private readonly range: ShadowRangeGl;
+  private readonly nearest: WebGLSampler;
   private side = 1;
 
-  constructor(gl: WebGL2RenderingContext) {
+  constructor(gl: WebGL2RenderingContext, programs: Made<typeof SHADOW_RANGE_PROGRAMS>) {
     this.gl = gl;
     this.framebuffer = gl.createFramebuffer();
     this.texture = this.make(1);
+    this.range = new ShadowRangeGl(gl, programs);
+    this.nearest = gl.createSampler();
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+      gl.samplerParameteri(this.nearest, filter, gl.NEAREST);
   }
 
   get bytes(): number {
-    return this.side ** 2 * 2;
+    return this.side ** 2 * 2 + this.range.bytes;
   }
 
-  /** Room for a map `size` texels a side (0: none). */
-  fit(size: number): void {
+  /** Room for a map `size` texels a side (0: none), read with `soft` edges or not. */
+  fit(size: number, soft: boolean): void {
+    this.range.fit(soft ? size : 0);
     const side = Math.max(size, 1);
     if (side === this.side) return;
     this.gl.deleteTexture(this.texture);
@@ -39,7 +48,22 @@ export class ShadowMapGl {
     gl.clear(gl.DEPTH_BUFFER_BIT);
   }
 
+  /** What soft shadows read beside the map, once it is drawn. */
+  drawRange(): void {
+    this.range.draw(this.texture, this.nearest);
+  }
+
+  /** Binds it to the samplers of `program` (shaders/include/sunlight.glsl). */
+  bind(program: Program): void {
+    const { gl } = this;
+    bindTexture(gl, program, "shadowMap", this.texture);
+    if (!program.looks) return;
+    bindTexture(gl, program, "shadowDepths", this.texture, this.nearest);
+    bindTexture(gl, program, "shadowRange", this.range.texture);
+  }
+
   dispose(): void {
+    this.range.dispose();
     this.gl.deleteFramebuffer(this.framebuffer);
     this.gl.deleteTexture(this.texture);
   }

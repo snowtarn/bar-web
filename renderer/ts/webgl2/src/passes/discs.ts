@@ -24,6 +24,7 @@ export const DISC_PROGRAMS = {
   shadowShapes: {
     sources: [SHADOW_SHAPE_VERTEX, SHADOW_SHAPE_FRAGMENT],
     samplers: ["heights"],
+    looks: true,
   },
 } satisfies Record<string, ProgramSpec>;
 
@@ -59,7 +60,9 @@ export class DiscsGl {
     this.rings.bind("heights", heights).bind("teams", teams).draw();
   }
 
-  drawShadowShapes(heights: WebGLTexture): void {
+  /** softShadows: the shapes are the shade of the looks, which their program alone can draw. */
+  drawShadowShapes(heights: WebGLTexture, softShadows: boolean): void {
+    if (softShadows && !this.shadowShapes.program.looks) return;
     this.shadowShapes.bind("heights", heights).draw();
   }
 }

@@ -43,7 +43,9 @@ void smokeCorner(uint weapon, float age, int c) {
   vec3 across = cross(e, dir);
   across = dot(across, across) > 1e-8 ? normalize(across) : vec3(1.0, 0.0, 0.0);
   float half_ = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
-  gl_Position = clipOf(end + across * side * half_);
+  if (look(LOOK_SMOKE)) half_ = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5;
+  vPlace = end + across * side * half_;
+  gl_Position = clipOf(vPlace);
   vLocal = vec2(side, newer ? 1.0 : 0.0);
   float fade = smokeFade(t, e, dir) * smoke.w;
   if (!newer && (word & FIRST_PIECE) != 0u) fade = 0.0;
@@ -56,6 +58,7 @@ void main() {
   float age = frame.shots.x - fromFrame.w;
   vClass = CLASS_EFFECT;
   vRound = 0u;
+  vPlace = vec3(0.0);
   if (age < 0.0) {
     hide();
     return;

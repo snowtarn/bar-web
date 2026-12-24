@@ -17,9 +17,9 @@ void main() {
   vec2 along = reach > 1e-3 ? line / reach : vec2(1.0, 0.0);
   vec2 side = vec2(-along.y, along.x);
   vec2 corner = CORNERS[gl_VertexID];
-  float radius = startRadius.w;
+  float radius = startRadius.w * (look(LOOK_GLOW) ? 1.6 : 1.0);
   vGround = mix(startRadius.xz - along * radius, endStrength.xz + along * radius, corner.x) + side * corner.y * radius;
-  vStart = startRadius;
+  vStart = vec4(startRadius.xyz, radius);
   vEnd = endStrength;
   vColour = colourStrength;
   gl_Position = vec4((vGround - frame.lights.xy) * frame.lights.zw, 0.0, 1.0); // z upwards: the map's first row is GL's lowest

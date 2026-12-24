@@ -8,7 +8,7 @@ out vec4 vColour;
 out vec2 vLocal; // across (-1..1) and along (0..1) the quad
 flat out uint vClass;
 flat out uint vRound;
-out vec3 vPlace; // a shell's trail and grain (glow.frag shellColour)
+out vec3 vPlace; // a piece of smoke's (LOOK_SMOKE); a shell's trail and grain (glow.frag shellColour)
 
 const uint ROUND = 1u;
 const uint SHAPED = 2u;
@@ -16,10 +16,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;   // the glow around a muzzle
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u; // the light around a shot and behind it
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 

@@ -7,6 +7,7 @@
 #include "include/heights.glsl"
 #include "include/ground-at.glsl"
 #include "include/nearer.glsl"
+#include "include/cloud-looks-vertex.glsl"
 
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
@@ -46,4 +47,8 @@ void main() {
   vLocal = local;
   vShape = shape & 0xffu;
   vSeed = seed;
+#ifdef LOOKS
+  vSun = frame.sun.xyz;
+  vGround = groundPicture(positionSize.xyz);
+#endif
 }

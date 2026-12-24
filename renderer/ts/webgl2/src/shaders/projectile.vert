@@ -27,7 +27,10 @@ float shotWidth(uint weapon, uint kind) {
 
 const float MOST_TAIL = 10.0;
 const float HIT_FRAMES = 2.0;
-void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
+// As a streak: the light around it, wider and drawn out further (LOOK_SHOTS).
+const float STREAK_WIDER = 3.4;
+const float STREAK_FRAMES = 6.0;
+void comet(uint weapon, uint kind, vec3 head, float k, bool streak, int corner) {
   vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
   float speed = length(motion);
   if (kind == 3u && speed < 1e-3 && k > HIT_FRAMES) {
@@ -35,11 +38,12 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
     return;
   }
   float width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
-  float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
-  float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
-  vRound = COMET;
+  float most = (streak ? 2.0 * MOST_TAIL * width : kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
+  float longest = streak ? STREAK_FRAMES : tailFrames(kind, speed);
+  float frames = min(min(longest, frame.shots.x - velocityBorn.w), most);
+  vRound = streak ? STREAK : COMET;
   vColour.rgb = weaponColour(weapon, kind);
-  cometCorner(head - motion * frames, head, width, corner);
+  cometCorner(head - motion * frames, head, width * (streak ? STREAK_WIDER : 1.0), corner);
 }
 
 // A cannon's shell and the faint light around it (webgpu's shell, shellGlow).
@@ -63,7 +67,7 @@ void shellGlow(uint weapon, vec3 head, int corner) {
   float size = weaponFlame(weapon).y;
   discCorner(head, 5.5 * size, corner);
   vRound = SHELL_GLOW;
-  vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
+  vColour = vec4(weaponColour(weapon, CANNON) * (look(LOOK_SHOTS) ? 0.24 : 0.08) * min(size / 5.0, 1.0), 1.0);
 }
 
 // A flame thrower's fire (webgpu's blaze): a tongue a shot, two where they are small.
@@ -161,10 +165,11 @@ void main() {
     else shell(weapon, head, k, corner);
     return;
   }
-  if (second || (kind == CANNON && weaponHarmless(weapon))) {
+  bool streak = second && look(LOOK_SHOTS) && kind != 7u;
+  if ((second && !streak) || (kind == CANNON && weaponHarmless(weapon))) {
     hide();
     return;
   }
   if (kind == 7u) torpedoWake(head, k, corner);
-  else comet(weapon, kind, head, k, corner);
+  else comet(weapon, kind, head, k, streak, corner);
 }

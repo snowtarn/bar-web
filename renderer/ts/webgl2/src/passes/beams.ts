@@ -9,6 +9,7 @@ import { InstancedPass } from "./instanced-pass.ts";
 
 export const BEAM_PROGRAM: ProgramSpec = {
   sources: [BEAM_VERTEX, BEAM_FRAGMENT],
+  looks: true,
 };
 
 export class BeamsGl {

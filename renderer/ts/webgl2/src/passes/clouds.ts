@@ -22,17 +22,25 @@ export const CLOUD_ATTRIBUTES: readonly Attribute[] = [
   { location: 1, size: 4, offset: 16 }, // colour
   { location: 2, size: 1, offset: 32, integer: true }, // shape
   { location: 3, size: 1, offset: 36 }, // seed
+  { location: 4, size: 2, offset: 40 }, // streak (for the looks)
 ];
 
+const CLOUD_SAMPLERS = ["heights", "mapTexture"];
+
 export const CLOUD_PROGRAMS = {
-  clouds: { sources: [CLOUD_VERTEX, CLOUD_FRAGMENT], samplers: ["heights"] },
-  groundClouds: { sources: [CLOUD_GROUND_VERTEX, CLOUD_FRAGMENT], samplers: ["heights"] },
+  clouds: { sources: [CLOUD_VERTEX, CLOUD_FRAGMENT], samplers: CLOUD_SAMPLERS, looks: true },
+  groundClouds: {
+    sources: [CLOUD_GROUND_VERTEX, CLOUD_FRAGMENT],
+    samplers: CLOUD_SAMPLERS,
+    looks: true,
+  },
 } satisfies Record<string, ProgramSpec>;
 
 export class CloudsGl {
   private readonly pass: InstancedPass;
   private readonly groundPass: InstancedPass;
   private readonly smallGroundPass: InstancedPass;
+  private readonly inOrder: readonly InstancedPass[];
   private builds = 0;
 
   constructor(gl: WebGL2RenderingContext, programs: Made<typeof CLOUD_PROGRAMS>) {
@@ -53,6 +61,8 @@ export class CloudsGl {
       });
     this.groundPass = onGround(GROUND_CELLS);
     this.smallGroundPass = onGround(SMALL_GROUND_CELLS);
+    // those on the ground first: they lie under the others
+    this.inOrder = [this.groundPass, this.smallGroundPass, this.pass];
   }
 
   get instanceBytes(): number {
@@ -68,10 +78,9 @@ export class CloudsGl {
     this.smallGroundPass.upload(smallGround.data, smallGround.count);
   }
 
-  // The particles on the ground first (they lie under the others), then the rest.
-  draw(heights: WebGLTexture): void {
-    this.groundPass.bind("heights", heights).draw();
-    this.smallGroundPass.bind("heights", heights).draw();
-    this.pass.bind("heights", heights).draw();
+  // map: the map's picture, whose colour the dust has.
+  draw(heights: WebGLTexture, map: WebGLTexture, sampler: WebGLSampler): void {
+    for (const pass of this.inOrder)
+      pass.bind("heights", heights).bind("mapTexture", map, sampler).draw();
   }
 }

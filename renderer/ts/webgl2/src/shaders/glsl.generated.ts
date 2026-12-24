@@ -214,6 +214,9 @@ flat in vec4 vSize;
 flat in vec4 vLight;
 const float HIT = -2.0;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
+const float COVERING = 0.75;
 const float PULSE_WIDTH = 2.0;
 const float PULSE_SPEED = 950.0;
 const float PULSE_SPACING = 200.0;
@@ -259,7 +262,7 @@ float seconds = frame.shots.x / 30.0;
 float shimmer = sin(seconds * 40.0 + (vLight.w + share) * 6.28);
 float width = vSize.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
 float body = max(width, vSize.z);
-float coverage = width / body;
+float coverage = look(LOOK_SHOTS) ? min(width * WIDER / body, 1.0) : width / body;
 float d = x / body;
 bool inside = y >= 0.0 && y <= len;
 if (classMode()) {
@@ -268,18 +271,20 @@ fragColour = classColour(CLASS_EFFECT, 0u);
 return;
 }
 vec3 light = vec3(0.0);
+float cover = 0.0;
 if (inside) {
 float edge = max(1.0 - d * d, 0.0);
 float strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
 light = hot(d, pixelSize / body) * strip * sqrt(coverage);
+if (look(LOOK_SHOTS)) cover = COVERING * strip;
 float across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
 float pulse = pulsesAt(y, len, vLight.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
 light += vColour * pulse * 3.3 * coverage * vLight.x;
 }
 float past = y - clamp(y, 0.0, len);
-float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * GLOW_WIDTH), 0.0);
-light += vColour * pow(glow, 1.8) * 0.17 * vLight.z;
-fragColour = vec4(light * vLight.x * (1.0 - vLight.y * share), 0.0);
+float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH)), 0.0);
+light += vColour * pow(glow, 1.8) * (look(LOOK_SHOTS) ? 0.4 : 0.17) * vLight.z;
+fragColour = vec4(light, cover) * vLight.x * (1.0 - vLight.y * share);
 }
 `;
 
@@ -306,6 +311,8 @@ flat out vec4 vSize;
 flat out vec4 vLight;
 const float LEAST_WIDTH = 0.0018;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
 const float PULSE_WIDTH = 2.0;
 const float FLARE = -1.0;
 const float HIT = -2.0;
@@ -343,9 +350,10 @@ vec3 toEye = frame.eye.xyz - (start + end) * 0.5;
 float away = length(toEye);
 float pixelSize = away / frame.viewport.w;
 float width = startWidth.w * strength;
-float least = max(LEAST_WIDTH * away, pixelSize);
-float across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
-float y = along > 0.0 ? len + width * GLOW_WIDTH : -width * GLOW_WIDTH;
+float least = max(LEAST_WIDTH * away, pixelSize) * (look(LOOK_SHOTS) ? WIDER : 1.0);
+float glow = width * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH);
+float across = max(glow, max(width, least) * PULSE_WIDTH);
+float y = along > 0.0 ? len + glow : -glow;
 vec3 right = squareTo(cross(forward, toEye), vec3(1.0, 0.0, 0.0));
 gl_Position = clipOf(start + forward * y + right * side * across);
 vPlace = vec2(side * across, y);
@@ -367,10 +375,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 float visibleWidth(float width, vec3 p, float minPixels) {
@@ -592,11 +602,23 @@ return (side < 0.0 ? nearer : 0.0) + NEARER_SLOPE * halfWidth;
 }
 `;
 
+/** include/cloud-looks-vertex.glsl */
+export const CLOUD_LOOKS_VERTEX_GLSL = `#ifdef LOOKS
+uniform sampler2D mapTexture;
+flat out vec3 vSun;
+flat out vec3 vGround;
+vec3 groundPicture(vec3 p) {
+return textureLod(mapTexture, clamp(p.xz / mapSize(), vec2(0.0), vec2(1.0)), 2.0).rgb;
+}
+#endif
+`;
+
 /** cloud-ground.vert */
 export const CLOUD_GROUND_VERT = `${VERTEX_GLSL}
 ${HEIGHTS_GLSL}
 ${GROUND_AT_GLSL}
 ${NEARER_GLSL}
+${CLOUD_LOOKS_VERTEX_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
@@ -633,6 +655,10 @@ vColour = colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
 vLocal = local;
 vShape = shape & 0xffu;
 vSeed = seed;
+#ifdef LOOKS
+vSun = frame.sun.xyz;
+vGround = groundPicture(positionSize.xyz);
+#endif
 }
 `;
 
@@ -669,6 +695,115 @@ return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
 }
 `;
 
+/** include/cloud-looks.glsl */
+export const CLOUD_LOOKS_GLSL = `flat in vec3 vSun;
+flat in vec3 vGround;
+const uint SHAPE_SPARK = 8u;
+const uint SHAPE_BILLOW = 9u;
+const uint SHAPE_DUST = 10u;
+const uint SHAPE_EARTH = 11u;
+const uint SHAPE_JET = 12u;
+const uint SHAPE_CLOD = 13u;
+const uint SHAPE_CHIP = 14u;
+const uint SHAPE_WAVE = 15u;
+const vec3 SMOKE_TONE = vec3(0.2, 0.19, 0.185);
+const float DUST_TONE = 1.15;
+float lump(vec2 at, float seed) {
+float coarse = noise(at * 1.7 + seed * 97.0);
+float fine = noise(at * 4.3 + seed * 41.0 + coarse);
+float ragged = length(at) + 0.75 * (coarse - 0.5) + 0.35 * (fine - 0.5);
+return 1.0 - smoothstep(0.15, 0.85, ragged);
+}
+vec3 lumpLight(vec2 at, float thick, float seed, vec3 sun) {
+float apart = 0.12;
+vec2 slope = vec2(thick - lump(at + vec2(apart, 0.0), seed), thick - lump(at + vec2(0.0, apart), seed));
+vec3 ball = vec3(at * 0.9 + slope * 1.6, sqrt(max(1.0 - dot(at, at), 0.0)) * 0.8 + 0.2);
+float facing = dot(normalize(ball), sun) * 0.65 + 0.35;
+return frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(facing, 0.0) * 1.25;
+}
+const vec3 SOIL = vec3(1.2, 0.97, 0.74);
+vec3 earthTone() {
+float brightness = dot(vGround, vec3(0.3, 0.5, 0.2));
+vec3 soil = mix(vGround, brightness * SOIL, 0.65);
+return mix(soil, vec3(brightness * 0.5 + 0.3), vColour.g) * vColour.r;
+}
+vec4 earthColour() {
+float thick = lump(vLocal, vSeed);
+float a = vColour.a * thick;
+return vec4(earthTone() * lumpLight(vLocal, thick, vSeed, vSun) * a, a);
+}
+vec4 jetColour() {
+float along = vLocal.y * 0.5 + 0.5;
+float clumps = noise(vec2(vLocal.x * 2.2, along * 6.0) + vSeed * 97.0);
+float grains = noise(vec2(vLocal.x * 7.0, along * 26.0) + vSeed * 41.0 + clumps);
+float width = mix(0.22, 1.0, along) * (1.0 - smoothstep(0.6, 1.0, along));
+float inside = width + 0.9 * (clumps - 0.5) + 0.9 * (grains - 0.5) * (0.4 + along) - abs(vLocal.x);
+float edges = smoothstep(0.0, 0.12, along) * smoothstep(1.0, 0.85, abs(vLocal.x));
+float a = vColour.a * smoothstep(0.0, 0.2, inside) * edges * (0.65 + 0.35 * clumps);
+float facing = clamp(0.5 + 0.5 * vLocal.x * vSun.x + 1.3 * (grains - 0.5), 0.0, 1.4);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+return vec4(earthTone() * light * a, a);
+}
+vec4 tumbling(uint shape) {
+float turn = (vSeed + vColour.g * (2.0 + 3.0 * vSeed)) * 6.283;
+float c = cos(turn);
+float s = sin(turn);
+vec2 at = vec2(c * vLocal.x - s * vLocal.y, s * vLocal.x + c * vLocal.y);
+float slim = shape == SHAPE_CHIP ? 2.0 : 1.2;
+if (abs(at.x + 0.35 * at.y) + abs(at.y) * slim + 0.4 * max(at.x, 0.0) > 0.95) discard;
+float facing = 0.5 + 0.5 * sin(turn * 3.0 + vSeed * 40.0);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+if (shape == SHAPE_CLOD) return vec4(vGround * SOIL * vColour.r * light, 1.0);
+vec3 steel = vec3(0.17, 0.175, 0.19) * light + frame.modelDiffuse.rgb * pow(facing, 24.0) * 0.4;
+return vec4(mix(steel, vec3(2.2, 1.0, 0.25), vColour.r), 1.0);
+}
+vec4 waveColour() {
+float r = length(vLocal);
+vec2 way = vLocal / max(r, 0.01);
+float torn = noise(way * 3.5 + vSeed * 97.0) * 0.6 + noise(way * 11.0 + vSeed * 41.0) * 0.4;
+float front = 0.88 + 0.2 * (torn - 0.5);
+float ring = smoothstep(front - 0.2, front - 0.02, r) * (1.0 - smoothstep(front, front + 0.04, r));
+float a = vColour.a * ring * smoothstep(0.2, 0.75, torn);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * 0.9;
+return vec4(earthTone() * light, 1.0) * min(a, 1.0);
+}
+vec4 sparkGlow(vec2 local, vec3 colour) {
+float across = 1.0 - abs(local.x);
+return vec4(colour * across * (0.5 + 0.5 * local.y), 0.0);
+}
+vec3 burning(float heat) {
+float h = clamp(heat, 0.0, 1.2);
+return vec3(1.35 * smoothstep(0.08, 0.6, h), 1.0 * smoothstep(0.22, 0.95, h), 0.75 * smoothstep(0.6, 1.1, h));
+}
+vec4 lumpColour(uint shape) {
+float seed = vSeed;
+float thick = lump(vLocal, seed);
+float a = vColour.a * thick;
+vec3 light = lumpLight(vLocal, thick, seed, vSun);
+vec3 tone = shape == SHAPE_DUST ? vGround * DUST_TONE : SMOKE_TONE;
+float billows = noise(vLocal * 2.6 + seed * 13.0);
+float veins = 0.6 * billows + 0.4 * noise(vLocal * 6.3 + seed * 53.0 + billows);
+float heat = vColour.r * thick * (0.6 + 0.65 * veins);
+return vec4(tone * light * a + burning(heat) * a, a);
+}
+vec3 litSmoke(vec3 colour, float a) {
+vec3 light = lumpLight(vLocal, lump(vLocal, vSeed), vSeed, vSun);
+return max(colour, SMOKE_TONE * a) * light;
+}
+bool ofLooks(uint shape) {
+return shape >= SHAPE_SPARK && shape <= SHAPE_WAVE;
+}
+vec4 lookColour(uint shape) {
+if (shape == SHAPE_SPARK) return sparkGlow(vLocal, vColour.rgb);
+if (shape == SHAPE_JET) return jetColour();
+if (shape == SHAPE_CLOD || shape == SHAPE_CHIP) return tumbling(shape);
+if (length(vLocal) >= 1.0) discard;
+if (shape == SHAPE_WAVE) return waveColour();
+if (shape == SHAPE_EARTH) return earthColour();
+return lumpColour(shape);
+}
+`;
+
 /** cloud.frag */
 export const CLOUD_FRAG = `${FRAGMENT_GLSL}
 ${NOISE_GLSL}
@@ -680,6 +815,9 @@ in vec2 vLocal;
 flat in uint vShape;
 flat in float vSeed;
 in vec3 vWorld;
+#ifdef LOOKS
+${CLOUD_LOOKS_GLSL}
+#endif
 const uint SHAPE_SMOKE = 0u;
 const uint SHAPE_PUFF = 1u;
 const uint SHAPE_FIRE = 2u;
@@ -715,9 +853,16 @@ vec2 place = mirroredOnMap(world.xz);
 return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
 }
 void main() {
+uint shape = vShape & 0xffu;
+#ifdef LOOKS
+if (ofLooks(shape)) {
+if (classMode()) discard;
+fragColour = lookColour(shape);
+return;
+}
+#endif
 float r = length(vLocal);
 if (r >= 1.0) discard;
-uint shape = vShape & 0xffu;
 float n = 0.5;
 if (uneven(shape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
 vec2 t = texel(shape, r, n);
@@ -729,7 +874,11 @@ if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_
 fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 return;
 }
-fragColour = vec4(vColour.rgb * t.x, a);
+vec3 colour = vColour.rgb * t.x;
+#ifdef LOOKS
+if (look(LOOK_SMOKE) && a > 0.0 && uneven(shape) && shape != SHAPE_FIRE) colour = litSmoke(colour, a);
+#endif
+fragColour = vec4(colour, a);
 }
 `;
 
@@ -738,16 +887,53 @@ export const CLOUD_VERT = `${VERTEX_GLSL}
 ${HEIGHTS_GLSL}
 ${GROUND_AT_GLSL}
 ${NEARER_GLSL}
+${CLOUD_LOOKS_VERTEX_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
 layout(location = 3) in float seed;
+#ifdef LOOKS
+layout(location = 4) in vec2 streak;
+#endif
 out vec4 vColour;
 out vec2 vLocal;
 flat out uint vShape;
 flat out float vSeed;
 out vec3 vWorld;
 const uint SHAPE_FLAT = 0x100u;
+#ifdef LOOKS
+const uint SHAPE_SPARK = 8u;
+const uint SHAPE_JET = 12u;
+const uint SHAPE_CLOD = 13u;
+const uint SHAPE_CHIP = 14u;
+vec3 acrossRibbon(vec3 way) {
+vec3 across = cross(way, frame.eye.xyz - positionSize.xyz);
+return dot(across, across) > 1e-6 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+}
+vec3 sparkCorner(float sx, float sy) {
+vec3 way = vec3(seed, streak);
+vec3 p = positionSize.xyz;
+float halfWidth = max(min(positionSize.w, 1.4), 0.8 * distance(frame.eye.xyz, p) / frame.viewport.w);
+return p - way * (0.5 - 0.5 * sy) + acrossRibbon(way) * sx * halfWidth;
+}
+vec3 jetCorner(float sx, float sy) {
+vec3 way = vec3(seed, streak) + vec3(0.0, 0.1, 0.0);
+float size = positionSize.w;
+vec3 end = positionSize.xyz + normalize(way) * size * 0.6;
+return end - (way + normalize(way) * size) * (0.5 - 0.5 * sy) + acrossRibbon(way) * sx * size;
+}
+void lookCorner(float sx, float sy, vec3 right, vec3 up) {
+float size = positionSize.w;
+if (shape == SHAPE_SPARK || shape == SHAPE_JET) {
+vWorld = shape == SHAPE_SPARK ? sparkCorner(sx, sy) : jetCorner(sx, sy);
+gl_Position = clipNearer(vWorld, size);
+}
+if (shape != SHAPE_CLOD && shape != SHAPE_CHIP) return;
+float least = 1.1 * distance(frame.eye.xyz, positionSize.xyz) / frame.viewport.w;
+vWorld = positionSize.xyz + (right * sx + up * sy) * max(size, least);
+gl_Position = clipOf(vWorld);
+}
+#endif
 void main() {
 int c = gl_VertexID % 6;
 float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
@@ -770,6 +956,12 @@ vColour = colour;
 vLocal = vec2(sx, sy);
 vShape = shape;
 vSeed = seed;
+#ifdef LOOKS
+vSun = vec3(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), dot(frame.sun.xyz, toEye));
+vGround = groundPicture(p);
+if (shape == SHAPE_JET) vSeed = colour.b;
+lookCorner(sx, sy, right, up);
+#endif
 }
 `;
 
@@ -1058,6 +1250,10 @@ vClass = CLASS_EFFECT;
 vRound = 0u;
 bool flash = type_ == EXPLOSION || type_ == FIRED;
 vec3 p = positionFrame.xyz;
+if (type_ == EXPLOSION && look(LOOK_BLASTS)) {
+hide();
+return;
+}
 if (type_ == 0u || age < 0.0 || age > life || (flash && weaponHarmless(weapon)) || !inSight(p)) {
 hide();
 return;
@@ -1076,6 +1272,11 @@ colour = mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.95, 0.8), fade);
 flashCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
 vRound = type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES) ? SHAPED : ROUND;
 vColour = vec4(colour, fade);
+if (type_ == FIRED && look(LOOK_SHOTS)) {
+flashCorner(p, visibleWidth(24.0 + 14.0 * min(weaponSize(weapon).x, 6.0), p, 11.0), gl_VertexID);
+vRound = HALO;
+vColour = vec4(2.4, 1.8, 1.0, fade);
+}
 }
 `;
 
@@ -1269,10 +1470,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
@@ -1302,6 +1505,29 @@ vec4 smokeColour(vec2 local, vec4 colour) {
 float a = colour.a * (1.0 - smoothstep(0.2, 1.0, abs(local.x)));
 return vec4(colour.rgb * a, a);
 }
+#ifdef LOOKS
+vec4 trailSmoke() {
+vec3 at = vPlace / 9.0;
+float n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+float d = abs(vLocal.x) + 0.7 * (n - 0.5);
+float thick = 1.0 - smoothstep(0.2, 0.9, d);
+float round_ = 0.55 + 0.45 * n - 0.35 * vLocal.x * sign(frame.sun.x);
+vec3 tone = mix(0.22, 0.8, vColour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round_, 0.0));
+float a = vColour.a * thick;
+return vec4(tone * a, a);
+}
+vec3 streakColour(float d, vec3 colour) {
+float near = 1.0 - d;
+return colour * near * near * (0.4 + 0.5 * near * near);
+}
+bool lookRound(float d) {
+if (vRound == STREAK) fragColour = vec4(streakColour(d, vColour.rgb), 0.0);
+else if (vRound == HALO) fragColour = vec4(vColour.rgb * (vColour.a * pow(1.0 - d, 2.2)), 0.0);
+else if (vRound == SMOKE && look(LOOK_SMOKE)) fragColour = trailSmoke();
+else return false;
+return true;
+}
+#endif
 vec4 bubbleColour(float d, float alpha) {
 float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
 float a = alpha * (0.25 * rim + 0.08);
@@ -1384,19 +1610,23 @@ return (vec3(1.0, 0.95, 0.85) * core + colour * (ring * 0.9 + fill)) * fade;
 }
 void main() {
 float d = abs(vLocal.x);
-bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW;
+bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW || vRound == HALO;
 if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
-if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
+bool comet = vRound == COMET || vRound == STREAK;
+if (comet) d = cometDistance(vLocal, vColour.a);
 bool shell = vRound == SHELL;
 if (shell) d = 1.4 * length(vec2(vLocal.x, vLocal.y * (vLocal.y > 0.0 ? 1.8 : 1.0)));
 if (d > 1.0 && !shell) discard;
-float glow = (1.0 - d * d) * (vRound == COMET || shell ? 1.0 : vColour.a);
-bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW;
+float glow = (1.0 - d * d) * (comet || shell ? 1.0 : vColour.a);
+bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW || vRound == HALO || vRound == STREAK;
 if (classMode()) {
 if (glow < 0.25 || trail) discard;
 fragColour = vec4(float(vClass) / 255.0, 0.0, 0.0, 1.0);
 return;
 }
+#ifdef LOOKS
+if (lookRound(d)) return;
+#endif
 if (vRound == LIGHTNING) {
 fragColour = vec4(lightningColour(vLocal, vColour), 0.0);
 return;
@@ -2122,7 +2352,8 @@ const float SHADE_EDGE = 6.0;
 float sunOverHills(vec3 world) {
 vec2 size = vec2(textureSize(groundShade, 0));
 vec2 uv = (world.xz / mapSize() * (size - 1.0) + 0.5) / size;
-return 1.0 - smoothstep(0.0, SHADE_EDGE, textureLod(groundShade, uv, 0.0).r - world.y);
+float edge = look(LOOK_SHADOWS) ? 4.0 * SHADE_EDGE : SHADE_EDGE;
+return 1.0 - smoothstep(0.0, edge, textureLod(groundShade, uv, 0.0).r - world.y);
 }
 `;
 
@@ -2136,8 +2367,7 @@ return min(mix(near2 * sqrt(near), near2 * (3.0 - 2.0 * near), 0.17) * (1.0 + 0.
 
 /** include/lights-at.glsl */
 export const LIGHTS_AT_GLSL = `${LIGHT_FALLOFF_GLSL}
-uniform sampler2D lightColours;
-uniform sampler2D lightPlaces;
+uniform sampler2DArray lightMap;
 const float LIGHT_STRENGTH = 1.8;
 const vec2 LIGHT_TINT = vec2(0.3, 0.8);
 const vec2 LIGHT_MOST = vec2(0.8, 0.3);
@@ -2149,9 +2379,9 @@ vec2 across = (p.xz - frame.lights.xy) * frame.lights.zw;
 float rim = max(abs(across.x), abs(across.y));
 if (rim >= 1.0) return vec3(0.0);
 vec2 uv = across * 0.5 + 0.5;
-vec4 place = textureLod(lightPlaces, uv, 0.0);
+vec4 place = textureLod(lightMap, vec3(uv, 1.0), 0.0);
 if (place.w < 1e-4) return vec3(0.0);
-vec4 colour = textureLod(lightColours, uv, 0.0);
+vec4 colour = textureLod(lightMap, vec3(uv, 0.0), 0.0);
 vec3 mean = place.xyz / place.w;
 float radius = max(colour.a / place.w, 1.0);
 vec3 towards = vec3(mean.x, mean.y - p.y, mean.z);
@@ -2161,6 +2391,10 @@ float facing = clamp(dot(normal, towards) / away, 0.0, 1.0);
 float large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
 vec3 tint = mix(vec3(1.0), 2.0 * max(albedo, vec3(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
 vec3 light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+if (look(LOOK_GLOW)) {
+vec3 more = light * mix(1.8, 1.5, large);
+return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(0.9, 0.6, large));
+}
 float excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
 return light / sqrt(1.0 + excess * excess);
 }
@@ -2204,16 +2438,74 @@ return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1
 /** include/sunlight.glsl */
 export const SUNLIGHT_GLSL = `${GROUND_SHADE_GLSL}
 uniform highp sampler2DShadow shadowMap;
+float shadowRead(vec2 uv, float depth) {
+return texture(shadowMap, vec3(uv, depth));
+}
+float fourReads(vec2 uv, float depth, float near) {
+return shadowRead(uv + vec2(-near, -near), depth) + shadowRead(uv + vec2(near, -near), depth)
++ shadowRead(uv + vec2(-near, near), depth) + shadowRead(uv + near, depth);
+}
+#ifdef LOOKS
+uniform sampler2D shadowDepths;
+uniform usampler2D shadowRange;
+const float SUN_WIDTH = 0.02;
+const float WIDEST = 6.0;
+const int SEARCHED = 16;
+const int TAPS = 12;
+const float NARROW = 1.4;
+const float SEARCHABLE = float(SCENE_SHADOW_TILE * SCENE_SHADOW_TILES_AROUND);
+vec2 spiral(int i, int n) {
+float angle = float(i) * 2.399963;
+return vec2(cos(angle), -sin(angle)) * sqrt((float(i) + 0.5) / float(n));
+}
+vec2 depthsAround(vec2 uv) {
+vec2 at = clamp(uv, vec2(0.0), vec2(0.99999)) * vec2(textureSize(shadowRange, 0));
+return vec2(texelFetch(shadowRange, ivec2(at), 0).xy) / 65535.0;
+}
+vec2 castersAround(vec2 uv, float depth, float reach) {
+float size = 1.0 / frame.shadowLook.w;
+float sum = 0.0;
+float found = 0.0;
+for (int i = 0; i < SEARCHED; i++) {
+ivec2 at = ivec2(clamp(uv + spiral(i, SEARCHED) * reach, vec2(0.0), vec2(0.99999)) * size);
+float there = texelFetch(shadowDepths, at, 0).r;
+if (there < depth) {
+sum += depth - there;
+found += 1.0;
+}
+}
+return vec2(sum / max(found, 1.0), found / float(SEARCHED));
+}
+float softEdge(vec2 uv, float depth) {
+float elmo = 0.5 * length(vec3(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
+float deep = length(vec3(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
+float texel = frame.shadowLook.w;
+vec2 range = depthsAround(uv);
+if (depth <= range.x) return 1.0;
+if (depth > range.y) return 0.0;
+vec2 casters = castersAround(uv, depth, clamp(WIDEST * elmo, 2.0 * texel, SEARCHABLE * texel));
+if (casters.y == 0.0 || casters.y == 1.0) return 1.0 - casters.y;
+float wide = min(casters.x / deep * SUN_WIDTH, WIDEST) * elmo;
+if (wide < NARROW * texel) return fourReads(uv, depth, 0.7 * max(wide, texel)) / 4.0;
+float lit = 0.0;
+for (int i = 0; i < TAPS; i++) lit += shadowRead(uv + spiral(i, TAPS) * wide, depth);
+return lit / float(TAPS);
+}
+#endif
+float shadowEdge(vec2 uv, float depth) {
+#ifdef LOOKS
+if (look(LOOK_SHADOWS)) return softEdge(uv, depth);
+#endif
+return fourReads(uv, depth, frame.shadowLook.w * 0.75) / 4.0;
+}
 float sunlightAt(vec3 world, vec3 normal) {
 vec4 shadows = frame.shadowLook;
 if (shadows.x == 0.0) return 1.0;
+if (look(LOOK_SHADOWS) && dot(normal, frame.sun.xyz) <= 0.0) return 1.0 - shadows.y;
 vec3 at = (frame.shadow * vec4(world + normal * shadows.z, 1.0)).xyz;
-vec2 uv = 0.5 + 0.5 * at.xy;
-float near = shadows.w * 0.75;
-float lit = texture(shadowMap, vec3(uv + vec2(-near, -near), at.z)) + texture(shadowMap, vec3(uv + vec2(near, -near), at.z))
-+ texture(shadowMap, vec3(uv + vec2(-near, near), at.z)) + texture(shadowMap, vec3(uv + near, at.z));
+float lit = shadowEdge(0.5 + 0.5 * at.xy, at.z);
 float reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
-return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), shadows.y);
+return mix(1.0, min(mix(1.0, lit, reached), sunOverHills(world)), shadows.y);
 }
 `;
 
@@ -2779,9 +3071,9 @@ float reach = length(line);
 vec2 along = reach > 1e-3 ? line / reach : vec2(1.0, 0.0);
 vec2 side = vec2(-along.y, along.x);
 vec2 corner = CORNERS[gl_VertexID];
-float radius = startRadius.w;
+float radius = startRadius.w * (look(LOOK_GLOW) ? 1.6 : 1.0);
 vGround = mix(startRadius.xz - along * radius, endStrength.xz + along * radius, corner.x) + side * corner.y * radius;
-vStart = startRadius;
+vStart = vec4(startRadius.xyz, radius);
 vEnd = endStrength;
 vColour = colourStrength;
 gl_Position = vec4((vGround - frame.lights.xy) * frame.lights.zw, 0.0, 1.0);
@@ -3485,7 +3777,9 @@ return clamp(size.x, 1.5, 6.0) * 2.0;
 }
 const float MOST_TAIL = 10.0;
 const float HIT_FRAMES = 2.0;
-void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
+const float STREAK_WIDER = 3.4;
+const float STREAK_FRAMES = 6.0;
+void comet(uint weapon, uint kind, vec3 head, float k, bool streak, int corner) {
 vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
 float speed = length(motion);
 if (kind == 3u && speed < 1e-3 && k > HIT_FRAMES) {
@@ -3493,11 +3787,12 @@ hide();
 return;
 }
 float width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
-float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
-float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
-vRound = COMET;
+float most = (streak ? 2.0 * MOST_TAIL * width : kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
+float longest = streak ? STREAK_FRAMES : tailFrames(kind, speed);
+float frames = min(min(longest, frame.shots.x - velocityBorn.w), most);
+vRound = streak ? STREAK : COMET;
 vColour.rgb = weaponColour(weapon, kind);
-cometCorner(head - motion * frames, head, width, corner);
+cometCorner(head - motion * frames, head, width * (streak ? STREAK_WIDER : 1.0), corner);
 }
 const uint CANNON = 1u;
 const float LEAST_SHELL_PIXELS = 8.5;
@@ -3518,7 +3813,7 @@ void shellGlow(uint weapon, vec3 head, int corner) {
 float size = weaponFlame(weapon).y;
 discCorner(head, 5.5 * size, corner);
 vRound = SHELL_GLOW;
-vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
+vColour = vec4(weaponColour(weapon, CANNON) * (look(LOOK_SHOTS) ? 0.24 : 0.08) * min(size / 5.0, 1.0), 1.0);
 }
 const float BLAZE_WIDTH = 0.17;
 const float LOW_BLAZE_WIDTH = 0.145;
@@ -3606,12 +3901,13 @@ if (second) shellGlow(weapon, head, corner);
 else shell(weapon, head, k, corner);
 return;
 }
-if (second || (kind == CANNON && weaponHarmless(weapon))) {
+bool streak = second && look(LOOK_SHOTS) && kind != 7u;
+if ((second && !streak) || (kind == CANNON && weaponHarmless(weapon))) {
 hide();
 return;
 }
 if (kind == 7u) torpedoWake(head, k, corner);
-else comet(weapon, kind, head, k, corner);
+else comet(weapon, kind, head, k, streak, corner);
 }
 `;
 
@@ -3688,13 +3984,36 @@ vColour = vec4(texelFetch(teams, ivec2(int(uint(ring.w) % 256u), 0), 0).rgb, 0.9
 }
 `;
 
+/** shadow-around.frag */
+export const SHADOW_AROUND_FRAG = `${PRECISION_GLSL}
+uniform usampler2D tiles;
+out uvec4 range;
+const int AROUND = SCENE_SHADOW_TILES_AROUND;
+void main() {
+ivec2 last = textureSize(tiles, 0) - 1;
+uvec2 found = uvec2(65535u, 0u);
+for (int y = -AROUND; y <= AROUND; y++)
+for (int x = -AROUND; x <= AROUND; x++) {
+uvec2 tile = texelFetch(tiles, clamp(ivec2(gl_FragCoord.xy) + ivec2(x, y), ivec2(0), last), 0).xy;
+found = uvec2(min(found.x, tile.x), max(found.y, tile.y));
+}
+range = uvec4(found, 0u, 0u);
+}
+`;
+
 /** shadow-shape.frag */
 export const SHADOW_SHAPE_FRAG = `${FRAGMENT_GLSL}
 in vec2 vLocal;
 flat in vec2 vSweep;
 flat in vec2 vHalf;
+flat in float vGround;
 const float DARKNESS = 0.5;
 const float SOFT = 4.0;
+const float HALO = 0.8;
+float halo(vec2 p, vec2 halfSize) {
+float near = 1.0 - clamp((length(p / halfSize) - 0.7) / HALO, 0.0, 1.0);
+return near * near * (3.0 - 2.0 * near);
+}
 float outside(vec2 p, vec2 halfSize, vec2 sweep) {
 vec2 sides = abs(p) - halfSize - abs(sweep);
 vec2 across = vec2(-sweep.y, sweep.x) / max(length(sweep), 1e-3);
@@ -3702,6 +4021,7 @@ return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(halfSize, abs(across
 }
 void main() {
 float shade = 1.0 - smoothstep(-SOFT, SOFT, outside(vLocal, vHalf, vSweep));
+if (look(LOOK_SHADOWS)) shade = vGround * halo(vLocal, vHalf);
 if (classMode() || shade <= 0.0) discard;
 fragColour = vec4(0.0, 0.0, 0.0, DARKNESS * shade);
 }
@@ -3716,9 +4036,15 @@ layout(location = 1) in vec4 sides;
 out vec2 vLocal;
 flat out vec2 vSweep;
 flat out vec2 vHalf;
+flat out float vGround;
 const float FILLED = 0.8;
 const float SOFT = 4.0;
 const float LIFT = 1.0;
+const float HALO = 0.8;
+const float HALO_DARKNESS = 1.35;
+float leaning(float height) {
+return frame.shadowLook.x == 1.0 ? 0.0 : 0.45 * height;
+}
 vec2 gridCorner(int index) {
 const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
 int n = SCENE_SHADOW_SHAPE_CELLS;
@@ -3732,17 +4058,34 @@ void main() {
 vec2 halfSize = sides.zw * FILLED;
 vec2 fall = -frame.sun.xz / max(frame.sun.y, float(SCENE_LOWEST_SUN));
 float above = max(place.y - groundAt(place.x, place.z), 0.0);
-vec2 sweep = fall * place.w * FILLED / 2.0;
-vec2 middle = place.xz + fall * above + sweep;
+vec2 sweep = look(LOOK_SHADOWS) ? vec2(0.0) : fall * place.w * FILLED / 2.0;
+vec2 middle = place.xz + fall * (look(LOOK_SHADOWS) ? leaning(place.w) : above) + sweep;
 vec2 along = dot(sweep, sweep) > 0.0 ? normalize(sweep) : vec2(1.0, 0.0);
-float reach = length(halfSize) + SOFT;
+float reach = length(halfSize) * (look(LOOK_SHADOWS) ? 1.0 + HALO : 1.0) + SOFT;
 vec2 corner = gridCorner(gl_VertexID) * vec2(reach + length(sweep), reach);
 vec2 offset = along * corner.x + vec2(-along.y, along.x) * corner.y;
 vec2 p = middle + offset;
-gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + LIFT, p.y));
+gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + (look(LOOK_SHADOWS) ? LIFT + 0.08 * reach : LIFT), p.y));
 vLocal = alongSides(offset, sides.xy);
 vSweep = alongSides(sweep, sides.xy);
 vHalf = halfSize;
+vGround = HALO_DARKNESS * (1.0 - smoothstep(5.0, 30.0, above));
+}
+`;
+
+/** shadow-tile.frag */
+export const SHADOW_TILE_FRAG = `${PRECISION_GLSL}
+uniform sampler2D shadowDepths;
+out uvec4 range;
+void main() {
+ivec2 first = ivec2(gl_FragCoord.xy) * SCENE_SHADOW_TILE;
+vec2 found = vec2(1.0, 0.0);
+for (int y = 0; y < SCENE_SHADOW_TILE; y++)
+for (int x = 0; x < SCENE_SHADOW_TILE; x++) {
+float depth = texelFetch(shadowDepths, first + ivec2(x, y), 0).r;
+found = vec2(min(found.x, depth), max(found.y, depth));
+}
+range = uvec4(uvec2(found * 65535.0 + 0.5), 0u, 0u);
 }
 `;
 
@@ -4274,7 +4617,9 @@ vec3 e = normalize(end - frame.eye.xyz);
 vec3 across = cross(e, dir);
 across = dot(across, across) > 1e-8 ? normalize(across) : vec3(1.0, 0.0, 0.0);
 float half_ = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
-gl_Position = clipOf(end + across * side * half_);
+if (look(LOOK_SMOKE)) half_ = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5;
+vPlace = end + across * side * half_;
+gl_Position = clipOf(vPlace);
 vLocal = vec2(side, newer ? 1.0 : 0.0);
 float fade = smokeFade(t, e, dir) * smoke.w;
 if (!newer && (word & FIRST_PIECE) != 0u) fade = 0.0;
@@ -4286,6 +4631,7 @@ uint weapon = word >> 16u;
 float age = frame.shots.x - fromFrame.w;
 vClass = CLASS_EFFECT;
 vRound = 0u;
+vPlace = vec3(0.0);
 if (age < 0.0) {
 hide();
 return;

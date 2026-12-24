@@ -204,7 +204,7 @@ export class GlBackend implements Backend {
     this.unitShapes = new ShapesGl(gl, programs.unitShapes, this.units.others.buffer);
     this.featureShapes = new ShapesGl(gl, programs.featureShapes, this.features.others.buffer);
     this.discs = new DiscsGl(gl, programs);
-    this.shadowMap = new ShadowMapGl(gl);
+    this.shadowMap = new ShadowMapGl(gl, programs);
     this.lightMap = new LightMapGl(gl, programs.lights);
     this.hills = new GroundShadeGl(gl);
     this.craters = new CratersGl(gl, programs.craters);
@@ -371,7 +371,7 @@ export class GlBackend implements Backend {
     }
     this.icons.upload(units, frame.marks, frame.orders.pictures);
     this.discs.upload(frame.rings, frame.shadowShapes);
-    this.shadowMap.fit(frame.shadowMapSize);
+    this.shadowMap.fit(frame.shadowMapSize, frame.softShadows);
     this.craters.upload(frame.craters);
     this.groundPlates.upload(frame.groundPlates);
     this.jets.upload(frame.jets);
@@ -507,11 +507,12 @@ export class GlBackend implements Backend {
   }
 
   // What casts shadows, seen from the sun.
-  private drawShadowMap({ units, features }: Frame): void {
+  private drawShadowMap({ units, features, softShadows }: Frame): void {
     const { models, unitInputs, featureInputs } = this;
     this.shadowMap.begin();
     models.draw("unitShadows", this.casting(unitInputs), units.casting);
     models.draw("featureShadows", this.casting(featureInputs), features.casting);
+    if (softShadows) this.shadowMap.drawRange();
   }
 
   // The lights of shots, beams and explosions over the ground in view.
@@ -554,7 +555,7 @@ export class GlBackend implements Backend {
         this.ground,
         this.samplers,
         this.fog.field,
-        this.shadowMap.texture,
+        this.shadowMap,
         this.lightMap,
         this.hills,
       );
@@ -569,7 +570,8 @@ export class GlBackend implements Backend {
     if (this.drawn("featureShapes")) this.featureShapes.draw(features.otherCount, teams);
     if (this.drawn("rings")) this.discs.drawRings(this.terrain.heights, teams);
     if (this.drawn("ranges")) this.ranges.draw(this.terrain.heights);
-    if (this.drawn("shadowShapes")) this.discs.drawShadowShapes(this.terrain.heights);
+    if (this.drawn("shadowShapes"))
+      this.discs.drawShadowShapes(this.terrain.heights, frame.softShadows);
     if (this.drawn("units")) this.models.draw("units", this.refresh(this.unitInputs), units);
     if (this.drawn("projectileModels")) this.drawProjectileModels(frame);
     if (this.drawn("unitShapes")) this.unitShapes.draw(units.otherCount, teams);
@@ -588,7 +590,8 @@ export class GlBackend implements Backend {
     if (this.drawn("beams")) this.beams.draw();
     if (this.drawn("sparks")) this.sparks.draw();
     if (this.drawn("fires")) this.fires.draw(this.fog.grid);
-    if (this.drawn("clouds")) this.clouds.draw(this.terrain.heights);
+    if (this.drawn("clouds"))
+      this.clouds.draw(this.terrain.heights, this.terrain.mapTexture, this.samplers.map);
     if (this.drawn("snow")) this.snow.draw();
     if (this.drawn("builds")) this.builds.draw(teams);
     if (this.drawn("orders")) {
@@ -634,7 +637,7 @@ export class GlBackend implements Backend {
     return {
       palette: palette.texture,
       teams: teams.texture,
-      shadowMap: shadowMap.texture,
+      shadowMap,
       lightMap,
       hills,
       mapPicture: terrain.mapTexture,
@@ -648,7 +651,7 @@ export class GlBackend implements Backend {
   private refresh(inputs: ModelInputs): ModelInputs {
     inputs.palette = this.palette.texture;
     inputs.teams = this.teams.texture;
-    inputs.shadowMap = this.shadowMap.texture;
+    inputs.shadowMap = this.shadowMap;
     inputs.mapPicture = this.terrain.mapTexture;
     inputs.mapSampler = this.samplers.map;
     inputs.sampler = this.samplers.model;
