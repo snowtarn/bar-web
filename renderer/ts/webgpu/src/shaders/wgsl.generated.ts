@@ -486,14 +486,14 @@ let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
 let blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
 return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
 }
-const WAKE_ROOT = vec3f(0.75, 0.95, 1.15);
-const WAKE_TAIL = vec3f(0.12, 0.26, 0.5);
+const WAKE_ROOT = vec3f(0.70, 0.95, 1.25);
+const WAKE_TAIL = vec3f(0.16, 0.34, 0.68);
 fn wakeGlow(local: vec2f, seed: f32) -> vec3f {
 let t = 1.0 - local.y;
-let uneven = noise(vec2f(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
-let d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+let uneven = noise(vec2f(14.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+let d = min(abs(local.x + 0.8 * uneven) / mix(0.9, 0.35, t), 1.0);
 let blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
-return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
+return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
 const GLOW_COLOUR = vec3f(0.1, 0.06, 0.012) * 1.1 * 0.3;
 fn thrusterGlow(d: f32) -> vec3f {

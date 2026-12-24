@@ -30,14 +30,14 @@ vec3 flameGlow(vec2 local) {
 }
 
 // A torpedo's wake (webgpu's wakeGlow).
-const vec3 WAKE_ROOT = vec3(0.75, 0.95, 1.15);
-const vec3 WAKE_TAIL = vec3(0.12, 0.26, 0.5);
+const vec3 WAKE_ROOT = vec3(0.70, 0.95, 1.25);
+const vec3 WAKE_TAIL = vec3(0.16, 0.34, 0.68);
 vec3 wakeGlow(vec2 local, float seed) {
   float t = 1.0 - local.y;
-  float uneven = noise(vec2(9.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
-  float d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
+  float uneven = noise(vec2(14.0 * t + seed, 1.3 * local.x + seed)) - 0.5;
+  float d = min(abs(local.x + 0.8 * uneven) / mix(0.9, 0.35, t), 1.0);
   float blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
-  return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - t) * smoothstep(0.0, 0.08, t);
+  return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
 
 const vec3 GLOW_COLOUR = vec3(0.1, 0.06, 0.012) * 1.1 * 0.3;
