@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { PixelClass, SHADER_CONSTANTS } from "../../../scene/dist/index.js";
 import {
   CLOUD_SHADER,
+  EDGE_SHADER,
   EFFECT_SHADER,
   FRAME_UNIFORMS,
   MINIMAP_SHADER,
@@ -16,6 +17,7 @@ import {
   CLOUD_FRAGMENT,
   CLOUD_GROUND_VERTEX,
   CLOUD_VERTEX,
+  EDGE_FRAGMENT,
   EFFECT_VERTEX,
   FOLD_FRAGMENT,
   FRAME_BLOCK,
@@ -83,6 +85,15 @@ test("the looks have WGSL's bits, and light and tone its numbers", () => {
   const wgsl = numbers(FRAME_UNIFORMS, all);
   assert.equal(Object.keys(wgsl).length, 18);
   assert.deepEqual(numbers(TERRAIN_FRAGMENT, all), wgsl);
+});
+
+test("water and the land beyond the map have WGSL's numbers", () => {
+  const water = numbers(TERRAIN_SHADER, /^(SHALLOW|DEEP|FOAM|WAVE)_/);
+  assert.equal(Object.keys(water).length, 7);
+  assert.deepEqual(numbers(TERRAIN_FRAGMENT, /^(SHALLOW|DEEP|FOAM|WAVE)_/), water);
+  const beyond = numbers(EDGE_SHADER, /^BEYOND_/);
+  assert.equal(Object.keys(beyond).length, 4);
+  assert.deepEqual(numbers(EDGE_FRAGMENT, /^BEYOND_/), beyond);
 });
 
 test("a shader starts with its version, the scene's constants, then its defines", () => {

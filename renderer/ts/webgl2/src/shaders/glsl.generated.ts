@@ -159,6 +159,10 @@ vec3 skyLight(vec3 n) {
 if (!effect(FX_SKY_LIGHT)) return vec3(1.0);
 return mix(GROUND_BELOW, SKY_ABOVE, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
 }
+vec3 airColour() {
+vec3 sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
+}
 float hazeAt(vec3 p) {
 if (!effect(FX_HAZE)) return 0.0;
 return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
@@ -846,11 +850,27 @@ vSunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
 }
 `;
 
+/** include/water-body.glsl */
+export const WATER_BODY_GLSL = `const float SHALLOW_WATER = 22.0;
+const float DEEP_WATER = 45.0;
+vec3 waterHue(float light) {
+vec3 base = frame.waterBase.rgb + 0.05;
+return base * light / max(dot(base, LUMA), 0.05);
+}
+vec3 waterBody(vec3 ground, float depth, float sunlight) {
+vec3 shallow = waterHue(0.38);
+vec3 deep = mix(waterHue(0.11), vec3(0.02, 0.10, 0.20) * dot(airColour(), LUMA) * 1.8, 0.55);
+vec3 body = mix(deep, shallow, exp(-depth / DEEP_WATER)) * (0.55 + 0.45 * sunlight);
+return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
+}
+`;
+
 /** edge.frag */
 export const EDGE_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
 ${TERRAIN_AT_GLSL}
 ${EDGE_AT_GLSL}
+${WATER_BODY_GLSL}
 uniform sampler2D mapTexture;
 uniform sampler2D groundNormals;
 in vec2 vWorld;
@@ -863,17 +883,42 @@ vec2 flip = mix(vec2(1.0), vec2(-1.0), greaterThan(outsideMap(world), vec2(0.0))
 vec2 n = xz * flip;
 return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
 }
+const float BEYOND_FADE = 1500.0;
+const float BEYOND_BORDER = 40.0;
+const float BEYOND_DARK = 0.55;
+const float BEYOND_AIR = 0.34;
+vec3 underSea(vec3 ground, float depth, float light) {
+if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) return ground;
+return waterBody(ground, depth, light);
+}
+vec3 beyond(vec3 minimap, vec3 soft, vec3 normal, vec3 around) {
+float off = length(outsideMap(vWorld));
+float far = 1.0 - exp(-off / BEYOND_FADE);
+vec3 ground = mix(minimap, soft, smoothstep(0.0, 0.5, far));
+vec3 grey = mix(vec3(dot(ground, LUMA)), ground, 0.75 - 0.35 * far);
+float light = clamp(dot(normal, frame.sun.xyz), 0.0, 1.0);
+vec3 lit = grey * (0.35 + 0.65 * light);
+float border = mix(1.0, BEYOND_DARK, smoothstep(0.0, BEYOND_BORDER, off));
+vec3 end = mix(airColour() * BEYOND_AIR, around, frame.outside.w);
+return hazed(mix(underSea(lit * border, -vHeight, light), end, far), vec3(vWorld.x, vHeight, vWorld.y));
+}
 void main() {
-vec3 minimap = texture(mapTexture, mirroredOnMap(vWorld) / mapSize()).rgb;
+vec2 uv = mirroredOnMap(vWorld) / mapSize();
+vec3 minimap = texture(mapTexture, uv).rgb;
+vec3 soft = texture(mapTexture, uv, 4.0).rgb;
 vec3 normal = edgeNormal(vWorld);
 float alpha = edgeAlpha(vWorld);
 if (classMode() || alpha <= 0.0) discard;
+vec3 p = vec3(vWorld.x, vHeight, vWorld.y);
+vec3 around = skyAt(normalize(p - frame.eye.xyz));
+if (look(LOOK_BEYOND)) {
+fragColour = vec4(mix(around, beyond(minimap, soft, normal, around), alpha), 1.0);
+return;
+}
 float luma = dot(minimap, LUMA);
 vec3 dimmed = minimap - (luma - min(1.0, luma * float(SCENE_EDGE_BRIGHTNESS)));
 vec3 lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3(0.0), vec3(1.0));
-vec3 p = vec3(vWorld.x, vHeight, vWorld.y);
-vec3 seen = hazed(lit, p);
-fragColour = vec4(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
+fragColour = vec4(mix(around, hazed(groundTone(lit), p), alpha), 1.0);
 }
 `;
 
@@ -1647,6 +1692,22 @@ return mix(levels, vec4(noise), 0.05 * unfinished(built));
 }
 `;
 
+/** include/cloud-noise.glsl */
+export const CLOUD_NOISE_GLSL = `float cloudCell(vec2 i) {
+vec2 q = fract(i * vec2(0.1031, 0.1137));
+vec2 r = q + dot(q, q.yx + 33.33);
+return fract((r.x + r.y) * r.x * 7.13);
+}
+float cloudNoise(vec2 p) {
+vec2 i = floor(p);
+vec2 f = p - i;
+vec2 u = f * f * (3.0 - 2.0 * f);
+float a = mix(cloudCell(i), cloudCell(i + vec2(1.0, 0.0)), u.x);
+float b = mix(cloudCell(i + vec2(0.0, 1.0)), cloudCell(i + vec2(1.0, 1.0)), u.x);
+return mix(a, b, u.y);
+}
+`;
+
 /** include/foam.glsl */
 export const FOAM_GLSL = `const uint FOAM = 0u;
 const uint LACE = 1u;
@@ -2003,6 +2064,32 @@ return mix(other, vec3(0.0, 0.25, 0.83), burn) + vec3(0.0, 0.0, 0.5 * burn);
 }
 `;
 
+/** include/water-depth.glsl */
+export const WATER_DEPTH_GLSL = `${CLOUD_NOISE_GLSL}
+${WATER_BODY_GLSL}
+const float FOAM_WIDTH = 46.0;
+float foamAt(vec2 world, float shore, float footprint) {
+if (shore < 0.0 || shore > FOAM_WIDTH) return 0.0;
+float t = frame.waterFresnel.z;
+float broad = cloudNoise(world / 85.0 + 7.0);
+float middle = cloudNoise(world / 23.0 + vec2(t * 0.004, 0.0));
+vec2 turned = vec2(dot(world, vec2(0.8, 0.6)), dot(world, vec2(-0.6, 0.8)));
+float fine = cloudNoise(turned / 9.0 - vec2(0.0, t * 0.01));
+float finest = cloudNoise(turned.yx / 3.7 + vec2(t * 0.006, 0.0));
+float edge = 1.0 - smoothstep(0.0, 2.0 + 12.0 * broad, shore + 5.0 - 5.0 * (middle + finest));
+float phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
+float off = 1.0 - shore / FOAM_WIDTH;
+float roll = 0.5 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * off * off;
+float torn = smoothstep(0.36, 0.62, 0.4 * middle + 0.35 * fine + 0.25 * finest);
+return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.7, smoothstep(1.0, 4.0, footprint));
+}
+vec3 inWater(vec3 ground, vec2 world, float depth, float slope, float footprint) {
+if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) return ground;
+float foam = foamAt(world, depth / max(slope, 0.02), footprint);
+return mix(waterBody(ground, depth, 1.0), vec3(0.80, 0.84, 0.86), 0.75 * foam);
+}
+`;
+
 /** include/water-over.glsl */
 export const WATER_OVER_GLSL = `const float SHORE_DEPTH = 3.0;
 const vec3 WATER_SKY = vec3(0.55, 0.66, 0.80);
@@ -2011,7 +2098,7 @@ const float WAVE_SIZE = 256.0;
 const float WAVE_AMPLITUDE = 0.9;
 const float WAVE_DRIFT = 0.001;
 vec3 waveNormal(vec2 world, float footprint) {
-if (!effect(FX_WATER_WAVES)) return vec3(0.0, 1.0, 0.0);
+if (!effect(FX_WATER_WAVES) && !look(LOOK_WATER)) return vec3(0.0, 1.0, 0.0);
 float drift = frame.waterFresnel.z * WAVE_DRIFT;
 vec3 sum = vec3(0.0);
 float scale = 1.0 / 1024.0;
@@ -2031,6 +2118,15 @@ return clamp(depth / max(change, 1e-4) + 0.5, 0.0, 1.0);
 float shallowScale(float depth, vec3 v) {
 return clamp(depth / max(v.y, 0.05) / SHORE_DEPTH, 0.0, 1.0);
 }
+vec4 livelyWater(vec3 colour, float below, vec3 v, vec3 n, float fresnel, float shallow) {
+float facing = dot(n.xz, normalize(frame.sun.xz + 1e-4));
+float share = clamp(fresnel + shallow * (0.02 + 0.25 * max(facing, 0.0)), 0.0, 0.6);
+vec3 h = normalize(frame.sun.xyz + v);
+float glitter = pow(max(dot(n, h), 0.0), 60.0) * shallow;
+float lee = 1.0 - 0.6 * max(-facing, 0.0) * shallow;
+vec3 lit = mix(colour, airColour(), share) + frame.waterSpecular.rgb * glitter * 0.6;
+return vec4(lit, 1.0 - below * (1.0 - share) * lee);
+}
 vec4 waterOver(vec3 v, vec3 n, float shallow) {
 float cosine = max(dot(v, n), 0.0);
 float angle = 1.0 - cosine;
@@ -2040,6 +2136,7 @@ vec3 colour = (frame.water.rgb * 0.4 + vec3(ambient)) * share;
 float below = 1.0 - share;
 if (effect(FX_WATER_SKY)) {
 float fresnel = clamp((frame.waterSpecular.w + frame.waterFresnel.x * pow(angle, frame.waterFresnel.y)) * shallow, 0.0, 1.0);
+if (look(LOOK_WATER)) return livelyWater(colour, below, v, n, fresnel, shallow);
 colour = mix(colour, WATER_SKY, fresnel);
 below *= 1.0 - fresnel;
 vec3 mirrored = reflect(-frame.sun.xyz, n);
@@ -2048,10 +2145,15 @@ colour += frame.waterSpecular.rgb * highlight;
 }
 return vec4(colour, 1.0 - below);
 }
+vec4 tonedOver(vec4 c) {
+if (!look(LOOK_TONE)) return c;
+float a = max(c.a, 1e-3);
+return vec4(toned(c.rgb / a) * a, c.a);
+}
 vec4 waterWith(vec2 world, vec3 n, float depth, float cover) {
 vec3 p = vec3(world.x, 0.0, world.y);
 vec3 v = normalize(frame.eye.xyz - p);
-vec4 c = waterOver(v, n, shallowScale(depth, v)) * cover;
+vec4 c = tonedOver(waterOver(v, n, shallowScale(depth, v))) * cover;
 return vec4(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
 }
 vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
@@ -3326,6 +3428,7 @@ ${HEIGHTS_GLSL}
 ${TERRAIN_AT_GLSL}
 ${WATER_OVER_GLSL}
 ${SEA_FLOOR_GLSL}
+${WATER_DEPTH_GLSL}
 layout(std140) uniform Ground {
 uvec4 flags;
 uvec4 flips;
@@ -3394,7 +3497,7 @@ vec3 place = vec3(vWorld.x, height, vWorld.y);
 float sunlight = sunlightAt(place, surface);
 if (ground.flags.x == 0u) {
 float d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, float(height < 0.0))) + lightsAt(place, surface, minimap);
 }
 float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
 vec3 diffuse = mix(minimap, tile, near);
@@ -3409,8 +3512,8 @@ if (ground.flags.w == 1u) detail = clamp(splat.a, -1.0, 1.0);
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
 }
 float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-vec3 shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(height, normal, spec) + lightsAt(place, normal, diffuse);
+vec3 shade = (ground.ambient.rgb * ambientTint() + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, float(height < 0.0))) + sunlight * calmGleam(groundSpecular(height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 vec3 underWater(vec3 seen, float depth, float cover, float footprint) {
 if (frame.water.w < 0.5 || vHeight <= 0.0 || cover <= 0.0) return seen;
@@ -3440,7 +3543,10 @@ if (classMode()) {
 fragColour = classColour(CLASS_TERRAIN, 0u);
 return;
 }
-vec3 c = fogged(groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), vWorld);
+vec3 bare = groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
+float slope = length(surface.xz) / max(surface.y, 0.05);
+vec3 c = fogged(inWater(bare, vWorld, -height, slope, footprint), vWorld);
+if (height >= 0.0 || frame.water.w < 0.5) c = groundTone(c);
 fragColour = vec4(underWater(hazed(c, vec3(vWorld.x, height, vWorld.y)), -height, cover, footprint), 1.0);
 }
 `;

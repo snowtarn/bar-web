@@ -5,6 +5,7 @@
 #include "include/terrain-at.glsl"
 #include "include/water-over.glsl"
 #include "include/sea-floor.glsl"
+#include "include/water-depth.glsl"
 
 // The ground's textures beyond the minimap (ground-data.ts groundUniforms: the same words).
 layout(std140) uniform Ground {
@@ -85,7 +86,7 @@ vec3 groundColour(float height, vec3 surface, vec3 minimap, float footprint, vec
   float sunlight = sunlightAt(place, surface);
   if (ground.flags.x == 0u) {
     float d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-    return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+    return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, float(height < 0.0))) + lightsAt(place, surface, minimap);
   }
   float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
   vec3 diffuse = mix(minimap, tile, near);
@@ -100,8 +101,8 @@ vec3 groundColour(float height, vec3 surface, vec3 minimap, float footprint, vec
     normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
   }
   float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-  vec3 shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(height, normal, spec) + lightsAt(place, normal, diffuse);
+  vec3 shade = (ground.ambient.rgb * ambientTint() + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+  return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, float(height < 0.0))) + sunlight * calmGleam(groundSpecular(height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 
 // webgpu's terrain.wgsl underWater: the water where the grid is above its plane and the heightmap below.
@@ -135,6 +136,9 @@ void main() {
     fragColour = classColour(CLASS_TERRAIN, 0u);
     return;
   }
-  vec3 c = fogged(groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), vWorld);
+  vec3 bare = groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
+  float slope = length(surface.xz) / max(surface.y, 0.05);
+  vec3 c = fogged(inWater(bare, vWorld, -height, slope, footprint), vWorld);
+  if (height >= 0.0 || frame.water.w < 0.5) c = groundTone(c);
   fragColour = vec4(underWater(hazed(c, vec3(vWorld.x, height, vWorld.y)), -height, cover, footprint), 1.0);
 }

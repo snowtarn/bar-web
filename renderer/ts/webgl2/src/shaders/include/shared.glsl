@@ -86,6 +86,12 @@ vec3 skyLight(vec3 n) {
   return mix(GROUND_BELOW, SKY_ABOVE, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
 }
 
+// webgpu's include/frame.wgsl airColour: the map's sky, or a plain haze, between dusk and full day.
+vec3 airColour() {
+  vec3 sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+  return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
+}
+
 float hazeAt(vec3 p) {
   if (!effect(FX_HAZE)) return 0.0;
   return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
