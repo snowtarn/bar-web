@@ -2022,8 +2022,10 @@ struct Matter {
 bend: vec2f,
 shade: f32,
 }
-fn matterShown(height: f32, cliff: f32) -> bool {
-return look(LOOK_MATTER | LOOK_DRIFTS) && cliff < 1.0 && height > MATTER_DEPTH;
+const MATTER_FAR = vec2f(6.0, 11.0);
+fn matterShown(height: f32, cliff: f32, footprint: f32) -> f32 {
+if (!look(LOOK_MATTER | LOOK_DRIFTS)) { return 0.0; }
+return (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
 }
 fn mapColour(uv: vec2f) -> vec3f {
 return textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
@@ -2074,7 +2076,7 @@ sum += WIDE_STRENGTH[layer] * vec4f(turnedBy(wide.xy, vec2f(WIDE_TURN.x, -WIDE_T
 return sum;
 }
 const MEETING = 0.35;
-fn matterAt(p: Place, uv: vec2f, surface: vec3f, footprint: f32) -> Matter {
+fn matterAt(p: Place, uv: vec2f, surface: vec3f) -> Matter {
 let shares = matterShares(uv, p.at.xz, surface);
 let bent = bentPlace(p);
 var sum = vec4f(0.0);
@@ -3933,9 +3935,9 @@ if (ground.flags.w == 1u) { detail = mix(detail, side.w, cliff); }
 }
 }
 if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
-if (matterShown(height, cliff)) {
-let matter = matterAt(at, in.uv, surface, footprint);
-let shown = (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height);
+let shown = matterShown(height, cliff, footprint);
+if (shown > 0.0) {
+let matter = matterAt(at, in.uv, surface);
 normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
 diffuse *= 1.0 + matter.shade * shown;
 }

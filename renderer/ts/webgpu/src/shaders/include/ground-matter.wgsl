@@ -24,8 +24,11 @@ struct Matter {
   shade: f32,  // brighter or darker than the map's colour, as a share of it
 }
 
-fn matterShown(height: f32, cliff: f32) -> bool {
-  return look(LOOK_MATTER | LOOK_DRIFTS) && cliff < 1.0 && height > MATTER_DEPTH;
+// How much of it shows: none on cliffs (they have their own look), under water or from far off.
+const MATTER_FAR = vec2f(6.0, 11.0); // elmos per pixel over which it ends
+fn matterShown(height: f32, cliff: f32, footprint: f32) -> f32 {
+  if (!look(LOOK_MATTER | LOOK_DRIFTS)) { return 0.0; }
+  return (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
 }
 
 fn mapColour(uv: vec2f) -> vec3f {
@@ -87,7 +90,7 @@ fn matterSample(layer: i32, p: Place) -> vec4f {
 
 // The matters at a place, the higher one over the lower where two meet.
 const MEETING = 0.35;
-fn matterAt(p: Place, uv: vec2f, surface: vec3f, footprint: f32) -> Matter {
+fn matterAt(p: Place, uv: vec2f, surface: vec3f) -> Matter {
   let shares = matterShares(uv, p.at.xz, surface);
   let bent = bentPlace(p);
   var sum = vec4f(0.0);

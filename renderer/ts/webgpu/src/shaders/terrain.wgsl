@@ -228,9 +228,9 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     }
   }
   if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
-  if (matterShown(height, cliff)) {
-    let matter = matterAt(at, in.uv, surface, footprint);
-    let shown = (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height);
+  let shown = matterShown(height, cliff, footprint);
+  if (shown > 0.0) {
+    let matter = matterAt(at, in.uv, surface);
     normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
     diffuse *= 1.0 + matter.shade * shown;
   }
