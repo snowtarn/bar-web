@@ -6,7 +6,7 @@ const LOOK_UNITS = 64u; // units stand out
 const LOOK_SHADOWS = 128u; // sharper shadows, softer away from what throws them, and shade where things stand
 
 const WARM = vec3f(1.13, 1.01, 0.80);
-const WHITE = vec3f(1.03, 1.0, 0.96); // on a ground that is red or yellow itself
+const WHITE = vec3f(1.03, 1.0, 0.96); // on a ground that is red or orange itself
 const COOL = vec3f(0.72, 0.98, 1.48);
 const SUN_GAIN = 1.07;
 const SHEEN = 0.055;
