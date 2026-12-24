@@ -32,7 +32,7 @@ test("a raptor's death has a range, and is one by its name", () => {
 });
 
 test("a burning tree is no death", () => {
-  assert.equal(blastCause(weapon({ range: 10, name: "treefire_small" }), 10), "flame");
+  assert.equal(blastCause(weapon({ range: 10, name: "treefire_small" }), 10), "treeFire");
 });
 
 test("beams, missiles and flames are told by their kind", () => {

@@ -14,6 +14,7 @@ export const BLAST_CAUSES = [
   "missile",
   "smallMissile",
   "flame",
+  "treeFire",
   "death",
   "smallDeath",
   "large",
@@ -41,7 +42,8 @@ export function isDeath({ kind, range, name }: WeaponDefInfo): boolean {
 export function blastCause(def: WeaponDefInfo | undefined, radius: number): BlastCause | null {
   if (!def?.present || def.harmless) return null;
   if (isDeath(def)) return deathOf(radius);
-  if (def.kind === ShotKind.Flame || def.name.startsWith("treefire")) return "flame";
+  if (def.name.startsWith("treefire")) return "treeFire";
+  if (def.kind === ShotKind.Flame) return "flame";
   if (def.kind === ShotKind.Beam || def.kind === ShotKind.Lightning) return "beam";
   if (def.kind === ShotKind.Missile || def.kind === ShotKind.Starburst)
     return radius < SMALL ? "smallMissile" : "missile";

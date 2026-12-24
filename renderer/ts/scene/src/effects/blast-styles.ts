@@ -61,6 +61,9 @@ const FEW_SPARKS: ParticleSystem = { ...SPARKS, count: 5 };
 
 const flame = look("flame", ORDINARY_RADIUS, FLAME_HIT, 0.6);
 
+/** Twice as large as an ordinary one at a radius of 240. */
+const burning = (systems: Systems) => look("large", 240 / 2 ** (4 / 3), systems, 0.75);
+
 /** The first look tried out: fire that turns to smoke. */
 const FIRE: BlastStyle = {
   shell: ordinary(ORDINARY),
@@ -69,10 +72,11 @@ const FIRE: BlastStyle = {
   missile: ordinary(ORDINARY),
   smallMissile: small(SMALL_HIT),
   flame,
+  treeFire: small(SMALL_HIT),
   death: ordinary(ORDINARY),
   smallDeath: small(SMALL_HIT),
-  large: look("large", 95, LARGE, 0.75),
-  largeDeath: look("large", 95, LARGE, 0.75),
+  large: burning(LARGE),
+  largeDeath: burning(LARGE),
 };
 
 const DIRT_HIT: Systems = [DUST, DIRT_JETS, CLODS, AFTERGLOW, ...FLASHES, SPARKS];
@@ -99,6 +103,7 @@ const DIRT: BlastStyle = {
   missile: ordinary(DIRT_HIT),
   smallMissile: small(share(DIRT_HIT, 0.6)),
   flame,
+  treeFire: flame,
   death: death(DIRT_HIT),
   smallDeath: death(share(DIRT_HIT, 0.6)),
   large: large(LARGE_DIRT),
@@ -117,6 +122,7 @@ const SHOCK: BlastStyle = {
   missile: ordinary(SPARK_HIT),
   smallMissile: small(SPARK_HIT),
   flame,
+  treeFire: flame,
   death: death(WAVE_HIT),
   smallDeath: death(SPARK_HIT),
   large: large(WAVE_HIT),
