@@ -11,7 +11,6 @@ import {
   type FeatureBatches,
   type Frame,
   type GroundTextures,
-  type Heightmap,
   INSTANCE_FLOATS,
   MATTER_LOOKS,
   MAX_TEAMS,
@@ -169,7 +168,6 @@ export class FramePasses {
   private repeatSampler: GPUSampler;
   private mapTexture: GPUTexture;
   private readonly groundNormalView: GPUTextureView; // the heightmap's normals (ground-normals.ts)
-  private readonly heightmap: Heightmap;
   private readonly patches: TerrainPatches; // each level's patch: its triangles over shared vertices
   private readonly patchIndices: GPUBuffer;
   private readonly drawnTiles: GPUBuffer; // the tiles drawn (terrain-lod.ts)
@@ -255,8 +253,7 @@ export class FramePasses {
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
     this.matter = new GroundMatterGpu(device);
-    this.matterMap = new GroundMatterMapGpu(device, render.groundMatterMap);
-    this.heightmap = frame.heightmap;
+    this.matterMap = new GroundMatterMapGpu(device, render.groundMatterMap, frame.heightmap);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.unitBindGroup = this.makeUnitBindGroup();
@@ -310,7 +307,7 @@ export class FramePasses {
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
     const matter = ((quality.look ?? 0) & MATTER_LOOKS) !== 0;
     this.matter.want(matter);
-    this.matterMap.want(matter, this.heightmap);
+    this.matterMap.want(matter);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.models.setAnisotropy(quality.modelAnisotropy);
@@ -344,7 +341,7 @@ export class FramePasses {
   // rebuilt, the shots of a new read.
   upload(frame: Frame): void {
     this.reserve(frame);
-    this.terrainHeights.update(frame.terrain);
+    const reshaped = this.terrainHeights.update(frame.terrain);
     const lod = frame.terrainLod;
     this.device.queue.writeBuffer(this.drawnTiles, 0, lod.words, 0, lod.count * TILE_WORDS);
     this.uploadTables(frame.tables);
@@ -358,7 +355,7 @@ export class FramePasses {
     this.fog.fold(frame);
     this.minimap.upload(frame.minimap, frame.shapes);
     this.device.queue.writeBuffer(this.uniformBuffer, 0, frame.uniforms.data);
-    this.matterMap.update(() => this.matterMapResources());
+    this.matterMap.update(reshaped, () => this.matterMapResources());
     const { units } = frame;
     this.modelInstances.write(units.models, units.modelCount);
     this.instances.write(units.others, units.otherCount * INSTANCE_FLOATS);
