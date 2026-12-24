@@ -30,6 +30,7 @@ import { type GlCaps, uploadTexture } from "../backend/textures.ts";
 import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
 import type { GroundShadeGl } from "./ground-shade.ts";
 import type { LightMapGl } from "./light-map.ts";
+import type { ShadowMapGl } from "./shadow-map.ts";
 
 // The engine's stand-ins for a texture that cannot be loaded, and a flat normal map (webgpu's passes/models.ts).
 const MISSING = [
@@ -64,7 +65,7 @@ export interface ModelInputs {
   palette: WebGLTexture;
   teams: WebGLTexture;
   /** null: drawn into the shadow map, which is not read then. */
-  shadowMap: WebGLTexture | null;
+  shadowMap: ShadowMapGl | null;
   lightMap: LightMapGl;
   hills: GroundShadeGl;
   sampler: WebGLSampler;
@@ -175,7 +176,7 @@ export class ModelsGl implements ModelSink, LevelSink {
     gl.useProgram(program.program);
     bindTexture(gl, program, "palette", inputs.palette);
     bindTexture(gl, program, "teams", inputs.teams);
-    if (inputs.shadowMap) bindTexture(gl, program, "shadowMap", inputs.shadowMap);
+    inputs.shadowMap?.bind(program);
     inputs.lightMap.bind(program);
     inputs.hills.bind(program);
     let material = -1;

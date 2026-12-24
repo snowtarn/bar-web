@@ -24,6 +24,9 @@ export function shader(source: string, names: readonly string[] = []): string {
 /** The uniform block, as webgpu's include/frame.wgsl (glsl.test.ts checks the order). */
 export const FRAME_BLOCK = glsl.FRAME_GLSL;
 
+/** Those of include/sunlight.glsl. */
+const SUN_SAMPLERS = ["shadowMap", "shadowDepths", "shadowRange"] as const;
+
 export const TERRAIN_VERTEX = shader(glsl.TERRAIN_VERT);
 export const TERRAIN_FRAGMENT = shader(glsl.TERRAIN_FRAG);
 export const TERRAIN_SAMPLERS = [
@@ -37,9 +40,8 @@ export const TERRAIN_SAMPLERS = [
   "specularTex",
   "fogField",
   "waveTexture",
-  "shadowMap",
-  "lightColours",
-  "lightPlaces",
+  ...SUN_SAMPLERS,
+  "lightMap",
   "groundShade",
 ] as const;
 export const WATER_VERTEX = shader(glsl.WATER_VERT);
@@ -56,9 +58,8 @@ export const MODEL_SAMPLERS = [
   "tex1",
   "tex2",
   "normalTex",
-  "shadowMap",
-  "lightColours",
-  "lightPlaces",
+  ...SUN_SAMPLERS,
+  "lightMap",
   "groundShade",
 ] as const;
 
@@ -109,6 +110,8 @@ export const RANGE_RING_VERTEX = shader(glsl.RANGE_RING_VERT);
 export const RANGE_RING_FRAGMENT = shader(glsl.RANGE_RING_FRAG);
 export const SHADOW_SHAPE_VERTEX = shader(glsl.SHADOW_SHAPE_VERT);
 export const SHADOW_SHAPE_FRAGMENT = shader(glsl.SHADOW_SHAPE_FRAG);
+export const SHADOW_TILE_FRAGMENT = shader(glsl.SHADOW_TILE_FRAG);
+export const SHADOW_AROUND_FRAGMENT = shader(glsl.SHADOW_AROUND_FRAG);
 export const CRATER_VERTEX = shader(glsl.CRATER_VERT);
 export const CRATER_FRAGMENT = shader(glsl.CRATER_FRAG);
 export const GROUND_PLATE_VERTEX = shader(glsl.GROUND_PLATE_VERT);

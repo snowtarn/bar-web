@@ -19,6 +19,7 @@ import { ORB_PROGRAM } from "./orbs.ts";
 import { ORDER_PROGRAM } from "./orders.ts";
 import { BAR_PROGRAM, ICON_PROGRAM } from "./overlays.ts";
 import { RANGE_RING_PROGRAM } from "./range-rings.ts";
+import { SHADOW_RANGE_PROGRAMS } from "./shadow-range.ts";
 import { SHAPE_PROGRAMS } from "./shapes.ts";
 import { SHARD_PROGRAM } from "./shards.ts";
 import { BUILD_PROGRAM, SHOT_PROGRAMS } from "./shots.ts";
@@ -37,6 +38,7 @@ export const PROGRAMS = {
   ...MODEL_PROGRAMS,
   ...SHAPE_PROGRAMS,
   ...DISC_PROGRAMS,
+  ...SHADOW_RANGE_PROGRAMS,
   craters: CRATER_PROGRAM,
   groundPlates: GROUND_PLATE_PROGRAM,
   wreckPlates: WRECK_PLATE_PROGRAM,

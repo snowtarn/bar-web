@@ -24,6 +24,7 @@ export const DISC_PROGRAMS = {
   shadowShapes: {
     sources: [SHADOW_SHAPE_VERTEX, SHADOW_SHAPE_FRAGMENT],
     samplers: ["heights"],
+    looks: true,
   },
 } satisfies Record<string, ProgramSpec>;
 

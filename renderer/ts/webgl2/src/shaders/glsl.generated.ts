@@ -1792,8 +1792,7 @@ return min(mix(near2 * sqrt(near), near2 * (3.0 - 2.0 * near), 0.17) * (1.0 + 0.
 
 /** include/lights-at.glsl */
 export const LIGHTS_AT_GLSL = `${LIGHT_FALLOFF_GLSL}
-uniform sampler2D lightColours;
-uniform sampler2D lightPlaces;
+uniform sampler2DArray lightMap;
 const float LIGHT_STRENGTH = 1.8;
 const vec2 LIGHT_TINT = vec2(0.3, 0.8);
 const vec2 LIGHT_MOST = vec2(0.8, 0.3);
@@ -1805,9 +1804,9 @@ vec2 across = (p.xz - frame.lights.xy) * frame.lights.zw;
 float rim = max(abs(across.x), abs(across.y));
 if (rim >= 1.0) return vec3(0.0);
 vec2 uv = across * 0.5 + 0.5;
-vec4 place = textureLod(lightPlaces, uv, 0.0);
+vec4 place = textureLod(lightMap, vec3(uv, 1.0), 0.0);
 if (place.w < 1e-4) return vec3(0.0);
-vec4 colour = textureLod(lightColours, uv, 0.0);
+vec4 colour = textureLod(lightMap, vec3(uv, 0.0), 0.0);
 vec3 mean = place.xyz / place.w;
 float radius = max(colour.a / place.w, 1.0);
 vec3 towards = vec3(mean.x, mean.y - p.y, mean.z);
@@ -1860,16 +1859,74 @@ return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1
 /** include/sunlight.glsl */
 export const SUNLIGHT_GLSL = `${GROUND_SHADE_GLSL}
 uniform highp sampler2DShadow shadowMap;
+float shadowRead(vec2 uv, float depth) {
+return texture(shadowMap, vec3(uv, depth));
+}
+float fourReads(vec2 uv, float depth, float near) {
+return shadowRead(uv + vec2(-near, -near), depth) + shadowRead(uv + vec2(near, -near), depth)
++ shadowRead(uv + vec2(-near, near), depth) + shadowRead(uv + near, depth);
+}
+#ifdef LOOKS
+uniform sampler2D shadowDepths;
+uniform usampler2D shadowRange;
+const float SUN_WIDTH = 0.02;
+const float WIDEST = 6.0;
+const int SEARCHED = 16;
+const int TAPS = 12;
+const float NARROW = 1.4;
+const float SEARCHABLE = float(SCENE_SHADOW_TILE * SCENE_SHADOW_TILES_AROUND);
+vec2 spiral(int i, int n) {
+float angle = float(i) * 2.399963;
+return vec2(cos(angle), -sin(angle)) * sqrt((float(i) + 0.5) / float(n));
+}
+vec2 depthsAround(vec2 uv) {
+vec2 at = clamp(uv, vec2(0.0), vec2(0.99999)) * vec2(textureSize(shadowRange, 0));
+return vec2(texelFetch(shadowRange, ivec2(at), 0).xy) / 65535.0;
+}
+vec2 castersAround(vec2 uv, float depth, float reach) {
+float size = 1.0 / frame.shadowLook.w;
+float sum = 0.0;
+float found = 0.0;
+for (int i = 0; i < SEARCHED; i++) {
+ivec2 at = ivec2(clamp(uv + spiral(i, SEARCHED) * reach, vec2(0.0), vec2(0.99999)) * size);
+float there = texelFetch(shadowDepths, at, 0).r;
+if (there < depth) {
+sum += depth - there;
+found += 1.0;
+}
+}
+return vec2(sum / max(found, 1.0), found / float(SEARCHED));
+}
+float softEdge(vec2 uv, float depth) {
+float elmo = 0.5 * length(vec3(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
+float deep = length(vec3(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
+float texel = frame.shadowLook.w;
+vec2 range = depthsAround(uv);
+if (depth <= range.x) return 1.0;
+if (depth > range.y) return 0.0;
+vec2 casters = castersAround(uv, depth, clamp(WIDEST * elmo, 2.0 * texel, SEARCHABLE * texel));
+if (casters.y == 0.0 || casters.y == 1.0) return 1.0 - casters.y;
+float wide = min(casters.x / deep * SUN_WIDTH, WIDEST) * elmo;
+if (wide < NARROW * texel) return fourReads(uv, depth, 0.7 * max(wide, texel)) / 4.0;
+float lit = 0.0;
+for (int i = 0; i < TAPS; i++) lit += shadowRead(uv + spiral(i, TAPS) * wide, depth);
+return lit / float(TAPS);
+}
+#endif
+float shadowEdge(vec2 uv, float depth) {
+#ifdef LOOKS
+if (look(LOOK_SHADOWS)) return softEdge(uv, depth);
+#endif
+return fourReads(uv, depth, frame.shadowLook.w * 0.75) / 4.0;
+}
 float sunlightAt(vec3 world, vec3 normal) {
 vec4 shadows = frame.shadowLook;
 if (shadows.x == 0.0) return 1.0;
+if (look(LOOK_SHADOWS) && dot(normal, frame.sun.xyz) <= 0.0) return 1.0 - shadows.y;
 vec3 at = (frame.shadow * vec4(world + normal * shadows.z, 1.0)).xyz;
-vec2 uv = 0.5 + 0.5 * at.xy;
-float near = shadows.w * 0.75;
-float lit = texture(shadowMap, vec3(uv + vec2(-near, -near), at.z)) + texture(shadowMap, vec3(uv + vec2(near, -near), at.z))
-+ texture(shadowMap, vec3(uv + vec2(-near, near), at.z)) + texture(shadowMap, vec3(uv + near, at.z));
+float lit = shadowEdge(0.5 + 0.5 * at.xy, at.z);
 float reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
-return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), shadows.y);
+return mix(1.0, min(mix(1.0, lit, reached), sunOverHills(world)), shadows.y);
 }
 `;
 
@@ -2974,13 +3031,36 @@ vColour = vec4(texelFetch(teams, ivec2(int(uint(ring.w) % 256u), 0), 0).rgb, 0.9
 }
 `;
 
+/** shadow-around.frag */
+export const SHADOW_AROUND_FRAG = `${PRECISION_GLSL}
+uniform usampler2D tiles;
+out uvec4 range;
+const int AROUND = SCENE_SHADOW_TILES_AROUND;
+void main() {
+ivec2 last = textureSize(tiles, 0) - 1;
+uvec2 found = uvec2(65535u, 0u);
+for (int y = -AROUND; y <= AROUND; y++)
+for (int x = -AROUND; x <= AROUND; x++) {
+uvec2 tile = texelFetch(tiles, clamp(ivec2(gl_FragCoord.xy) + ivec2(x, y), ivec2(0), last), 0).xy;
+found = uvec2(min(found.x, tile.x), max(found.y, tile.y));
+}
+range = uvec4(found, 0u, 0u);
+}
+`;
+
 /** shadow-shape.frag */
 export const SHADOW_SHAPE_FRAG = `${FRAGMENT_GLSL}
 in vec2 vLocal;
 flat in vec2 vSweep;
 flat in vec2 vHalf;
+flat in float vGround;
 const float DARKNESS = 0.5;
 const float SOFT = 4.0;
+const float HALO = 0.8;
+float halo(vec2 p, vec2 halfSize) {
+float near = 1.0 - clamp((length(p / halfSize) - 0.7) / HALO, 0.0, 1.0);
+return near * near * (3.0 - 2.0 * near);
+}
 float outside(vec2 p, vec2 halfSize, vec2 sweep) {
 vec2 sides = abs(p) - halfSize - abs(sweep);
 vec2 across = vec2(-sweep.y, sweep.x) / max(length(sweep), 1e-3);
@@ -2988,6 +3068,7 @@ return max(max(sides.x, sides.y), abs(dot(p, across)) - dot(halfSize, abs(across
 }
 void main() {
 float shade = 1.0 - smoothstep(-SOFT, SOFT, outside(vLocal, vHalf, vSweep));
+if (look(LOOK_SHADOWS)) shade = vGround * halo(vLocal, vHalf);
 if (classMode() || shade <= 0.0) discard;
 fragColour = vec4(0.0, 0.0, 0.0, DARKNESS * shade);
 }
@@ -3002,9 +3083,15 @@ layout(location = 1) in vec4 sides;
 out vec2 vLocal;
 flat out vec2 vSweep;
 flat out vec2 vHalf;
+flat out float vGround;
 const float FILLED = 0.8;
 const float SOFT = 4.0;
 const float LIFT = 1.0;
+const float HALO = 0.8;
+const float HALO_DARKNESS = 1.35;
+float leaning(float height) {
+return frame.shadowLook.x == 1.0 ? 0.0 : 0.45 * height;
+}
 vec2 gridCorner(int index) {
 const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
 int n = SCENE_SHADOW_SHAPE_CELLS;
@@ -3018,17 +3105,34 @@ void main() {
 vec2 halfSize = sides.zw * FILLED;
 vec2 fall = -frame.sun.xz / max(frame.sun.y, float(SCENE_LOWEST_SUN));
 float above = max(place.y - groundAt(place.x, place.z), 0.0);
-vec2 sweep = fall * place.w * FILLED / 2.0;
-vec2 middle = place.xz + fall * above + sweep;
+vec2 sweep = look(LOOK_SHADOWS) ? vec2(0.0) : fall * place.w * FILLED / 2.0;
+vec2 middle = place.xz + fall * (look(LOOK_SHADOWS) ? leaning(place.w) : above) + sweep;
 vec2 along = dot(sweep, sweep) > 0.0 ? normalize(sweep) : vec2(1.0, 0.0);
-float reach = length(halfSize) + SOFT;
+float reach = length(halfSize) * (look(LOOK_SHADOWS) ? 1.0 + HALO : 1.0) + SOFT;
 vec2 corner = gridCorner(gl_VertexID) * vec2(reach + length(sweep), reach);
 vec2 offset = along * corner.x + vec2(-along.y, along.x) * corner.y;
 vec2 p = middle + offset;
-gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + LIFT, p.y));
+gl_Position = clipOf(vec3(p.x, groundAt(p.x, p.y) + (look(LOOK_SHADOWS) ? LIFT + 0.08 * reach : LIFT), p.y));
 vLocal = alongSides(offset, sides.xy);
 vSweep = alongSides(sweep, sides.xy);
 vHalf = halfSize;
+vGround = HALO_DARKNESS * (1.0 - smoothstep(5.0, 30.0, above));
+}
+`;
+
+/** shadow-tile.frag */
+export const SHADOW_TILE_FRAG = `${PRECISION_GLSL}
+uniform sampler2D shadowDepths;
+out uvec4 range;
+void main() {
+ivec2 first = ivec2(gl_FragCoord.xy) * SCENE_SHADOW_TILE;
+vec2 found = vec2(1.0, 0.0);
+for (int y = 0; y < SCENE_SHADOW_TILE; y++)
+for (int x = 0; x < SCENE_SHADOW_TILE; x++) {
+float depth = texelFetch(shadowDepths, first + ivec2(x, y), 0).r;
+found = vec2(min(found.x, depth), max(found.y, depth));
+}
+range = uvec4(uvec2(found * 65535.0 + 0.5), 0u, 0u);
 }
 `;
 

@@ -1,5 +1,5 @@
 // The light map on WebGL2 (webgpu's passes/light-map.ts): the lights of shots, beams and
-// explosions added up in two half-float textures, which the ground and the models read. A context
+// explosions added up in the two layers of a half-float texture, which the ground and the models read. A context
 // that cannot draw into such textures has no lights: the map stays one empty texel.
 import { type Frame, LIGHT_FLOATS } from "../../../scene/dist/index.js";
 import { vec4Attributes } from "../backend/instances.ts";
@@ -19,8 +19,7 @@ export class LightMapGl {
   private readonly lights: InstancedPass;
   private readonly framebuffer: WebGLFramebuffer;
   private readonly drawable: boolean;
-  private colours: WebGLTexture;
-  private places: WebGLTexture;
+  private texture: WebGLTexture; // the layers: colours, places
   private side = 1;
 
   constructor(gl: WebGL2RenderingContext, program: Program) {
@@ -35,8 +34,7 @@ export class LightMapGl {
       state: STATES.lights,
     });
     this.framebuffer = gl.createFramebuffer();
-    this.colours = this.texture(1);
-    this.places = this.texture(1);
+    this.texture = this.make(1);
   }
 
   get instanceBytes(): number {
@@ -66,42 +64,38 @@ export class LightMapGl {
 
   /** Binds the map to the samplers of `program` (shaders/include/lights-at.glsl). */
   bind(program: Program): void {
-    bindTexture(this.gl, program, "lightColours", this.colours);
-    bindTexture(this.gl, program, "lightPlaces", this.places);
+    const { gl } = this;
+    bindTexture(gl, program, "lightMap", this.texture, null, gl.TEXTURE_2D_ARRAY);
   }
 
   dispose(): void {
     this.gl.deleteFramebuffer(this.framebuffer);
-    this.gl.deleteTexture(this.colours);
-    this.gl.deleteTexture(this.places);
+    this.gl.deleteTexture(this.texture);
   }
 
   private resize(side: number): void {
     const { gl } = this;
-    gl.deleteTexture(this.colours);
-    gl.deleteTexture(this.places);
-    this.colours = this.texture(side);
-    this.places = this.texture(side);
+    gl.deleteTexture(this.texture);
+    this.texture = this.make(side);
     this.side = side;
     const targets = [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1];
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
-    [this.colours, this.places].forEach((texture, i) => {
-      const target = targets[i] as number;
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, target, gl.TEXTURE_2D, texture, 0);
+    targets.forEach((target, layer) => {
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, target, this.texture, 0, layer);
     });
     gl.drawBuffers(targets);
   }
 
-  private texture(side: number): WebGLTexture {
+  private make(side: number): WebGLTexture {
     const { gl } = this;
     const texture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, side, side);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA16F, side, side, 2);
     for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
-      gl.texParameteri(gl.TEXTURE_2D, filter, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, filter, gl.LINEAR);
     for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-      gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, wrap, gl.CLAMP_TO_EDGE);
     return texture;
   }
 }

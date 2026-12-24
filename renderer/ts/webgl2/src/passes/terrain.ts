@@ -48,6 +48,7 @@ import {
 import type { GroundGl } from "./ground.ts";
 import type { GroundShadeGl } from "./ground-shade.ts";
 import type { LightMapGl } from "./light-map.ts";
+import type { ShadowMapGl } from "./shadow-map.ts";
 
 const GROUND_BINDING = 1; // backend/program.ts BLOCK_BINDINGS
 const TILE_BYTES = TILE_WORDS * 4;
@@ -182,7 +183,7 @@ export class TerrainGl {
     ground: GroundGl,
     samplers: GlSamplers,
     fogField: WebGLTexture,
-    shadowMap: WebGLTexture,
+    shadowMap: ShadowMapGl,
     lightMap: LightMapGl,
     hills: GroundShadeGl,
   ): void {
@@ -200,7 +201,7 @@ export class TerrainGl {
     bindTexture(gl, p, "specularTex", ground.specular, samplers.map);
     bindTexture(gl, p, "fogField", fogField);
     bindTexture(gl, p, "waveTexture", this.waves, samplers.repeat);
-    bindTexture(gl, p, "shadowMap", shadowMap);
+    shadowMap.bind(p);
     lightMap.bind(p);
     hills.bind(p);
     gl.bindVertexArray(this.vao);

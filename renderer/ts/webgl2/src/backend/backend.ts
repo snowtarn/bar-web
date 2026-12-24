@@ -204,7 +204,7 @@ export class GlBackend implements Backend {
     this.unitShapes = new ShapesGl(gl, programs.unitShapes, this.units.others.buffer);
     this.featureShapes = new ShapesGl(gl, programs.featureShapes, this.features.others.buffer);
     this.discs = new DiscsGl(gl, programs);
-    this.shadowMap = new ShadowMapGl(gl);
+    this.shadowMap = new ShadowMapGl(gl, programs);
     this.lightMap = new LightMapGl(gl, programs.lights);
     this.hills = new GroundShadeGl(gl);
     this.craters = new CratersGl(gl, programs.craters);
@@ -369,7 +369,7 @@ export class GlBackend implements Backend {
     }
     this.icons.upload(units, frame.marks, frame.orders.pictures);
     this.discs.upload(frame.rings, frame.shadowShapes);
-    this.shadowMap.fit(frame.shadowMapSize);
+    this.shadowMap.fit(frame.shadowMapSize, frame.softShadows);
     this.craters.upload(frame.craters);
     this.groundPlates.upload(frame.groundPlates);
     this.jets.upload(frame.jets);
@@ -496,12 +496,13 @@ export class GlBackend implements Backend {
   }
 
   // What casts shadows, seen from the sun.
-  private drawShadowMap({ units, features }: Frame): void {
+  private drawShadowMap({ units, features, softShadows }: Frame): void {
     const { gl, models, unitInputs, featureInputs } = this;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.shadowMap.begin();
     models.draw("unitShadows", this.casting(unitInputs), units.casting);
     models.draw("featureShadows", this.casting(featureInputs), features.casting);
+    if (softShadows) this.shadowMap.drawRange();
   }
 
   // The lights of shots, beams and explosions over the ground in view.
@@ -547,7 +548,7 @@ export class GlBackend implements Backend {
         this.ground,
         this.samplers,
         this.fog.field,
-        this.shadowMap.texture,
+        this.shadowMap,
         this.lightMap,
         this.hills,
       );
@@ -627,7 +628,7 @@ export class GlBackend implements Backend {
     return {
       palette: palette.texture,
       teams: teams.texture,
-      shadowMap: shadowMap.texture,
+      shadowMap,
       lightMap,
       hills,
       sampler: samplers.model,
@@ -639,7 +640,7 @@ export class GlBackend implements Backend {
   private refresh(inputs: ModelInputs): ModelInputs {
     inputs.palette = this.palette.texture;
     inputs.teams = this.teams.texture;
-    inputs.shadowMap = this.shadowMap.texture;
+    inputs.shadowMap = this.shadowMap;
     inputs.sampler = this.samplers.model;
     return inputs;
   }
