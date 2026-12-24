@@ -16,7 +16,7 @@ const MATTER_DEPTH = -12.0; // the height under water at which it ends
 // Elmos over which a layer repeats, close up and at normal height.
 const CLOSE = array(170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
 const WIDE = array(610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
-const WIDE_STRENGTH = array(0.5, 0.75, 1.0, 0.6, 0.7, 0.7);
+const WIDE_STRENGTH = array(0.5, 0.75, 1.0, 0.5, 0.7, 0.7);
 const WIDE_TURN = vec2f(0.83, 0.5577); // the wide layers lie turned, so that the two never fall together
 
 struct Matter {
@@ -41,7 +41,7 @@ fn matterShares(uv: vec2f, world: vec2f, surface: vec3f) -> array<f32, 6> {
   let steep = smoothstep(0.3, 0.65, length(surface.xz) / max(surface.y, 0.05));
   let green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
   let white = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
-  let warm = smoothstep(0.1, 0.25, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
+  let warm = smoothstep(0.2, 0.32, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
   let turned = vec2f(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
   let patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
   let stony = 0.85 * smoothstep(0.12, 0.4, patches);
