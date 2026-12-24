@@ -122,16 +122,12 @@ fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Ou
   (*out).colour = vec4f(t, seed, 0.0, 1.0);
 }
 
-// BAR's torpedo trail: the froth of its last frames, dimmer under more water.
-const WAKE_FRAMES = 5.5;
-const WAKE_WIDTH = 3.4;
-const WAKE_DEPTH = 90.0; // elmos of water that leave a third of its light
-fn torpedoWake(slot: u32, p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
-  let motion = p.velocity + (k + 0.5) * p.acceleration;
-  let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
-  segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
-  (*out).round = WAKE;
-  (*out).colour = vec4f(f32(slot % 64u) * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+// A torpedo's wake since the last whole frame; the frames before are pieces of its trail (trail.wgsl),
+// so that it bends where the torpedo turned.
+fn torpedoWake(slot: u32, p: Projectile, half: f32, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  let since = min(fract(frame.shots.x), frame.shots.x - p.born);
+  if (since <= 0.0 || half <= 0.0 || head.y > 0.0) { return; }
+  wakeCorner(predicted(p, k - since), head, vec2f(since, 0.0), half, f32(slot % 64u), corner, out);
 }
 
 // How much longer than it is at least a rocket's flame is in this frame: BAR draws it up to 30 % longer.
@@ -164,12 +160,14 @@ fn flicker(slot: u32) -> f32 {
       if (flame.z <= 0.0) { return out; }
       discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
       out.round = GLOW;
+      out.colour = vec4f(weaponFlameColour(weapon, 2u), 1.0);
       return out;
     }
     let width = visibleWidth(flame.y * 2.0, head, 2.0);
     segmentCorner(root - along * flame.x * flicker(slot), root, width, corner, &out);
     out.round = FLAME;
-    out.colour = vec4f(1.0);
+    out.colour = vec4f(weaponFlameColour(weapon, 0u), 1.0);
+    out.place = weaponFlameColour(weapon, 1u);
     return out;
   }
   if (kind == FLAMES) {
@@ -177,7 +175,7 @@ fn flicker(slot: u32) -> f32 {
     return out;
   }
   if (kind == TORPEDO) {
-    if (index < 6u) { torpedoWake(slot, p, k, head, corner, &out); }
+    if (index < 6u) { torpedoWake(slot, p, weaponFlame(weapon).y, k, head, corner, &out); }
     return out;
   }
   if (kind == CANNON && weaponHarmless(weapon)) { return out; }

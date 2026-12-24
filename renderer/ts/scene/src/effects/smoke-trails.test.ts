@@ -112,13 +112,56 @@ test("a new projectile in the same slot starts a trail of its own", () => {
   assert.deepEqual(piece(t, 2), { from: 0, to: 10, frame: 4 });
 });
 
-test("a torpedo leaves bubbles under water and none above", () => {
+/** The pieces of kind `flag` among all laid. */
+const piecesOf = (t: TrailInstances, flag: number): number[] =>
+  Array.from({ length: t.written }, (_, i) => i).filter(
+    (i) => (t.words[i * TRAIL_FLOATS + TrailFloat.word] as number) & flag,
+  );
+
+test("a torpedo leaves bubbles under water and nothing above", () => {
   const under = trails();
   under.update(projectiles([{ weapon: 2, y: -20 }]), 30);
-  assert.ok(under.written > 10 && under.written < 30);
+  const bubbles = piecesOf(under, TrailFlag.bubble).length;
+  assert.ok(bubbles > 10 && bubbles < 30);
   const above = trails();
   above.update(projectiles([{ weapon: 2, y: 5 }]), 30);
   assert.equal(above.written, 0);
+});
+
+test("a torpedo's wake keeps to the way it came when it turns", () => {
+  const t = trails();
+  const shots = projectiles([{ weapon: 2, y: -20 }]);
+  t.update(shots, 2);
+  // the turn: from x 20 on it flies along z
+  shots.data.set([20, -20, 0], ProjectileFloat.position);
+  shots.data.set([0, 0, 10], ProjectileFloat.velocity);
+  shots.data[ProjectileFloat.frame] = 2;
+  t.update(shots, 3);
+  const ends = piecesOf(t, TrailFlag.wake).map((i) => {
+    const at = i * TRAIL_FLOATS + TrailFloat.to;
+    return [t.data[at], t.data[at + 2]];
+  });
+  assert.deepEqual(ends, [
+    [10, 0],
+    [20, 0],
+    [20, 10],
+  ]);
+});
+
+test("a depth charge, which has no effect in BAR, leaves bubbles but no wake", () => {
+  const t = new TrailInstances(64);
+  t.setWeapons(WEAPONS, { w2: ["", 0] });
+  t.update(projectiles([{ weapon: 2, y: -20 }]), 30);
+  assert.equal(piecesOf(t, TrailFlag.wake).length, 0);
+  assert.ok(piecesOf(t, TrailFlag.bubble).length > 0);
+});
+
+test("with wakes only a torpedo leaves its wake, no bubbles, and a missile nothing", () => {
+  const t = trails();
+  t.setWakesOnly(true);
+  t.update(projectiles([{ weapon: 2, y: -20 }, { weapon: 1 }]), 10);
+  assert.equal(t.written, 10);
+  assert.equal(piecesOf(t, TrailFlag.wake).length, 10);
 });
 
 test("a restart empties the ring", () => {

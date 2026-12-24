@@ -56,6 +56,7 @@ export { SNOW_FLAKES, SNOW_FLOATS, type Snow } from "./effects/snow.ts";
 export { SPARK_FLOATS, SPARK_PIECES, SPARK_STREAKS, SparkInstances } from "./effects/sparks.ts";
 export type { Beat, Wake, WakeTable } from "./effects/wakes.ts";
 export { WATER_PARTICLE_FLOATS, type WaterParticles } from "./effects/water-particles.ts";
+export type { WeaponTable } from "./effects/weapon-effects.ts";
 export { WRECK_BEAM_FLOATS, type WreckBeams } from "./effects/wreck-beams.ts";
 export { FOG_TEXELS_PER_CELL, fogFieldSize } from "./fog/fog-field.ts";
 export type {

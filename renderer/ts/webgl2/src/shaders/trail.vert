@@ -5,10 +5,11 @@
 
 layout(location = 0) in vec4 fromFrame; // from, the frame it was laid
 layout(location = 1) in vec3 to;        // to; a bubble: lifetime, size, opacity
-layout(location = 2) in uint word;      // flags | weapon << 16
+layout(location = 2) in uint word;      // flags | slot << 8 (a wake) | weapon << 16
 
 const uint FIRST_PIECE = 1u;
 const uint BUBBLE_PIECE = 2u;
+const uint WAKE_PIECE = 4u;
 
 float smokeFade(float t, vec3 e, vec3 dir) {
   return clamp((1.0 - t) * (0.7 + abs(dot(e, dir))), 0.0, 1.0);
@@ -53,6 +54,15 @@ void smokeCorner(uint weapon, float age, int c) {
   vRound = SMOKE;
 }
 
+void wakePiece(uint weapon, float age, int c) {
+  if (age >= WAKE_FRAMES || !inSight(to)) {
+    hide();
+    return;
+  }
+  vClass = CLASS_SHOT;
+  wakeCorner(fromFrame.xyz, to, vec2(age + 1.0, age), weaponFlame(weapon).y, float((word >> 8u) & 63u), c);
+}
+
 void main() {
   uint weapon = word >> 16u;
   float age = frame.shots.x - fromFrame.w;
@@ -64,5 +74,6 @@ void main() {
     return;
   }
   if ((word & BUBBLE_PIECE) != 0u) bubbleCorner(age, gl_VertexID);
+  else if ((word & WAKE_PIECE) != 0u) wakePiece(weapon, age, gl_VertexID);
   else smokeCorner(weapon, age, gl_VertexID);
 }

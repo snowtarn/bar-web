@@ -364,6 +364,7 @@ vSize = vec4(len, width, least, pixelSize);
 /** include/shot-vertex.glsl */
 export const SHOT_VERTEX_GLSL = `uniform sampler2D weapons;
 uniform int weaponCount;
+const int WEAPON_TEXELS = 7;
 out vec4 vColour;
 out vec2 vLocal;
 flat out uint vClass;
@@ -453,6 +454,20 @@ gl_Position = clipOf(at + right * corner.x * radius + ahead * along * halfLength
 vLocal = vec2(corner.x, along);
 vPlace = vec3(trailLength, 0.0, 0.0);
 }
+const float WAKE_FRAMES = 5.5;
+const float WAKE_DEPTH = 90.0;
+void wakeCorner(vec3 tail, vec3 head, vec2 ages, float radius, float seed, int c) {
+bool newer = c == 1 || c == 2 || c == 4;
+float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+vec3 end = newer ? head : tail;
+vec3 across = cross(head - tail, frame.eye.xyz - end);
+across = dot(across, across) > 1e-8 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+float reach = 0.5 * visibleWidth(2.0 * radius, end, 2.5);
+gl_Position = clipOf(end + across * side * reach);
+vLocal = vec2(side, 1.0 - (newer ? ages.y : ages.x) / WAKE_FRAMES);
+vRound = WAKE;
+vColour = vec4(seed * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(end.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
 float shellGrain(float radius, vec3 at) {
 return smoothstep(2.0, 14.0, radius * frame.viewport.w / length(frame.eye.xyz - at));
 }
@@ -471,13 +486,16 @@ gl_Position = clipOf(facingCorner(p, size, corner));
 vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 vec4 weaponTexel(uint weapon, int k) {
-return tableTexel(weapons, int(weapon) * 4 + k);
+return tableTexel(weapons, int(weapon) * WEAPON_TEXELS + k);
 }
 vec4 weaponFlame(uint weapon) {
 return int(weapon) < weaponCount ? weaponTexel(weapon, 2) : vec4(0.0);
 }
 vec4 weaponSmoke(uint weapon) {
 return int(weapon) < weaponCount ? weaponTexel(weapon, 3) : vec4(0.0);
+}
+vec3 weaponFlameColour(uint weapon, int which) {
+return int(weapon) < weaponCount ? weaponTexel(weapon, 4 + which).rgb : vec3(0.0);
 }
 bool weaponHarmless(uint weapon) {
 return int(weapon) < weaponCount && weaponTexel(weapon, 1).w > 0.5;
@@ -1478,12 +1496,10 @@ const uint LIGHTNING = 11u;
 const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
-const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
-const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
-vec3 flameGlow(vec2 local) {
+vec3 flameGlow(vec2 local, vec3 root, vec3 tail) {
 float t = 1.0 - local.y;
 float d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
-vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
+vec3 colour = mix(root, tail, smoothstep(0.0, 0.7, t));
 float blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
 return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
 }
@@ -1496,10 +1512,9 @@ float d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
 float blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
 return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
-const vec3 GLOW_COLOUR = vec3(0.1, 0.06, 0.012) * 1.1 * 0.3;
-vec3 thrusterGlow(float d) {
+vec3 thrusterGlow(float d, vec3 light) {
 float g = 1.0 - d;
-return GLOW_COLOUR * g * g;
+return light * 1.1 * 0.3 * g * g;
 }
 vec4 smokeColour(vec2 local, vec4 colour) {
 float a = colour.a * (1.0 - smoothstep(0.2, 1.0, abs(local.x)));
@@ -1652,7 +1667,7 @@ fragColour = bubbleColour(d, vColour.a);
 return;
 }
 if (vRound == GLOW) {
-fragColour = vec4(thrusterGlow(d), 0.0);
+fragColour = vec4(thrusterGlow(d, vColour.rgb), 0.0);
 return;
 }
 if (vRound == BLAZE) {
@@ -1668,7 +1683,7 @@ fragColour = vec4(wakeGlow(vLocal, vColour.x) * vColour.y, 0.0);
 return;
 }
 if (vRound == FLAME) {
-fragColour = vec4(flameGlow(vLocal), 0.0);
+fragColour = vec4(flameGlow(vLocal, vColour.rgb, vPlace), 0.0);
 return;
 }
 fragColour = vec4(vColour.rgb * glow, 0.0);
@@ -3963,15 +3978,13 @@ tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corne
 vRound = BLAZE;
 vColour = vec4(t, seed, 0.0, 1.0);
 }
-const float WAKE_FRAMES = 5.5;
-const float WAKE_WIDTH = 3.4;
-const float WAKE_DEPTH = 90.0;
-void torpedoWake(vec3 head, float k, int corner) {
-vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
-float frames = min(WAKE_FRAMES, frame.shots.x - velocityBorn.w);
-segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner);
-vRound = WAKE;
-vColour = vec4(float(gl_InstanceID % 64) * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+void torpedoWake(float radius, vec3 head, float k, int corner) {
+float since = min(fract(frame.shots.x), frame.shots.x - velocityBorn.w);
+if (since <= 0.0 || radius <= 0.0 || head.y > 0.0) {
+hide();
+return;
+}
+wakeCorner(predicted(k - since), head, vec2(since, 0.0), radius, float(gl_InstanceID % 64), corner);
 }
 float flicker() {
 float seed = float(gl_InstanceID % 512) + 0.37 * floor(mod(frame.shots.x, 1024.0));
@@ -4000,7 +4013,6 @@ vec4 flame = weaponFlame(weapon);
 vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
 vec3 along = dot(motion, motion) > 1e-8 ? normalize(motion) : vec3(0.0, 1.0, 0.0);
 vec3 root = head - along * flame.w;
-vColour = vec4(1.0);
 if (second) {
 if (flame.z <= 0.0) {
 hide();
@@ -4008,10 +4020,13 @@ return;
 }
 discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner);
 vRound = GLOW;
+vColour = vec4(weaponFlameColour(weapon, 2), 1.0);
 return;
 }
 segmentCorner(root - along * flame.x * flicker(), root, visibleWidth(flame.y * 2.0, head, 2.0), corner);
 vRound = FLAME;
+vColour = vec4(weaponFlameColour(weapon, 0), 1.0);
+vPlace = weaponFlameColour(weapon, 1);
 return;
 }
 if (kind == 8u) {
@@ -4029,7 +4044,7 @@ if ((second && !streak) || (kind == CANNON && weaponHarmless(weapon))) {
 hide();
 return;
 }
-if (kind == 7u) torpedoWake(head, k, corner);
+if (kind == 7u) torpedoWake(weaponFlame(weapon).y, head, k, corner);
 else comet(weapon, kind, head, k, streak, corner);
 }
 `;
@@ -4709,6 +4724,7 @@ layout(location = 1) in vec3 to;
 layout(location = 2) in uint word;
 const uint FIRST_PIECE = 1u;
 const uint BUBBLE_PIECE = 2u;
+const uint WAKE_PIECE = 4u;
 float smokeFade(float t, vec3 e, vec3 dir) {
 return clamp((1.0 - t) * (0.7 + abs(dot(e, dir))), 0.0, 1.0);
 }
@@ -4749,6 +4765,14 @@ if (!newer && (word & FIRST_PIECE) != 0u) fade = 0.0;
 vColour = vec4(vec3(smoke.z), fade);
 vRound = SMOKE;
 }
+void wakePiece(uint weapon, float age, int c) {
+if (age >= WAKE_FRAMES || !inSight(to)) {
+hide();
+return;
+}
+vClass = CLASS_SHOT;
+wakeCorner(fromFrame.xyz, to, vec2(age + 1.0, age), weaponFlame(weapon).y, float((word >> 8u) & 63u), c);
+}
 void main() {
 uint weapon = word >> 16u;
 float age = frame.shots.x - fromFrame.w;
@@ -4760,6 +4784,7 @@ hide();
 return;
 }
 if ((word & BUBBLE_PIECE) != 0u) bubbleCorner(age, gl_VertexID);
+else if ((word & WAKE_PIECE) != 0u) wakePiece(weapon, age, gl_VertexID);
 else smokeCorner(weapon, age, gl_VertexID);
 }
 `;

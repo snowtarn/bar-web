@@ -85,6 +85,7 @@ import { ORB_TABLE } from "../../../../pages/player/viewer/orb-table.mjs";
 import { PLATE_TABLE } from "../../../../pages/player/viewer/plate-table.mjs";
 import { nextFrame } from "../../../../pages/player/viewer/waits.mjs";
 import { WAKE_TABLE } from "../../../../pages/player/viewer/wake-table.mjs";
+import { WEAPON_TABLE } from "../../../../pages/player/viewer/weapon-table.mjs";
 import { WRECK_TABLE } from "../../../../pages/player/viewer/wreck-table.mjs";
 import { minimapLevels } from "../../../../pages/player/watch/minimap-file.mjs";
 import { decodeBc1 } from "../../../../renderer/ts/assets/dist/index.js";
@@ -342,6 +343,7 @@ export async function runDumpView(canvas, params) {
   if (params.get("jets") !== "0") viewer.enableJets(JET_TABLE);
   if (params.get("orbs") !== "0") viewer.enableOrbs(ORB_TABLE);
   if (params.get("wakes") !== "0") viewer.enableWakes(WAKE_TABLE);
+  if (params.get("weapons") !== "0") viewer.enableWeaponEffects(WEAPON_TABLE);
   if (params.get("wrecks") !== "0") viewer.enableWreckPlates(WRECK_TABLE);
   if (params.get("plates") !== "0")
     await viewer.enableGroundPlates(decalAssets(read, { bc: viewer.supportsBc }), PLATE_TABLE);

@@ -111,3 +111,47 @@ test("tanks, a Shiva and a commander's cannon have no trail", () => {
   ];
   for (const cannon of cannons) assert.equal(shellLook(cannon).flameLength, 0);
 });
+
+const named = (def: WeaponDefInfo, name: string) => ({ ...def, name });
+
+test("a weapon BAR gives no smoke trail leaves none", () => {
+  const rocket = named(weapon(ShotKind.Missile, 2.825), "armlun_armlun_rocket");
+  const look = weaponLook(rocket, { armlun_armlun_rocket: ["missiletrailsmall", 0] });
+  assert.equal(look.trail, Trail.none);
+  assert.equal(look.flameLength, 20);
+});
+
+test("a flame has the colours of its effect", () => {
+  const table = { emp: ["cruisemissiletrail-emp", 1], juno: ["missiletrail-juno", 1] } as const;
+  const tail = (name: string) =>
+    weaponLook(named(weapon(ShotKind.Starburst, 2), name), table).flameTail;
+  assert.deepEqual(tail("emp"), [0.1, 0.1, 1]);
+  assert.deepEqual(tail("juno"), [0.15, 1, 0.03]);
+});
+
+test("a missile without an effect has no flame", () => {
+  const bomb = named(weapon(ShotKind.Missile, 16), "bomb");
+  assert.equal(weaponLook(bomb, { bomb: ["", 0] }).flameLength, 0);
+});
+
+test("an effect without a flame of its own leaves the one the rules give", () => {
+  const nuke = named(weapon(ShotKind.Starburst, 5.75), "antinuke");
+  const table = { antinuke: ["antimissiletrail", 1] } as const;
+  assert.deepEqual(weaponLook(nuke, table), weaponLook(nuke));
+});
+
+test("a shell's streak goes by its effect where that is known", () => {
+  const table = { kraken: ["arty-small", 0], ship: ["", 0] } as const;
+  const kraken = { ...weapon(ShotKind.Cannon, 0), areaOfEffect: 12, range: 800, name: "kraken" };
+  const ship = { ...weapon(ShotKind.Cannon, 0), areaOfEffect: 60, range: 1000, name: "ship" };
+  assert.ok(weaponLook(kraken, table).flameLength > 0);
+  assert.equal(weaponLook(ship, table).flameLength, 0);
+});
+
+test("a Fatboy's shell has a tail shorter and wider than an artillery's streak", () => {
+  const table = { fatboy: ["heavy-plasma", 0], mortar: ["arty-fast", 0] } as const;
+  const shell = { ...weapon(ShotKind.Cannon, 0), areaOfEffect: 140, range: 700 };
+  const heavy = weaponLook({ ...shell, name: "fatboy" }, table);
+  const streak = weaponLook({ ...shell, name: "mortar" }, table);
+  assert.ok(heavy.flameLength < streak.flameLength && heavy.glowSize > streak.glowSize);
+});

@@ -4,8 +4,8 @@
 // time drawn passes each simulation frame: for every projectile whose weapon
 // leaves a trail (weapon-looks.ts), a piece of smoke from where it was a
 // frame before to where it is (the engine's CSmokeTrailProjectile, a frame
-// long), or under water a bubble or none (CTorpedoProjectile's bubbles,
-// about two in three frames). Pieces outlive their projectile and fade by
+// long), or under water a piece of its wake and a bubble or none (CTorpedoProjectile's
+// bubbles, about two in three frames). Pieces outlive their projectile and fade by
 // their own age in the shader, as the engine's do.
 //
 // The pieces go into a ring of `capacity` (the oldest, most faded, are
@@ -21,10 +21,13 @@ import { projectileMotion } from "../reader/projectile-motion.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
 import { hash, unit } from "./random-hash.ts";
 import { PROJECTILE_FLOATS, ProjectileFloat, type ProjectileInstances } from "./shot-instances.ts";
+import type { WeaponTable } from "./weapon-effects.ts";
 import { BUBBLE_TIME, Trail, weaponLook } from "./weapon-looks.ts";
 
 /** Pieces of trail kept on the GPU. */
 export const TRAIL_CAPACITY = 16384;
+/** With wakes only, whose pieces last 6 frames: enough for 170 torpedoes, and no more to draw. */
+const WAKE_CAPACITY = 1024;
 
 /**
  * Floats per piece (webgpu's shaders/trail.wgsl `struct Piece`): from (3), the frame it was
@@ -38,7 +41,10 @@ export const TrailFloat = { from: 0, frame: 3, to: 4, word: 7 } as const;
 export const TrailFlag = {
   first: 1, // the first piece behind the launcher: its old end fades in
   bubble: 2,
+  wake: 4, // a frame of a torpedo's wake; its slot's lowest six bits are at WAKE_SLOT
 } as const;
+
+const WAKE_SLOT = 8;
 
 /** A torpedo leaves bubbles below this height (the engine's -2). */
 export const BUBBLE_DEPTH = -2;
@@ -60,6 +66,7 @@ export class TrailInstances implements Growable {
   // By weapon: what it leaves and for how long (frames).
   private trailOf = new Uint8Array(0);
   private lifeOf = new Float32Array(0);
+  private wakeOf: boolean[] = [];
   // By projectile slot: the frame of its last point (NONE: none yet), the
   // frame it was made (a new projectile in the slot starts afresh), the point.
   private lastFrame: Int32Array;
@@ -67,6 +74,7 @@ export class TrailInstances implements Growable {
   private last: Float32Array;
   private readonly point = new Float32Array(3);
   private writtenBefore = 0;
+  private wakesOnly = false;
 
   constructor(capacity = TRAIL_CAPACITY, slots = MIN_SLOTS) {
     this.capacity = Math.max(1, capacity);
@@ -79,14 +87,28 @@ export class TrailInstances implements Growable {
 
   /** The pieces to draw: the ring's first `drawn` (all of it once it is full). */
   get drawn(): number {
-    return Math.min(this.written, this.capacity);
+    return Math.min(this.written, this.room);
   }
 
-  setWeapons(defs: readonly WeaponDefInfo[]): void {
+  /** The part of the ring in use. */
+  private get room(): number {
+    return this.wakesOnly ? Math.min(WAKE_CAPACITY, this.capacity) : this.capacity;
+  }
+
+  /** Whether torpedoes' wakes alone are laid (the low preset), without smoke and bubbles. */
+  setWakesOnly(on: boolean): void {
+    if (on === this.wakesOnly) return;
+    this.wakesOnly = on;
+    this.restart();
+  }
+
+  setWeapons(defs: readonly WeaponDefInfo[], table?: WeaponTable): void {
     this.trailOf = new Uint8Array(defs.length);
     this.lifeOf = new Float32Array(defs.length);
+    this.wakeOf = [];
     defs.forEach((def, id) => {
-      const look = weaponLook(def);
+      const look = weaponLook(def, table);
+      this.wakeOf[id] = look.trail === Trail.bubbles && look.flameWidth > 0;
       this.trailOf[id] = look.trail;
       this.lifeOf[id] = look.trail === Trail.bubbles ? BUBBLE_TIME : look.smokeTime;
     });
@@ -116,7 +138,7 @@ export class TrailInstances implements Growable {
     const slots = Math.min(projectiles.slots, this.lastFrame.length);
     for (let slot = 0; slot < slots; slot++) this.follow(projectiles, slot, target);
     if (this.written === this.writtenBefore) return;
-    this.runCount = changedRuns(this.writtenBefore, this.written, this.capacity, this.runs);
+    this.runCount = changedRuns(this.writtenBefore, this.written, this.room, this.runs);
     this.reads++;
   }
 
@@ -147,14 +169,16 @@ export class TrailInstances implements Growable {
     for (let f = from + 1; f <= target; f++) {
       this.place(projectiles.data, at, f, -1);
       if (trail === Trail.smoke) this.addSmoke(slot, f, weapon, first && f === from + 1);
-      else this.addBubble(slot, f, weapon, born);
+      else this.addFroth(slot, f, weapon, born);
       this.keep(slot);
     }
     this.lastFrame[slot] = Math.max(from, target);
   }
 
   private trailAt(weapon: number): Trail {
-    return weapon < this.trailOf.length ? (this.trailOf[weapon] as number as Trail) : Trail.none;
+    if (weapon >= this.trailOf.length || (this.wakesOnly && !this.wakeOf[weapon]))
+      return Trail.none;
+    return this.trailOf[weapon] as number as Trail;
   }
 
   // The motion rule at whole frame f into `point` (and into the slot's last point when slot >= 0).
@@ -169,7 +193,19 @@ export class TrailInstances implements Growable {
   }
 
   private addSmoke(slot: number, frame: number, weapon: number, first: boolean): void {
-    const to = this.next(frame, weapon, first ? TrailFlag.first : 0);
+    this.addPiece(slot, frame, weapon, first ? TrailFlag.first : 0);
+  }
+
+  // Under water a torpedo leaves its wake, a piece a frame, and bubbles.
+  private addFroth(slot: number, frame: number, weapon: number, born: number): void {
+    if (this.wakeOf[weapon] && (this.point[1] as number) <= 0)
+      this.addPiece(slot, frame, weapon, TrailFlag.wake | ((slot & 63) << WAKE_SLOT));
+    if (!this.wakesOnly) this.addBubble(slot, frame, weapon, born);
+  }
+
+  // A piece from the slot's last point to this one.
+  private addPiece(slot: number, frame: number, weapon: number, flags: number): void {
+    const to = this.next(frame, weapon, flags);
     for (let c = 0; c < 3; c++) {
       this.data[to + TrailFloat.from + c] = this.last[slot * 3 + c] as number;
       this.data[to + TrailFloat.to + c] = this.point[c] as number;
@@ -195,7 +231,7 @@ export class TrailInstances implements Growable {
 
   // The next piece in the ring: its first float, with its frame and word written.
   private next(frame: number, weapon: number, flags: number): number {
-    const at = (this.written % this.capacity) * TRAIL_FLOATS;
+    const at = (this.written % this.room) * TRAIL_FLOATS;
     this.written++;
     this.data[at + TrailFloat.frame] = frame;
     this.words[at + TrailFloat.word] = (flags | (weapon << 16)) >>> 0;
