@@ -11,7 +11,7 @@ out vec2 vUv;
 flat out float vAlpha;
 
 void main() {
-  vec2 corner = plateCorner(gl_VertexID);
+  vec2 corner = plateCorner(gl_VertexID, SCENE_BUILDING_PLATE_CELLS);
   gl_Position = plateAt(place.xyz, sides, corner);
   vUv = mix(rect.xw, rect.yz, corner * 0.5 + 0.5);
   vAlpha = place.w;

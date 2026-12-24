@@ -11,7 +11,7 @@ out vec2 vAt;
 flat out vec4 vShape;
 
 void main() {
-  vec2 corner = plateCorner(gl_VertexID);
+  vec2 corner = plateCorner(gl_VertexID, SCENE_PLATE_CELLS);
   gl_Position = plateAt(place.xyz, sides, corner);
   vAt = corner * sides.zw;
   // None over a wreck that lies under the ground, as heaps do where the ground rose.
