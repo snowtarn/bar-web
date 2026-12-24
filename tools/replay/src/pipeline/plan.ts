@@ -17,7 +17,7 @@ export function plan(p: Publish): string {
     `folder ${relative(p.out, p.keyDir)}`,
     finished(p) ? "state  finished (skipped unless --force)" : "state  not published",
     ...STEPS.map((s) => `  ${s.padEnd(14)} ${stepState(p, s)}`),
-    `nice   record ${RECORD_NICE}, the other steps ${OTHER_NICE} and SCHED_IDLE`,
+    `nice   record ${RECORD_NICE}, the other steps ${OTHER_NICE}`,
   ];
   if (p.o.draft)
     lines.push(`draft  chunks ${DRAFT_COMPRESSOR}, phone textures ${DRAFT_TEXTURE_QUALITY}`);

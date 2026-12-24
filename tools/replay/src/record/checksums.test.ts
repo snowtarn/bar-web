@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { againstDemo, againstReference, lastSharedFrame } from "./checksums.ts";
+import { tempDir } from "../common/testing.ts";
+import { againstDemo, againstReference, gameEnd, lastSharedFrame } from "./checksums.ts";
 
 const run = new Map([
   [10, 0xaa],
@@ -39,6 +42,44 @@ test("every checksum the players reported must match the run's", () => {
     "demo checksums: 3, matched: 1, missing: 1, mismatched: 1",
     "first mismatch at frame 20",
   ]);
+});
+
+const PLAYED: [number, number, number] = [10, 0, 0xaa];
+
+test("frames the engine did not play after the game's end are not missed", () => {
+  const verdict = againstDemo(run, expected([PLAYED, [40, 0, 1], [40, 1, 1]]), 25);
+  assert.equal(verdict.ok, true);
+  assert.deepEqual(verdict.lines, [
+    "demo checksums: 1, matched: 1, missing: 0, mismatched: 0",
+    "not played after the game's end at frame 25: 2 checksums",
+  ]);
+});
+
+test("a frame missing up to the game's end fails", () => {
+  assert.equal(againstDemo(run, expected([PLAYED, [25, 0, 1]]), 25).ok, false);
+});
+
+test("a checksum that differs fails, after the game's end too", () => {
+  assert.equal(againstDemo(run, expected([PLAYED, [30, 0, 0xff]]), 25).ok, false);
+});
+
+function runWithLog(...lines: string[]): string {
+  const dir = tempDir();
+  writeFileSync(join(dir, "engine.log"), `${lines.join("\n")}\n`);
+  return dir;
+}
+
+test("the game's end is the frame of the recorder's line", () => {
+  const dir = runWithLog(
+    "[t=00:00:50.1][f=0000090] <player> [Recorder] game over, recording ends",
+    "[t=00:00:58.2][f=0019006] [Recorder] game over, recording ends: 19006 frames, 9 bytes",
+  );
+  assert.equal(gameEnd(dir), 19006);
+});
+
+test("without the recorder's line no frame is after the game's end", () => {
+  assert.equal(gameEnd(runWithLog("[t=00:00:58.2][f=0019006] quitting")), Infinity);
+  assert.equal(gameEnd(tempDir()), Infinity);
 });
 
 test("a player out of sync in the game itself is named, and the run still reproduces it", () => {

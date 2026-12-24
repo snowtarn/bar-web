@@ -37,7 +37,7 @@ test("the plan names the replay, its key and every step as pending", () => {
   assert.match(text, /state {2}not published/);
   assert.match(text, / {2}record +pending/);
   assert.match(text, / {2}index +pending/);
-  assert.match(text, /nice {3}record 15, the other steps 19 and SCHED_IDLE/);
+  assert.match(text, /nice {3}record 15, the other steps 19$/m);
 });
 
 test("the plan shows the texture steps skipped with --no-textures, and the steps done", () => {
