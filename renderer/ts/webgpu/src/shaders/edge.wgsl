@@ -12,6 +12,7 @@
 #include "include/terrain-at.wgsl"
 #include "include/edge-at.wgsl"
 #include "include/clouds.wgsl"
+#include "include/water-depth.wgsl"
 
 @group(0) @binding(2) var mapTexture: texture_2d<f32>;
 @group(0) @binding(3) var mapSampler: sampler;
@@ -130,18 +131,20 @@ fn edgeNormal(world: vec2f) -> vec3f {
   let normal = edgeNormal(in.world);
   let alpha = edgeAlpha(in.world);
   if (frame.mode.x == 1u || alpha <= 0.0) { discard; } // not counted as ground by the class checks
-  if (look(LOOK_BEYOND)) { return vec4f(beyond(minimap, soft, normal, in), 1.0); }
+  let around = skyAt(normalize(vec3f(in.world.x, in.height, in.world.y) - frame.eye.xyz));
+  if (look(LOOK_BEYOND)) { return vec4f(mix(around, beyond(minimap, soft, normal, around, in), alpha), 1.0); }
   let luma = dot(minimap, LUMA);
   let dimmed = minimap - (luma - min(1.0, luma * f32(SCENE_EDGE_BRIGHTNESS)));
   let lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3f(0.0), vec3f(1.0));
   let p = vec3f(in.world.x, in.height, in.world.y);
   let seen = hazed(groundTone(lit), p);
-  return vec4f(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
+  return vec4f(mix(around, seen, alpha), 1.0);
 }
 
 // The land beyond the map, calm: its colours greyed and darkened from the border on, its detail
-// and its relief lost with the distance, until only the sky's colour, dimmed, is left.
-fn beyond(minimap: vec3f, soft: vec3f, normal: vec3f, in: Out) -> vec3f {
+// and its relief lost with the distance, until only the sky's colour, dimmed, is left, or the
+// colour `around` the land where the map lies in an ocean.
+fn beyond(minimap: vec3f, soft: vec3f, normal: vec3f, around: vec3f, in: Out) -> vec3f {
   let out = length(outsideMap(in.world));
   let far = 1.0 - exp(-out / BEYOND_FADE);
   let ground = mix(minimap, soft, smoothstep(0.0, 0.5, far));
@@ -150,7 +153,14 @@ fn beyond(minimap: vec3f, soft: vec3f, normal: vec3f, in: Out) -> vec3f {
   let lit = grey * (0.35 + 0.65 * light);
   let border = mix(1.0, BEYOND_DARK, smoothstep(0.0, BEYOND_BORDER, out));
   let p = vec3f(in.world.x, in.height, in.world.y);
-  return hazed(mix(lit * border, airColour() * BEYOND_AIR, far), p);
+  let end = mix(airColour() * BEYOND_AIR, around, frame.outside.w);
+  return hazed(mix(underSea(lit * border, -in.height, light), end, far), p);
+}
+
+// The sea's own colour goes on beyond the border.
+fn underSea(ground: vec3f, depth: f32, light: f32) -> vec3f {
+  if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) { return ground; }
+  return waterBody(ground, depth, light);
 }
 const BEYOND_FADE = 1500.0; // elmos out over which most of the land is lost
 const BEYOND_BORDER = 40.0; // elmos over which it darkens at the border

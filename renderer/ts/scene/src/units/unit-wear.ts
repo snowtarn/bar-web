@@ -33,8 +33,23 @@ const PATTERNS = 64;
 const LEVELS = 127; // per 1 of wear
 const TEAMS = 256;
 
+/** Units of different ids look different in this many ways, a multiple of PATTERNS: all a float holds. */
+const UNITS_APART = 256;
+
+/**
+ * The same with the unit's own number above, worn or not (the looks being tried out). Its lowest part
+ * is the pattern it is worn in.
+ */
+export function teamWearAndUnit(team: number, wear: number, id: number): number {
+  return packed(team, levelOf(wear), id % UNITS_APART);
+}
+
 /** A model instance's team with its unit's wear packed above it; the shaders take it apart. */
 export function teamAndWear(team: number, wear: number, id: number): number {
-  const level = Math.round(Math.min(wear, 2) * LEVELS);
-  return level === 0 ? team : team + TEAMS * (level + TEAMS * (id % PATTERNS));
+  const level = levelOf(wear);
+  return level === 0 ? team : packed(team, level, id % PATTERNS);
 }
+
+const levelOf = (wear: number) => Math.round(Math.min(wear, 2) * LEVELS);
+const packed = (team: number, level: number, pattern: number) =>
+  team + TEAMS * (level + TEAMS * pattern);

@@ -19,7 +19,7 @@ import { ShadowRanges } from "./shadow-ranges.ts";
 import { Bar, type BarSource, MOST_REPORTED, NO_BARS } from "./unit-bars.ts";
 import { NO_STATES, type StateSource } from "./unit-states.ts";
 import { FULL_VIEW, Seen, type Visibility } from "./unit-visibility.ts";
-import { teamAndWear, type WearRule, wearOf } from "./unit-wear.ts";
+import { teamAndWear, teamWearAndUnit, type WearRule, wearOf } from "./unit-wear.ts";
 
 // Per frame, on the CPU: which units are drawn, and how. A unit outside the view
 // is skipped. A unit whose definition has a model is drawn as that model when it
@@ -239,6 +239,8 @@ export class UnitBatches implements Growable {
   iconCount = 0;
   /** Off: no icons, far units are markers. */
   showIcons = true;
+  /** On: every model instance has its unit's own number (teamWearAndUnit), for looks that make units differ. */
+  numbered = false;
   /** Whether unit `id` is selected: its icon is drawn highlighted (the frame builder's selection). */
   selected: (id: number) => boolean = () => false;
   /** The units that are paralysed or cloaked. */
@@ -644,8 +646,9 @@ export class UnitBatches implements Growable {
     const id = units.ids[i] as number;
     const team = units.team[id] as number;
     const rule = shapes.wear[units.def[id] as number];
-    if (!rule || this.seen[i] !== Seen.Visible) return team;
-    return teamAndWear(team, wearOf(rule, units.health[id] as number, builtOf(units, id)), id);
+    const worn = rule && this.seen[i] === Seen.Visible;
+    const wear = worn ? wearOf(rule, units.health[id] as number, builtOf(units, id)) : 0;
+    return this.numbered ? teamWearAndUnit(team, wear, id) : teamAndWear(team, wear, id);
   }
 
   // The bars above each unit drawn as its model and at least BAR_MIN_MARKERS markers
