@@ -30,6 +30,43 @@ fn trail(kind: u32) -> f32 {
   }
 }
 
+// How long a shot's tail is, in frames of its flight: a rail gun's, the fastest bolt, is a long line.
+fn tailFrames(kind: u32, speed: f32) -> f32 {
+  return select(2.0, 1.4 + max(speed - 50.0, 0.0) * 0.035, kind == LASER);
+}
+
+const MOST_TAIL = 8.0; // times the width; a rail gun's bolt has no limit
+
+// How wide a shot is: a shell as BAR draws it (weapon-looks.ts shellWidth), a bolt by its
+// weapon's thickness, others by their size.
+fn shotWidth(weapon: u32, kind: u32) -> f32 {
+  let shell = weaponFlame(weapon).y;
+  let size = weaponSize(weapon);
+  if (shell > 0.0) { return 1.9 * shell; }
+  if (kind == LASER && size.y > 0.0) { return 3.2 * size.y; }
+  return clamp(size.x, 1.5, 6.0) * 2.0;
+}
+
+// A shot in flight: its tail no further back than where it was fired. A bolt that has hit
+// stands still for a while in the engine, unseen after its tail has caught up. As a streak: the
+// light around it, wider and drawn out further (LOOK_SHOTS).
+const HIT_FRAMES = 2.0;
+const STREAK_WIDER = 3.4;
+const STREAK_FRAMES = 5.0;
+fn comet(p: Projectile, weapon: u32, kind: u32, head: vec3f, streak: bool, corner: u32, out: ptr<function, Out>) {
+  let k = frame.shots.x - p.frame;
+  let motion = p.velocity + (k + 0.5) * p.acceleration;
+  let speed = length(motion);
+  if (kind == LASER && speed < 1e-3 && k > HIT_FRAMES) { return; }
+  let width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+  let most = select(select(MOST_TAIL, 1e4, kind == LASER), 2.0 * MOST_TAIL, streak) * width / max(speed, 1e-3);
+  let longest = select(tailFrames(kind, speed), STREAK_FRAMES, streak);
+  let frames = min(min(longest, frame.shots.x - p.born), most);
+  cometCorner(head - motion * frames, head, width * select(1.0, STREAK_WIDER, streak), corner, out);
+  (*out).round = select(COMET, STREAK, streak);
+  (*out).colour = vec4f(weaponColour(weapon, kind), (*out).colour.a);
+}
+
 // Missiles and starburst rockets: BAR draws their exhaust as a flame of a
 // fixed size behind the nozzle, whatever the speed, not a streak along the
 // path (which at a nuke's speed outshone the missile): its length and width
@@ -99,7 +136,13 @@ fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
     return out;
   }
   if (index >= 6u) {
-    if (look(LOOK_SHOTS) && kind != TORPEDO) { halo(weapon, kind, head, corner, &out); }
+    if (!look(LOOK_SHOTS) || kind == TORPEDO) { return out; }
+    if (look(LOOK_SHOT_SHAPES)) { comet(p, weapon, kind, head, true, corner, &out); }
+    else { halo(weapon, kind, head, corner, &out); }
+    return out;
+  }
+  if (look(LOOK_SHOT_SHAPES) && kind != TORPEDO) {
+    comet(p, weapon, kind, head, false, corner, &out);
     return out;
   }
   let size = weaponSize(weapon);

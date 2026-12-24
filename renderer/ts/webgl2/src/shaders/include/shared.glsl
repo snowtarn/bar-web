@@ -23,6 +23,7 @@ const uint FX_GROUND_SPECULAR = 32u;
 const uint FX_NORMAL_MAPS = 64u;
 const uint FX_GROUND_NORMALS = 128u;
 const uint FX_UNIT_STATE_NOISE = 1024u;
+const uint LOOK_SHOT_SHAPES = 1048576u; // a bit of frame.quality.y
 // What is beyond the map (frame-uniforms.ts Outside), bits of frame.terrain.z.
 const uint OUTSIDE_ENDLESS_OCEAN = 1u;
 const uint OUTSIDE_VOID_WATER = 2u;
@@ -50,6 +51,10 @@ const int TABLE_WIDTH = 1024; // texels a row of a data texture (backend/tables.
 
 bool effect(uint bit) {
   return (frame.quality.x & bit) != 0u;
+}
+
+bool lookOn(uint bit) {
+  return (frame.quality.y & bit) != 0u;
 }
 
 bool outsideHas(uint bit) {
