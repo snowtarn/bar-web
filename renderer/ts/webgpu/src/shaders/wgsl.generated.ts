@@ -546,20 +546,20 @@ fn shellColour(in: Out) -> vec4f {
 let at = in.local;
 let away = length(vec2f(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
 let seed = in.colour.a * 97.0;
-let run = frame.shots.x * 1.7;
-let grain = 0.5 * noise(at * vec2f(6.0, 7.0) + vec2f(seed, run)) + 0.5 * noise(at * vec2f(15.0, 17.0) + vec2f(-seed, 2.3 * run));
-let d = away + mix(0.3, 0.9, in.place.z) * (grain - 0.5);
-let body = 1.0 - smoothstep(0.36, 0.72, d);
-let core = 1.0 - smoothstep(0.1, 0.46, d);
+let run = (frame.shots.x % 64.0) * 1.7;
+let grain = 0.5 * noise(at * vec2f(9.0, 8.0) + vec2f(seed, run)) + 0.5 * noise(at * vec2f(23.0, 17.0) + vec2f(-seed, 2.3 * run));
+let d = away + mix(0.3, 0.85, in.place.z) * (grain - 0.5);
+let body = 1.0 - smoothstep(0.33, 0.68, d);
+let core = 1.0 - smoothstep(0.1, 0.52, d);
 let hot = min(in.colour.rgb + 0.4, vec3f(1.0)) * 2.0;
 let trail = shellTrail(at, in.place);
-return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb * (1.0 - body), max(0.85 * body, trail.a));
+return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
 }
 fn shellTrail(at: vec2f, place: vec3f) -> vec4f {
 if (place.x <= 0.0) { return vec4f(0.0); }
 let t = clamp(-at.y / place.x, 0.0, 1.0);
 let across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
-let glow = smoothstep(0.0, 0.9, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+let glow = smoothstep(0.0, 0.65, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
 return vec4f(mix(vec3f(1.9, 1.5, 0.75), vec3f(1.0, 0.3, 0.1), smoothstep(0.1, 1.0, t)) * glow, 0.5 * glow);
 }
 fn hashOf(x: f32) -> f32 {

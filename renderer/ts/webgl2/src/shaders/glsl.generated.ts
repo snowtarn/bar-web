@@ -1195,20 +1195,20 @@ vec4 shellTrail(vec2 at, vec3 place) {
 if (place.x <= 0.0) return vec4(0.0);
 float t = clamp(-at.y / place.x, 0.0, 1.0);
 float across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
-float glow = smoothstep(0.0, 0.9, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+float glow = smoothstep(0.0, 0.65, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
 return vec4(mix(vec3(1.9, 1.5, 0.75), vec3(1.0, 0.3, 0.1), smoothstep(0.1, 1.0, t)) * glow, 0.5 * glow);
 }
 vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
 float away = length(vec2(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
 float seed = colour.a * 97.0;
-float run = frame.shots.x * 1.7;
-float grain = 0.5 * noise(at * vec2(6.0, 7.0) + vec2(seed, run)) + 0.5 * noise(at * vec2(15.0, 17.0) + vec2(-seed, 2.3 * run));
-float d = away + mix(0.3, 0.9, place.z) * (grain - 0.5);
-float body = 1.0 - smoothstep(0.36, 0.72, d);
-float core = 1.0 - smoothstep(0.1, 0.46, d);
+float run = mod(frame.shots.x, 64.0) * 1.7;
+float grain = 0.5 * noise(at * vec2(9.0, 8.0) + vec2(seed, run)) + 0.5 * noise(at * vec2(23.0, 17.0) + vec2(-seed, 2.3 * run));
+float d = away + mix(0.3, 0.85, place.z) * (grain - 0.5);
+float body = 1.0 - smoothstep(0.33, 0.68, d);
+float core = 1.0 - smoothstep(0.1, 0.52, d);
 vec3 hot = min(colour.rgb + 0.4, vec3(1.0)) * 2.0;
 vec4 trail = shellTrail(at, place);
-return vec4(mix(colour.rgb * 1.3, hot, core) * body + trail.rgb * (1.0 - body), max(0.85 * body, trail.a));
+return vec4(mix(colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
 }
 float hash(float x) {
 return fract(sin(x * 12.9898) * 43758.5453);

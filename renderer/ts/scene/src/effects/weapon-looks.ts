@@ -92,7 +92,7 @@ function shellLook(def: WeaponDefInfo): WeaponLook {
     ...NONE,
     flameLength: trail ? SHELL_TRAIL_FRAMES : 0,
     flameWidth: shellSize(def),
-    glowSize: trail ? clamp(def.range / 600, 1, 6.6) : 0,
+    glowSize: trail ? clamp(def.range / 600, 1, 7) : 0,
   };
 }
 
