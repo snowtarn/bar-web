@@ -11,6 +11,7 @@
 //   ground=0                 the ground as the minimap alone
 //   specular=0               the ground without its specular texture
 //   width=W, height=H        the canvas in CSS pixels (default 1200 x 640)
+//   pixels=WxH               the canvas in the screen's pixels, whatever the zoom (canvas-pixels.mjs)
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
 //                            with try=levels1 (off by a pixel at most)
@@ -89,6 +90,7 @@ import {
   preset,
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
+import { sizeCanvas } from "../canvas-pixels.mjs";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
 import { overlayLevels, overlayPreviews, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
@@ -250,6 +252,7 @@ async function layEarlierTrails(viewer, urls) {
 export async function runDumpView(canvas, params) {
   canvas.style.width = `${Number(params.get("width") ?? 1200)}px`;
   canvas.style.height = `${Number(params.get("height") ?? 640)}px`;
+  sizeCanvas(canvas, params);
   const block = await fetchGunzipped(params.get("block"));
   const minimap = await fetchGunzipped(params.get("minimap"));
   const reader = new InterfaceReader(block.buffer, 0);
