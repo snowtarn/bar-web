@@ -398,6 +398,26 @@ let tailLength = max(seen / half, 1.0);
 (*out).local = vec2f(side, select(-tailLength, 1.0, along));
 (*out).colour.a = 1.0 / tailLength;
 }
+const SHELL_AHEAD = 0.55;
+const SHELL_BEHIND = 1.0;
+fn shellCorner(at: vec3f, forward: vec3f, half: f32, longer: f32, trail: f32, c: u32, out: ptr<function, Out>) {
+let toEye = normalize(frame.eye.xyz - at);
+let across = cross(toEye, forward);
+let seen = length(across);
+let right = select(normalize(cross(toEye, vec3f(0.6, 0.0, 0.8))), across / max(seen, 1e-3), seen > 1e-3);
+let ahead = cross(right, toEye);
+let halfLength = half * length(vec2f(longer * seen, sqrt(max(1.0 - seen * seen, 0.0))));
+let trailLength = trail * seen / halfLength;
+let corner = squareCorner(c);
+let along = select(-max(SHELL_BEHIND, trailLength), SHELL_AHEAD, corner.y > 0.0);
+(*out).position = frame.viewProjection * vec4f(at + right * corner.x * half + ahead * along * halfLength, 1.0);
+(*out).local = vec2f(corner.x, along);
+(*out).place = vec3f(trailLength, 0.0, 0.0);
+}
+fn shellGrain(half: f32, at: vec3f) -> f32 {
+let pixels = half * frame.viewport.w / length(frame.eye.xyz - at);
+return smoothstep(2.0, 14.0, pixels);
+}
 const LIGHTNING_REACH = 36.0;
 fn lightningCorner(a: vec3f, b: vec3f, seed: u32, colour: vec3f, c: u32, out: ptr<function, Out>) {
 let reach = visibleWidth(LIGHTNING_REACH, a, 12.0);
@@ -476,6 +496,8 @@ const HALO = 8u;
 const BLAZE = 9u;
 const COMET = 10u;
 const STREAK = 12u;
+const SHELL = 13u;
+const SHELL_GLOW = 14u;
 const LIGHTNING = 11u;
 const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
@@ -520,6 +542,29 @@ return vec4f(mix(colour * 1.2, vec3f(1.6), core * 0.8), 0.6) * edge * edge;
 fn streakColour(d: f32, colour: vec3f) -> vec3f {
 let near = 1.0 - d;
 return colour * near * near * (0.4 + 0.5 * near * near);
+}
+const SHELL_REACH = 1.11;
+fn shellColour(in: Out) -> vec4f {
+let at = in.local;
+let trail = shellTrail(at, in.place);
+let away = length(vec2f(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
+if (away > SHELL_REACH) { return trail; }
+let seed = in.colour.a * 97.0;
+let run = (frame.shots.x % 64.0) * 1.7;
+let grain = 0.5 * noise(at * vec2f(9.0, 8.0) + vec2f(seed, run)) + 0.5 * noise(at * vec2f(23.0, 17.0) + vec2f(-seed, 2.3 * run));
+let d = away + mix(0.3, 0.85, in.place.z) * (grain - 0.5);
+let body = 1.0 - smoothstep(0.33, 0.68, d);
+let core = 1.0 - smoothstep(0.1, 0.52, d);
+let hot = min(in.colour.rgb + 0.4, vec3f(1.0)) * 2.0;
+return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
+}
+fn shellTrail(at: vec2f, place: vec3f) -> vec4f {
+if (place.x <= 0.0) { return vec4f(0.0); }
+let t = clamp(-at.y / place.x, 0.0, 1.0);
+let across = max(1.0 - length(vec2f(at.x / (place.y * (1.0 - 0.8 * t)), 4.0 * max(at.y, 0.0))), 0.0);
+let glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t);
+let heat = smoothstep(0.1, 0.55, across * (1.0 - t));
+return vec4f(mix(vec3f(1.1, 0.42, 0.1), vec3f(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
 fn hashOf(x: f32) -> f32 {
 return fract(sin(x * 12.9898) * 43758.5453);
@@ -572,13 +617,15 @@ return (vec3f(1.0, 0.95, 0.85) * core + colour * (ring * 0.9 + fill)) * fade;
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
 var d = abs(in.local.x);
-let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
+let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE || in.round == SHELL_GLOW;
 if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
 let comet = in.round == COMET || in.round == STREAK;
 if (comet) { d = cometDistance(in.local, in.colour.a); }
-if (d > 1.0) { discard; }
-let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet);
-let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO || in.round == STREAK;
+let shell = in.round == SHELL;
+if (shell) { d = 1.4 * length(vec2f(in.local.x, in.local.y * select(1.0, 1.8, in.local.y > 0.0))); }
+if (d > 1.0 && !shell) { discard; }
+let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet || shell);
+let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO || in.round == STREAK || in.round == SHELL_GLOW;
 if (frame.mode.x == 1u) {
 if (glow < 0.25 || trail) { discard; }
 return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
@@ -586,6 +633,8 @@ return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
 if (in.round == LIGHTNING) { return vec4f(lightningColour(in.local, in.colour), 0.0); }
 if (in.round == STREAK) { return vec4f(streakColour(d, in.colour.rgb), 0.0); }
 if (in.round == COMET) { return cometColour(d, in.colour.rgb); }
+if (shell) { return shellColour(in); }
+if (in.round == SHELL_GLOW) { return vec4f(in.colour.rgb * (1.0 - d) * (1.0 - d), 0.0); }
 if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
 if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
 if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
@@ -3597,11 +3646,8 @@ fn tailFrames(kind: u32, speed: f32) -> f32 {
 return select(3.0, 1.4 + max(speed - 50.0, 0.0) * 0.035, kind == LASER);
 }
 const MOST_TAIL = 10.0;
-const LEAST_SHELL = 7.5;
 fn shotWidth(weapon: u32, kind: u32) -> f32 {
-let shell = weaponFlame(weapon).y;
 let size = weaponSize(weapon);
-if (shell > 0.0) { return max(1.9 * shell, LEAST_SHELL); }
 if (kind == LASER && size.y > 0.0) { return 3.2 * size.y; }
 return clamp(size.x, 1.5, 6.0) * 2.0;
 }
@@ -3621,10 +3667,32 @@ cometCorner(head - motion * frames, head, width * select(1.0, STREAK_WIDER, stre
 (*out).round = select(COMET, STREAK, streak);
 (*out).colour = vec4f(weaponColour(weapon, kind), (*out).colour.a);
 }
+const LEAST_SHELL_PIXELS = 8.5;
+fn shell(slot: u32, p: Projectile, weapon: u32, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+let flame = weaponFlame(weapon);
+let motion = p.velocity + (k + 0.5) * p.acceleration;
+let speed = length(motion);
+let forward = select(vec3f(0.0, 1.0, 0.0), motion / max(speed, 1e-3), speed > 1e-3);
+let half = 0.5 * visibleWidth(2.0 * flame.y, head, LEAST_SHELL_PIXELS);
+let longer = mix(2.2, 6.5, min(speed / 25.0, 1.0));
+let trail = min(flame.x, frame.shots.x - p.born) * speed;
+shellCorner(head, forward, half, longer, trail, corner, out);
+(*out).round = SHELL;
+(*out).colour = vec4f(weaponColour(weapon, CANNON), fract(f32(slot) * 0.618));
+(*out).place = vec3f((*out).place.x, flame.z / flame.y, shellGrain(half, head));
+}
+fn shellGlow(weapon: u32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+let size = weaponFlame(weapon).y;
+discCorner(head, 5.5 * size, corner, out);
+let strength = 0.08 * min(size / 5.0, 1.0) * select(1.0, 3.0, look(LOOK_SHOTS));
+(*out).round = SHELL_GLOW;
+(*out).colour = vec4f(weaponColour(weapon, CANNON) * strength, 1.0);
+}
 fn isRocket(kind: u32) -> bool {
 return kind == 5u || kind == 6u;
 }
 const FLAMES = 8u;
+const CANNON = 1u;
 const LASER = 3u;
 const DEBRIS = 12u;
 const TORPEDO = 7u;
@@ -3690,6 +3758,11 @@ return out;
 }
 if (kind == TORPEDO) {
 if (index < 6u) { torpedoWake(p, k, head, corner, &out); }
+return out;
+}
+if (kind == CANNON && weaponHarmless(weapon)) { return out; }
+if (kind == CANNON && weaponFlame(weapon).y > 0.0) {
+if (index < 6u) { shell(slot, p, weapon, k, head, corner, &out); } else { shellGlow(weapon, head, corner, &out); }
 return out;
 }
 let streak = index >= 6u;
