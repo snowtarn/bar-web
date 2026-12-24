@@ -41,6 +41,8 @@ import {
   PHONE_BUDGET_BYTES,
   transferOfEntry,
 } from "../../../renderer/ts/stream/dist/index.js";
+import { finerModelsAt } from "../../shared/finer-models.mjs";
+import { readSite } from "../../shared/site-config.mjs";
 import { storageRefused } from "../../shared/storage.mjs";
 import { markOpened } from "../../shared/watch-order.mjs";
 import { PROBLEMS } from "../../ui/problems.mjs";
@@ -355,7 +357,8 @@ export async function watch(page, params, measures = pageMeasures) {
   const rendererChoice = rendererStart(params);
   const gpu = draw ? startRendering(page.canvas, rendererSetting(rendererChoice)) : null;
   const gate = new LinkGate(fetch);
-  const finer = finerModels(gate.at("model"));
+  const site = await readSite(location.href); // read already, for the addresses
+  const finer = finerModels(gate.at("model"), finerModelsAt(site));
   const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
   minimap?.catch(() => {});
   loading.step("recording");

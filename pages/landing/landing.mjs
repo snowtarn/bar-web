@@ -36,6 +36,7 @@ import { track, trackUiReady } from "../usage/track.mjs";
 import { engineOffered, number, sourceHref } from "./addresses.mjs";
 import { createAhead, upTo } from "./ahead.mjs";
 import { card } from "./cards.mjs";
+import { mountCredits } from "./credits.mjs";
 import {
   activeChoices,
   clearChoices,
@@ -780,6 +781,7 @@ export async function landing(params) {
   mountIntro(site);
   $("search-hint").hidden = conversionsPath(site) === null; // elsewhere not every link plays
   mountSourceLink(foot, site);
+  mountCredits(foot, site);
   const counting = readViews(site, location.href); // the cards do not wait for it
   const pages = pagesOrRefusal(params, site);
   if (!pages) return { refused: true, layout };

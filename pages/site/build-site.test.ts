@@ -44,6 +44,14 @@ test("a site names where replays are converted only when asked to", () => {
   assert.throws(() => siteConfig({ data, conversions: "https://evil.example/" }), /conversions/);
 });
 
+test("a site names its finer models' folder only when they are elsewhere", () => {
+  const data = "https://data.example/";
+  const finerModels = "https://data.example/finer-models/";
+  assert.equal(JSON.parse(siteConfig({ data })).finerModels, undefined);
+  assert.equal(JSON.parse(siteConfig({ data, finerModels })).finerModels, finerModels);
+  assert.throws(() => siteConfig({ data, finerModels: "/finer-models/" }), /finerModels/);
+});
+
 test("the data address must be https and a folder", () => {
   assert.throws(() => siteConfig({ data: "http://data.example/" }), /https/);
   assert.throws(() => siteConfig({ data: "https://data.example/data" }), /not a folder/);

@@ -53,6 +53,8 @@ import { compareVersions } from "./site-engines.mjs";
  * @property {string} [feedback]    where the feedback form posts: off when absent
  * @property {string} [conversions] where the pages ask for a replay to be converted (a path on
  *                                  the site): off when absent (shared/conversions.mjs)
+ * @property {string} [finerModels] the folder of the Ultra quality's unit models (https): absent,
+ *                                  the site's own /finer-models/ (shared/finer-models.mjs)
  * @property {string} [source]      where the site's source is published (https): the landing
  *                                  page's "Source" link; no link when absent
  * @property {SiteUsage} [usage]    usage statistics: off when absent
@@ -187,6 +189,7 @@ const ADDRESSES = {
   "engine.barb.manifest": sitePath,
   feedback: either(sitePath, https),
   conversions: sitePath,
+  finerModels: folder(served),
   source: https,
   "usage.events": either(sitePath, served),
   "usage.views": sitePath,
@@ -234,6 +237,7 @@ const FIELDS = object(
     ),
     feedback: ADDRESSES.feedback,
     conversions: ADDRESSES.conversions,
+    finerModels: ADDRESSES.finerModels,
     source: ADDRESSES.source,
     usage: object({
       events: ADDRESSES["usage.events"],
@@ -313,11 +317,13 @@ function engineBuilds(site) {
   return versions.flatMap((engine) => [engine?.build, engine?.barb?.build]);
 }
 
-// The other origins a page may fetch from: data sources, engine builds and the engine index.
+// The other origins a page may fetch from: data sources, engine builds, the engine index and the
+// finer models.
 // Paths and refused values name none.
 export function namedOrigins(site) {
   const fallbacks = Array.isArray(site?.fallbackData) ? site.fallbackData : [];
-  const named = [site?.data, ...fallbacks, ...engineBuilds(site), site?.engine?.index];
+  const engine = [...engineBuilds(site), site?.engine?.index];
+  const named = [site?.data, ...fallbacks, ...engine, site?.finerModels];
   const origins = named.filter((value) => served(value) === null).map((v) => new URL(v).origin);
   return [...new Set(origins)];
 }

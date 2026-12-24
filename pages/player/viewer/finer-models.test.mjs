@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { finerModels, withFinerModels } from "./finer-models.mjs";
 
-const BASE = "http://x/finer-models";
+const BASE = "http://x/finer-models/";
 const LIST = {
   models: { "objects3d/units/tank.s3o": { textures: ["t_color.dds", "t_other.dds"], levels: [] } },
   files: [
@@ -66,6 +66,10 @@ test("a site without a set draws the game's own models, quietly", async () => {
   assert.equal(await levelsWhen(async () => new Response("<p>Log in", html)), null);
   assert.equal(await levelsWhen(async () => new Response("<p>Log in")), null);
   assert.equal(await levelsWhen(() => Promise.reject(new TypeError("Failed to fetch"))), null);
+});
+
+test("a set that is switched off is an empty list", async () => {
+  assert.equal(await levelsWhen(async () => Response.json({})), null);
 });
 
 test("their textures and previews come first, every other file is the game's", async () => {

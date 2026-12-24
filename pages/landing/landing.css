@@ -327,8 +327,9 @@ select option {
   height: 20px;
 }
 
-/* the filters' dialog */
-#filters {
+/* the dialogs: the filters, the credits */
+#filters,
+#credits {
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   box-sizing: border-box;
@@ -338,10 +339,12 @@ select option {
   border: var(--ui-rule) solid var(--ui-edge);
   border-radius: var(--ui-radius);
 }
-#filters::backdrop {
+#filters::backdrop,
+#credits::backdrop {
   background: var(--ui-scrim);
 }
-#filters h2 {
+#filters h2,
+#credits h2 {
   margin: 0 0 8px;
   font-size: 1.125rem;
   font-weight: 700;
@@ -361,11 +364,19 @@ select option {
   gap: 2px;
   color: var(--ui-dim);
 }
-#filters .actions {
+#filters .actions,
+#credits .actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
+}
+#credits {
+  overflow-y: auto;
+  line-height: 1.5;
+}
+#credits a {
+  color: inherit;
 }
 /* a phone held sideways is short: four lists side by side */
 @media (max-height: 500px) {

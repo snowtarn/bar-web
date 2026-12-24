@@ -175,11 +175,13 @@ test("the origins it names for fetching are the data's and the engine's", () => 
       build: "https://b.example/",
       barb: { build: "https://c.example/", manifest: "/m.json" },
     }),
+    finerModels: "https://m.example/finer-models/",
   };
   assert.deepEqual(namedOrigins(site), [
     "https://data.example",
     "https://b.example",
     "https://c.example",
+    "https://m.example",
   ]);
   assert.deepEqual(
     namedOrigins({ data: "/", feedback: "https://api.example/f", source: "https://repo.example/" }),
