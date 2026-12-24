@@ -218,7 +218,7 @@ const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
 /** Ultra is high with the looks being tried out; nothing chooses it by itself. */
 export const PRESETS: Record<PresetName, Quality> = {
   ...LADDER,
-  ultra: { ...LADDER.high, look: ULTRA_BITS },
+  ultra: { ...LADDER.high, look: ULTRA_BITS, blasts: "together" },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";
