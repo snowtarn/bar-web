@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PROGRAMS } from "../passes/programs.ts";
 import { argsOf, fakeGl } from "../testing/fake-gl.ts";
+import { mayDraw } from "./first-draws.ts";
 import { LookPrograms, withLooks } from "./look-programs.ts";
-import { finishProgram, type ProgramSpec, uniformOf } from "./program.ts";
+import { finishProgram, type ProgramSpec, uniformOf, unmade } from "./program.ts";
 
 const SPECS: Record<string, ProgramSpec> = {
   ground: { sources: ["#version 300 es\n", "#version 300 es\n"], looks: true },
@@ -61,6 +62,20 @@ test("a picture that must have everything waits for all of them", () => {
   assert.deepEqual(having(), ["ground", "units"]);
 });
 
+test("a program only for looks is drawn with while they are wanted", () => {
+  const { gl } = setUp();
+  const spec = { ...SPECS.ground, looks: "only" } as ProgramSpec;
+  const program = unmade(spec);
+  const looks = new LookPrograms(gl, { contacts: spec }, { contacts: program });
+  assert.ok(!mayDraw(program));
+  assert.equal(program.turn, "none");
+  looks.want(true);
+  looks.all();
+  assert.ok(program.program);
+  looks.want(false);
+  assert.ok(!mayDraw(program));
+});
+
 test("without looks the first programs are back, and nothing is built twice", () => {
   const { looks, having, built } = setUp();
   for (const on of [true, false, true]) {
@@ -96,5 +111,5 @@ test("every program that asks for a look has a version with them", () => {
     Math.max(...sources.map((s) => (s.match(/\b(look|hazed)\(/g) ?? []).length));
   const shared = asked(PROGRAMS.snow);
   for (const [name, spec] of Object.entries<ProgramSpec>(PROGRAMS))
-    assert.equal(spec.looks ?? false, asked(spec) > shared, name);
+    if (spec.looks !== "only") assert.equal(spec.looks ?? false, asked(spec) > shared, name);
 });

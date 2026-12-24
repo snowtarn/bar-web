@@ -1,6 +1,6 @@
 // The programs of the looks (scene's quality.ts Quality.look): those that say `looks` in their
 // spec are built a second time with LOOKS defined, which the shaders' look() needs to be anything
-// but false (shaders/include/shared.glsl). Only once a quality with looks is chosen: the other
+// but false (shaders/include/shared.glsl); those that say "only" have no other version. Only once a quality with looks is chosen: the other
 // levels neither build nor run any of it. Until one is linked its pass draws with the plain one,
 // and each frame takes one over, as a first draw with it holds the page up (first-draws.ts).
 import {

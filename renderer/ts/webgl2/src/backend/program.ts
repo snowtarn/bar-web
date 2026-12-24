@@ -7,7 +7,8 @@ export const BLOCK_BINDINGS: Readonly<Record<string, number>> = { Frame: 0, Grou
 
 /** A program linked. */
 export interface Linked {
-  program: WebGLProgram;
+  /** null: only for the looks, and not made yet (mayDraw says no). */
+  program: WebGLProgram | null;
   /** Texture unit of each sampler, by name. */
   units: Record<string, number>;
   /** The locations asked for so far (uniformOf). */
@@ -27,8 +28,11 @@ export interface ProgramSpec {
   /** The vertex and the fragment shader. */
   sources: readonly [string, string];
   samplers?: readonly string[];
-  /** Its shaders ask for a look (look(), hazed()): it has a second version for them (look-programs.ts). */
-  looks?: boolean;
+  /**
+   * Its shaders ask for a look (look(), hazed()): it has a second version for them (look-programs.ts).
+   * "only": nothing but looks draws with it, there is no other version.
+   */
+  looks?: true | "only";
 }
 
 /** The programs of a list of specs, by the same names. */
@@ -68,12 +72,24 @@ export function finishProgram(
     if (block !== gl.INVALID_INDEX) gl.uniformBlockBinding(program, block, binding);
   }
   gl.useProgram(program);
-  const units: Record<string, number> = {};
-  samplers.forEach((name, unit) => {
-    gl.uniform1i(gl.getUniformLocation(program, name), unit);
-    units[name] = unit;
-  });
+  const units = unitsOf(samplers);
+  for (const name of samplers) gl.uniform1i(gl.getUniformLocation(program, name), units[name] ?? 0);
   return { program, units, uniforms: new Map(), looks: false, turn: "none" };
+}
+
+function unitsOf(samplers: readonly string[] = []): Record<string, number> {
+  return Object.fromEntries(samplers.map((name, unit) => [name, unit]));
+}
+
+/** The stand-in for a program that is only for the looks. */
+export function unmade({ samplers }: ProgramSpec): Program {
+  return {
+    program: null,
+    units: unitsOf(samplers),
+    uniforms: new Map(),
+    looks: false,
+    turn: "none",
+  };
 }
 
 /** The location of uniform `name` in the version drawn with now. */
@@ -84,7 +100,7 @@ export function uniformOf(
 ): WebGLUniformLocation | null {
   const known = uniforms.get(name);
   if (known !== undefined) return known;
-  const at = gl.getUniformLocation(program, name);
+  const at = program && gl.getUniformLocation(program, name);
   uniforms.set(name, at);
   return at;
 }

@@ -4,8 +4,9 @@ import test from "node:test";
 import { PROGRAMS } from "../passes/programs.ts";
 import { argsOf, type Call, fakeGl } from "../testing/fake-gl.ts";
 import { GlPrograms } from "./gl-programs.ts";
+import type { ProgramSpec } from "./program.ts";
 
-const COUNT = Object.keys(PROGRAMS).length;
+const COUNT = Object.values<ProgramSpec>(PROGRAMS).filter((s) => s.looks !== "only").length;
 const PARALLEL = { COMPLETION_STATUS_KHR: "COMPLETED" };
 
 /** A context whose programs link, with `parallel` compiling or without. */
