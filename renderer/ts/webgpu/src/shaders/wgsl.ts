@@ -32,6 +32,7 @@ export const CRATER_SHADER = shader(wgsl.CRATER_WGSL);
 export const GROUND_PLATE_SHADER = shader(wgsl.GROUND_PLATE_WGSL);
 export const GROUND_BLOB_SHADER = shader(wgsl.GROUND_BLOB_WGSL);
 export const GROUND_CONTACT_SHADER = shader(wgsl.GROUND_CONTACT_WGSL);
+export const GROUND_TRACK_SHADER = shader(wgsl.GROUND_TRACK_WGSL);
 export const JET_SHADER = shader(wgsl.JET_WGSL);
 export const ORB_SHADER = shader(wgsl.ORB_WGSL);
 export const SPARKS_SHADER = shader(wgsl.SPARKS_WGSL);

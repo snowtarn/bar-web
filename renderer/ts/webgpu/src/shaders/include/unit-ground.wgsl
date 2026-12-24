@@ -66,5 +66,5 @@ fn dustOf(ground: vec3f) -> vec3f {
 // How far a face near a unit's foot is in its own and the ground's shade.
 fn footShade(height: f32) -> f32 {
   if (!look(LOOK_CONTACT)) { return 1.0; }
-  return 1.0 - 0.5 * exp(-max(height, 0.0) / 4.0);
+  return 1.0 - 0.3 * exp(-max(height, 0.0) / 4.0);
 }

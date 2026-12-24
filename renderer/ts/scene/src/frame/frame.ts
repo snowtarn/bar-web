@@ -39,7 +39,7 @@ import type { TerrainCopy } from "../terrain/terrain-copy.ts";
 import type { TerrainLod } from "../terrain/terrain-lod.ts";
 import type { BuildStreams } from "../units/build-streams.ts";
 import type { FeatureBatches } from "../units/feature-batches.ts";
-import type { DefShapes, UnitBatches } from "../units/unit-batches.ts";
+import type { UnitBatches } from "../units/unit-batches.ts";
 import type { FrameUniforms, Heightmap } from "./frame-uniforms.ts";
 import { SKY } from "./palette.ts";
 import type { DrawTables } from "./tables.ts";
@@ -78,7 +78,6 @@ export interface FrameParts {
   minimap: Minimap;
   palette: PaletteStore;
   tables: DrawTables;
-  shapes: DefShapes;
   tracks: Tracks;
 }
 
@@ -113,8 +112,8 @@ export class Frame {
   readonly groundPlates = new GroundPlates();
   /** The dark ground under wrecks and rocks (rebuilt with the features). */
   readonly wreckPlates = new WreckPlates();
-  /** The ground where units and buildings stand (Look.contact). */
-  readonly unitContacts: UnitContacts;
+  /** The dirty soil at the walls of buildings (Look.contact). */
+  readonly unitContacts = new UnitContacts();
   /** The marks units leave on the ground (Look.tracks). */
   readonly tracks: Tracks;
   /** The jet flames of aircraft. */
@@ -204,7 +203,6 @@ export class Frame {
     this.tables = parts.tables;
     this.shadowShapes = new Discs(SHADOW_SHAPE_FLOATS);
     this.tracks = parts.tracks;
-    this.unitContacts = new UnitContacts(parts.shapes);
     this.rings = new Discs(RING_FLOATS);
   }
 }

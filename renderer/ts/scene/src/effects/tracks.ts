@@ -2,7 +2,7 @@
 // none of its own): two bands behind a vehicle, footprints behind a bot. A mark is laid from where the
 // unit laid its last one to where it is, once that is far enough, and fades with its age. So what
 // shows at a time depends on where units were before it: after a jump past-wakes.ts lays them again
-// from the frames before it, as far as they are known. Drawn by webgpu's ground-contact.wgsl.
+// from the frames before it, as far as they are known. Drawn by webgpu's ground-track.wgsl.
 import type { Heightmap } from "../frame/frame-uniforms.ts";
 import { Discs } from "../overlays/discs.ts";
 import { PLATE_FLOATS } from "../overlays/ground-plates.ts";
@@ -20,8 +20,8 @@ export const TRACK_CAPACITY = 8192;
 export const TRACK_SPAN = 1200;
 /** Smaller than this many pixels a mark is left out. */
 const LEAST_PIXELS = 3;
-/** The kinds of ground-contact.wgsl after a unit (0) and a building (1). */
-const Kind = { bands: 2, feet: 3 } as const;
+/** What ground-track.wgsl draws. */
+const Kind = { bands: 0, feet: 1 } as const;
 /** A mark's length over its unit's width, its least and most (elmos); further apart than FAR a unit was moved. */
 const LENGTH = { share: 0.9, least: 12, most: 48 } as const;
 const FAR = 200;

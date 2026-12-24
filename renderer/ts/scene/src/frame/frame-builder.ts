@@ -376,7 +376,6 @@ export class FrameBuilder {
       minimap: this.minimap,
       palette,
       tables: new DrawTables(),
-      shapes: this.shapes,
       tracks: new Tracks(this.shapes, this.heightmap, this.map.hasWater),
     });
     this.frame.effects.blasts = this.frame.clouds;
@@ -1108,7 +1107,6 @@ export class FrameBuilder {
     if (key >= this.shapes.count || !this.poses.addModel(key, mesh.parents, mesh.offsets)) return;
     this.shapes.set(key, bounds.centre, bounds.radius, true, bounds.min[1], bounds.max[1]);
     this.shapes.setBox(key, bounds.min, bounds.max, selectionScale(this.unitDefs[key]));
-    this.frame.unitContacts.modelLoaded(key);
     this.frame.tracks.modelLoaded(key, mesh.pieceNames);
     this.shapes.wear[key] = wearRule(this.unitDefs[key]?.name ?? "");
     this.poses.adopt(this.mirror, key);
