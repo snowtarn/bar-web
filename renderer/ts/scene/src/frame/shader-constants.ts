@@ -8,7 +8,7 @@ import { SNOW_FLAKES } from "../effects/snow.ts";
 import { SPARK_PIECES } from "../effects/sparks.ts";
 import { FOG_TEXELS_PER_CELL } from "../fog/fog-field.ts";
 import { RING } from "../overlays/discs.ts";
-import { PLATE_CELLS } from "../overlays/ground-plates.ts";
+import { BUILDING_PLATE_CELLS, PLATE_CELLS } from "../overlays/ground-plates.ts";
 import { RANGE_RING } from "../overlays/range-rings.ts";
 import { SHADOW_SHAPE_CELLS } from "../overlays/shadow-shapes.ts";
 import {
@@ -52,6 +52,7 @@ export const SHADER_CONSTANTS: Readonly<Record<string, number>> = {
   LOWEST_SUN,
   NOISE_SIDE,
   PLATE_CELLS,
+  BUILDING_PLATE_CELLS,
   SMALL_GROUND_CELLS,
   SMALL_ON_GROUND,
   SNOW_FLAKES,
