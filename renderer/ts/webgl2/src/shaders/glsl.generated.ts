@@ -1196,7 +1196,8 @@ if (place.x <= 0.0) return vec4(0.0);
 float t = clamp(-at.y / place.x, 0.0, 1.0);
 float across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
 float glow = smoothstep(0.0, 0.65, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
-return vec4(mix(vec3(1.9, 1.5, 0.75), vec3(1.0, 0.3, 0.1), smoothstep(0.1, 1.0, t)) * glow, 0.5 * glow);
+float heat = smoothstep(0.15, 0.75, across * (1.0 - t));
+return vec4(mix(vec3(1.1, 0.42, 0.1), vec3(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
 vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
 float away = length(vec2(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
