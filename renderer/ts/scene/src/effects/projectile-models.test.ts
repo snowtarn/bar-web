@@ -95,6 +95,15 @@ const ranges = (m: ProjectileModels) => Array.from(m.ranges.subarray(0, m.rangeC
 const instance = (m: ProjectileModels, i: number) =>
   Array.from(m.models.subarray(i * INSTANCE_FLOATS, (i + 1) * INSTANCE_FLOATS));
 
+test("a unit's shot models are those of the weapons named after it, each once", () => {
+  const models = new ProjectileModels(8, KEY_BASE);
+  const names = ["corstorm_rocket", "corstorm_missile", "corstormy_bomb"];
+  const defs = names.map((name, id) => ({ ...weapon(id, ShotKind.Missile, "a.s3o"), name }));
+  defs[2] = { ...(defs[2] as WeaponDefInfo), model: "b.s3o" };
+  models.setWeapons(defs);
+  assert.deepEqual(models.weapons.modelsOf("corstorm"), [0]);
+});
+
 test("weapons that name the same model (any case) share it; a weapon without one has none", () => {
   const m = models();
   assert.deepEqual(m.weapons.names, ["cormissile.s3o", "bomb.s3o"]);

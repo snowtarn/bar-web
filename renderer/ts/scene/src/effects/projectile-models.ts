@@ -45,11 +45,13 @@ export class WeaponModels {
   modelOf = new Int32Array(0);
   /** By weapon id: 1 if its model is moved forward (missiles). */
   forward = new Uint8Array(0);
+  private weapons: string[] = []; // by weapon id: its name
 
   set(defs: readonly WeaponDefInfo[]): void {
     const index = new Map<string, number>();
     this.modelOf = new Int32Array(defs.length).fill(NONE);
     this.forward = new Uint8Array(defs.length);
+    this.weapons = defs.map((def) => def.name);
     defs.forEach((def, id) => {
       if (!def.present || def.model === "") return;
       const name = def.model.toLowerCase();
@@ -58,6 +60,15 @@ export class WeaponModels {
       this.forward[id] = def.kind === ShotKind.Missile ? 1 : 0;
     });
     this.names = [...index.keys()];
+  }
+
+  /** The model indices of the weapons of the unit named `unit`: BAR names a weapon after its unit. */
+  modelsOf(unit: string): number[] {
+    const models = new Set<number>();
+    this.modelOf.forEach((model, id) => {
+      if (model >= 0 && this.weapons[id]?.startsWith(`${unit}_`)) models.add(model);
+    });
+    return [...models];
   }
 
   /** The model index of a weapon id, or -1. */
