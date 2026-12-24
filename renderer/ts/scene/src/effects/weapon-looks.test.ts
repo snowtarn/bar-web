@@ -34,6 +34,12 @@ test("torpedoes leave bubbles and have no flame", () => {
   assert.equal(look.flameLength, 0);
 });
 
+test("a flame thrower's fire reaches as far as its weapon, and leaves no trail", () => {
+  const look = weaponLook(weapon(ShotKind.Flame, 2));
+  assert.equal(look.flameLength, 600);
+  assert.equal(look.trail, Trail.none);
+});
+
 test("an anti-air missile has BAR's long thin flame and a short light trail", () => {
   const look = weaponLook(weapon(ShotKind.Missile, 2));
   assert.equal(look.trail, Trail.smoke);

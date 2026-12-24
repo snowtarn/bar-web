@@ -14,6 +14,7 @@ import {
   EffectFloat,
   EffectInstances,
   effectCensus,
+  effectLifetime,
   PROJECTILE_FLOATS,
   ProjectileFloat,
   ProjectileInstances,
@@ -163,4 +164,10 @@ test("the census counts the effects that show at a time, and those that show twi
   effects.decode(explosions([50]), 1);
   assert.deepEqual(effectCensus(effects, 55), { live: 2, twice: 1 });
   assert.deepEqual(effectCensus(effects, 45), { live: 0, twice: 0 });
+});
+
+test("of a burst of lightning, a bolt a frame, only the latest few show", () => {
+  const life = effectLifetime(EventType.Beam, 0, 1);
+  const showing = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((age) => age < life);
+  assert.equal(showing.length, 4); // the oldest all but faded
 });

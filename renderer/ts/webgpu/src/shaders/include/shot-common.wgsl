@@ -70,7 +70,20 @@ fn lightningCorner(a: vec3f, b: vec3f, seed: u32, colour: vec3f, c: u32, out: pt
   segmentCorner(a + inset, b - inset, reach, c, out);
   (*out).local.y = f32(seed % 64u) + 0.001 + 0.998 * (*out).local.y;
   (*out).round = LIGHTNING;
-  (*out).colour = vec4f(colour, visibleWidth(1.8, a, 2.0) / reach);
+  (*out).colour = vec4f(colour, visibleWidth(1.0, a, 1.5) / reach);
+}
+
+// Corner c (0..5) of a tongue of fire around p, `size` wide: as long as it is wide times `stretch`,
+// along `way` as seen from the eye.
+fn tongueCorner(p: vec3f, way: vec3f, size: f32, stretch: f32, c: u32, out: ptr<function, Out>) {
+  let toEye = normalize(frame.eye.xyz - p);
+  var right = cross(way, toEye);
+  if (dot(right, right) < 1e-6) { right = cross(vec3f(0.6, 0.0, 0.8), toEye); }
+  right = normalize(right);
+  let corner = squareCorner(c);
+  let world = p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.5;
+  (*out).position = frame.viewProjection * vec4f(world, 1.0);
+  (*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
 
 // Corner c (0..5) of a square, across and up (-1 or 1).
@@ -144,12 +157,11 @@ const FLAME = 3u;  // a rocket's exhaust: a cone from the nozzle, white at its r
 const GLOW = 4u;   // the dim glow around a rocket's exhaust
 const SMOKE = 5u;  // a piece of smoke trail (premultiplied, not added)
 const BUBBLE = 6u; // a torpedo's bubble
-const HALO = 8u;   // the glow of its colour around a shot
-const BLAZE = 9u;  // a flame thrower's fire (colour: its heat, unused, its seed)
+const HALO = 8u;   // the glow around a muzzle
+const BLAZE = 9u;  // a tongue of a flame thrower's fire (blazeCorner)
 const COMET = 10u; // a shell, bullet or bolt in flight: a hot round head drawn out into a pointed tail (cometCorner)
 const STREAK = 12u; // the light around a shot and behind it (cometCorner)
 const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
-const BOLT = 7u;   // a laser bolt: a white core in its colour
 
 // BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
 // from the nozzle's to the tail's over 70 % of the length, it fades over the
@@ -160,8 +172,8 @@ const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
 fn flameGlow(local: vec2f) -> vec3f {
   let t = 1.0 - local.y;
-  var d = abs(local.x) / mix(1.0, 0.25, t);
-  if (look(LOOK_SHOT_SHAPES)) { d /= sqrt(min(t * 6.0, 1.0)) + 1e-3; } // round at the nozzle
+  let round = sqrt(min(t * 6.0, 1.0)) + 1e-3; // at the nozzle
+  let d = abs(local.x) / (mix(1.0, 0.25, t) * round);
   if (d > 1.0) { return vec3f(0.0); }
   let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
   let blob = (1.0 - d * d) * pow(1.0 - t, 1.5); // the texture: brightest at the nozzle
@@ -196,14 +208,6 @@ fn trailSmoke(in: Out) -> vec4f {
   return vec4f(tone * a, a);
 }
 
-// A laser bolt, as the engine draws it: its colour soft towards the edges, a
-// white core within the middle quarter or so.
-fn boltColour(d: f32, colour: vec3f) -> vec3f {
-  let edge = 1.0 - d * d;
-  let core = 1.0 - smoothstep(0.1, 0.4, d);
-  return (colour + core) * edge * edge;
-}
-
 // How far a point of a shot's quad is from its middle line, 1 at its edge: a circle around the
 // nose, behind it an ellipse that narrows to the tail's end.
 fn cometDistance(local: vec2f, perTail: f32) -> f32 {
@@ -233,27 +237,39 @@ fn jagged(y: f32) -> f32 {
   return mix(hashOf(floor(y)), hashOf(floor(y) + 1.0), fract(y)) * 2.0 - 1.0;
 }
 
-// A lightning, as BAR's Lightning Cannon GL4 gadget has it: a jagged bolt, white inside, that
-// jumps every other frame, in a dim glow. Its ends stay where they are.
+// A lightning, as BAR's Lightning Cannon GL4 gadget has it: a thin jagged bolt, white inside, in a
+// dim glow. Its ends stay where they are. A burst of them, each of its own shape, is what flickers.
 fn lightningColour(local: vec2f, colour: vec4f) -> vec3f {
   let along = fract(local.y);
-  let place = floor(local.y) * 31.0 + (floor(frame.shots.x * 0.5) * 17.0) % 997.0;
-  let bend = 0.4 * jagged(place + along * 11.0) + 0.14 * jagged(place + 400.0 + along * 29.0);
-  let away = abs(local.x - bend * min(8.0 * min(along, 1.0 - along), 1.0));
+  let place = floor(local.y) * 61.0;
+  let ends = min(8.0 * min(along, 1.0 - along), 1.0);
+  let bend = 0.4 * jagged(place + along * 13.0) + 0.2 * jagged(place + 5000.0 + along * 37.0);
+  let away = abs(local.x - bend * ends);
   let body = 1.0 - smoothstep(0.3 * colour.a, 1.6 * colour.a, away);
   let glow = max(1.0 - 2.6 * away, 0.0);
   let core = 1.0 - smoothstep(0.0, 0.9 * colour.a, away);
   let hottest = max(colour.r, max(colour.g, colour.b));
-  return colour.rgb * body + vec3f(0.6 * hottest * core) + colour.rgb * 0.35 * glow * glow;
+  return colour.rgb * body + vec3f(0.6 * hottest * core) + colour.rgb * 0.35 * glow * glow * ends;
 }
 
-// A puff of a flame thrower's fire: ragged, yellow where it is thick, red at its edges.
-fn blazeColour(at: vec2f, colour: vec4f) -> vec4f {
-  let n = noise(at * 1.8 + colour.b * 97.0) * 0.65 + noise(at * 4.4 + colour.b * 31.0) * 0.35;
-  let thick = 1.0 - smoothstep(0.15, 0.95, length(at) + 0.9 * (n - 0.5));
-  let h = thick * colour.r;
-  let fire = vec3f(1.3 * smoothstep(0.05, 0.5, h), 0.85 * smoothstep(0.2, 0.95, h), 0.5 * smoothstep(0.6, 1.2, h));
-  return vec4f(fire * colour.a, 0.45 * thick * colour.a);
+// A flame thrower's fire by its heat: dark red, orange, yellow, near white.
+fn fireColour(heat: f32) -> vec3f {
+  return vec3f(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
+}
+
+// A ragged tongue of it at (across, along) its quad (-1..1, along 1 at its tip), t (0..1) of its way
+// flown: it cools from its edges inwards while its pattern runs to the tip, and ends as dark smoke.
+const SOOT = vec3f(0.045, 0.04, 0.038);
+fn blazeColour(at: vec2f, t: f32, seed: f32) -> vec4f {
+  let run = vec2f(0.0, 5.0 * t);
+  let n = 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
+  let narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
+  let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
+  let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
+  let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
+  let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  let cover = thick * mix(0.75, 0.42, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+  return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 
 // The engine's bubble texture: a thin bright rim around a faint inside.
@@ -298,7 +314,6 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
   if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
   if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
-  if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour); }
-  if (in.round == BOLT) { return vec4f(boltColour(d, in.colour.rgb), 0.0); }
+  if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour.x, in.colour.y); }
   return vec4f(in.colour.rgb * glow, 0.0);
 }

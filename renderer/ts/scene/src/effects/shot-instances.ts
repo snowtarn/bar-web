@@ -234,7 +234,7 @@ export class EffectInstances {
 // How long an effect shows, in frames (webgpu's shaders/effect.wgsl `lifetime`, which draws it).
 export function effectLifetime(type: number, radius: number, duration: number): number {
   if (type === EventType.Explosion) return Math.min(30, Math.max(8, 8 + radius / 12));
-  if (type === EventType.Beam) return duration + 6;
+  if (type === EventType.Beam) return duration + 3;
   return 3;
 }
 
