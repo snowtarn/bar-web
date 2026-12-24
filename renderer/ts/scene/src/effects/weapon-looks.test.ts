@@ -65,3 +65,17 @@ test("a medium starburst rocket's flame is about BAR's 24 elmos", () => {
   const look = weaponLook(weapon(ShotKind.Starburst, 4.12));
   assert.ok(Math.abs(look.flameLength - 24) < 1);
 });
+
+const shellHalfWidth = (def: Partial<WeaponDefInfo>) =>
+  weaponLook({ ...weapon(ShotKind.Cannon, 0), ...def }).flameWidth;
+
+test("a shell is as wide as BAR draws it, by its damage radius and range", () => {
+  const pawn = shellHalfWidth({ areaOfEffect: 4, range: 180 });
+  const artillery = shellHalfWidth({ areaOfEffect: 80, range: 2450 });
+  assert.ok(Math.abs(pawn - 2.1) < 0.1);
+  assert.ok(Math.abs(artillery - 6.5) < 0.1);
+});
+
+test("a shell drawn as a model has no width of its own", () => {
+  assert.equal(shellHalfWidth({ model: "bomb.s3o" }), 0);
+});

@@ -8,7 +8,7 @@ export interface MapTone {
   middle: number;
   /** How much contrast it gets around that. */
   contrast: number;
-  /** How red or yellow its ground is, 0 to 1: the sun's warm light would only make it more so. */
+  /** How red or orange its ground is, 0 to 1: the sun's warm light would only make it more so. */
   warmth: number;
 }
 
@@ -16,16 +16,16 @@ export interface MapTone {
 const TARGET = 0.38;
 const SHARE = 0.75;
 const MOST = 2;
-/** How far red is over blue, as a share of red, where a ground starts to count as warm and where it is all warm. */
-const WARM_FROM = 0.3;
-const WARM_TO = 0.6;
+/** How far red is over green, as a share of red, where a ground starts to count as warm and where it is all warm. */
+const WARM_FROM = 0.08;
+const WARM_TO = 0.3;
 /** Brightness, 0 to 1 per channel. */
 export const luma = (r: number, g: number, b: number): number =>
   0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/** How warm a ground with this much red and blue in its mean colour is, 0 to 1. */
-export function warmth(red: number, blue: number): number {
-  const over = (red - blue) / Math.max(red, 1e-3);
+/** How warm a ground with this much red and green in its mean colour is, 0 to 1. */
+export function warmth(red: number, green: number): number {
+  const over = (red - green) / Math.max(red, 1e-3);
   return Math.min(Math.max((over - WARM_FROM) / (WARM_TO - WARM_FROM), 0), 1);
 }
 
@@ -57,7 +57,7 @@ export function bc1Brightness(
   let sum = 0;
   let squares = 0;
   let red = 0;
-  let blue = 0;
+  let green = 0;
   let blocks = 0;
   for (let i = 0; i < across * across; i++) {
     if (!counts(((i % across) + 0.5) / across, (Math.floor(i / across) + 0.5) / across)) continue;
@@ -65,7 +65,7 @@ export function bc1Brightness(
       const [r, g, b] = channels(view.getUint16(i * 8 + at, true));
       const brightness = luma(r, g, b);
       red += r;
-      blue += b;
+      green += g;
       sum += brightness / 2;
       squares += brightness ** 2 / 2;
     }
@@ -73,5 +73,5 @@ export function bc1Brightness(
   }
   const mean = sum / Math.max(blocks, 1);
   const spread = Math.sqrt(Math.max(squares / Math.max(blocks, 1) - mean ** 2, 0));
-  return { mean, spread, warm: warmth(red, blue) };
+  return { mean, spread, warm: warmth(red, green) };
 }

@@ -63,6 +63,10 @@ fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
     return out;
   }
   let fade = 1.0 - age / life;
+  if (type_ == BEAM && look(LOOK_SHOT_SHAPES)) {
+    lightningCorner(p, e.end, instance, weaponColour(weapon, kind) * fade, index, &out);
+    return out;
+  }
   if (type_ == BEAM) {
     let width = visibleWidth(clamp(radius, 1.0, 8.0) * 2.0, p, 1.5);
     segmentCorner(p, e.end, width, index, &out);

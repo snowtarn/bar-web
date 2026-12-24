@@ -3,6 +3,7 @@
 // presets of them. Items that only change a shader's arithmetic are bits of
 // one uniform (Effect); the others change resources (samplers, passes).
 
+import type { BlastStyleName } from "../effects/blast-styles.ts";
 import { TERRAIN_CELLS } from "../terrain/terrain-lod.ts";
 
 /** Shader effects, as bits of the frame uniforms' quality.x. */
@@ -28,11 +29,19 @@ export const MATTER_LOOKS = 2097152 | 4194304;
 export type EffectName = keyof typeof Effect;
 
 /** The looks being tried out in battles (Quality.look). */
-export const Look = { blasts: 4096, shots: 8192, glow: 16384, smoke: 32768 } as const;
+export const Look = {
+  blasts: 4096,
+  shots: 8192,
+  glow: 16384,
+  smoke: 32768,
+  shotShapes: 1048576,
+} as const;
 
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
+  /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
+  blasts?: BlastStyleName;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;
@@ -123,7 +132,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   unitStateNoise: true, // costs only the pixels of units in these states
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
+/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them, but for shotShapes. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground
@@ -142,6 +151,7 @@ export const ULTRA_LOOKS = {
   paint: 131072, // each unit its own shade of paint
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
+  shotShapes: 1048576, // shots round, pointed and hot inside, shells as wide as BAR's (WebGL2 too)
   matter: 2097152, // the ground as sand, gravel, grass, rock or snow close up, by the map's own picture
   drifts: 4194304, // that ground in patches at normal height
 } as const;

@@ -19,6 +19,7 @@ export {
   teamMaskedColour,
 } from "./diagnostics/pixel-census.ts";
 export { BEAM_FLOATS, BeamFloat, type BeamInstances } from "./effects/beams.ts";
+export { BLAST_STYLES } from "./effects/blast-styles.ts";
 export {
   type CloudInstances,
   GROUND_CAPACITY,

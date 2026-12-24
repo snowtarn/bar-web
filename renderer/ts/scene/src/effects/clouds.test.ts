@@ -94,6 +94,31 @@ test("a small explosion is no blast", () => {
   assert.equal(particlesAt(c, 101), 0);
 });
 
+test("ordinary explosions are drawn in the style chosen, while they are tried out", () => {
+  const c = clouds();
+  c.takeEvents(explosion(0, 60), 1);
+  c.ordinary = true;
+  assert.ok(particlesAt(c, 104) > 0);
+  assert.ok(!shapesOf(c.data, c.count).includes(Shape.jet));
+  c.style = "dirt";
+  c.build(104, FULL_SIGHT);
+  assert.ok(shapesOf(c.data, c.count).includes(Shape.jet));
+});
+
+test("a style's large explosion takes the place of BAR's", () => {
+  const c = clouds();
+  c.takeEvents(explosion(0, 200), 1);
+  assert.deepEqual(waves(c), 0);
+  c.ordinary = true;
+  c.style = "together";
+  assert.deepEqual(waves(c), 1);
+});
+
+const waves = (c: CloudInstances): number => {
+  c.build(104, FULL_SIGHT);
+  return groundShapes(c).filter((shape) => shape === Shape.wave).length;
+};
+
 test("events of another epoch are not taken", () => {
   const c = clouds();
   c.takeEvents(explosion(1, 640), 2);

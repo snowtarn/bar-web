@@ -27,9 +27,20 @@ const isDds = (path) => path.toLowerCase().endsWith(".dds");
 // its whole ground would fall back to the minimap.
 function ddsImage(bytes) {
   const { format, levels } = ddsForUpload(readDds(bytes), { bc: false, maxDecodedSize: Infinity });
-  if (format !== "rgba8unorm") throw new Error(`a ${format} DDS where an RGBA image is needed`);
   const [top] = levels;
-  return { width: top.width, height: top.height, data: top.data };
+  const { width, height } = top;
+  if (format === "bgra8unorm") return { width, height, data: redBlueSwapped(top.data) };
+  if (format !== "rgba8unorm") throw new Error(`a ${format} DDS where an RGBA image is needed`);
+  return { width, height, data: top.data };
+}
+
+function redBlueSwapped(bgra) {
+  const rgba = Uint8Array.from(bgra);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = bgra[i + 2];
+    rgba[i + 2] = bgra[i];
+  }
+  return rgba;
 }
 
 async function readImage(bytes, path) {
@@ -153,7 +164,11 @@ async function loadParts(record, smf, read, options, used) {
   if (normals.length === 4) parts.splatNormals = await splatNormals(normals);
   step("blend normals");
   const blend = await file(read, record.blendNormalsTex, used, "blendNormals");
-  if (blend) parts.blendNormals = await mapTexture(blend, record.blendNormalsTex, options);
+  if (blend) {
+    const texture = await mapTexture(blend, record.blendNormalsTex, options);
+    if (texture.levels.length > 0) parts.blendNormals = texture;
+    else used.blendNormals = { skipped: "no stored level is small enough: drawn without them" };
+  }
   step("specular");
   if (options.specular !== false) await loadSpecular(record, read, options, used, parts);
   else

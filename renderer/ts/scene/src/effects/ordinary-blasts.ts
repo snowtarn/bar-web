@@ -1,10 +1,8 @@
 // Ordinary explosions, below the radius of a blast (blast-looks.ts), as particles in place of the plain
 // flash: a short white-hot core, fire that turns to smoke, sparks, and dust in the ground's own colour.
-// A look being tried out (Quality.look). The smoke is thin by the time the fire is gone, so that the
+// The first look tried out, "fire" (blast-styles.ts). The smoke is thin by the time the fire is gone, so that the
 // units in it stay readable.
 
-import { ShotKind } from "../reader/layout.ts";
-import type { WeaponDefInfo } from "../reader/records.ts";
 import type { ParticleSystem } from "./particle-systems.ts";
 import { Shape } from "./particle-systems.ts";
 
@@ -136,14 +134,3 @@ export const FLAME_HIT: readonly ParticleSystem[] = [
     colours: FIRE_TO_SMOKE.map((c, i) => (i % 4 === 3 ? c * 0.35 : c * 0.8)),
   },
 ];
-
-/** Below this damage radius a hit is a small one. */
-const SMALL = 22;
-
-/** Which of the looks an explosion of `def` has: 0 ordinary, 1 a small hit, 2 a flame's, -1 none. */
-export function ordinaryLook(def: WeaponDefInfo | undefined, radius: number): number {
-  if (!def?.present || def.harmless) return -1;
-  if (def.kind === ShotKind.Flame) return 2;
-  if (def.kind === ShotKind.Beam || def.kind === ShotKind.Lightning) return 1;
-  return radius < SMALL ? 1 : 0;
-}

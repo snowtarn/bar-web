@@ -458,6 +458,7 @@ export class FrameBuilder {
     this.smokeTrails = quality.smokeTrails;
     this.frame.clouds.full = quality.smokeClouds;
     this.frame.clouds.ordinary = ((quality.look ?? 0) & Look.blasts) !== 0;
+    this.frame.clouds.style = quality.blasts ?? "fire";
     this.frame.fires.full = quality.smokeClouds;
     this.frame.water.full = quality.smokeClouds;
     this.frame.snow.full = quality.smokeClouds;
