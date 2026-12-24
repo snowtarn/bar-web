@@ -1,11 +1,11 @@
 // What ground is made of, as textures made by calculation (webgpu's shaders/include/ground-matter.wgsl,
-// a look being tried out): sand in ripples, gravel, grass, cracked rock and snow. Each repeats
+// a look being tried out): sand in ripples, gravel, grass, rock in ledges, snow and bare earth. Each repeats
 // seamlessly. A texel holds the slope along x and z (0.5: flat), the height, and how far it stands
 // above or below its surroundings (0.5: level with them); the map gives the colour.
 import type { TextureData, TextureLevelData } from "./texture-data.ts";
 
 /** The layers, in the order the shader names them. */
-export const MATTERS = ["sand", "gravel", "grass", "rock", "snow"] as const;
+export const MATTERS = ["sand", "gravel", "grass", "rock", "snow", "earth"] as const;
 export type Matter = (typeof MATTERS)[number];
 
 /** A layer's side in texels. */
@@ -14,11 +14,12 @@ export const MATTER_SIZE = 512;
 export const MATTER_SLOPE = 1.5;
 /** Each layer's slope, root mean square: how rough it is. */
 const ROUGHNESS: Record<Matter, number> = {
-  sand: 0.3,
-  gravel: 0.42,
-  grass: 0.45,
-  rock: 0.42,
-  snow: 0.22,
+  sand: 0.2,
+  gravel: 0.3,
+  grass: 0.34,
+  rock: 0.32,
+  snow: 0.09,
+  earth: 0.24,
 };
 /** Texels around a point that count as its surroundings. */
 const AROUND = 6;
@@ -112,29 +113,31 @@ const sand: Surface = (u, v) => {
   return 0.5 * ripple * shown + 0.3 * octaves(23, 64, 2, u, v) + 0.9 * octaves(29, 5, 2, u, v);
 };
 
-const SLABS = scatter(61, 6);
-const PIECES = scatter(67, 17);
-
-/** Cracked slabs, each a little tilted, with finer cracks and a rough face. */
+/** Rock worn into ledges: steps of a bent surface, rough on top, their edges broken. */
 const rock: Surface = (u, v) => {
-  const [x, y] = [u + 0.05 * octaves(51, 5, 3, u, v), v + 0.05 * octaves(53, 5, 3, u, v)];
-  const open = octaves(75, 5, 2, u, v); // how wide the cracks stand here
-  const slab = nearest(SLABS, x, y);
-  const crack = smooth(0, mix(0.02, 0.16, open), slab.border);
-  const face = 0.9 * slab.dice + 0.8 * (slab.dice - 0.5) * (slab.dx - slab.dy);
-  const piece = nearest(PIECES, x, y);
-  const fine = mix(mix(1, 0.7, open), 1, smooth(0, 0.12, piece.border));
-  const slabs = (face + 0.25 * piece.dice + 0.5) * mix(0.35, 1, crack) * fine;
-  return slabs + 1.1 * octaves(73, 12, 5, u, v);
+  const [x, y] = [u + 0.09 * octaves(51, 4, 4, u, v), v + 0.09 * octaves(53, 4, 4, u, v)];
+  const rise = 9 * octaves(61, 3, 5, x, y);
+  const ledge = Math.floor(rise) + smooth(0.62, 1, rise - Math.floor(rise));
+  const ridge = 1 - Math.abs(2 * octaves(67, 9, 4, x, y) - 1);
+  return 0.5 * ledge + 1.1 * ridge + 0.9 * octaves(73, 22, 4, u, v);
 };
 
-/** Snow in soft drifts, and on them low ridges that the wind has drawn out and broken off. */
+const CLODS = scatter(131, 23);
+
+/** Bare earth: low lumps and grit, and dried cracks in places. */
+const earth: Surface = (u, v) => {
+  const [x, y] = [u + 0.03 * octaves(133, 9, 3, u, v), v + 0.03 * octaves(135, 9, 3, u, v)];
+  const dry = smooth(0.5, 0.72, octaves(137, 4, 2, u, v)); // where it has cracked
+  const crack = 1 - smooth(0, 0.14, nearest(CLODS, x, y).border);
+  const lumps = octaves(139, 5, 4, x, y);
+  return 2.6 * lumps + 0.35 * octaves(141, 70, 2, u, v) - 0.3 * dry * crack;
+};
+
+/** Snow in soft drifts, combed by the wind into long low streaks. */
 const snow: Surface = (u, v) => {
-  const turn = 2 * Math.PI * (9 * v + 1.9 * octaves(83, 4, 2, u, v));
-  const ridge = Math.sin(turn + 0.9 * Math.sin(turn));
-  const shown = smooth(0.45, 0.7, octaves(87, 6, 2, u, v));
-  const soft = octaves(93, 5, 2, u, v);
-  return 0.32 * ridge * shown + 1.6 * soft + 0.3 * octaves(89, 22, 2, u, v);
+  const bent = v + 0.12 * octaves(83, 3, 3, u, v);
+  const streaks = 0.65 * noise(87, 5, 21, u, bent) + 0.35 * noise(89, 11, 47, u, bent);
+  return 2.2 * octaves(93, 4, 3, u, v) + 0.2 * streaks + 0.05 * octaves(91, 61, 2, u, v);
 };
 
 function field(surface: Surface, size: number): Float32Array {
@@ -144,24 +147,31 @@ function field(surface: Surface, size: number): Float32Array {
   return heights;
 }
 
-/** Stones of a radius up to `radius` texels lie on `heights`, each an uneven dome of its own. */
+/** The sides a stone is cut by: where each faces and how far out it lies (of the radius). */
+function sides(die: (n: number) => number): { x: number; y: number; out: number }[] {
+  return Array.from({ length: 6 }, (_, k) => {
+    const angle = ((k + 0.7 * die(10 + k)) * Math.PI) / 3;
+    return { x: Math.cos(angle), y: Math.sin(angle), out: 0.55 + 0.4 * die(20 + k) };
+  });
+}
+
+/** Stones up to `radius` texels lie on `heights`, each cut by sides of its own, its top flat. */
 function strew(heights: Float32Array, size: number, seed: number, count: number, radius: number) {
   for (let k = 0; k < count; k++) {
     const die = (n: number) => lattice(seed, k, n);
-    const long = radius * mix(0.5, 1, die(2));
-    const across = long * mix(0.6, 1, die(3));
-    const [cos, sin] = [Math.cos(6.3 * die(4)), Math.sin(6.3 * die(4))];
+    const cuts = sides(die);
+    const own = radius * (0.45 + 0.55 * die(2) ** 2);
     const [cx, cy] = [Math.floor(die(0) * size), Math.floor(die(1) * size)];
-    const reach = Math.ceil(long);
+    const [tiltX, tiltY] = [die(3) - 0.5, die(4) - 0.5];
+    const reach = Math.ceil(own);
     for (let dy = -reach; dy <= reach; dy++)
       for (let dx = -reach; dx <= reach; dx++) {
-        const a = (dx * cos + dy * sin) / long;
-        const b = (dy * cos - dx * sin) / across;
-        const inside = 1 - a * a - b * b;
+        const [x, y] = [dx / own, dy / own];
+        const inside = Math.min(...cuts.map((cut) => cut.out - x * cut.x - y * cut.y));
         if (inside <= 0) continue;
         const at = wrap(cy + dy, size) * size + wrap(cx + dx, size);
-        const dome = 0.08 * across * Math.sqrt(inside);
-        heights[at] = Math.max(heights[at] as number, dome);
+        const height = 0.09 * own * (smooth(0, 0.4, inside) + 0.5 * (x * tiltX + y * tiltY));
+        heights[at] = Math.max(heights[at] as number, height);
       }
   }
 }
@@ -170,9 +180,9 @@ function strew(heights: Float32Array, size: number, seed: number, count: number,
 function gravel(size: number): Float32Array {
   const heights = new Float32Array(size * size);
   const texel = size / 512;
-  strew(heights, size, 41, 110, 13 * texel);
-  strew(heights, size, 43, 700, 6.5 * texel);
-  strew(heights, size, 47, 3600, 3.2 * texel);
+  strew(heights, size, 41, 90, 13 * texel);
+  strew(heights, size, 43, 900, 7.5 * texel);
+  strew(heights, size, 47, 5200, 4 * texel);
   const grit = field(
     (u, v) => 0.2 * octaves(37, 48, 3, u, v) + 0.25 * octaves(39, 6, 2, u, v),
     size,
@@ -218,6 +228,7 @@ const HEIGHTS: Record<Matter, (size: number) => Float32Array> = {
   grass,
   rock: (size) => field(rock, size),
   snow: (size) => field(snow, size),
+  earth: (size) => field(earth, size),
 };
 
 /** The mean over `2 reach + 1` texels each way, along x or y. */
@@ -262,7 +273,9 @@ function encode(h: Float32Array, size: number, roughness: number): Uint8Array {
     data[4 * i] = byte(0.5 + 0.5 * scale * (slopes[2 * i] as number));
     data[4 * i + 1] = byte(0.5 + 0.5 * scale * (slopes[2 * i + 1] as number));
     data[4 * i + 2] = byte(0.5 + (0.2 * ((h[i] as number) - low.mean)) / low.deviation);
-    data[4 * i + 3] = byte(0.5 + (0.2 * ((out[i] as number) - above.mean)) / above.deviation);
+    data[4 * i + 3] = byte(
+      0.5 + (0.75 * roughness * ((out[i] as number) - above.mean)) / above.deviation,
+    );
   }
   return data;
 }
