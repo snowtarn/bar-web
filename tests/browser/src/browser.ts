@@ -95,11 +95,26 @@ export const BACKGROUND_WINDOW = { url: "about:blank", background: true, newWind
 
 async function openBackgroundWindow(browser: Browser, context: BrowserContext) {
   const browserCdp = await browser.newBrowserCDPSession();
-  const opened = context.waitForEvent("page");
-  const { targetId } = (await browserCdp.send("Target.createTarget", BACKGROUND_WINDOW)) as {
+  const created = browserCdp.send("Target.createTarget", BACKGROUND_WINDOW) as Promise<{
     targetId: string;
-  };
-  return { page: await opened, targetId, browserCdp };
+  }>;
+  const [page, { targetId }] = await Promise.all([
+    context.waitForEvent("page", async (opened) => isTarget(opened, (await created).targetId)),
+    created,
+  ]);
+  return { page, targetId, browserCdp };
+}
+
+// Whether `page` is the window we made: other programs open tabs in the same browser meanwhile.
+export async function isTarget(page: Page, targetId: string): Promise<boolean> {
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const { targetInfo } = await cdp.send("Target.getTargetInfo");
+    await cdp.detach();
+    return targetInfo.targetId === targetId;
+  } catch {
+    return false; // closed meanwhile
+  }
 }
 
 function originOf(url: string): string {
