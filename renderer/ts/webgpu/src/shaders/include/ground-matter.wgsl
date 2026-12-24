@@ -9,7 +9,7 @@ const MATTER_SLOPE = 1.5; // the slope of a texel's full scale (ground-matter.ts
 const MATTER_LEVELS = 9.0; // mip levels from a texel to the whole layer (ground-matter.ts MATTER_SIZE)
 const MATTER_DEPTH = -12.0; // the height under water at which it ends
 const MATTER_FAR = vec2f(6.0, 11.0); // elmos per pixel over which it ends
-const CLOSE_FAR = vec2f(1.0, 1.8); // and over which the close layers do
+const CLOSE_FAR = vec2f(0.7, 1.1); // and over which the close layers do
 // Elmos over which a layer repeats, close up and at normal height.
 const CLOSE = array(170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
 const WIDE = array(610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
