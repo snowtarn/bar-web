@@ -54,11 +54,16 @@ test("a game not kept here offers only a new game", () => {
   assert.equal(text.again, false);
 });
 
-test("a tab playing a game answers another tab asking for it, not for another game", async () => {
+// The players' own limit, on a clock that only the test moves: a busy computer cannot run it out.
+test("a tab playing a game answers another tab asking for it, not for another game", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const stop = answerRunning("a1");
   try {
+    const other = runsElsewhere("b2");
+    // Asks arrive in the order sent: with a1 answered, b2's has been passed over.
     assert.equal(await runsElsewhere("a1"), true);
-    assert.equal(await runsElsewhere("b2", globalThis.BroadcastChannel, 100), false);
+    t.mock.timers.runAll();
+    assert.equal(await other, false);
   } finally {
     stop();
   }
