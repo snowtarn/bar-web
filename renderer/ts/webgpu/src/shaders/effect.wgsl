@@ -1,6 +1,6 @@
 // Effects from the event ring (shots.ts keeps the latest EFFECT_CAPACITY
 // events, decoded on the CPU into shot-instances.ts's layout): explosions as
-// flashes growing to their damage radius, lightning as lines that
+// flashes growing to their damage radius, lightning as jagged bolts that
 // fade, muzzle flashes. Laser beams are drawn by beam.wgsl.
 #include "include/shot-common.wgsl"
 
@@ -27,7 +27,7 @@ const BEAM = 3u;
 // How long an effect shows, in frames.
 fn lifetime(type_: u32, radius: f32, duration: f32) -> f32 {
   if (type_ == EXPLOSION) { return clamp(8.0 + radius / 12.0, 8.0, 30.0); }
-  if (type_ == BEAM) { return duration + 6.0; }
+  if (type_ == BEAM) { return duration + 3.0; } // short: a burst's are two or three at once
   return 3.0;
 }
 
@@ -63,14 +63,8 @@ fn flashCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
     return out;
   }
   let fade = 1.0 - age / life;
-  if (type_ == BEAM && look(LOOK_SHOT_SHAPES)) {
-    lightningCorner(p, e.end, instance, weaponColour(weapon, kind) * fade, index, &out);
-    return out;
-  }
   if (type_ == BEAM) {
-    let width = visibleWidth(clamp(radius, 1.0, 8.0) * 2.0, p, 1.5);
-    segmentCorner(p, e.end, width, index, &out);
-    out.colour = vec4f(weaponColour(weapon, kind), fade);
+    lightningCorner(p, e.end, instance, weaponColour(weapon, kind) * fade * fade, index, &out);
     return out;
   }
   // a flash: a disc facing the camera, growing to its radius as it fades

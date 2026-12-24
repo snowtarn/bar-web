@@ -1,5 +1,5 @@
 // Projectiles: one instance per slot of the projectile table (decoded on the
-// CPU into shot-instances.ts's layout), drawn as a streak from where the
+// CPU into shot-instances.ts's layout), drawn with a tail from where the
 // keyframe says the projectile was a moment ago to where it is now.
 #include "include/shot-common.wgsl"
 
@@ -19,15 +19,6 @@ struct Projectile {
 // The interface's motion rule: position + k velocity + acceleration k (k + 1) / 2.
 fn predicted(p: Projectile, k: f32) -> vec3f {
   return p.position + k * p.velocity + (k * (k + 1.0) * 0.5) * p.acceleration;
-}
-
-// How long a streak is, in frames of its flight, by kind (rockets: flame()).
-fn trail(kind: u32) -> f32 {
-  switch kind {
-    case 3u, 4u: { return 2.5; }    // laser bolts, EMG
-    case 7u: { return 8.0; }        // torpedoes (BAR's torpedo trail)
-    default: { return 1.5; }
-  }
 }
 
 // How long a shot's tail is, in frames of its flight: a rail gun's, the fastest bolt, is a long line.
@@ -75,32 +66,41 @@ fn isRocket(kind: u32) -> bool {
   return kind == 5u || kind == 6u;
 }
 
-const CANNON = 1u;
 const FLAMES = 8u;
 const LASER = 3u;
 const DEBRIS = 12u; // drawn by shards.wgsl
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 
-// The glow of a shot's own colour around it.
-fn halo(weapon: u32, kind: u32, at: vec3f, corner: u32, out: ptr<function, Out>) {
-  let size = weaponSize(weapon);
-  let across = clamp(max(size.x, 2.0 * size.y) * 11.0, 22.0, 90.0);
-  discCorner(at, visibleWidth(across, at, 14.0), corner, out);
-  (*out).round = HALO;
-  (*out).colour = vec4f(weaponColour(weapon, kind), 0.6);
-}
-
-// A flame thrower's fire: it swells and cools on its way.
-const BLAZE_LIFE = 30.0;
-fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
-  let t = clamp(age / BLAZE_LIFE, 0.0, 1.0);
-  discCorner(at, mix(10.0, 58.0, sqrt(t)), corner, out);
+// A flame thrower's fire, two tongues of it a shot: a narrow jet along its flight at the nozzle,
+// which widens over the weapon's range, slows, and turns up as it burns out.
+const BLAZE_WIDTH = 0.17; // at its end, of the range
+const BLAZE_RISE = 0.09;
+const BLAZE_HALF_STEP = 0.7; // frames from a shot's first tongue to its second
+fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Out>) {
+  let second = f32(index / 6u);
+  let k = frame.shots.x - p.frame - second * BLAZE_HALF_STEP;
+  let age = frame.shots.x - p.born - second * BLAZE_HALF_STEP;
+  let t = age * length(p.velocity) / max(range, 1.0);
+  if (age < 0.0 || t >= 1.0) { return; }
+  let seed = fract(f32(slot) * 0.618 + 0.37 * second);
+  let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
+  let forward = normalize(p.velocity + vec3f(0.0, 1e-4, 0.0));
+  let way = mix(forward, vec3f(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
+  let size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+  tongueCorner(at, way, size, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index % 6u, out);
   (*out).round = BLAZE;
-  (*out).colour = vec4f(mix(1.5, 0.75, t), 0.0, fract(f32(slot) * 0.618), 1.0 - 0.5 * t * t);
+  (*out).colour = vec4f(t, seed, 0.0, 1.0);
 }
 
-// Six vertices per slot draw its streak or flame, six more a rocket's glow.
+// BAR's torpedo trail: a thin pale blue wake behind it.
+fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  segmentCorner(predicted(p, k - 8.0), head, visibleWidth(1.5, head, 2.0), corner, out);
+  (*out).colour = vec4f(TORPEDO_WAKE, 1.0);
+}
+
+// Six vertices per slot draw a shot, a rocket's flame or a tongue of fire, six more a rocket's glow,
+// a second tongue or ultra's streak of light.
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
   let p = slots[slot];
   let kind = p.kindWeapon & 0xffffu;
@@ -131,33 +131,15 @@ fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
     out.colour = vec4f(1.0);
     return out;
   }
-  if (look(LOOK_SHOTS) && kind == FLAMES) {
-    if (index < 6u) { blaze(slot, head, now - p.born, corner, &out); }
+  if (kind == FLAMES) {
+    blaze(slot, p, weaponFlame(weapon).x, index, &out);
     return out;
   }
-  if (index >= 6u) {
-    if (!look(LOOK_SHOTS) || kind == TORPEDO) { return out; }
-    if (look(LOOK_SHOT_SHAPES)) { comet(p, weapon, kind, head, true, corner, &out); }
-    else { halo(weapon, kind, head, corner, &out); }
+  if (kind == TORPEDO) {
+    if (index < 6u) { torpedoWake(p, k, head, corner, &out); }
     return out;
   }
-  if (look(LOOK_SHOT_SHAPES) && kind != TORPEDO) {
-    comet(p, weapon, kind, head, false, corner, &out);
-    return out;
-  }
-  let size = weaponSize(weapon);
-  var width = clamp(size.x, 1.5, 6.0) * 1.5;
-  var colour = weaponColour(weapon, kind);
-  if (kind == TORPEDO) { // BAR's torpedo trail: a thin pale blue wake behind it
-    width = 1.5;
-    colour = TORPEDO_WAKE;
-  }
-  if (kind == LASER && size.y > 0.0) { // a bolt as wide as the engine's: its thickness to each side
-    width = 2.0 * size.y;
-    out.round = BOLT;
-  }
-  if (look(LOOK_SHOTS) && (kind == CANNON || kind == LASER || kind == 4u)) { width *= 1.5; out.round = BOLT; }
-  segmentCorner(predicted(p, k - trail(kind)), head, visibleWidth(width, head, 2.0), corner, &out);
-  out.colour = vec4f(colour, 1.0);
+  let streak = index >= 6u;
+  if (!streak || look(LOOK_SHOTS)) { comet(p, weapon, kind, head, streak, corner, &out); }
   return out;
 }
