@@ -66,7 +66,7 @@ struct Soil {
   @builtin(frag_depth) depth: f32,
 }
 
-const RAISED = 1.5; // elmos, the dirtiest over the clean
+const RAISED = 0.5; // elmos, the dirtiest over the clean: under all that is drawn on the ground later
 
 @fragment fn fs(in: Out) -> Soil {
   let much = dirt(in);

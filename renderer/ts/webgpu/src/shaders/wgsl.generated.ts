@@ -1607,7 +1607,7 @@ struct Soil {
 @location(0) factor: vec4f,
 @builtin(frag_depth) depth: f32,
 }
-const RAISED = 1.5;
+const RAISED = 0.5;
 @fragment fn fs(in: Out) -> Soil {
 let much = dirt(in);
 let factor = soil(in.world);
