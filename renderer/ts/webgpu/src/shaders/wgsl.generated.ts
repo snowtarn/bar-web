@@ -3219,9 +3219,11 @@ let ground = groundUnder(in.world);
 if (!FEATURES && look(LOOK_VARIETY)) {
 let spot = spotOf(in, dot(colour.rgb, LUMA), ground);
 let paint = varied(Paint(base, material, spot.normal), spot, in.worn.x, mask);
+if (in.built >= 0.0) {
 base = paint.base;
 material = paint.material;
 n = normalize(n + rotateBy(in.turn, paint.normal - spot.normal));
+}
 }
 let albedo = mix(base, teams[in.team].rgb, mask);
 let perPixel = fwidth(in.world);
