@@ -1634,6 +1634,125 @@ return vec4f(0.5 * mix(vec3f(1.0), soil(in.world), much * in.strength), 1.0);
 }
 `;
 
+/** include/ground-block.wgsl */
+export const GROUND_BLOCK_WGSL = `struct Ground {
+flags: vec4u,
+flips: vec4u,
+pages: vec4f,
+splatScales: vec4f,
+splatMults: vec4f,
+ambient: vec4f,
+diffuse: vec4f,
+specular: vec4f,
+specularTex: vec4u,
+}
+`;
+
+/** include/soft-noise.wgsl */
+export const SOFT_NOISE_WGSL = `fn hash(p: vec2f) -> f32 {
+let q = vec2u(vec2i(p) + 32768);
+var h = q.x * 374761393u + q.y * 668265263u;
+h = (h ^ (h >> 13u)) * 1274126177u;
+return f32((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
+}
+fn softNoise(p: vec2f) -> f32 {
+let i = floor(p);
+let f = fract(p);
+let u = f * f * (3.0 - 2.0 * f);
+return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y) * 2.0 - 1.0;
+}
+`;
+
+/** include/matters.wgsl */
+export const MATTERS_WGSL = `const SAND = 0;
+const GRAVEL = 1;
+const GRASS = 2;
+const ROCK = 3;
+const SNOW = 4;
+const EARTH = 5;
+const BENT = 110.0;
+`;
+
+/** ground-matter-map.wgsl */
+export const GROUND_MATTER_MAP_WGSL = `${FRAME_WGSL}
+${GROUND_BLOCK_WGSL}
+${SOFT_NOISE_WGSL}
+${MATTERS_WGSL}
+@group(0) @binding(1) var mapTexture: texture_2d<f32>;
+@group(0) @binding(2) var mapSampler: sampler;
+@group(0) @binding(3) var<uniform> ground: Ground;
+@group(0) @binding(4) var distribution: texture_2d<f32>;
+@group(0) @binding(5) var splatNormals: texture_2d_array<f32>;
+@group(0) @binding(6) var groundNormals: texture_2d<f32>;
+struct Out {
+@builtin(position) position: vec4f,
+@location(0) uv: vec2f,
+}
+struct Lies {
+@location(0) first: vec4f,
+@location(1) second: vec4f,
+}
+@vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
+let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u));
+return Out(vec4f(corner * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0), 0.0, 1.0), corner);
+}
+@fragment fn fs(in: Out) -> Lies {
+let world = in.uv * mapSize();
+let shares = matterShares(in.uv, world, steepness(in.uv));
+let far = world / 520.0;
+let moved = vec2f(softNoise(far), softNoise(far.yx + 71.3)) * 0.5 + 0.5;
+let first = vec4f(shares[SAND], shares[GRAVEL], shares[GRASS], shares[ROCK]);
+return Lies(first, vec4f(shares[SNOW], moved, besideOwn(in.uv)));
+}
+fn steepness(uv: vec2f) -> f32 {
+let xz = textureSampleLevel(groundNormals, mapSampler, uv, 0.0).xy;
+return length(xz) / max(sqrt(max(1.0 - dot(xz, xz), 0.0)), 0.05);
+}
+const OWN = vec2f(0.03, 0.11);
+const LEFT = 0.5;
+fn besideOwn(uv: vec2f) -> f32 {
+if (ground.flags.y == 0u) { return 1.0; }
+let place = select(uv, vec2f(uv.x, 1.0 - uv.y), ground.flips.x == 1u);
+let cofac = textureSampleLevel(distribution, mapSampler, place, 0.0) * ground.splatMults;
+let last = i32(textureNumLevels(splatNormals)) - 1;
+var rough = 0.0;
+for (var i = 0; i < 4; i++) {
+let mean = textureLoad(splatNormals, vec2i(0), i, last).xyz * 2.0 - 1.0;
+rough += cofac[i] * max(1.0 - length(mean), 0.0);
+}
+return mix(1.0, LEFT, smoothstep(OWN.x, OWN.y, rough));
+}
+fn mapColour(uv: vec2f) -> vec3f {
+return textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
+}
+fn matterShares(uv: vec2f, world: vec2f, slope: f32) -> array<f32, 6> {
+let c = mapColour(uv);
+let top = max(max(c.r, max(c.g, c.b)), 0.02);
+let saturation = (top - min(c.r, min(c.g, c.b))) / top;
+let bright = dot(c, LUMA);
+let steep = smoothstep(0.3, 0.65, slope);
+let green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
+let pale = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
+let shaded = smoothstep(0.36, 0.5, bright) * (1.0 - smoothstep(0.05, 0.1, saturation));
+let white = max(pale, shaded);
+let warm = smoothstep(0.2, 0.32, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
+let turned = vec2f(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
+let patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
+let stony = 0.85 * smoothstep(0.12, 0.4, patches);
+let soft = min(green + white + warm, 1.0) * (1.0 - steep);
+let bare = max(1.0 - soft, 0.0);
+let rough = max(steep, smoothstep(0.0, -0.3, patches));
+var shares: array<f32, 6>;
+shares[SAND] = warm * (1.0 - steep) * (1.0 - stony);
+shares[GRASS] = green * (1.0 - steep) * (1.0 - 0.6 * stony);
+shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.15 * stony);
+shares[ROCK] = bare * rough;
+shares[EARTH] = bare * (1.0 - rough) * (1.0 - stony);
+shares[GRAVEL] = max(1.0 - shares[SAND] - shares[GRASS] - shares[SNOW] - shares[ROCK] - shares[EARTH], 0.0);
+return shares;
+}
+`;
+
 /** ground-plate.wgsl */
 export const GROUND_PLATE_WGSL = `${FRAME_WGSL}
 ${HEIGHTS_WGSL}
@@ -2062,18 +2181,6 @@ let slope = 0.9 * shown.x * tileSlope(world, 5.0, 2.0) + 1.35 * shown.y * tileSl
 let bounded = 0.75 * slope / (1.0 + length(slope));
 return normalize(normal - vec3f(bounded.x, 0.0, bounded.y));
 }
-fn hash(p: vec2f) -> f32 {
-let q = vec2u(vec2i(p) + 32768);
-var h = q.x * 374761393u + q.y * 668265263u;
-h = (h ^ (h >> 13u)) * 1274126177u;
-return f32((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
-}
-fn softNoise(p: vec2f) -> f32 {
-let i = floor(p);
-let f = fract(p);
-let u = f * f * (3.0 - 2.0 * f);
-return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y) * 2.0 - 1.0;
-}
 fn variety(uv: vec2f, world: vec2f) -> vec3f {
 let near = textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
 let around = textureSampleLevel(mapTexture, mapSampler, uv, 5.0).rgb;
@@ -2140,17 +2247,14 @@ return textureSampleLevel(tiles, mapSampler, p - page, i32(page.y * ground.pages
 `;
 
 /** include/ground-matter.wgsl */
-export const GROUND_MATTER_WGSL = `const LOOK_MATTER = 2097152u;
+export const GROUND_MATTER_WGSL = `${MATTERS_WGSL}
+const LOOK_MATTER = 2097152u;
 const LOOK_DRIFTS = 4194304u;
-const MATTERS = 6;
-const SAND = 0;
-const GRAVEL = 1;
-const GRASS = 2;
-const ROCK = 3;
-const SNOW = 4;
-const EARTH = 5;
 const MATTER_SLOPE = 1.5;
+const MATTER_LEVELS = 9.0;
 const MATTER_DEPTH = -12.0;
+const MATTER_FAR = vec2f(6.0, 11.0);
+const CLOSE_FAR = vec2f(1.0, 1.8);
 const CLOSE = array(170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
 const WIDE = array(610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
 const CLOSE_STRENGTH = array(0.8, 0.8, 0.7, 0.7, 0.5, 0.6);
@@ -2160,88 +2264,57 @@ struct Matter {
 bend: vec2f,
 shade: f32,
 }
-const OWN = vec2f(0.03, 0.11);
-const LEFT = 0.5;
-fn besideOwn(cofac: vec4f) -> f32 {
-if (ground.flags.y == 0u) { return 1.0; }
-let last = i32(textureNumLevels(splatNormals)) - 1;
-var rough = 0.0;
-for (var i = 0; i < 4; i++) {
-let mean = textureLoad(splatNormals, vec2i(0), i, last).xyz * 2.0 - 1.0;
-rough += cofac[i] * max(1.0 - length(mean), 0.0);
-}
-return mix(1.0, LEFT, smoothstep(OWN.x, OWN.y, rough));
-}
-const MATTER_FAR = vec2f(6.0, 11.0);
-fn matterShown(height: f32, cliff: f32, footprint: f32, cofac: vec4f) -> f32 {
+fn matterShown(height: f32, cliff: f32, footprint: f32) -> f32 {
 if (!look(LOOK_MATTER | LOOK_DRIFTS)) { return 0.0; }
-return besideOwn(cofac) * (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
+return (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
 }
-fn mapColour(uv: vec2f) -> vec3f {
-return textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
+struct Largest {
+layers: vec2i,
+shares: vec3f,
 }
-fn matterShares(uv: vec2f, world: vec2f, surface: vec3f) -> array<f32, 6> {
-let c = mapColour(uv);
-let top = max(max(c.r, max(c.g, c.b)), 0.02);
-let saturation = (top - min(c.r, min(c.g, c.b))) / top;
-let bright = dot(c, LUMA);
-let steep = smoothstep(0.3, 0.65, length(surface.xz) / max(surface.y, 0.05));
-let green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
-let pale = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
-let shaded = smoothstep(0.36, 0.5, bright) * (1.0 - smoothstep(0.05, 0.1, saturation));
-let white = max(pale, shaded);
-let warm = smoothstep(0.2, 0.32, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
-let turned = vec2f(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
-let patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
-let stony = 0.85 * smoothstep(0.12, 0.4, patches);
-let soft = min(green + white + warm, 1.0) * (1.0 - steep);
-let bare = max(1.0 - soft, 0.0);
-let rough = max(steep, smoothstep(0.0, -0.3, patches));
-var shares: array<f32, 6>;
-shares[SAND] = warm * (1.0 - steep) * (1.0 - stony);
-shares[GRASS] = green * (1.0 - steep) * (1.0 - 0.6 * stony);
-shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.15 * stony);
-shares[ROCK] = bare * rough;
-shares[EARTH] = bare * (1.0 - rough) * (1.0 - stony);
-shares[GRAVEL] = max(1.0 - shares[SAND] - shares[GRASS] - shares[SNOW] - shares[ROCK] - shares[EARTH], 0.0);
-return shares;
+fn withShare(l: Largest, layer: i32, share: f32) -> Largest {
+if (share > l.shares.x) { return Largest(vec2i(layer, l.layers.x), vec3f(share, l.shares.xy)); }
+if (share > l.shares.y) { return Largest(vec2i(l.layers.x, layer), vec3f(l.shares.x, share, l.shares.y)); }
+return Largest(l.layers, vec3f(l.shares.xy, max(l.shares.z, share)));
 }
-fn matterLayer(layer: i32, world: vec2f, dx: vec2f, dy: vec2f, size: f32) -> vec4f {
-return textureSampleGrad(matterTexture, repeatSampler, world / size, layer, dx / size, dy / size) * 2.0 - 1.0;
+fn largestShares(first: vec4f, snow: f32) -> Largest {
+var l = Largest(vec2i(SAND, GRAVEL), vec3f(first.x, 0.0, 0.0));
+l = withShare(l, GRAVEL, first.y);
+l = withShare(l, GRASS, first.z);
+l = withShare(l, ROCK, first.w);
+l = withShare(l, SNOW, snow);
+return withShare(l, EARTH, 1.0 - dot(first, vec4f(1.0)) - snow);
 }
 fn turnedBy(v: vec2f, turn: vec2f) -> vec2f {
 return vec2f(v.x * turn.x - v.y * turn.y, v.x * turn.y + v.y * turn.x);
 }
-const BENT = 110.0;
-fn bentPlace(p: Place) -> Place {
-let far = p.at.xz / 520.0;
-let by = BENT * vec2f(softNoise(far), softNoise(far.yx + 71.3));
-return Place(p.at + vec3f(by.x, 0.0, by.y), p.dx, p.dy);
+fn matterLayer(layer: i32, world: vec2f, size: f32, level: f32) -> vec4f {
+return textureSampleLevel(matterTexture, repeatSampler, world / size, layer, level - log2(size)) * 2.0 - 1.0;
 }
-fn matterSample(layer: i32, p: Place) -> vec4f {
+fn matterSample(layer: i32, world: vec2f, level: f32, close: f32) -> vec4f {
 var sum = vec4f(0.0);
-if (look(LOOK_MATTER)) { sum += CLOSE_STRENGTH[layer] * matterLayer(layer, p.at.xz, p.dx.xz, p.dy.xz, CLOSE[layer]); }
+if (close > 0.0) { sum += close * CLOSE_STRENGTH[layer] * matterLayer(layer, world, CLOSE[layer], level); }
 if (look(LOOK_DRIFTS)) {
-let wide = matterLayer(layer, turnedBy(p.at.xz, WIDE_TURN), turnedBy(p.dx.xz, WIDE_TURN), turnedBy(p.dy.xz, WIDE_TURN), WIDE[layer]);
+let wide = matterLayer(layer, turnedBy(world, WIDE_TURN), WIDE[layer], level);
 sum += WIDE_STRENGTH[layer] * vec4f(turnedBy(wide.xy, vec2f(WIDE_TURN.x, -WIDE_TURN.y)), wide.zw);
 }
 return sum;
 }
 const MEETING = 0.35;
-fn matterAt(p: Place, uv: vec2f, surface: vec3f) -> Matter {
-let shares = matterShares(uv, p.at.xz, surface);
-let bent = bentPlace(p);
-var sum = vec4f(0.0);
-var most = 0.0;
-for (var i = 0; i < MATTERS; i++) {
-if (shares[i] < 0.04) { continue; }
-let texel = matterSample(i, bent);
-let weight = pow(shares[i], 2.0) * exp2(texel.z / MEETING);
-sum += weight * texel;
-most += weight;
+fn matterAt(p: Place, uv: vec2f, footprint: f32) -> Matter {
+let second = textureSampleLevel(matterMap, mapSampler, uv, 1, 0.0);
+let l = largestShares(textureSampleLevel(matterMap, mapSampler, uv, 0, 0.0), second.x);
+let world = p.at.xz + BENT * (second.yz * 2.0 - 1.0);
+let level = MATTER_LEVELS + 0.25 * log2(max(dot(p.dx.xz, p.dx.xz) * dot(p.dy.xz, p.dy.xz), 1e-12));
+let close = select(0.0, 1.0 - smoothstep(CLOSE_FAR.x, CLOSE_FAR.y, footprint), look(LOOK_MATTER));
+let weights = pow(l.shares.xy - l.shares.z, vec2f(2.0));
+var texel = matterSample(l.layers.x, world, level, close);
+if (weights.y > 0.02 * weights.x) {
+let other = matterSample(l.layers.y, world, level, close);
+let over = (weights.y - 0.02 * weights.x) * exp2((other.z - texel.z) / MEETING);
+texel = mix(texel, other, over / (weights.x + over));
 }
-let texel = sum / max(most, 1e-4);
-return Matter(texel.xy * MATTER_SLOPE, 0.4 * texel.w);
+return Matter(texel.xy * MATTER_SLOPE * second.w, 0.4 * texel.w * second.w);
 }
 `;
 
@@ -3988,17 +4061,7 @@ ${HEIGHTS_WGSL}
 ${TERRAIN_AT_WGSL}
 @group(0) @binding(2) var mapTexture: texture_2d<f32>;
 @group(0) @binding(3) var mapSampler: sampler;
-struct Ground {
-flags: vec4u,
-flips: vec4u,
-pages: vec4f,
-splatScales: vec4f,
-splatMults: vec4f,
-ambient: vec4f,
-diffuse: vec4f,
-specular: vec4f,
-specularTex: vec4u,
-}
+${GROUND_BLOCK_WGSL}
 @group(0) @binding(4) var<uniform> ground: Ground;
 @group(0) @binding(5) var tiles: texture_2d_array<f32>;
 @group(0) @binding(6) var distribution: texture_2d<f32>;
@@ -4019,6 +4082,7 @@ specularTex: vec4u,
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>;
 @group(0) @binding(23) var matterTexture: texture_2d_array<f32>;
+@group(0) @binding(24) var matterMap: texture_2d_array<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
@@ -4026,6 +4090,7 @@ ${FOG_SHADE_WGSL}
 ${WATER_OVER_WGSL}
 ${SEA_FLOOR_WGSL}
 ${WATER_DEPTH_WGSL}
+${SOFT_NOISE_WGSL}
 ${GROUND_LOOK_WGSL}
 ${GROUND_MATTER_WGSL}
 const TILE_FADE = vec2f(2.5, 3.5);
@@ -4165,9 +4230,9 @@ if (ground.flags.w == 1u) { detail = mix(detail, side.w, cliff); }
 }
 }
 if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
-let shown = matterShown(height, cliff, footprint, cofac);
+let shown = matterShown(height, cliff, footprint);
 if (shown > 0.0) {
-let matter = matterAt(at, in.uv, surface);
+let matter = matterAt(at, in.uv, footprint);
 normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
 diffuse *= 1.0 + matter.shade * shown;
 }

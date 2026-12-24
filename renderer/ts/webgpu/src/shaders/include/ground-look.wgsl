@@ -53,21 +53,6 @@ fn relief(normal: vec3f, world: vec2f, footprint: f32) -> vec3f {
   return normalize(normal - vec3f(bounded.x, 0.0, bounded.y));
 }
 
-fn hash(p: vec2f) -> f32 {
-  let q = vec2u(vec2i(p) + 32768);
-  var h = q.x * 374761393u + q.y * 668265263u;
-  h = (h ^ (h >> 13u)) * 1274126177u;
-  return f32((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
-}
-
-// Smooth noise, -1 to 1.
-fn softNoise(p: vec2f) -> f32 {
-  let i = floor(p);
-  let f = fract(p);
-  let u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2f(1.0, 0.0)), u.x), mix(hash(i + vec2f(0.0, 1.0)), hash(i + vec2f(1.0, 1.0)), u.x), u.y) * 2.0 - 1.0;
-}
-
 // The map's own patches with more contrast, and soft ones where it has none.
 fn variety(uv: vec2f, world: vec2f) -> vec3f {
   let near = textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
