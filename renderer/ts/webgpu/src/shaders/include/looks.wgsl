@@ -6,7 +6,7 @@ const LOOK_UNITS = 64u; // units stand out
 const LOOK_SHADOWS = 128u; // sharper shadows, softer away from what throws them, and shade where things stand
 
 const WARM = vec3f(1.13, 1.01, 0.80);
-const COOL = vec3f(0.72, 0.98, 1.48);
+const COOL = vec3f(0.85, 0.99, 1.24);
 const SUN_GAIN = 1.07;
 const SHEEN = 0.055;
 const CONTRAST = 1.2;
