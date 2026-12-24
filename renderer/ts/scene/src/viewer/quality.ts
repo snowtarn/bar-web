@@ -68,7 +68,7 @@ export interface Quality {
   lightMapSize: number;
   /** Scorch marks where explosions hit the ground (craters.ts), as BAR's decal widget leaves them. */
   craters: boolean;
-  /** Missiles' smoke trails and torpedoes' bubbles (smoke-trails.ts): CPU work and a pass. */
+  /** Missiles' smoke trails and torpedoes' bubbles (smoke-trails.ts): CPU work and a pass. Their wakes are always drawn. */
   smokeTrails: boolean;
   /**
    * The smoke and dust of large explosions and the clouds and puffs of

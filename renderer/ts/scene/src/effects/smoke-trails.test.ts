@@ -156,6 +156,14 @@ test("a depth charge, which has no effect in BAR, leaves bubbles but no wake", (
   assert.ok(piecesOf(t, TrailFlag.bubble).length > 0);
 });
 
+test("with wakes only a torpedo leaves its wake, no bubbles, and a missile nothing", () => {
+  const t = trails();
+  t.setWakesOnly(true);
+  t.update(projectiles([{ weapon: 2, y: -20 }, { weapon: 1 }]), 10);
+  assert.equal(t.written, 10);
+  assert.equal(piecesOf(t, TrailFlag.wake).length, 10);
+});
+
 test("a restart empties the ring", () => {
   const t = trails();
   t.update(projectiles([{ weapon: 1 }]), 3);

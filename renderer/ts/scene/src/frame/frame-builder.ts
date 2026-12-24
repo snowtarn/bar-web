@@ -249,7 +249,6 @@ export class FrameBuilder {
   private lightMapSize = preset(DEFAULT_PRESET).lightMapSize;
   private readonly lightView = new LightView();
   private readonly casters: Casters;
-  private smokeTrails = preset(DEFAULT_PRESET).smokeTrails;
   private readonly featureAsShape: Uint8Array; // drawn as a shape when it has no model
   private readonly lastViewProjection = new Float32Array(16);
   private iconTypes: IconTypeInfo[] = [];
@@ -468,8 +467,7 @@ export class FrameBuilder {
     this.lightMapSize = quality.lightMapSize;
     this.frame.lights.calm = ((quality.look ?? 0) & Look.glow) !== 0;
     this.featureBatches.dirty = true; // which are drawn for their shadow
-    if (this.smokeTrails && !quality.smokeTrails) this.frame.trails.restart();
-    this.smokeTrails = quality.smokeTrails;
+    this.frame.trails.setWakesOnly(!quality.smokeTrails);
     this.frame.clouds.full = quality.smokeClouds;
     this.frame.clouds.ordinary = ((quality.look ?? 0) & Look.blasts) !== 0;
     this.frame.clouds.style = quality.blasts ?? "fire";
@@ -740,7 +738,7 @@ export class FrameBuilder {
     this.buildOrders(alpha);
     const shotTime = this.showShots ? frame.drawnFrame : Number.NEGATIVE_INFINITY;
     this.projectileModels.build(frame.projectiles, shotTime, this.lod, this.sight, this.poses);
-    if (this.smokeTrails) frame.trails.update(frame.projectiles, shotTime);
+    frame.trails.update(frame.projectiles, shotTime);
     frame.beams.build(shotTime, this.shownSight);
     frame.sparks.build(shotTime, frame.beams, this.shownSight);
     frame.shards.build(frame.projectiles, shotTime, this.shownSight);
