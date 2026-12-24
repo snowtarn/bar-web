@@ -12,6 +12,7 @@ import {
   type Frame,
   type GroundTextures,
   INSTANCE_FLOATS,
+  MATTER_LOOKS,
   MAX_TEAMS,
   Mode,
   type Quality,
@@ -26,7 +27,7 @@ import {
   UNIFORM_FLOATS,
   waveTexture,
 } from "../../../scene/dist/index.js";
-import { bindGroup } from "../backend/bind-groups.ts";
+import { type BindingResource, bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
@@ -41,6 +42,8 @@ import { FogGpu } from "./fog.ts";
 import { GroundGpu } from "./ground.ts";
 import { GroundContactGpu } from "./ground-contacts.ts";
 import { groundFormTexture } from "./ground-form.ts";
+import { GroundMatterGpu } from "./ground-matter.ts";
+import { GroundMatterMapGpu } from "./ground-matter-map.ts";
 import { GroundPlateGpu } from "./ground-plates.ts";
 import { GroundShadeGpu } from "./ground-shade.ts";
 import { IconGpu } from "./icons.ts";
@@ -123,6 +126,8 @@ export class FramePasses {
   private readonly lightMap: LightMap;
   private readonly hills: GroundShadeGpu;
   private readonly form: GPUTextureView; // ground-form.ts
+  private readonly matter: GroundMatterGpu;
+  private readonly matterMap: GroundMatterMapGpu;
   readonly craters: CraterGpu;
   readonly groundPlates: GroundPlateGpu;
   private readonly wreckPlates: InstancedPass;
@@ -256,6 +261,8 @@ export class FramePasses {
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
+    this.matter = new GroundMatterGpu(device);
+    this.matterMap = new GroundMatterMapGpu(device, render.groundMatterMap, frame.heightmap);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.unitBindGroup = this.makeUnitBindGroup();
@@ -292,6 +299,7 @@ export class FramePasses {
     const gpu = uploadTexture(this.device, texture);
     this.mapTexture.destroy();
     this.mapTexture = gpu;
+    this.matterMap.outdate();
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.rebindModels();
@@ -300,6 +308,7 @@ export class FramePasses {
   // Draws the ground with these textures (or none: the minimap alone) from now on.
   setGround(ground: GroundTextures | null): void {
     this.ground.set(ground);
+    this.matterMap.outdate();
     this.terrainBindGroups = this.makeTerrainBindGroups();
   }
 
@@ -311,6 +320,9 @@ export class FramePasses {
     this.modelInstances.wholeApart = quality.samples > 1;
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
+    const matter = ((quality.look ?? 0) & MATTER_LOOKS) !== 0;
+    this.matter.want(matter);
+    this.matterMap.want(matter);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.models.setAnisotropy(quality.modelAnisotropy);
@@ -344,7 +356,7 @@ export class FramePasses {
   // rebuilt, the shots of a new read.
   upload(frame: Frame): void {
     this.reserve(frame);
-    this.terrainHeights.update(frame.terrain);
+    const reshaped = this.terrainHeights.update(frame.terrain);
     const lod = frame.terrainLod;
     this.device.queue.writeBuffer(this.drawnTiles, 0, lod.words, 0, lod.count * TILE_WORDS);
     this.uploadTables(frame.tables);
@@ -359,6 +371,7 @@ export class FramePasses {
     this.fog.fold(frame);
     this.minimap.upload(frame.minimap, frame.shapes);
     this.device.queue.writeBuffer(this.uniformBuffer, 0, frame.uniforms.data);
+    this.matterMap.update(reshaped, () => this.matterMapResources());
     const { units } = frame;
     this.modelInstances.write(units.models, units.modelCount);
     this.instances.write(units.others, units.otherCount * INSTANCE_FLOATS);
@@ -598,9 +611,29 @@ export class FramePasses {
         ...this.lightMap.resources,
         this.hills.view,
         this.form,
+        this.matter.view,
+        this.matterMap.view,
         this.shadowRange.view,
       ]);
     return [group(this.fog.buffers[0]), group(this.fog.buffers[1])];
+  }
+
+  // What shaders/ground-matter-map.wgsl reads.
+  private matterMapResources(): BindingResource[] {
+    const [, distribution, splatNormals] = this.ground.resources as [
+      GPUTextureView,
+      GPUTextureView,
+      GPUTextureView,
+    ];
+    return [
+      this.uniformBuffer,
+      this.mapTexture.createView(),
+      this.sampler,
+      this.ground.uniforms,
+      distribution,
+      splatNormals,
+      this.groundNormalView,
+    ];
   }
 
   // What reads the map's picture and its sampler: the minimap (also the fog and the team
