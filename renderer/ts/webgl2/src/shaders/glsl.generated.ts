@@ -355,7 +355,7 @@ vec3 right = cross(way, toEye);
 if (dot(right, right) < 1e-6) right = cross(vec3(0.6, 0.0, 0.8), toEye);
 right = normalize(right);
 vec2 corner = squareCorner(c);
-gl_Position = clipOf(p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.5);
+gl_Position = clipOf(p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.44);
 vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 void discCorner(vec3 p, float size, int c) {
@@ -1192,15 +1192,17 @@ float threads(vec2 at, vec2 run, float seed) {
 if (!effect(FX_FINE_FIRE)) return 0.15 + 0.7 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
 return 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
+const float LOW_BLAZE_END = 0.88;
 const vec3 SOOT = vec3(0.045, 0.04, 0.038);
 vec4 blazeColour(vec2 at, float t, float seed) {
 float n = threads(at, vec2(0.0, 5.0 * t), seed);
 float narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
 float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
-float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
+float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
 float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
 float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
-float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+float end = effect(FX_FINE_FIRE) ? 1.0 : LOW_BLAZE_END;
+float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
 return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 vec3 shapedGlow(float d, vec3 colour, float fade) {
@@ -1243,7 +1245,7 @@ fragColour = vec4(thrusterGlow(d), 0.0);
 return;
 }
 if (vRound == BLAZE) {
-fragColour = blazeColour(vLocal * vec2(1.0, 2.0) - vec2(0.0, 1.0), vColour.x, vColour.y);
+fragColour = blazeColour(0.88 * (vLocal * vec2(1.0, 2.0) - vec2(0.0, 1.0)), vColour.x, vColour.y);
 return;
 }
 if (vRound == SHAPED) {
@@ -2639,13 +2641,16 @@ vColour.rgb = weaponColour(weapon, kind);
 cometCorner(head - motion * frames, head, width, corner);
 }
 const float BLAZE_WIDTH = 0.17;
+const float LOW_BLAZE_WIDTH = 0.145;
+const float LOW_BLAZE_END = 0.88;
 const float BLAZE_RISE = 0.09;
 const float BLAZE_HALF_STEP = 0.7;
 void blaze(float range, float k, float second, int corner) {
 float age = frame.shots.x - velocityBorn.w - second * BLAZE_HALF_STEP;
 float t = age * length(velocityBorn.xyz) / max(range, 1.0);
 float left = 1.0 - second * smoothstep(0.2, 0.4, t);
-if (age < 0.0 || t >= 1.0 || left < 0.4) {
+bool fine = effect(FX_FINE_FIRE);
+if (age < 0.0 || t >= (fine ? 1.0 : LOW_BLAZE_END) || left < 0.4) {
 hide();
 return;
 }
@@ -2653,7 +2658,7 @@ float seed = fract(float(gl_InstanceID) * 0.618 + 0.37 * second);
 vec3 at = predicted(k - second * BLAZE_HALF_STEP) + vec3(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
 vec3 forward = normalize(velocityBorn.xyz + vec3(0.0, 1e-4, 0.0));
 vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-float size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+float size = visibleWidth(range * mix(0.025, (fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
 tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
 vRound = BLAZE;
 vColour = vec4(t, seed, 0.0, 1.0);

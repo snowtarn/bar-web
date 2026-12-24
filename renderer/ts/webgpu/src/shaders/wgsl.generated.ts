@@ -414,7 +414,7 @@ var right = cross(way, toEye);
 if (dot(right, right) < 1e-6) { right = cross(vec3f(0.6, 0.0, 0.8), toEye); }
 right = normalize(right);
 let corner = squareCorner(c);
-let world = p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.5;
+let world = p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.44;
 (*out).position = frame.viewProjection * vec4f(world, 1.0);
 (*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
@@ -546,15 +546,17 @@ fn threads(at: vec2f, run: vec2f, seed: f32) -> f32 {
 if (!effect(FX_FINE_FIRE)) { return 0.15 + 0.7 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
 return 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
+const LOW_BLAZE_END = 0.88;
 const SOOT = vec3f(0.045, 0.04, 0.038);
 fn blazeColour(at: vec2f, t: f32, seed: f32) -> vec4f {
 let n = threads(at, vec2f(0.0, 5.0 * t), seed);
 let narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
 let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
-let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
+let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
 let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
 let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
-let cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+let end = select(LOW_BLAZE_END, 1.0, effect(FX_FINE_FIRE));
+let cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
 return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 fn bubbleColour(d: f32, alpha: f32) -> vec4f {
@@ -591,7 +593,7 @@ if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a)
 if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
 if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
 if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
-if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour.x, in.colour.y); }
+if (in.round == BLAZE) { return blazeColour(0.88 * (in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0)), in.colour.x, in.colour.y); }
 return vec4f(in.colour.rgb * glow, 0.0);
 }
 `;
@@ -3447,6 +3449,7 @@ const DEBRIS = 12u;
 const TORPEDO = 7u;
 const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 const BLAZE_WIDTH = 0.17;
+const LOW_BLAZE_WIDTH = 0.145;
 const BLAZE_RISE = 0.09;
 const BLAZE_HALF_STEP = 0.7;
 fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Out>) {
@@ -3455,12 +3458,13 @@ let k = frame.shots.x - p.frame - second * BLAZE_HALF_STEP;
 let age = frame.shots.x - p.born - second * BLAZE_HALF_STEP;
 let t = age * length(p.velocity) / max(range, 1.0);
 let left = 1.0 - second * smoothstep(0.2, 0.4, t);
-if (age < 0.0 || t >= 1.0 || left < 0.4) { return; }
+let fine = effect(FX_FINE_FIRE);
+if (age < 0.0 || t >= select(LOW_BLAZE_END, 1.0, fine) || left < 0.4) { return; }
 let seed = fract(f32(slot) * 0.618 + 0.37 * second);
 let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
 let forward = normalize(p.velocity + vec3f(0.0, 1e-4, 0.0));
 let way = mix(forward, vec3f(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-let size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+let size = visibleWidth(range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
 tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index % 6u, out);
 (*out).round = BLAZE;
 (*out).colour = vec4f(t, seed, 0.0, 1.0);

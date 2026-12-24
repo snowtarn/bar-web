@@ -78,6 +78,7 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 // apart, a second one: a narrow jet along its flight at the nozzle,
 // which widens over the weapon's range, slows, and turns up as it burns out.
 const BLAZE_WIDTH = 0.17; // at its end, of the range
+const LOW_BLAZE_WIDTH = 0.145; // in low: the last tongues are the largest and lie over each other, so they cost most
 const BLAZE_RISE = 0.09;
 const BLAZE_HALF_STEP = 0.7; // frames from a shot's first tongue to its second
 fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Out>) {
@@ -86,12 +87,13 @@ fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Ou
   let age = frame.shots.x - p.born - second * BLAZE_HALF_STEP;
   let t = age * length(p.velocity) / max(range, 1.0);
   let left = 1.0 - second * smoothstep(0.2, 0.4, t);
-  if (age < 0.0 || t >= 1.0 || left < 0.4) { return; }
+  let fine = effect(FX_FINE_FIRE);
+  if (age < 0.0 || t >= select(LOW_BLAZE_END, 1.0, fine) || left < 0.4) { return; }
   let seed = fract(f32(slot) * 0.618 + 0.37 * second);
   let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
   let forward = normalize(p.velocity + vec3f(0.0, 1e-4, 0.0));
   let way = mix(forward, vec3f(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-  let size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+  let size = visibleWidth(range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
   tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index % 6u, out);
   (*out).round = BLAZE;
   (*out).colour = vec4f(t, seed, 0.0, 1.0);
