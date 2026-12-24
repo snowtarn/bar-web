@@ -200,9 +200,10 @@ export class ModelsGl implements ModelSink, LevelSink {
 
   /**
    * Draws the depth alone of the whole ones of `units`, before anything else in the picture: then only
-   * what is in front is shaded, of the ground and of them. The GPU cannot see to that itself as it does
-   * with WebGPU: on Metal the browser has every shader write the mask of a multisampled picture's
-   * samples, and such a shader runs for what is hidden too. null: of none in this frame.
+   * what is in front is shaded, of the ground and of them. Measured on Metal: without this the looks cost
+   * much more than with WebGPU. The likely reason: the browser has every WebGL shader write the mask
+   * of a multisampled picture's samples, which may keep the GPU from leaving out what is hidden.
+   * null: of none in this frame.
    */
   drawDepths(inputs: ModelInputs, units: InstanceRanges | null): void {
     const { gl, programs } = this;
