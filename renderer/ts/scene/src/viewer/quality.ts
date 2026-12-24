@@ -142,7 +142,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   fineFire: true, // costs only the pixels of the fire, but those are drawn many times over
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
+/** The looks ultra adds to high, as bits of Quality.look. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground

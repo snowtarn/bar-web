@@ -31,10 +31,6 @@ export function rendererOption(setting, choice) {
 export const rendererLabel = (choice, adapter) =>
   `${choice.renderer === "webgpu" ? "WebGPU" : "WebGL2"} · ${adapter}`;
 
-// Ultra's looks exist in WebGPU's shaders only.
-export const qualityNames = (renderer) =>
-  Object.keys(PRESETS).filter((name) => name !== "ultra" || renderer === "webgpu");
-
 // A preset's settings, with the explosions of the address (?explosions=dirt), to compare the styles.
 export function presetFor(name, params) {
   const style = params.get("explosions");
@@ -47,7 +43,7 @@ export function presetFor(name, params) {
 export function viewerQuality(viewer, params, profileQuality, onQuality = () => {}) {
   return qualitySetting({
     params,
-    presets: qualityNames(viewer.caps.name),
+    presets: Object.keys(PRESETS),
     profileQuality,
     apply: (name) => {
       viewer.setQuality(presetFor(name, params));
