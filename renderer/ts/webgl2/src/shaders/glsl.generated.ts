@@ -1086,7 +1086,7 @@ export const FIRE_VERT = `${VERTEX_GLSL}
 ${VIEW_GRID_GLSL}
 layout(location = 0) in vec4 positionBorn;
 layout(location = 1) in vec4 velocityLife;
-layout(location = 2) in vec4 look;
+layout(location = 2) in vec4 particle;
 layout(location = 3) in vec4 colour;
 flat out vec4 vColour;
 out vec2 vLocal;
@@ -1100,19 +1100,19 @@ vec3 placeAt(float age, float t) {
 vec3 at = positionBorn.xyz + velocityLife.xyz * (1.0 - exp(-0.1 * age)) * 10.0;
 float sway = 3.5 * t;
 float pace = 0.11;
-if (look.y == FLAME) {
+if (particle.y == FLAME) {
 at.y += 8.5 * t * t;
 sway = mix(0.5, 2.5, t);
-} else if (look.y == SMOKE) {
+} else if (particle.y == SMOKE) {
 at.y += 0.02 * age * age;
-} else if (look.y >= TRAIL) {
+} else if (particle.y >= TRAIL) {
 at.y += 0.004 * age * age;
 } else {
 at.y += 0.004 * age * age;
 sway = 1.6;
 pace = 0.3;
 }
-float phase = look.z * 6.283185;
+float phase = particle.z * 6.283185;
 return at + sway * vec3(
 sin(age * pace + phase * 2.7),
 0.35 * sin(age * pace * 0.65 + phase * 1.7),
@@ -1120,20 +1120,20 @@ cos(age * pace * 0.85 + phase * 3.8)
 );
 }
 float sizeAt(float t) {
-if (look.y == EMBER) return look.x * (1.0 - 0.45 * t);
-if (look.y > TRAIL) return look.x * FLAME_REACH;
-if (look.y == TRAIL) return look.x * (1.0 + 1.05 * t * (1.0 + t)) + 0.11 * t * velocityLife.w;
-float size = look.x * (1.0 + 4.0 * t * (1.0 + 0.6 * t));
-return look.y == FLAME ? size * FLAME_REACH : size;
+if (particle.y == EMBER) return particle.x * (1.0 - 0.45 * t);
+if (particle.y > TRAIL) return particle.x * FLAME_REACH;
+if (particle.y == TRAIL) return particle.x * (1.0 + 1.05 * t * (1.0 + t)) + 0.11 * t * velocityLife.w;
+float size = particle.x * (1.0 + 4.0 * t * (1.0 + 0.6 * t));
+return particle.y == FLAME ? size * FLAME_REACH : size;
 }
 float alphaAt(float age, float t) {
-if (look.y >= TRAIL) return colour.a * (1.0 - smoothstep(0.0, 1.0, t));
+if (particle.y >= TRAIL) return colour.a * (1.0 - smoothstep(0.0, 1.0, t));
 float a = colour.a * min(t * 8.0, 1.0) * (1.0 - smoothstep(0.6, 1.0, t));
-if (look.y != EMBER) return a;
-return a * (0.55 + 0.45 * sin(age * 0.9 + look.z * 31.4159));
+if (particle.y != EMBER) return a;
+return a * (0.55 + 0.45 * sin(age * 0.9 + particle.z * 31.4159));
 }
 vec3 colourAt(float t) {
-if (look.y <= TRAIL) return colour.rgb;
+if (particle.y <= TRAIL) return colour.rgb;
 float cooled = min(t * 4.0, 1.0);
 return colour.rgb * (1.0 - t) * (1.0 - t) * mix(vec3(1.0), vec3(1.0, 0.5, 0.6), cooled);
 }
@@ -1145,7 +1145,7 @@ vColour = vec4(0.0);
 vLocal = vec2(0.0);
 vLook = vec3(0.0);
 if (age < 0.0 || age >= life) return;
-if (look.w == 1.0 && !inSight(positionBorn.xyz)) return;
+if (particle.w == 1.0 && !inSight(positionBorn.xyz)) return;
 float t = age / life;
 vec3 at = placeAt(age, t);
 int i = gl_VertexID;
@@ -1155,14 +1155,14 @@ vec3 toEye = normalize(frame.eye.xyz - at);
 vec3 right = cross(vec3(0.0, 1.0, 0.0), toEye);
 right = dot(right, right) > 1e-6 ? normalize(right) : vec3(1.0, 0.0, 0.0);
 vec3 up = cross(toEye, right);
-float turn = fract(look.z * 61.7) * 6.283185 + age * (look.z - 0.5) * 0.016;
+float turn = fract(particle.z * 61.7) * 6.283185 + age * (particle.z - 0.5) * 0.016;
 float c = cos(turn);
 float s = sin(turn);
 vec3 off = right * (sx * c - sy * s) + up * (sx * s + sy * c);
 gl_Position = clipOf(at + off * sizeAt(t));
 vColour = vec4(colourAt(t), alphaAt(age, t));
 vLocal = vec2(sx, sy);
-vLook = vec3(look.y >= TRAIL ? look.y - TRAIL : look.y, look.z, t);
+vLook = vec3(particle.y >= TRAIL ? particle.y - TRAIL : particle.y, particle.z, t);
 }
 `;
 
@@ -1599,7 +1599,7 @@ fragColour = vec4(texel.rgb * vColour.rgb, texel.a * vColour.a);
 export const ICON_VERT = `${VERTEX_GLSL}
 uniform sampler2D teams;
 layout(location = 0) in vec4 place;
-layout(location = 1) in vec4 look;
+layout(location = 1) in vec4 drawn;
 out vec2 vUv;
 out vec4 vColour;
 flat out uint vTeam;
@@ -1614,15 +1614,15 @@ return 0.5 * exp2(ceil(log2(max(1.0, CELL / pixels)))) / CELL;
 void main() {
 vec4 centre = frame.viewProjection * vec4(place.xyz, 1.0);
 vec2 corner = CORNERS[gl_VertexID];
-vec2 offset = corner * look.x * 2.0 / frame.viewport.xy;
+vec2 offset = corner * drawn.x * 2.0 / frame.viewport.xy;
 uint team = uint(place.w) % 256u;
-uint cell = uint(look.z);
+uint cell = uint(drawn.z);
 vec2 at = vec2(float(cell % uint(ATLAS_CELLS)), float(cell / uint(ATLAS_CELLS)));
 gl_Position = centre.w <= 0.0 ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
 vUv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
-vCell = vec3(at, inset(look.x * 2.0));
+vCell = vec3(at, inset(drawn.x * 2.0));
 vec3 colour = texelFetch(teams, ivec2(int(team), 0), 0).rgb;
-vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * look.w)), look.y);
+vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * drawn.w)), drawn.y);
 vTeam = team;
 }
 `;
@@ -1857,15 +1857,15 @@ return mix(shade, water * SMF_INTENSITY_MULT * sun, min(depth / SHALLOW_DEPTH, 1
 export const SUNLIGHT_GLSL = `${GROUND_SHADE_GLSL}
 uniform highp sampler2DShadow shadowMap;
 float sunlightAt(vec3 world, vec3 normal) {
-vec4 look = frame.shadowLook;
-if (look.x == 0.0) return 1.0;
-vec3 at = (frame.shadow * vec4(world + normal * look.z, 1.0)).xyz;
+vec4 shadows = frame.shadowLook;
+if (shadows.x == 0.0) return 1.0;
+vec3 at = (frame.shadow * vec4(world + normal * shadows.z, 1.0)).xyz;
 vec2 uv = 0.5 + 0.5 * at.xy;
-float near = look.w * 0.75;
+float near = shadows.w * 0.75;
 float lit = texture(shadowMap, vec3(uv + vec2(-near, -near), at.z)) + texture(shadowMap, vec3(uv + vec2(near, -near), at.z))
 + texture(shadowMap, vec3(uv + vec2(-near, near), at.z)) + texture(shadowMap, vec3(uv + near, at.z));
 float reached = clamp((1.0 - max(abs(at.x), abs(at.y))) * 16.0, 0.0, 1.0);
-return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), look.y);
+return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), shadows.y);
 }
 `;
 
@@ -2501,8 +2501,8 @@ if (vBuilt < 0.0) shaded = shotShading(shaded, albedo, nDotL, sunlight);
 #endif
 #ifdef GHOST
 if (vBuilt > CLOAKED) {
-vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
-fragColour = vec4(hazed(look.rgb, vWorld), look.a);
+vec4 veiled = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+fragColour = vec4(hazed(veiled.rgb, vWorld), veiled.a);
 return;
 }
 vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);

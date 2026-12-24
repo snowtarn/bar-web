@@ -6,7 +6,7 @@
 
 uniform sampler2D teams;
 layout(location = 0) in vec4 place; // x y z team
-layout(location = 1) in vec4 look;  // half size (pixels), alpha, cell, selected
+layout(location = 1) in vec4 drawn; // half size (pixels), alpha, cell, selected
 out vec2 vUv;
 out vec4 vColour;
 flat out uint vTeam;
@@ -25,14 +25,14 @@ float inset(float pixels) {
 void main() {
   vec4 centre = frame.viewProjection * vec4(place.xyz, 1.0);
   vec2 corner = CORNERS[gl_VertexID];
-  vec2 offset = corner * look.x * 2.0 / frame.viewport.xy;
+  vec2 offset = corner * drawn.x * 2.0 / frame.viewport.xy;
   uint team = uint(place.w) % 256u;
-  uint cell = uint(look.z);
+  uint cell = uint(drawn.z);
   vec2 at = vec2(float(cell % uint(ATLAS_CELLS)), float(cell / uint(ATLAS_CELLS)));
   gl_Position = centre.w <= 0.0 ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
   vUv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
-  vCell = vec3(at, inset(look.x * 2.0));
+  vCell = vec3(at, inset(drawn.x * 2.0));
   vec3 colour = texelFetch(teams, ivec2(int(team), 0), 0).rgb;
-  vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * look.w)), look.y);
+  vColour = vec4(mix(colour, vec3(1.0), min(1.0, SELECTED_WHITE * drawn.w)), drawn.y);
   vTeam = team;
 }
