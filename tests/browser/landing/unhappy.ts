@@ -7,11 +7,12 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
 import type { Browser, Page } from "playwright-core";
 import { INLINE_CONFIG_ID, siteConfigText } from "../../../pages/shared/site-config.mjs";
 import { configBlock } from "../../../pages/site/site-hints.ts";
 import { SITE_PAGES } from "../../../pages/site/site-layout.ts";
+import { ENGINE_NEEDS } from "../../../pages/ui/engine-support.mjs";
+import { PROBLEMS } from "../../../pages/ui/problems.mjs";
 import { cdpOf, emulate, LAPTOP, type Screen } from "../phone/touch.ts";
 import { PHONE } from "./checks.ts";
 import { ENGINE_PAGE } from "./site.ts";
@@ -81,6 +82,11 @@ const NO_STORAGE = () => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     },
   });
+};
+
+// A browser without 64-bit WebAssembly, which the engine needs.
+const NO_MEMORY64 = () => {
+  WebAssembly.validate = () => false;
 };
 
 // navigator.onLine reads false until the check sets window.backOnline.
@@ -155,7 +161,20 @@ async function listOffline(page: Page, site: UnhappySite, shot: Shot): Promise<R
   return { card, recovered, ok: titled(card, /offline/) && recovered };
 }
 
-// Storage refused: the list still shows, and a request says it cannot be kept.
+// What the pasted link is answered with, once it is.
+async function linkAnswer(page: Page): Promise<string> {
+  await page
+    .waitForFunction(() => document.getElementById("link-answer")?.textContent, null, {
+      timeout: 20_000,
+    })
+    .catch(() => {});
+  return (await page.textContent("#link-answer").catch(() => "")) ?? "";
+}
+
+const NOT_ON_SITE = "This replay is not on this site";
+
+// Storage refused: the list and a pasted link's answer still show, and the watch page says that
+// nothing is kept.
 async function storageRefused(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
   await page.addInitScript(NO_STORAGE);
   await page.goto(`${site.plain}${site.landing}?replay=00000000000000000000000000000abc`);
@@ -163,15 +182,21 @@ async function storageRefused(page: Page, site: UnhappySite, shot: Shot): Promis
     .waitForSelector(".card", { timeout: 20_000 })
     .then(() => true)
     .catch(() => false);
-  await page.click("#link-answer button").catch(() => {});
-  await wait(200);
-  const answer = (await page.textContent("#link-answer").catch(() => "")) ?? "";
+  const answer = await linkAnswer(page);
   await shot("storage-refused");
-  return { listed, answer, ok: listed && /does not let the page keep/.test(answer) };
+  await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
+  const toast = page.locator(".toast", { hasText: PROBLEMS.storageRefused().title });
+  const told = await toast
+    .waitFor({ timeout: 60_000 })
+    .then(() => true)
+    .catch(() => false);
+  await shot("storage-refused-watch");
+  return { listed, answer, told, ok: listed && told && answer.includes(NOT_ON_SITE) };
 }
 
 const MIRRORED_ID = "00000000000000000000000000000abc";
 const ABSENT_ID = "00000000000000000000000000000def";
+const ENGINE_VERSION = "2026.09.03";
 
 // An engine index naming the mirrored replay (playable), written for the switch's "on" half;
 // returns how to put the site back.
@@ -179,25 +204,26 @@ function withEngineIndex(root: string): () => void {
   const path = join(root, "replays", "engine.json");
   const before = existsSync(path) ? readFileSync(path, "utf8") : null;
   mkdirSync(join(root, "replays"), { recursive: true });
-  const replays = [{ id: MIRRORED_ID, playable: true, engine: "2026.09.03" }];
+  const replays = [{ id: MIRRORED_ID, playable: true, engine: ENGINE_VERSION }];
   writeFileSync(path, JSON.stringify({ replays }));
   return () => (before === null ? rmSync(path) : writeFileSync(path, before));
 }
 
 // The site's engine switch, off (as site.json comes) and on: the engine choice and a
-// pasted link's offer; on a phone the offer says what is missing. A link to a replay the engine
-// index does not mirror is told as not on this site.
+// pasted link's offer, which in a browser without 64-bit WebAssembly says what is missing. A link
+// to a replay the engine index does not mirror is told as not on this site.
 async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Promise<Result> {
-  const offers = async (screen: Screen, name: string, id = MIRRORED_ID) => {
+  const offers = async (screen: Screen, name: string, { id = MIRRORED_ID, old = false } = {}) => {
     const page = await freshPage(browser, screen);
+    if (old) await page.addInitScript(NO_MEMORY64);
     await page.goto(`${site.plain}${site.landing}?replay=${id}`);
     await page.waitForSelector(".card", { timeout: 20_000 }).catch(() => {});
+    const answer = await linkAnswer(page);
     await page.click("#filters-toggle").catch(() => {});
-    await wait(200);
-    const seen = await page.evaluate(() => ({
-      engineChoice: (document.getElementById("all")?.closest("label")?.hidden ?? true) === false,
-      answer: document.getElementById("link-answer")?.textContent ?? "",
-    }));
+    const engineChoice = await page.evaluate(
+      () => document.getElementById("all")?.closest("label")?.hidden === false,
+    );
+    const seen = { engineChoice, answer };
     await shot(name, page);
     await page.context().close();
     return seen;
@@ -211,8 +237,9 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
   const withEngine = siteConfigText({
     ...JSON.parse(before),
     engine: {
-      build: `${site.plain}/engine/x/`,
-      manifest: "/manifest.json",
+      versions: [
+        { version: ENGINE_VERSION, build: `${site.plain}/engine/x/`, manifest: "/manifest.json" },
+      ],
       index: `${site.plain}/replays/engine.json`,
     },
   });
@@ -224,8 +251,8 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
   const restoreIndex = withEngineIndex(site.root);
   try {
     const on = await offers(LAPTOP, "engine-on");
-    const phone = await offers(PHONE, "engine-on-phone");
-    const absent = await offers(LAPTOP, "engine-on-absent", ABSENT_ID);
+    const phone = await offers(PHONE, "engine-on-phone", { old: true });
+    const absent = await offers(LAPTOP, "engine-on-absent", { id: ABSENT_ID });
     return {
       off,
       on,
@@ -236,9 +263,9 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
         !off.answer.includes("Run with the engine") &&
         on.engineChoice &&
         on.answer.includes("Run with the engine") &&
-        phone.answer.includes("need a desktop computer") &&
+        phone.answer.includes(ENGINE_NEEDS.memory64) &&
         !absent.answer.includes("Run with the engine") &&
-        absent.answer.includes("not on this site yet"),
+        absent.answer.includes(NOT_ON_SITE),
     };
   } finally {
     writeFileSync(config, before);
