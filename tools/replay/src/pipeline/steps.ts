@@ -4,10 +4,10 @@
 // run cut off starts again at the steps it was in. The steps a run ran, and their times, are
 // what it reports (stepTimes).
 //
-// The record step (the engine and its zstd) runs at nice 15, every other step at nice 19 and
-// under SCHED_IDLE: the readers following the raw file must not take cores from the
-// simulation, which is the whole critical path (nice 19 alone still takes a share of a core
-// the engine wants; under SCHED_IDLE a waking engine thread preempts it).
+// The record step (the engine and its zstd) runs at nice 15, every other step at nice 19: the
+// readers following the raw file must not take cores from the simulation, which is the whole
+// critical path. Not SCHED_IDLE: it was no faster on a quiet machine, and on a full one the steps
+// under it hardly ran.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,10 +41,7 @@ export const stepDone = (r: StepRun, step: string) => existsSync(marker(r, step,
 
 /** The words that start a step's command: its priority, its timing, this tool. */
 export function launcher(r: StepRun, step: string): string[] {
-  const priority =
-    step === "record"
-      ? ["nice", "-n", String(RECORD_NICE)]
-      : ["nice", "-n", String(OTHER_NICE), "chrt", "--idle", "0"];
+  const priority = ["nice", "-n", String(step === "record" ? RECORD_NICE : OTHER_NICE)];
   const timing = ["/usr/bin/time", "-f", "%e %M %U %S", "-o", marker(r, step, "time")];
   return [...priority, ...timing, process.execPath, CLI];
 }

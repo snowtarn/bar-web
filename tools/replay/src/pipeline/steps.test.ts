@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import { tempDir } from "../common/testing.ts";
 import { nothingPublished } from "./publish.ts";
-import { ENCODE_ENV, stepEnv, stepFailed, stepTimes } from "./steps.ts";
+import { ENCODE_ENV, launcher, stepEnv, stepFailed, stepTimes } from "./steps.ts";
 
 test("the encode step gets the allocator settings, on top of the environment", () => {
   assert.deepEqual(stepEnv("encode", { PATH: "/bin" }), { PATH: "/bin", ...ENCODE_ENV });
@@ -15,6 +15,15 @@ test("the other steps keep the environment as it is", () => {
   const env = { PATH: "/bin" };
   for (const step of ["record", "assets", "stats", "textures"])
     assert.equal(stepEnv(step, env), env);
+});
+
+test("the engine goes before the other steps, by nice alone", () => {
+  const priority = (step: string) => {
+    const words = launcher({ work: "", log: () => {}, ran: [] }, step);
+    return words.slice(0, words.indexOf("/usr/bin/time"));
+  };
+  assert.deepEqual(priority("record"), ["nice", "-n", "15"]);
+  assert.deepEqual(priority("encode"), ["nice", "-n", "19"]);
 });
 
 test("a failed step's error names its error line and its log", () => {
