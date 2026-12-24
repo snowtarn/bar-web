@@ -65,7 +65,7 @@ test("Brave's memory, which it makes up, counts as untold", () => {
 
 test("the engine filter stays on where the engine may not run, saying why", () => {
   assert.equal(engineChoice(true, null).disabled, false);
-  assert.equal(engineChoice(true, null).label, "engine replays");
+  assert.equal(engineChoice(true, null).label, "Also show replays that run in the game engine");
   const old = engineChoice(true, ENGINE_NEEDS.memory64);
   assert.deepEqual([old.hidden, old.disabled], [false, false]);
   assert.equal(old.title, ENGINE_NEEDS.memory64);

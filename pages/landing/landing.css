@@ -623,7 +623,16 @@ select option {
 }
 .damage {
   display: flex;
-  width: 70%; /* thin bars */
+  align-items: flex-end;
+  gap: 8px;
+  color: var(--ui-dim);
+  font-size: 0.7rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.damage .bars {
+  display: flex;
+  flex: 1;
   align-items: flex-end;
   gap: 1px;
   height: 18px;

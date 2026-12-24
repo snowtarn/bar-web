@@ -240,14 +240,11 @@ function mountFilters(filters, lists, changed, sorts) {
 }
 
 // A chosen filter beside the count, a link to the list without it.
-function filterChip({ text, note, href }) {
+function filterChip({ text, href }) {
   const says = `Stop filtering by ${text}`;
   const dataset = { event: "filter", eventItem: "clear" };
   return element("a", { className: "tag active", href, title: says, "aria-label": says, dataset }, [
-    element("span", {}, [
-      text,
-      ...(note ? [element("span", { className: "touch-note" }, [note])] : []),
-    ]),
+    element("span", {}, [text]),
     icon("close", 12),
   ]);
 }
