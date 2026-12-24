@@ -85,8 +85,8 @@ const opaque = (code: string, constants?: Record<string, number>): PipelineSpec 
 /** The pipelines drawn with here; the other passes have their own (pipelines.ts lists all). */
 export const FRAME_PIPELINES = {
   terrain: opaque(TERRAIN_SHADER),
-  /** Of a map with void water: a shader of its own, as with a discard in it the GPU shades hidden ground too. */
-  voidTerrain: { ...opaque(TERRAIN_SHADER), fragmentEntry: "fsVoid" },
+  /** Discards nothing, so that the GPU does not shade hidden ground. A few pixels differ by a rounding. */
+  wholeTerrain: { ...opaque(TERRAIN_SHADER), fragmentEntry: "fsWhole" },
   units: opaque(UNIT_SHADER),
   featureShapes: opaque(UNIT_SHADER, { FEATURES: 1 }),
   water: { code: WATER_SHADER, blend: PREMULTIPLIED_BLEND, depthCompare: "less" },
@@ -152,7 +152,8 @@ export class FramePasses {
   private readonly heightBuffer: GPUBuffer;
   private readonly teamBuffer: GPUBuffer;
   private defBuffer: GPUBuffer;
-  private readonly terrainPipeline: GPURenderPipeline;
+  private readonly terrainPipelines: { any: GPURenderPipeline; whole: GPURenderPipeline };
+  private terrainPipeline: GPURenderPipeline;
   private readonly unitPipeline: GPURenderPipeline;
   private readonly waterPipeline: GPURenderPipeline;
   private readonly ghostPipeline: GPURenderPipeline;
@@ -199,7 +200,11 @@ export class FramePasses {
     this.sky = new SkyGpu(device, render.sky, this.uniformBuffer);
     this.teamBuffer = gpuBuffer(device, MAX_TEAMS * 16, GPUBufferUsage.STORAGE);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
-    this.terrainPipeline = frame.uniforms.voidWater ? render.voidTerrain : render.terrain;
+    this.terrainPipelines = {
+      any: render.terrain,
+      whole: frame.uniforms.voidWater ? render.terrain : render.wholeTerrain,
+    };
+    this.terrainPipeline = render.terrain;
     this.unitPipeline = render.units;
     this.waterPipeline = render.water;
     this.ghostPipeline = render.ghosts;
@@ -298,8 +303,10 @@ export class FramePasses {
     this.terrainBindGroups = this.makeTerrainBindGroups();
   }
 
-  // The quality settings' samplers: anisotropy.
+  // The quality settings' samplers: anisotropy. The looks' ground is drawn by its cheaper pipeline.
   setQuality(quality: Quality): void {
+    const { any, whole } = this.terrainPipelines;
+    this.terrainPipeline = quality.look ? whole : any;
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
     this.terrainBindGroups = this.makeTerrainBindGroups();

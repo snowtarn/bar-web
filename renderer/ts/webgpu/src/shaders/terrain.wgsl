@@ -147,14 +147,14 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   return vec3f(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y);
 }
 
-// The ground of a map whose sea is a void (the engine's SMF_VOID_WATER).
-@fragment fn fsVoid(in: Out) -> @location(0) vec4f {
+@fragment fn fs(in: Out) -> @location(0) vec4f {
   let colour = groundPixel(in);
-  if (terrainAt(in.world.x, in.world.y) < 0.0) { discard; }
+  if (outsideHas(OUTSIDE_VOID_WATER) && terrainAt(in.world.x, in.world.y) < 0.0) { discard; } // the engine's SMF_VOID_WATER
   return colour;
 }
 
-@fragment fn fs(in: Out) -> @location(0) vec4f {
+// For maps without void water: with no discard in it the GPU shades only the ground that is seen.
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
   return groundPixel(in);
 }
 
