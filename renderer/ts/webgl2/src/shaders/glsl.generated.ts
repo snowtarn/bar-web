@@ -2335,7 +2335,7 @@ if (!effect(FX_NORMAL_MAPS)) return facing;
 vec3 bump = texture(normalTex, vUv).xyz;
 return mappedNormal(facing, dFdx(vWorld), -dFdy(vWorld), dFdx(vUv), -dFdy(vUv), bump);
 }
-const float SHOT_BRIGHTNESS = 1.15;
+const float SHOT_BRIGHTNESS = 0.8;
 vec3 shotShading(vec3 lit, vec3 albedo, float nDotL, float sunlight) {
 return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
 }
@@ -2691,7 +2691,7 @@ vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
 float frames = min(WAKE_FRAMES, frame.shots.x - velocityBorn.w);
 segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner);
 vRound = WAKE;
-vColour = vec4(float(gl_InstanceID % 64) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+vColour = vec4(float(gl_InstanceID % 64) * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
 }
 float flicker() {
 float seed = float(gl_InstanceID % 512) + 0.37 * floor(mod(frame.shots.x, 1024.0));

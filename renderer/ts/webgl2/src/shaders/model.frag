@@ -141,7 +141,7 @@ vec3 shadingNormal(vec3 facing) {
 }
 
 // A rocket's or a torpedo's body (webgpu's model.wgsl shotShading).
-const float SHOT_BRIGHTNESS = 1.15;
+const float SHOT_BRIGHTNESS = 0.8;
 vec3 shotShading(vec3 lit, vec3 albedo, float nDotL, float sunlight) {
   return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
 }

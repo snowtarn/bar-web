@@ -3077,7 +3077,7 @@ let environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * 
 let colour = kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo;
 return barTone(colour);
 }
-const SHOT_BRIGHTNESS = 1.15;
+const SHOT_BRIGHTNESS = 0.8;
 fn shotShading(lit: vec3f, albedo: vec3f, nDotL: f32, sunlight: f32) -> vec3f {
 return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
 }
@@ -3489,7 +3489,7 @@ let motion = p.velocity + (k + 0.5) * p.acceleration;
 let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
 segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
 (*out).round = WAKE;
-(*out).colour = vec4f(f32(slot % 64u) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+(*out).colour = vec4f(f32(slot % 64u) * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
 }
 fn flicker(slot: u32) -> f32 {
 return 1.0 + 0.3 * hashOf(f32(slot % 512u) + 0.37 * floor(frame.shots.x % 1024.0));

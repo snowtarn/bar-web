@@ -107,7 +107,7 @@ fn torpedoWake(slot: u32, p: Projectile, k: f32, head: vec3f, corner: u32, out: 
   let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
   segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
   (*out).round = WAKE;
-  (*out).colour = vec4f(f32(slot % 64u) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+  (*out).colour = vec4f(f32(slot % 64u) * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
 }
 
 // How much longer than it is at least a rocket's flame is in this frame: BAR draws it up to 30 % longer.

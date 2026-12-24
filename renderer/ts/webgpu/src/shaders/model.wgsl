@@ -199,7 +199,7 @@ fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight
 
 // The engine lights what flies by its plain shader, not as BAR's metal: brighter, so that a rocket's
 // body stands out from the ground.
-const SHOT_BRIGHTNESS = 1.15;
+const SHOT_BRIGHTNESS = 0.8;
 fn shotShading(lit: vec3f, albedo: vec3f, nDotL: f32, sunlight: f32) -> vec3f {
   return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
 }

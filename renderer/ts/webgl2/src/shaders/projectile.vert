@@ -79,7 +79,7 @@ void torpedoWake(vec3 head, float k, int corner) {
   float frames = min(WAKE_FRAMES, frame.shots.x - velocityBorn.w);
   segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner);
   vRound = WAKE;
-  vColour = vec4(float(gl_InstanceID % 64) * 7.3 + frame.shots.x * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+  vColour = vec4(float(gl_InstanceID % 64) * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
 }
 
 // A rocket's flame in this frame (webgpu's flicker).
