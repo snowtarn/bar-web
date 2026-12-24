@@ -40,14 +40,14 @@ test("a map with nothing that counts has no brightness", () => {
 });
 
 test("red desert is warm, grey rock and grass are not", () => {
-  assert.equal(warmth(0.6, 0.2), 1);
-  assert.equal(warmth(0.4, 0.38), 0);
-  assert.equal(warmth(0.3, 0.25), 0);
+  assert.equal(warmth(0.58, 0.33), 1);
+  assert.equal(warmth(0.49, 0.48), 0);
+  assert.equal(warmth(0.29, 0.33), 0);
 });
 
 test("the warmth is that of the blocks' mean colour", () => {
   const RED = 0xf800;
-  const BLUE = 0x001f;
+  const GREEN = 0x07e0;
   assert.equal(bc1Brightness(level([RED, RED]), 1, everywhere).warm, 1);
-  assert.equal(bc1Brightness(level([RED, BLUE]), 1, everywhere).warm, 0);
+  assert.equal(bc1Brightness(level([RED, GREEN]), 1, everywhere).warm, 0);
 });

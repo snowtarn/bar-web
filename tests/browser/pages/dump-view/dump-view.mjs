@@ -59,6 +59,7 @@
 //                            place of the map's originals, at full (default) or half size
 //   glupload=M               with WebGL2: how instances are uploaded, sub or orphan
 //                            (default: the backend's)
+//   place=...                shots in flight placed in the dump (placed-shots.mjs)
 //   trailsfrom=URL,URL...    earlier dumps of the same game, oldest first: the smoke
 //                            trails are laid through them first, as playing would lay
 //                            them (a dump alone holds each projectile's latest keyframe);
@@ -95,6 +96,7 @@ import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
 import { overlayLevels, overlayPreviews, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
+import { placeShots } from "./placed-shots.mjs";
 import { parseShots } from "./shots.mjs";
 import { parseWithout, withSwitchedOff } from "./switches.mjs";
 import { unitBars } from "./unit-bars.mjs";
@@ -256,6 +258,7 @@ export async function runDumpView(canvas, params) {
   const block = await fetchGunzipped(params.get("block"));
   const minimap = await fetchGunzipped(params.get("minimap"));
   const reader = new InterfaceReader(block.buffer, 0);
+  placeShots(block.buffer, reader, params.getAll("place"));
   const quality = qualityOf(params);
   const samples = Number(params.get("msaa") ?? quality?.samples ?? 1);
   const renderer = rendererSetting(params.get("renderer"));

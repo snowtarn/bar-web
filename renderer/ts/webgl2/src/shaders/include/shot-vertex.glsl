@@ -16,6 +16,8 @@ const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BOLT = 7u;
+const uint COMET = 10u;
+const uint LIGHTNING = 11u;
 
 float visibleWidth(float width, vec3 p, float minPixels) {
   return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
@@ -35,6 +37,36 @@ void segmentCorner(vec3 a, vec3 b, float w, int c) {
   vec3 world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
   gl_Position = clipOf(world);
   vLocal = vec2(side, along);
+}
+
+// Corner c (0..5) of a shot's quad (webgpu's cometCorner). vColour.a: one over its tail's length in half widths.
+void cometCorner(vec3 tail, vec3 head, float w, int c) {
+  bool along = c == 1 || c == 2 || c == 4;
+  float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+  vec3 toEye = normalize(frame.eye.xyz - head);
+  vec3 across = cross(toEye, tail - head);
+  float seen = length(across);
+  vec3 right = seen > 1e-3 ? across / seen : normalize(cross(toEye, vec3(0.6, 0.0, 0.8)));
+  vec3 back = cross(right, toEye);
+  float radius = w * 0.5;
+  vec3 end = tail + back * max(radius - seen, 0.0);
+  vec3 world = (along ? head - back * radius : end) + right * side * radius;
+  float tailLength = max(seen / radius, 1.0);
+  gl_Position = clipOf(world);
+  vLocal = vec2(side, along ? 1.0 : -tailLength);
+  vColour.a = 1.0 / tailLength;
+}
+
+// Corner c (0..5) of a lightning's quad (webgpu's lightningCorner).
+const float LIGHTNING_REACH = 36.0;
+void lightningCorner(vec3 a, vec3 b, int seed, vec3 colour, int c) {
+  float reach = visibleWidth(LIGHTNING_REACH, a, 12.0);
+  vec3 away = b - a;
+  vec3 inset = away * 0.5 * min(reach / max(length(away), 1e-3), 0.98);
+  segmentCorner(a + inset, b - inset, reach, c);
+  vLocal.y = float(seed % 64) + 0.001 + 0.998 * vLocal.y;
+  vRound = LIGHTNING;
+  vColour = vec4(colour, visibleWidth(1.8, a, 2.0) / reach);
 }
 
 // Corner c (0..5) of a square of side size around p, facing the camera.
