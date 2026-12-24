@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keepPlace, navigationType, RESUME_DISTANCE, replayKey, startPoint } from "./resume.mjs";
+import {
+  keepPlace,
+  navigationType,
+  RESUME_DISTANCE,
+  replayKey,
+  startFrom,
+  startPoint,
+} from "./resume.mjs";
 
 const camera = { x: 1, z: 2, distance: 900 };
 const left = { frame: 9000, camera, view: { fog: 0 } };
@@ -37,6 +44,15 @@ test("a remembered camera comes back no closer than a group of units; a link's a
 test("a reload or the back button resumes the remembered place over the address's time", () => {
   assert.equal(startPoint(link(1800), left, "reload").frame, 9000);
   assert.equal(startPoint(link(1800), left, "back_forward").frame, 9000);
+});
+
+test("a page that reloaded by itself starts at its moment, whatever the address or memory say", () => {
+  const moment = { frame: 1234, camera: { ...camera, distance: 50 }, view: null, paused: false };
+  const store = { load: () => left };
+  assert.deepEqual(startFrom(new URLSearchParams("t=1:00"), { store, moment }), {
+    ...moment,
+    via: "auto",
+  });
 });
 
 test("nothing remembered: the link decides, or the start", () => {

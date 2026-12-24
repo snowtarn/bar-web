@@ -173,6 +173,10 @@ export const MEASURED = {
       worker: "word?",
     },
   },
+  graphics_recovery: {
+    when: "after a replay page lost its graphics (error, kind device-lost): recovered when the page that loaded again by itself or by the card's button shows its first picture, gave_up when the card is shown instead; tries: the automatic reloads of the last five minutes in this tab",
+    fields: { outcome: ["recovered", "gave_up"], tries: "int" },
+  },
   blocked: {
     when: "a script of another site the page adds did not load, most likely refused by a blocker (Cloudflare Web Analytics' beacon: its visit counts leave this visitor out); once per page load",
     fields: { what: ["web_analytics"] },

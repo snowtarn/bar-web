@@ -2,6 +2,7 @@
 // a bar of stages, the step and a copyable log. New log lines are appended so a selection
 // survives the redraws.
 //   `ways`: [{label, run}], the buttons shown once the load has failed or has gone quiet.
+//   `note`: a line under the step.
 //   `filesKept`: false where the browser keeps none of the files (viewer/engine-problems.mjs).
 
 const NOT_KEPT = "This browser keeps no files, so they are downloaded again next time.";
@@ -82,7 +83,11 @@ function waysRow(ways) {
   return row;
 }
 
-export function mountLoadScreen(parent, heading = {}, { ways = [], filesKept = true } = {}) {
+export function mountLoadScreen(
+  parent,
+  heading = {},
+  { ways = [], filesKept = true, note: noteText = filesKept ? "" : NOT_KEPT } = {},
+) {
   const root = element("section", "load-screen");
   root.setAttribute("aria-label", "Loading");
   const setHeading = headingParts(root);
@@ -91,7 +96,7 @@ export function mountLoadScreen(parent, heading = {}, { ways = [], filesKept = t
   const step = element("div", "load-step");
   const detail = element("div", "load-detail");
   const quiet = element("div", "load-quiet"); // load-quiet.mjs
-  const note = element("div", "load-quiet", filesKept ? "" : NOT_KEPT);
+  const note = element("div", "load-quiet", noteText);
   const failure = element("div", "load-error");
   const waysOn = waysRow(ways);
   footer.append(step, detail, note, quiet, failure, waysOn);

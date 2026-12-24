@@ -310,15 +310,15 @@ async function damaged(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
   return { card, ok: titled(card, /could not be read|did not load/) };
 }
 
-// The graphics device lost while playing: the card offers a reload.
-async function gpuLost(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
-  await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
-  // the interface is up (globalThis.ui is set once the first picture's work is done)
-  await page.waitForFunction(() => (globalThis as { ui?: { viewer?: unknown } }).ui?.viewer, null, {
+// The replay's interface is up (globalThis.ui is set once the first picture's work is done).
+const replayUp = (page: Page) =>
+  page.waitForFunction(() => (globalThis as { ui?: { viewer?: unknown } }).ui?.viewer, null, {
     timeout: 120_000,
   });
-  // the renderer's own device (a WebGPU backend's), else the canvas's WebGL2 context
-  const how = await page.evaluate(() => {
+
+// Takes the renderer's own device (a WebGPU backend's), else the canvas's WebGL2 context.
+function loseGraphics(page: Page): Promise<string> {
+  return page.evaluate(() => {
     type Ui = { ui?: { viewer?: { backend?: { device?: { destroy(): void } } } } };
     const device = (globalThis as Ui).ui?.viewer?.backend?.device;
     if (device) {
@@ -329,9 +329,80 @@ async function gpuLost(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     return "webgl2: context lost";
   });
+}
+
+interface Playing {
+  ui: {
+    player: { frame: number };
+    ui: {
+      ctx: {
+        wantedSpeed: number;
+        transport: {
+          seek(frame: number): Promise<void>;
+          setPlayback(speed: number, paused: boolean): void;
+          paused(): boolean;
+        };
+      };
+    };
+  };
+}
+
+const PLACE = { frame: 1800, speed: 2, paused: true };
+
+const setPlace = (page: Page, place: typeof PLACE) =>
+  page.evaluate(async ({ frame, speed, paused }) => {
+    const { ctx } = (globalThis as unknown as Playing).ui.ui;
+    ctx.wantedSpeed = speed;
+    ctx.transport.setPlayback(speed, paused);
+    await ctx.transport.seek(frame);
+  }, place);
+
+// Resolves once the player itself says it is at `place`.
+const isAt = (page: Page, place: typeof PLACE) =>
+  page.waitForFunction(
+    ({ frame, speed, paused }) => {
+      const { player, ui } = (globalThis as unknown as Playing).ui;
+      const { wantedSpeed, transport } = ui.ctx;
+      return player.frame === frame && wantedSpeed === speed && transport.paused() === paused;
+    },
+    place,
+    { timeout: 60_000 },
+  );
+
+// Whether a page loaded again has come to `place`.
+const cameBack = (page: Page, place: typeof PLACE) =>
+  replayUp(page)
+    .then(() => isAt(page, place))
+    .then(() => true)
+    .catch(() => false);
+
+// The page's next load, begun by `act`.
+async function loadedAgain(page: Page, act: () => Promise<unknown>): Promise<void> {
+  const loaded = page.waitForEvent("load", { timeout: 60_000 });
+  await act();
+  await loaded;
+}
+
+// The graphics lost three times in a row: the page comes back by itself at the same moment twice,
+// then a card offers a reload, which keeps the moment too.
+async function gpuLost(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
+  await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
+  await replayUp(page);
+  await setPlace(page, PLACE);
+  await isAt(page, PLACE);
+  const how: string[] = [];
+  const back: boolean[] = [];
+  for (let time = 0; time < 2; time++) {
+    await loadedAgain(page, async () => how.push(await loseGraphics(page)));
+    back.push(await cameBack(page, PLACE));
+  }
+  await loseGraphics(page);
   const card = await cardOf(page, 15_000);
   await shot("gpu-lost");
-  return { how, card, ok: titled(card, /graphics stopped/) };
+  await loadedAgain(page, () => page.click(".problem-card .button.primary"));
+  back.push(await cameBack(page, PLACE));
+  const ok = titled(card, /graphics stopped/) && card?.actions[0] === "Reload";
+  return { how, back, card, ok: ok && back.every(Boolean) };
 }
 
 // The engine page where it cannot run: on a phone, without isolation, on a site without

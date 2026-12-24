@@ -6,6 +6,7 @@ import { readSite } from "../../shared/site-config.mjs";
 import { isLate } from "../../ui/conversion-texts.mjs";
 import { track } from "../../usage/track.mjs";
 import { PageProblem } from "../ui/page-problem.mjs";
+import { untilShown } from "../viewer/waits.mjs";
 import { mountWaiting } from "./conversion-view.mjs";
 import { pageReplayId, readLinkAddresses, readReadyAddresses } from "./link-addresses.mjs";
 
@@ -46,10 +47,6 @@ function pauseOrShown(ms, doc = document) {
 
 const hidden = () => document.visibilityState === "hidden";
 
-async function untilShown() {
-  while (hidden()) await pauseOrShown(ASK_SELDOM_MS);
-}
-
 const secondsWaited = (waiting) =>
   Math.round((waiting.waitedMs + Date.now() - waiting.answeredAt) / 1000);
 
@@ -68,7 +65,7 @@ async function waitFor(first, ask, view) {
     estimate_s: Math.round(last.expectedMs / 1000),
   });
   view.ready();
-  await untilShown(); // a tab in the background starts nothing
+  await untilShown();
   return end;
 }
 
