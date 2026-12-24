@@ -14,7 +14,7 @@ struct Track {
 @group(0) @binding(2) var<storage, read> tracks: array<Track>;
 
 const FEET = 1.0;
-const PRESSED = vec3f(0.58, 0.55, 0.54); // what a mark leaves of the ground's colour
+const PRESSED = vec3f(0.68, 0.65, 0.63); // what a mark leaves of the ground's colour
 
 struct Out {
   @builtin(position) position: vec4f,
@@ -42,7 +42,7 @@ fn feet(at: vec2f, along: f32, half: f32, pixel: f32) -> f32 {
   let step = max(half * 1.1, 5.0);
   let foot = along / step;
   let side = select(-1.0, 1.0, fract(foot * 0.5) >= 0.5);
-  let off = vec2f(at.x - side * half * 0.55, (fract(foot) - 0.5) * step) / vec2f(half * 0.3, step * 0.36);
+  let off = vec2f(at.x - side * half * 0.55, (fract(foot) - 0.5) * step) / vec2f(half * 0.22, step * 0.38);
   return 1.0 - smoothstep(0.7 - pixel / half, 1.0 + pixel / half, length(off));
 }
 

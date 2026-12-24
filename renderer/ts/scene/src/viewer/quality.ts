@@ -157,6 +157,10 @@ export const ULTRA_LOOKS = {
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
   shotShapes: 1048576, // shots round, pointed and hot inside, shells as wide as BAR's (WebGL2 too)
+  bounce: 16777216, // units lit by the ground's colour, with its sun, shade and haze
+  dust: 33554432, // dust in the map's own colour, low on units
+  contact: 67108864, // worn soil at the walls of buildings
+  tracks: 134217728, // footprints and track marks behind what moves
 } as const;
 
 const ULTRA_BITS = Object.values(ULTRA_LOOKS).reduce((bits, bit) => bits | bit, 0);
