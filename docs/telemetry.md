@@ -15,7 +15,7 @@ while this file is out of date: regenerate the tables with
   user agent, which our tools add: our checks and agents' runs; such sessions are kept apart in the data, not left out), `bar.dropped`: events the page
   dropped before sending, `bar.seq`: the batch's number in the page load, from 0) and a log
   record for each
-  event (`eventName` and attributes). The page's own small sender writes it (the sender with the catalogue is 14.7 kB minified, 5.9 kB gzipped, loaded only when statistics
+  event (`eventName` and attributes). The page's own small sender writes it (the sender with the catalogue is 41.3 kB minified, 15.4 kB gzipped, loaded only when statistics
   are on; OpenTelemetry's browser SDK for logs alone is 45 kB minified, 14.2 kB gzipped, on top
   of the same catalogue and caps, and its logs packages are still 0.x); only the sender would change if the SDK were used.
 - **When.** Batched: one request about every minute while something happened, and as the page
@@ -35,6 +35,14 @@ while this file is out of date: regenerate the tables with
   switching statistics off forgets it. The endpoint only appends, so a batch sent twice is
   stored twice; analysis counts each (session, number) once (bar-infra's saved queries and
   `tools/usage/src/timeline.ts`), and a missing number is a batch that did not arrive.
+- **Tabs that die** (`pages/usage/load-mark.mjs`). A tab killed for lack of memory sends nothing, so
+  while a skirmish loads or runs the device's local storage holds a mark
+  (`bar-web.usage.load.<start time>`: the state, step, seconds, whether hidden, the engine's word
+  size), written at each step and every 5 s and removed when the game ends, fails or is left. The
+  next page load with statistics on sends a mark left behind as `load_lost`, at once, and removes
+  it. The tab of a mark holds a Web Lock of its name, which the browser frees when the tab dies, so
+  a load running in another tab is never told. Without Web Locks no mark is made. With statistics
+  off none is made or sent, and switching them off removes what is there.
 - **Errors.** An error's class, its whole message, its stack frames (the site's own origin and
   every query string taken out; at most 30 frames, 4 kB), its causes, a signature (kind, message
   without numbers, first frame), for a load or engine failure the engine's last 20 log lines
@@ -194,7 +202,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `skirmish_loaded` | ms (int), files_ms (int?), program_ms (int?), boot_ms (int?), archive_ms (int?), map_ms (int?), game_ms (int?), shown_ms (int?), ready_ms (int?), mb (int?), stored_mb (int?) | the game's first picture after its start is drawn: milliseconds since the page opened, the player's placing included; the load's parts in milliseconds, each from the one before (files: looked up and downloaded; program: the engine's program fetched and started; boot: the engine until it opens the archives; archive: the archives checked; map, game: loaded; shown: the first frame until the map shows and a start can be placed; ready: from then until a frame after the start is drawn, the player's placing included), a part the load did not go through left out; the megabytes downloaded and found stored |
 | `skirmish_progress` | seconds (int), desync (bool), memory_mb (int?) | every minute while a game runs (its game time so far; whether this client is out of sync; the engine's memory in MiB, by 64, once it runs) |
 | `skirmish_first` | select_s (int?), order_s (int?), choose_s (int?), place_s (int?), built_s (int?), camera_s (int?), loss_s (int?), enemy_s (int?) | what a player has done or met so far in a game, each with the game's time in seconds at its first time, looked at once a second from the game's start; what is left out has not happened. Sent with a batch (each minute, as the page is hidden or left) when there is something new, and once with nothing: a game's last one holds all. select_s: units selected (with the pointer), order_s: an order given with the pointer other than to build (a factory's orders and a stop from BAR's menus are not seen), choose_s: a building chosen to be placed, place_s: one placed, built_s: a unit or building of theirs finished, camera_s: the camera moved by a tenth, loss_s: a unit of theirs gone (also a building site given up), enemy_s: an enemy's unit in sight |
-| `load_lost` | state (loading | shown), step (word?), seconds (int), hidden (bool), arch (wasm32 | wasm64) | a skirmish's tab died without a word while it loaded or ran (killed for lack of memory, a crash, a browser ended hard), told by the next page load of any page in this browser, at most 7 days later: whether it was loading or shown (as in error), the load's step, the seconds since the load began at its last sign of life (one every 5 s, a minute in a hidden tab), whether its tab was hidden then, and the engine |
+| `load_lost` | state (loading | shown), step (word?), seconds (int), hidden (bool), arch (wasm32 | wasm64) | a skirmish's tab died without a word while it loaded or ran (killed for lack of memory, a crash, a browser ended hard), told by the next page load of any page in this browser, at most 7 days later: whether it was loading or shown (as in error), the load's step, the seconds since the load began at its last sign of life (one every 5 s, a minute in a hidden tab), whether its tab was hidden then, and the engine. Where the whole browser died, its storage may be up to a minute behind |
 | `skirmish_end` | result (won | lost | ended), seconds (int) | the game ended: won, lost or stopped by the engine (its game time) |
 | `desync` | position (int) | an engine replay went out of sync with the recorded game: its checksum of a frame is none of the players' (the game time of that frame, seconds); once per page load |
 | `catch_up` | seconds (int) | the engine, rejoined into a running online game, has caught up (seconds it took) |

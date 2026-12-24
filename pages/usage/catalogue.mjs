@@ -341,7 +341,7 @@ export const SKIRMISH = {
     },
   },
   load_lost: {
-    when: "a skirmish's tab died without a word while it loaded or ran (killed for lack of memory, a crash, a browser ended hard), told by the next page load of any page in this browser, at most 7 days later: whether it was loading or shown (as in error), the load's step, the seconds since the load began at its last sign of life (one every 5 s, a minute in a hidden tab), whether its tab was hidden then, and the engine",
+    when: "a skirmish's tab died without a word while it loaded or ran (killed for lack of memory, a crash, a browser ended hard), told by the next page load of any page in this browser, at most 7 days later: whether it was loading or shown (as in error), the load's step, the seconds since the load began at its last sign of life (one every 5 s, a minute in a hidden tab), whether its tab was hidden then, and the engine. Where the whole browser died, its storage may be up to a minute behind",
     fields: {
       state: ["loading", "shown"],
       step: "word?",
