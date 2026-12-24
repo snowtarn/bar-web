@@ -11,6 +11,7 @@
 //   ground=0                 the ground as the minimap alone
 //   specular=0               the ground without its specular texture
 //   width=W, height=H        the canvas in CSS pixels (default 1200 x 640)
+//   pixels=WxH               the canvas in the screen's pixels, whatever the zoom (canvas-pixels.mjs)
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
@@ -56,6 +57,8 @@
 //   glupload=M               with WebGL2: how instances are uploaded, sub or orphan
 //                            (default: the backend's)
 //   place=...                shots in flight placed in the dump (placed-shots.mjs)
+//   blast=..., ages=...      explosions placed in the dump, each shot at each of these ages (placed-blasts.mjs)
+//   film=N                   films of N frames of them, one for each of try= (blast-film.mjs)
 //   trailsfrom=URL,URL...    earlier dumps of the same game, oldest first: the smoke
 //                            trails are laid through them first, as playing would lay
 //                            them (a dump alone holds each projectile's latest keyframe);
@@ -87,10 +90,13 @@ import {
   preset,
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
+import { sizeCanvas } from "../canvas-pixels.mjs";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
 import { withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
+import { filmBlasts } from "./blast-film.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
+import { parseAges, placedBlasts } from "./placed-blasts.mjs";
 import { placeShots } from "./placed-shots.mjs";
 import { parseShots } from "./shots.mjs";
 import { parseWithout, withSwitchedOff } from "./switches.mjs";
@@ -187,6 +193,18 @@ async function takeShot(viewer, shot, { bench, without, tries, pictureWidth }) {
   };
 }
 
+// Each shot, or with explosions placed each at each age.
+async function takeShots(viewer, shots, how, blasts, ages) {
+  const taken = [];
+  if (!blasts) for (const shot of shots) taken.push(await takeShot(viewer, shot, how));
+  for (const age of blasts ? parseAges(ages) : []) {
+    await blasts.goTo(age);
+    for (const shot of shots)
+      taken.push(await takeShot(viewer, { ...shot, name: `${shot.name}-a${age}` }, how));
+  }
+  return taken;
+}
+
 // The page's quality preset, if it names one (else null).
 function qualityOf(params) {
   const name = params.get("quality");
@@ -225,6 +243,7 @@ async function layEarlierTrails(viewer, urls) {
 export async function runDumpView(canvas, params) {
   canvas.style.width = `${Number(params.get("width") ?? 1200)}px`;
   canvas.style.height = `${Number(params.get("height") ?? 640)}px`;
+  sizeCanvas(canvas, params);
   const block = await fetchGunzipped(params.get("block"));
   const minimap = await fetchGunzipped(params.get("minimap"));
   const reader = new InterfaceReader(block.buffer, 0);
@@ -294,9 +313,14 @@ export async function runDumpView(canvas, params) {
   const warmup = Number(params.get("warmup") ?? 0);
   if (warmup > 0) await viewer.benchmark(warmup, beforeFrame);
   const pictureWidth = params.has("picture") ? Number(params.get("picture")) : null;
-  const shots = [];
-  for (const shot of parseShots(params))
-    shots.push(await takeShot(viewer, shot, { bench, without, tries, pictureWidth }));
+  const blasts = placedBlasts(block.buffer, reader, viewer, params, nextFrame);
+  const how = { bench, without, tries, pictureWidth };
+  const filmed = Number(params.get("film") ?? 0);
+  if (filmed > 0) look(viewer, parseShots(params)[0]);
+  const films = filmed > 0 ? await filmBlasts(viewer, blasts, tries, filmed, frames) : null;
+  const shots = films
+    ? []
+    : await takeShots(viewer, parseShots(params), how, blasts, params.get("ages"));
   if (hud) {
     hud.update();
     await frames(10);
@@ -325,5 +349,6 @@ export async function runDumpView(canvas, params) {
       projectileSlots: pulse.projectileSlots.length,
     },
     shots,
+    films,
   };
 }

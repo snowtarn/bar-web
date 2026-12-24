@@ -3,6 +3,7 @@
 // presets of them. Items that only change a shader's arithmetic are bits of
 // one uniform (Effect); the others change resources (samplers, passes).
 
+import type { BlastStyleName } from "../effects/blast-styles.ts";
 import { TERRAIN_CELLS } from "../terrain/terrain-lod.ts";
 
 /** Shader effects, as bits of the frame uniforms' quality.x. */
@@ -36,6 +37,8 @@ export const Look = {
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
+  /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
+  blasts?: BlastStyleName;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;
