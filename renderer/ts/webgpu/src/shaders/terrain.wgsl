@@ -51,6 +51,7 @@ struct Ground {
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>; // ground-form.ts
+@group(0) @binding(23) var matterTexture: texture_2d_array<f32>; // ground-matter.ts
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
@@ -59,6 +60,7 @@ struct Ground {
 #include "include/sea-floor.wgsl"
 #include "include/water-depth.wgsl"
 #include "include/ground-look.wgsl"
+#include "include/ground-matter.wgsl"
 
 const TILE_FADE = vec2f(2.5, 3.5); // tile mip levels over which far ground turns to the minimap
 
@@ -226,6 +228,12 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     }
   }
   if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
+  if (matterShown(height, cliff)) {
+    let matter = matterAt(at, in.uv, surface, footprint);
+    let shown = (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height);
+    normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
+    diffuse *= 1.0 + matter.shade * shown;
+  }
   let form = formLight(in.world);
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
   let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;

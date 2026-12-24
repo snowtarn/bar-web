@@ -12,6 +12,7 @@ import {
   type Frame,
   type GroundTextures,
   INSTANCE_FLOATS,
+  MATTER_LOOKS,
   MAX_TEAMS,
   Mode,
   type Quality,
@@ -40,6 +41,7 @@ import { FireGpu } from "./fires.ts";
 import { FogGpu } from "./fog.ts";
 import { GroundGpu } from "./ground.ts";
 import { groundFormTexture } from "./ground-form.ts";
+import { GroundMatterGpu } from "./ground-matter.ts";
 import { GroundPlateGpu } from "./ground-plates.ts";
 import { GroundShadeGpu } from "./ground-shade.ts";
 import { IconGpu } from "./icons.ts";
@@ -116,6 +118,7 @@ export class FramePasses {
   private readonly lightMap: LightMap;
   private readonly hills: GroundShadeGpu;
   private readonly form: GPUTextureView; // ground-form.ts
+  private readonly matter: GroundMatterGpu;
   readonly craters: CraterGpu;
   readonly groundPlates: GroundPlateGpu;
   private readonly wreckPlates: InstancedPass;
@@ -241,6 +244,7 @@ export class FramePasses {
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
+    this.matter = new GroundMatterGpu(device);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.unitBindGroup = this.makeUnitBindGroup();
@@ -288,6 +292,7 @@ export class FramePasses {
   setQuality(quality: Quality): void {
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
+    this.matter.want(((quality.look ?? 0) & MATTER_LOOKS) !== 0);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.models.setAnisotropy(quality.modelAnisotropy);
@@ -565,6 +570,7 @@ export class FramePasses {
         ...this.lightMap.resources,
         this.hills.view,
         this.form,
+        this.matter.view,
       ]);
     return [group(this.fog.buffers[0]), group(this.fog.buffers[1])];
   }

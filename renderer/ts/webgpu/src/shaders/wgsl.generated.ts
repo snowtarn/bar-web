@@ -1854,6 +1854,85 @@ return textureSampleLevel(tiles, mapSampler, p - page, i32(page.y * ground.pages
 }
 `;
 
+/** include/ground-matter.wgsl */
+export const GROUND_MATTER_WGSL = `const LOOK_MATTER = 2097152u;
+const LOOK_DRIFTS = 4194304u;
+const MATTERS = 5;
+const SAND = 0;
+const GRAVEL = 1;
+const GRASS = 2;
+const ROCK = 3;
+const SNOW = 4;
+const MATTER_SLOPE = 1.5;
+const MATTER_DEPTH = -12.0;
+const CLOSE = array(170.0, 120.0, 110.0, 230.0, 260.0);
+const WIDE = array(610.0, 330.0, 430.0, 830.0, 940.0);
+const WIDE_TURN = vec2f(0.83, 0.5577);
+struct Matter {
+bend: vec2f,
+shade: f32,
+}
+fn matterShown(height: f32, cliff: f32) -> bool {
+return look(LOOK_MATTER | LOOK_DRIFTS) && cliff < 1.0 && height > MATTER_DEPTH;
+}
+fn mapColour(uv: vec2f) -> vec3f {
+return textureSampleLevel(mapTexture, mapSampler, uv, 1.0).rgb;
+}
+fn matterShares(uv: vec2f, world: vec2f, surface: vec3f) -> array<f32, 5> {
+let c = mapColour(uv);
+let top = max(max(c.r, max(c.g, c.b)), 0.02);
+let saturation = (top - min(c.r, min(c.g, c.b))) / top;
+let bright = dot(c, LUMA);
+let steep = smoothstep(0.3, 0.65, length(surface.xz) / max(surface.y, 0.05));
+let green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
+let white = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
+let warm = smoothstep(0.1, 0.25, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
+let turned = vec2f(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
+let patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
+let stony = 0.85 * smoothstep(0.12, 0.4, patches);
+let soft = (green + white + warm) * (1.0 - steep);
+let bare = max(1.0 - soft, 0.0);
+let slabs = max(steep, smoothstep(-0.25, 0.1, patches));
+var shares: array<f32, 5>;
+shares[SAND] = warm * (1.0 - steep) * (1.0 - stony);
+shares[GRASS] = green * (1.0 - steep) * (1.0 - 0.6 * stony);
+shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.3 * stony);
+shares[ROCK] = bare * slabs;
+shares[GRAVEL] = max(1.0 - shares[SAND] - shares[GRASS] - shares[SNOW] - shares[ROCK], 0.0);
+return shares;
+}
+fn matterLayer(layer: i32, world: vec2f, dx: vec2f, dy: vec2f, size: f32) -> vec4f {
+return textureSampleGrad(matterTexture, repeatSampler, world / size, layer, dx / size, dy / size) * 2.0 - 1.0;
+}
+fn turnedBy(v: vec2f, turn: vec2f) -> vec2f {
+return vec2f(v.x * turn.x - v.y * turn.y, v.x * turn.y + v.y * turn.x);
+}
+fn matterSample(layer: i32, p: Place) -> vec4f {
+var sum = vec4f(0.0);
+if (look(LOOK_MATTER)) { sum += matterLayer(layer, p.at.xz, p.dx.xz, p.dy.xz, CLOSE[layer]); }
+if (look(LOOK_DRIFTS)) {
+let wide = matterLayer(layer, turnedBy(p.at.xz, WIDE_TURN), turnedBy(p.dx.xz, WIDE_TURN), turnedBy(p.dy.xz, WIDE_TURN), WIDE[layer]);
+sum += vec4f(turnedBy(wide.xy, vec2f(WIDE_TURN.x, -WIDE_TURN.y)), wide.zw);
+}
+return sum;
+}
+const MEETING = 0.35;
+fn matterAt(p: Place, uv: vec2f, surface: vec3f, footprint: f32) -> Matter {
+let shares = matterShares(uv, p.at.xz, surface);
+var sum = vec4f(0.0);
+var most = 0.0;
+for (var i = 0; i < MATTERS; i++) {
+if (shares[i] < 0.04) { continue; }
+let texel = matterSample(i, p);
+let weight = pow(shares[i], 2.0) * exp2(texel.z / MEETING);
+sum += weight * texel;
+most += weight;
+}
+let texel = sum / max(most, 1e-4);
+return Matter(texel.xy * MATTER_SLOPE, 0.55 * texel.w);
+}
+`;
+
 /** include/ground-shade.wgsl */
 export const GROUND_SHADE_WGSL = `const SHADE_EDGE = 6.0;
 fn sunOverHills(world: vec3f) -> f32 {
@@ -3516,6 +3595,7 @@ specularTex: vec4u,
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>;
+@group(0) @binding(23) var matterTexture: texture_2d_array<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
@@ -3524,6 +3604,7 @@ ${WATER_OVER_WGSL}
 ${SEA_FLOOR_WGSL}
 ${WATER_DEPTH_WGSL}
 ${GROUND_LOOK_WGSL}
+${GROUND_MATTER_WGSL}
 const TILE_FADE = vec2f(2.5, 3.5);
 struct Out {
 @builtin(position) position: vec4f,
@@ -3661,6 +3742,12 @@ if (ground.flags.w == 1u) { detail = mix(detail, side.w, cliff); }
 }
 }
 if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
+if (matterShown(height, cliff)) {
+let matter = matterAt(at, in.uv, surface, footprint);
+let shown = (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height);
+normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
+diffuse *= 1.0 + matter.shade * shown;
+}
 let form = formLight(in.world);
 let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
 let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;
