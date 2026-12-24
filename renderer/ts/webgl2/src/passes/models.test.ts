@@ -103,3 +103,12 @@ test("units whose depth was not drawn, such as rockets' bodies, write it themsel
   models.draw("units", INPUTS, whole());
   assert.deepEqual(argsOf(calls, "depthMask").at(-1), [true]);
 });
+
+test("a frame without the depths draws all units as if there never were any", () => {
+  const { models, calls } = withLevel();
+  const units = { ranges: Uint32Array.of(DEF, 0, 1), rangeCount: 1, partly: Uint8Array.of(0) };
+  models.drawDepths(INPUTS, units);
+  models.drawDepths(INPUTS, null);
+  models.draw("units", INPUTS, units);
+  assert.deepEqual(argsOf(calls, "depthMask").at(-1), [true]);
+});
