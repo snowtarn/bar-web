@@ -8,7 +8,7 @@ import { bindGroup } from "../backend/bind-groups.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import type { GroundShadeGpu } from "./ground-shade.ts";
 import type { LightMap } from "./light-map.ts";
-import type { UnitModels } from "./models.ts";
+import type { ModelPipelines, UnitModels } from "./models.ts";
 import type { PiecePalette } from "./palette.ts";
 import type { ShadowMap } from "./shadow-map.ts";
 
@@ -23,9 +23,9 @@ export interface ModelInputs {
   mapPicture: () => GPUTextureView;
 }
 
-/** A pipeline and its group 0 for the instances. */
+/** Pipelines and their group 0 for the instances. */
 interface Drawn {
-  pipeline: GPURenderPipeline;
+  pipelines: ModelPipelines;
   group: GPUBindGroup;
 }
 
@@ -38,26 +38,25 @@ export class ModelInstances {
   private readonly blending: Drawn | null;
 
   /**
-   * shadowPipeline: draws them into the shadow map (absent: they cast no shadow).
+   * shadowPipelines: draw them into the shadow map (absent: they cast no shadow).
    * blendPipeline: draws those that are see-through (absent: none are).
    */
   constructor(
     device: GPUDevice,
-    pipeline: GPURenderPipeline,
+    pipelines: ModelPipelines,
     inputs: ModelInputs,
-    shadowPipeline?: GPURenderPipeline,
+    shadowPipelines?: ModelPipelines,
     blendPipeline?: GPURenderPipeline,
   ) {
     this.device = device;
     this.inputs = inputs;
     this.instances = new SlotBuffer(device, GPUBufferUsage.STORAGE, INSTANCE_FLOATS * 4);
-    this.seen = { pipeline, group: this.group(pipeline, true) };
-    this.casting = shadowPipeline
-      ? { pipeline: shadowPipeline, group: this.group(shadowPipeline, false) }
+    this.seen = { pipelines, group: this.group(pipelines, true) };
+    this.casting = shadowPipelines
+      ? { pipelines: shadowPipelines, group: this.group(shadowPipelines, false) }
       : null;
-    this.blending = blendPipeline
-      ? { pipeline: blendPipeline, group: this.group(blendPipeline, true) }
-      : null;
+    const blending = blendPipeline && { any: blendPipeline };
+    this.blending = blending ? { pipelines: blending, group: this.group(blending, true) } : null;
   }
 
   get bytes(): number {
@@ -71,9 +70,9 @@ export class ModelInstances {
 
   /** Binds the palette, the shadow map, the light map, the hills' shade and the map's picture again (one was replaced). */
   rebind(): void {
-    this.seen.group = this.group(this.seen.pipeline, true);
-    if (this.casting) this.casting.group = this.group(this.casting.pipeline, false);
-    if (this.blending) this.blending.group = this.group(this.blending.pipeline, true);
+    this.seen.group = this.group(this.seen.pipelines, true);
+    if (this.casting) this.casting.group = this.group(this.casting.pipelines, false);
+    if (this.blending) this.blending.group = this.group(this.blending.pipelines, true);
   }
 
   write(models: Float32Array, count: number): void {
@@ -96,21 +95,20 @@ export class ModelInstances {
   }
 
   private drawWith(
-    { pipeline, group }: Drawn,
+    { pipelines, group }: Drawn,
     pass: GPURenderPassEncoder,
     models: UnitModels,
     ranges: InstanceRanges,
   ): void {
     if (ranges.rangeCount === 0) return;
-    pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
-    models.draw(pass, ranges);
+    models.draw(pass, ranges, pipelines);
   }
 
   // The shadow map is not bound while it is drawn.
-  private group(pipeline: GPURenderPipeline, readsShadows: boolean): GPUBindGroup {
+  private group({ any }: ModelPipelines, readsShadows: boolean): GPUBindGroup {
     const { uniforms, teams, palette, shadows, lights, hills, mapPicture } = this.inputs;
-    return bindGroup(this.device, pipeline, [
+    return bindGroup(this.device, any, [
       uniforms,
       this.instances.buffer,
       teams,

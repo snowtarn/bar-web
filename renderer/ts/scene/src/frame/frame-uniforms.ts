@@ -161,6 +161,12 @@ export class FrameUniforms {
     return this.data[U.outside + 3] === 1;
   }
 
+  /** Whether the ground under water is left out (the engine's SMF_VOID_WATER); a map's, it never changes. */
+  get voidWater(): boolean {
+    const bits = new Uint32Array(this.data.buffer, U.terrain * 4, 4)[2] as number;
+    return (bits & Outside.voidWater) !== 0;
+  }
+
   get hasWater(): boolean {
     return this.data[U.water + 3] === 1;
   }

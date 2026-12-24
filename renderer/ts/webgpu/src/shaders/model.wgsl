@@ -347,10 +347,19 @@ struct ShadowOut {
   let colour = textureSample(tex1, modelSampler, in.uv);
   let other = textureSample(tex2, modelSampler, in.uv);
   let threshold = dither(in.position.xy);
-  let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
   // a fade above 1: only where a model of the fade - 1 is not (level-blends.ts)
   let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
   if (!shown || other.a < 0.5) { discard; }
+  return surfaceColour(in, colour, other);
+}
+
+// Models without holes, wholly shown: with no discard in it the GPU shades only what is in front.
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+  return surfaceColour(in, textureSample(tex1, modelSampler, in.uv), textureSample(tex2, modelSampler, in.uv));
+}
+
+fn surfaceColour(in: Out, colour: vec4f, other: vec4f) -> vec4f {
+  let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
   if (frame.mode.x == 1u) {
     let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
     return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, building), 1.0);

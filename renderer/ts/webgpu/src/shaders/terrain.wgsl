@@ -146,7 +146,18 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   return vec3f(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y);
 }
 
+// The ground of a map whose sea is a void (the engine's SMF_VOID_WATER).
+@fragment fn fsVoid(in: Out) -> @location(0) vec4f {
+  let colour = groundPixel(in);
+  if (terrainAt(in.world.x, in.world.y) < 0.0) { discard; }
+  return colour;
+}
+
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+  return groundPixel(in);
+}
+
+fn groundPixel(in: Out) -> vec4f {
   // every sample first, in uniform control flow
   let surface = groundNormal(in);
   let height = terrainAt(in.world.x, in.world.y);
@@ -166,7 +177,6 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   let blend = textureSample(blendNormals, mapSampler, mapUv(in.uv, ground.flips.y));
   let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTex.y));
 
-  if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; } // the engine's SMF_VOID_WATER
   if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
   let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
   let slope = length(surface.xz) / max(surface.y, 0.05);

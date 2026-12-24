@@ -4,6 +4,7 @@
 // fixed feature surface, a uniform the shader takes in tex2's place). Draws the model instances of a frame, one instanced draw per
 // definition and level of detail. Counts what it uploaded.
 import {
+  hasHoles,
   type InstanceRanges,
   type LevelMesh,
   type LevelSink,
@@ -135,12 +136,23 @@ const SHADOWS: PipelineSpec = {
 
 export const MODEL_PIPELINES = {
   models: MODELS,
+  /** Of models without holes that are wholly shown: the GPU shades only what is in front. */
+  wholeModels: { ...MODELS, fragmentEntry: "fsWhole" },
   featureModels: { ...MODELS, constants: { FEATURES: 1, GHOST: 0 } },
   modelShadows: SHADOWS,
+  wholeModelShadows: { ...SHADOWS, vertexOnly: true },
   featureShadows: { ...SHADOWS, constants: { FEATURES: 1, GHOST: 0 } },
   /** Blended over what is there: a building being placed. */
   ghosts: { ...MODELS, constants: { FEATURES: 0, GHOST: 1 }, blend: GHOST_BLEND },
 } satisfies Record<string, PipelineSpec>;
+
+/** The pipelines that models are drawn with; one group 0 serves both. */
+export interface ModelPipelines {
+  /** For any model. */
+  any: GPURenderPipeline;
+  /** For ranges of whole models without holes (absent: they are drawn as any other). */
+  whole?: GPURenderPipeline;
+}
 
 interface GpuModel {
   vertices: GPUBuffer;
@@ -157,7 +169,10 @@ export class UnitModels implements LevelSink {
   private sampler: GPUSampler;
   private readonly byDef: (GpuModel | undefined)[] = [];
   private readonly levels: (GpuModel | undefined)[][] = []; // by definition and level (from 1)
-  private readonly textures = new Map<string, { texture: GPUTexture; bytes: number }>();
+  private readonly textures = new Map<
+    string,
+    { texture: GPUTexture; bytes: number; holes: boolean }
+  >();
   private readonly materials: GPUBindGroup[] = [];
   private readonly materialKeys: MaterialKey[] = [];
   private readonly materialIds = new Map<string, number>();
@@ -193,7 +208,11 @@ export class UnitModels implements LevelSink {
   setTexture(key: string, texture: TextureData): void {
     const old = this.textures.get(key);
     const bytes = textureBytes(texture);
-    this.textures.set(key, { texture: uploadTexture(this.device, texture), bytes });
+    this.textures.set(key, {
+      texture: uploadTexture(this.device, texture),
+      bytes,
+      holes: hasHoles(texture),
+    });
     this.stats.textureBytes += bytes - (old?.bytes ?? 0);
     if (!old) this.stats.textures++;
     for (const i of materialsNaming(this.materialKeys, key)) {
@@ -290,9 +309,11 @@ export class UnitModels implements LevelSink {
     return this.byDef[def] !== undefined;
   }
 
-  // The pipeline and group 0 are set.
-  draw(pass: GPURenderPassEncoder, { ranges, rangeCount, levels }: InstanceRanges): void {
+  // Group 0 is set.
+  draw(pass: GPURenderPassEncoder, drawn: InstanceRanges, { any, whole }: ModelPipelines): void {
+    const { ranges, rangeCount, levels, partly } = drawn;
     let material = -1;
+    let pipeline: GPURenderPipeline | null = null;
     for (let r = 0; r < rangeCount; r++) {
       const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
       if (!model || model.indexCount === 0) continue;
@@ -300,12 +321,21 @@ export class UnitModels implements LevelSink {
         material = model.material;
         pass.setBindGroup(1, this.materials[material] as GPUBindGroup);
       }
+      const next = whole && partly?.[r] === 0 && !this.hasHoles(material) ? whole : any;
+      if (next !== pipeline) pass.setPipeline(next);
+      pipeline = next;
       pass.setVertexBuffer(0, model.vertices);
       pass.setIndexBuffer(model.indices, model.indexFormat);
       const count = ranges[r * 3 + 2] as number;
       pass.drawIndexed(model.indexCount, count, 0, 0, ranges[r * 3 + 1]);
       this.stats.triangles += (count * model.indexCount) / 3;
     }
+  }
+
+  // Whether the second texture of a material has holes; the stand-in has none.
+  private hasHoles(material: number): boolean {
+    const [, tex2] = (this.materialKeys[material] as MaterialKey).textures;
+    return this.textures.get(tex2 ?? "")?.holes ?? false;
   }
 
   private modelAt(def: number, level: number): GpuModel | undefined {

@@ -3173,9 +3173,15 @@ if (textureSample(tex2, modelSampler, in.uv).a < 0.5) { discard; }
 let colour = textureSample(tex1, modelSampler, in.uv);
 let other = textureSample(tex2, modelSampler, in.uv);
 let threshold = dither(in.position.xy);
-let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
 let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
 if (!shown || other.a < 0.5) { discard; }
+return surfaceColour(in, colour, other);
+}
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+return surfaceColour(in, textureSample(tex1, modelSampler, in.uv), textureSample(tex2, modelSampler, in.uv));
+}
+fn surfaceColour(in: Out, colour: vec4f, other: vec4f) -> vec4f {
+let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
 if (frame.mode.x == 1u) {
 let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
 return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, building), 1.0);
@@ -3985,7 +3991,15 @@ let size = vec2f(textureDimensions(groundNormals));
 let xz = textureSample(groundNormals, mapSampler, (world / frame.terrainScale.x + 0.5) / size).xy;
 return vec3f(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y);
 }
+@fragment fn fsVoid(in: Out) -> @location(0) vec4f {
+let colour = groundPixel(in);
+if (terrainAt(in.world.x, in.world.y) < 0.0) { discard; }
+return colour;
+}
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+return groundPixel(in);
+}
+fn groundPixel(in: Out) -> vec4f {
 let surface = groundNormal(in);
 let height = terrainAt(in.world.x, in.world.y);
 let cover = shoreCover(-height, fwidth(height));
@@ -4003,7 +4017,6 @@ let n2 = textureSample(splatNormals, repeatSampler, c1.xy, 2) * 2.0 - 1.0;
 let n3 = textureSample(splatNormals, repeatSampler, c1.zw, 3) * 2.0 - 1.0;
 let blend = textureSample(blendNormals, mapSampler, mapUv(in.uv, ground.flips.y));
 let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTex.y));
-if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; }
 if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
 let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
 let slope = length(surface.xz) / max(surface.y, 0.05);

@@ -172,6 +172,7 @@ export {
   textureBytes,
   textureSize,
 } from "./terrain/texture-data.ts";
+export { hasHoles } from "./terrain/texture-holes.ts";
 export { parseWaterLook } from "./terrain/water-look.ts";
 export { type BuildStreams, STREAM_FLOATS, STREAM_PARTICLES } from "./units/build-streams.ts";
 export { type FeatureBatches, TREE_SHAPE } from "./units/feature-batches.ts";

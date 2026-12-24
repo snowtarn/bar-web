@@ -83,6 +83,8 @@ const opaque = (code: string, constants?: Record<string, number>): PipelineSpec 
 /** The pipelines drawn with here; the other passes have their own (pipelines.ts lists all). */
 export const FRAME_PIPELINES = {
   terrain: opaque(TERRAIN_SHADER),
+  /** Of a map with void water: a shader of its own, as with a discard in it the GPU shades hidden ground too. */
+  voidTerrain: { ...opaque(TERRAIN_SHADER), fragmentEntry: "fsVoid" },
   units: opaque(UNIT_SHADER),
   featureShapes: opaque(UNIT_SHADER, { FEATURES: 1 }),
   water: { code: WATER_SHADER, blend: PREMULTIPLIED_BLEND, depthCompare: "less" },
@@ -150,7 +152,6 @@ export class FramePasses {
   private readonly terrainPipeline: GPURenderPipeline;
   private readonly unitPipeline: GPURenderPipeline;
   private readonly waterPipeline: GPURenderPipeline;
-  private readonly modelPipeline: GPURenderPipeline;
   private readonly ghostPipeline: GPURenderPipeline;
   private terrainBindGroups: [GPUBindGroup, GPUBindGroup]; // by the fog field drawn with
   private unitBindGroup: GPUBindGroup;
@@ -195,10 +196,9 @@ export class FramePasses {
     this.sky = new SkyGpu(device, render.sky, this.uniformBuffer);
     this.teamBuffer = gpuBuffer(device, MAX_TEAMS * 16, GPUBufferUsage.STORAGE);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
-    this.terrainPipeline = render.terrain;
+    this.terrainPipeline = frame.uniforms.voidWater ? render.voidTerrain : render.terrain;
     this.unitPipeline = render.units;
     this.waterPipeline = render.water;
-    this.modelPipeline = render.models;
     this.ghostPipeline = render.ghosts;
     this.models = new UnitModels(device, render.models.getBindGroupLayout(1));
     this.barPipeline = render.bars;
@@ -263,13 +263,13 @@ export class FramePasses {
     };
     this.modelInstances = new ModelInstances(
       device,
-      this.modelPipeline,
+      { any: render.models, whole: render.wholeModels },
       modelInputs,
-      render.modelShadows,
+      { any: render.modelShadows, whole: render.wholeModelShadows },
       this.ghostPipeline,
     );
-    this.projectileModelInstances = new ModelInstances(device, this.modelPipeline, modelInputs);
-    this.ghostInstances = new ModelInstances(device, this.ghostPipeline, modelInputs);
+    this.projectileModelInstances = new ModelInstances(device, { any: render.models }, modelInputs);
+    this.ghostInstances = new ModelInstances(device, { any: this.ghostPipeline }, modelInputs);
     this.features = sizes.features ? new FeatureGpu(device, render, modelInputs) : null;
     this.patches = terrainPatches();
     this.patchIndices = gpuBuffer(device, this.patches.indices.byteLength, GPUBufferUsage.INDEX);
@@ -648,12 +648,9 @@ class FeatureGpu {
     this.device = device;
     this.uniforms = inputs.uniforms;
     this.teams = inputs.teams;
-    this.modelInstances = new ModelInstances(
-      device,
-      pipelines.featureModels,
-      inputs,
-      pipelines.featureShadows,
-    );
+    this.modelInstances = new ModelInstances(device, { any: pipelines.featureModels }, inputs, {
+      any: pipelines.featureShadows,
+    });
     this.shapeInstances = new SlotBuffer(device, GPUBufferUsage.STORAGE, INSTANCE_FLOATS * 4);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
     this.shapePipeline = pipelines.featureShapes;
