@@ -18,6 +18,8 @@ struct Spot {
   relief: f32,   // how much brighter the texture is here than around: painted edges up, seams down
   unit: f32,     // the unit's pattern, 0 to 255
   pixel: f32,    // elmos a pixel covers
+  ground: vec3f, // the ground's colour around it (unit-ground.wgsl)
+  tall: f32,     // how high the unit is
 }
 
 struct Paint {
@@ -91,19 +93,38 @@ fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   let patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
 
   let low = exp(-max(spot.height, 0.0) / 9.0);
-  let up = max(spot.normal.y, 0.0);
+  let up = select(max(spot.normal.y, 0.0), 0.0, look(LOOK_DUST)); // roofs stay clean of the map's dust
   let seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
   let gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
   let dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
   let soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * spaceNoise(p * 0.17 + 41.0) + 0.4 * middle) * bare;
   out.base = mix(out.base, out.base * 0.35, soot);
-  out.base = mix(out.base, DUST * (0.75 + 0.5 * patchy), dust);
+  let dirt = select(DUST, dustOf(spot.ground), look(LOOK_DUST));
+  out.base = mix(out.base, dirt * (0.75 + 0.5 * patchy), dust);
   out.material = mix(out.material, vec3f(out.material.x, 0.05, 0.9), max(dust, 0.7 * soot));
 
   let edge = smoothstep(0.02, 0.09, spot.relief) * smoothstep(0.38, 0.56, patchy);
   let worn = max(edge, scratches(plane(p, spot.normal), spot.pixel)) * age * bare * (1.0 - dust);
   out.base = mix(out.base, BARE_METAL, 0.7 * worn);
   out.material = mix(out.material, vec3f(out.material.x, 0.85, 0.35), 0.7 * worn);
+  return out;
+}
+
+// DUST: the map's own, on a unit's lowest third, thickest at its foot, and in recesses below its top;
+// on some units more. Its roof and turret stay clean.
+const UNKNOWN_HEIGHT = 30.0;
+const DUSTY = vec2f(8.0, 36.0); // the least and the most of a unit that gets dusty, elmos
+fn dusted(paint: Paint, spot: Spot, bare: f32) -> Paint {
+  var out = paint;
+  let p = spot.at + spot.unit * 2.9;
+  let patchy = 0.65 * spaceNoise(p * 0.21) + 0.35 * mix(0.5, spaceNoise(p * 0.8), resolved(0.6, spot.pixel));
+  let share = max(spot.height, 0.0) / spot.tall;
+  let foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
+  let film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
+  let much = 0.7 + 0.6 * unitDice(spot.unit).y;
+  let dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
+  out.base = mix(out.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
+  out.material = mix(out.material, vec3f(out.material.x, 0.02, 0.95), dust);
   return out;
 }
 
@@ -160,6 +181,7 @@ fn varied(paint: Paint, spot: Spot, wear: f32, mask: f32) -> Paint {
   if (look(LOOK_SHADE)) { out = shaded(out, spot, bare); }
   if (look(LOOK_DETAIL)) { out = detailed(out, spot, bare); }
   if (look(LOOK_WEAR)) { out = weathered(out, spot, bare); }
+  if (look(LOOK_DUST)) { out = dusted(out, spot, bare); }
   if (look(LOOK_DAMAGE)) { out = scorched(out, spot, wear, bare); }
   return out;
 }

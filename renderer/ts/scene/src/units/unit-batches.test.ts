@@ -597,6 +597,13 @@ test("a numbered unit has its own number in its team, worn or not", () => {
   assert.equal(instanceAt(b, 1)[3], teamWearAndUnit(3, 0, 1));
 });
 
+test("a built unit of measured ones carries its model's height, below 0", () => {
+  const b = new UnitBatches(16, 3);
+  b.measured = true;
+  b.build(source([UNIT]), 1, shapes(), view());
+  assert.equal(cutOfModel(b, 0), -drawHeight(shapes(), UNIT.def, 0));
+});
+
 test("a unit a few pixels across is drawn without a shadow", () => {
   const casts = (z: number) => {
     const b = new UnitBatches(16, 3);

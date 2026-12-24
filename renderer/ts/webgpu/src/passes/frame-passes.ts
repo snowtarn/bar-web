@@ -39,6 +39,7 @@ import { EdgeGpu } from "./edge.ts";
 import { FireGpu } from "./fires.ts";
 import { FogGpu } from "./fog.ts";
 import { GroundGpu } from "./ground.ts";
+import { GroundContactGpu } from "./ground-contacts.ts";
 import { groundFormTexture } from "./ground-form.ts";
 import { GroundPlateGpu } from "./ground-plates.ts";
 import { GroundShadeGpu } from "./ground-shade.ts";
@@ -65,6 +66,7 @@ import { SkyGpu } from "./sky.ts";
 import { snowPass } from "./snow.ts";
 import { sparkPass } from "./sparks.ts";
 import { TerrainHeightsGpu } from "./terrain-heights.ts";
+import { trackPass } from "./tracks.ts";
 import { ViewGpu } from "./view.ts";
 import { waterEffectPass } from "./water-effects.ts";
 import { wreckBeamPass } from "./wreck-beams.ts";
@@ -119,6 +121,8 @@ export class FramePasses {
   readonly craters: CraterGpu;
   readonly groundPlates: GroundPlateGpu;
   private readonly wreckPlates: InstancedPass;
+  private readonly groundContacts: GroundContactGpu;
+  private readonly tracks: InstancedPass;
   private readonly jets: InstancedPass;
   private readonly orbs: InstancedPass;
   private readonly sparks: InstancedPass;
@@ -222,6 +226,8 @@ export class FramePasses {
     this.craters = new CraterGpu(device, render.craters, onGround);
     this.groundPlates = new GroundPlateGpu(device, render.groundPlates, onGround);
     this.wreckPlates = wreckPlatePass(device, render.wreckPlates, onGround);
+    this.groundContacts = new GroundContactGpu(device, render.groundContacts, onGround);
+    this.tracks = trackPass(device, render.tracks, onGround);
     this.jets = jetPass(device, render.jets, this.uniformBuffer);
     this.orbs = orbPass(device, render.orbs, this.uniformBuffer);
     this.sparks = sparkPass(device, render.sparks, this.uniformBuffer);
@@ -253,6 +259,7 @@ export class FramePasses {
       shadows: this.shadowMap,
       lights: this.lightMap,
       hills: this.hills,
+      mapPicture: () => this.mapTexture.createView(),
     };
     this.modelInstances = new ModelInstances(
       device,
@@ -276,6 +283,7 @@ export class FramePasses {
     this.mapTexture = gpu;
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
+    this.rebindModels();
   }
 
   // Draws the ground with these textures (or none: the minimap alone) from now on.
@@ -330,10 +338,7 @@ export class FramePasses {
     const remapped = this.shadowMap.fit(frame.shadowMapSize) || relit || reshaded;
     if (remapped) this.terrainBindGroups = this.makeTerrainBindGroups();
     const replaced = this.palette.upload();
-    if (replaced || remapped) {
-      for (const set of this.modelSets()) set.rebind();
-      this.features?.rebind();
-    }
+    if (replaced || remapped) this.rebindModels();
     this.view.upload(frame.view);
     this.fog.fold(frame);
     this.minimap.upload(frame.minimap, frame.shapes);
@@ -362,6 +367,8 @@ export class FramePasses {
     this.fires.upload(frame.fires);
     this.craters.upload(frame.craters);
     this.groundPlates.upload(frame.groundPlates);
+    this.groundContacts.upload(frame.unitContacts);
+    this.tracks.upload(frame.tracks.data, frame.tracks.count);
     this.jets.upload(frame.jets.data, frame.jets.count);
     this.orbs.upload(frame.orbs.data, frame.orbs.count);
     this.sparks.upload(frame.sparks.data, frame.sparks.count);
@@ -391,6 +398,8 @@ export class FramePasses {
       this.craters,
       this.groundPlates,
       this.wreckPlates,
+      this.groundContacts,
+      this.tracks,
       this.jets,
       this.orbs,
       this.sparks,
@@ -457,6 +466,8 @@ export class FramePasses {
     if (frame.showCraters) this.craters.draw(pass);
     this.groundPlates.draw(pass);
     this.wreckPlates.draw(pass);
+    this.tracks.draw(pass);
+    this.groundContacts.draw(pass);
     this.features?.draw(pass, frame.features, this.models);
     this.selection.draw(pass);
     this.ranges.draw(pass);
@@ -574,6 +585,7 @@ export class FramePasses {
   private bindMapTexture(): void {
     this.edge.bind(this.mapTexture.createView(), this.sampler);
     this.clouds.bind(this.mapTexture.createView(), this.sampler);
+    this.groundContacts.bind(this.mapTexture.createView(), this.sampler);
     this.minimap.bind({
       uniforms: this.uniformBuffer,
       heights: this.heightBuffer,
@@ -583,6 +595,11 @@ export class FramePasses {
       fogFields: this.fog.buffers,
       orders: this.orders.segments,
     });
+  }
+
+  private rebindModels(): void {
+    for (const set of this.modelSets()) set.rebind();
+    this.features?.rebind();
   }
 
   private modelSets(): ModelInstances[] {
