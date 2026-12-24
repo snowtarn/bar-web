@@ -5,6 +5,7 @@ import { decodeBc1 } from "../../../renderer/ts/assets/dist/index.js";
 import {
   BLAST_STYLES,
   CameraTouch,
+  Look,
   PRESETS,
   preset,
 } from "../../../renderer/ts/scene/dist/index.js";
@@ -35,12 +36,14 @@ export const rendererLabel = (choice, adapter) =>
 export const qualityNames = (renderer) =>
   Object.keys(PRESETS).filter((name) => name !== "ultra" || renderer === "webgpu");
 
-// A preset's settings, with the explosions of the address (?explosions=dirt), to compare the styles.
+// A preset's settings, with the looks of the address: ?explosions=dirt to compare the styles,
+// ?shots=new for ultra's shapes of shots at any level.
 export function presetFor(name, params) {
+  const quality = preset(name);
   const style = params.get("explosions");
-  return Object.hasOwn(BLAST_STYLES, style ?? "")
-    ? { ...preset(name), blasts: style }
-    : preset(name);
+  if (Object.hasOwn(BLAST_STYLES, style ?? "")) quality.blasts = style;
+  if (params.get("shots") === "new") quality.look = (quality.look ?? 0) | Look.shotShapes;
+  return quality;
 }
 
 // onQuality(name): told each time a quality is set.
