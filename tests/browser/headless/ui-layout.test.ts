@@ -16,6 +16,15 @@ test("a hidden players overview is not shown, handle and all", async () => {
   });
 });
 
+test("the open players overview names its bars, the closed one shows only its handle", async () => {
+  await withDemo(async (page) => {
+    const legend = page.locator("#players .legend");
+    assert.equal(await legend.innerText(), "Stored\nEnergy\nMetal\nIncome");
+    await page.locator("#players .handle").evaluate((handle) => (handle as HTMLElement).click());
+    assert.equal(await legend.isVisible(), false);
+  });
+});
+
 const visibility = (page: Page, selector: string) =>
   page.locator(selector).evaluate((shown) => getComputedStyle(shown).visibility);
 

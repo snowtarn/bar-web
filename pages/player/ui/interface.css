@@ -1041,6 +1041,7 @@
     linear-gradient(transparent, rgb(255 255 255 / 28%)) bottom / 100% 20px no-repeat scroll;
 }
 :root:not([data-players-open]) #players .body,
+:root:not([data-players-open]) #players .legend,
 :root:not([data-players-open]) #players .head > :not(.handle) {
   display: none;
 }
@@ -1121,6 +1122,35 @@
   font-weight: 600;
   /* the team's colour, lightened so that dark colours read on the dark panel */
   color: color-mix(in srgb, var(--team) 70%, white);
+}
+/* what the rows' two bars and their numbers are, over them */
+#players .legend {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 3px;
+  color: var(--ov-dim);
+  font-size: 10px;
+  line-height: 1.2;
+}
+#players .legend :is(.energy, .metal)::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+#players .legend .income {
+  width: 78px; /* the numbers' two columns, less the gap */
+  text-align: right;
+}
+#players .legend .energy::before {
+  background: var(--energy);
+}
+#players .legend .metal::before {
+  background: var(--metal);
 }
 /* BAR's player list: energy over metal, two thin bars */
 #players .bars {
@@ -1215,6 +1245,7 @@
   --cols: 18px minmax(0, 1fr) 36px;
 }
 :root[data-layout="phone"] #players .flow,
+:root[data-layout="phone"] #players .income,
 :root[data-layout="phone"] #players .spectators {
   display: none;
 }

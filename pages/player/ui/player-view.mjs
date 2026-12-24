@@ -12,6 +12,17 @@ function bars() {
   return element("span", { className: "bars" }, [energy, metal]);
 }
 
+// Names the bars and the numbers of every row below it.
+function barLegend() {
+  const kind = (name, text) => element("span", { className: name }, [text]);
+  return element("div", { className: "legend" }, [
+    "Stored",
+    kind("energy", "Energy"),
+    kind("metal", "Metal"),
+    kind("income", "Income"),
+  ]);
+}
+
 function setBars(box, metal, energy) {
   const [e, m] = box.children;
   e.firstChild.style.width = `${(energy.fill * 100).toFixed(1)}%`;
@@ -169,7 +180,7 @@ export function mountPlayerView(root, actions) {
     handle,
   ]);
   const body = element("div", { className: "body" });
-  const view = element("div", { id: "players", className: "ui view" }, [head, body]);
+  const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
   root.append(view);
   const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
 
