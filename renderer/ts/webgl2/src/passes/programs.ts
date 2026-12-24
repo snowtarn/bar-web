@@ -10,6 +10,7 @@ import { CRATER_PROGRAM } from "./craters.ts";
 import { DISC_PROGRAMS } from "./discs.ts";
 import { FIRE_PROGRAM } from "./fires.ts";
 import { FOG_PROGRAM } from "./fog.ts";
+import { GROUND_CONTACT_PROGRAM } from "./ground-contacts.ts";
 import { GROUND_MATTER_MAP_PROGRAM } from "./ground-matter-map.ts";
 import { GROUND_PLATE_PROGRAM } from "./ground-plates.ts";
 import { JET_PROGRAM } from "./jets.ts";
@@ -27,6 +28,7 @@ import { BUILD_PROGRAM, SHOT_PROGRAMS } from "./shots.ts";
 import { SNOW_PROGRAM } from "./snow.ts";
 import { SPARK_PROGRAM } from "./sparks.ts";
 import { TERRAIN_PROGRAMS } from "./terrain.ts";
+import { TRACK_PROGRAM } from "./tracks.ts";
 import { WATER_EFFECT_PROGRAM } from "./water-effects.ts";
 import { WRECK_BEAM_PROGRAM } from "./wreck-beams.ts";
 import { WRECK_PLATE_PROGRAM } from "./wreck-plates.ts";
@@ -44,6 +46,8 @@ export const PROGRAMS = {
   craters: CRATER_PROGRAM,
   groundPlates: GROUND_PLATE_PROGRAM,
   wreckPlates: WRECK_PLATE_PROGRAM,
+  tracks: TRACK_PROGRAM,
+  groundContacts: GROUND_CONTACT_PROGRAM,
   jets: JET_PROGRAM,
   orbs: ORB_PROGRAM,
   sparks: SPARK_PROGRAM,

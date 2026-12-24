@@ -1723,6 +1723,74 @@ vShape = vec4(shape.xyz, place.w * (1.0 - smoothstep(height * 0.4, height * 0.8,
 }
 `;
 
+/** ground-contact.frag */
+export const GROUND_CONTACT_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+uniform sampler2D contacts;
+uniform sampler2D groundPicture;
+in vec2 vWorld;
+flat in int vContact;
+flat in float vStrength;
+const int CONTACT_TEXELS = 5;
+const vec3 EARTH = vec3(1.16, 0.98, 0.78);
+const float EARTHY = 0.45;
+const float SOILED = 0.78;
+const float PICTURE_LEVEL = 2.0;
+vec4 contactTexel(int contact, int texel) {
+return tableTexel(contacts, contact * CONTACT_TEXELS + texel);
+}
+vec3 soil(vec2 world) {
+vec3 ground = max(textureLod(groundPicture, world / mapSize(), PICTURE_LEVEL).rgb, vec3(0.02));
+return min(SOILED * mix(ground, dot(ground, LUMA) * EARTH, EARTHY) / ground, vec3(1.4));
+}
+float dirt(int contact, vec2 world, float ragged) {
+vec4 place = contactTexel(contact, 0);
+vec2 side = contactTexel(contact, 1).xy;
+vec3 shape = contactTexel(contact, 2).xyz;
+vec2 off = world - place.xz;
+vec2 at = vec2(dot(off, side), dot(off, vec2(-side.y, side.x)));
+float round_ = min(min(shape.x, shape.y) * 0.6, 20.0);
+vec2 corner = max(abs(at) - shape.xy + round_, vec2(0.0));
+float beyond = max(length(corner) - round_, 0.0) / shape.z;
+return place.w * (1.0 - smoothstep(0.0, 0.85, beyond + 1.1 * (ragged - 0.45))) * (1.0 - smoothstep(0.8, 1.0, beyond));
+}
+bool covered(float much, float ragged) {
+for (int i = 0; i < 8; i++) {
+float other = contactTexel(vContact, 3 + i / 4)[i % 4];
+if (other < 0.0) return false;
+float theirs = dirt(int(other), vWorld, ragged);
+if (theirs > much || (theirs == much && int(other) < vContact)) return true;
+}
+return false;
+}
+void main() {
+float ragged = 0.55 * noise(vWorld * 0.13) + 0.45 * noise(vWorld * 0.37);
+float much = dirt(vContact, vWorld, ragged);
+if (classMode() || much < 0.02 || covered(much, ragged)) discard;
+fragColour = vec4(0.5 * mix(vec3(1.0), soil(vWorld), much * vStrength), 1.0);
+}
+`;
+
+/** ground-contact.vert */
+export const GROUND_CONTACT_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${TERRAIN_AT_GLSL}
+${PLATE_AT_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 sides;
+out vec2 vWorld;
+flat out int vContact;
+flat out float vStrength;
+void main() {
+vec2 corner = plateCorner(gl_VertexID, SCENE_PLATE_CELLS);
+vec2 at = corner * sides.zw;
+gl_Position = plateAt(place.xyz, sides, corner);
+vWorld = place.xz + sides.xy * at.x + vec2(-sides.y, sides.x) * at.y;
+vContact = gl_InstanceID;
+vStrength = 1.0 - smoothstep(6.0, 16.0, abs(place.y - terrainAt(place.x, place.z)));
+}
+`;
+
 /** include/ground-block.glsl */
 export const GROUND_BLOCK_GLSL = `layout(std140) uniform Ground {
 uvec4 flags;
@@ -1865,6 +1933,61 @@ vec2 corner = plateCorner(gl_VertexID, SCENE_BUILDING_PLATE_CELLS);
 gl_Position = plateAt(place.xyz, sides, corner);
 vUv = mix(rect.xw, rect.yz, corner * 0.5 + 0.5);
 vAlpha = place.w;
+}
+`;
+
+/** ground-track.frag */
+export const GROUND_TRACK_FRAG = `${FRAGMENT_GLSL}
+${NOISE_GLSL}
+in vec2 vAt;
+in vec2 vWorld;
+flat in vec4 vShape;
+flat in float vStrength;
+const float FEET = 1.0;
+const vec3 PRESSED = vec3(0.68, 0.65, 0.63);
+float feet(vec2 at, float along, float half_, float pixel) {
+float step_ = max(half_ * 1.1, 5.0);
+float foot = along / step_;
+float side = fract(foot * 0.5) >= 0.5 ? 1.0 : -1.0;
+vec2 off = vec2(at.x - side * half_ * 0.55, (fract(foot) - 0.5) * step_) / vec2(half_ * 0.22, step_ * 0.38);
+return 1.0 - smoothstep(0.7 - pixel / half_, 1.0 + pixel / half_, length(off));
+}
+float bands(vec2 at, float along, float half_, float pixel) {
+float wide = half_ * 0.32;
+float off = abs(abs(at.x) - half_ + wide) / wide;
+float links = smoothstep(0.2, 0.5, abs(fract(along / 5.0) - 0.5) * 2.0);
+return (1.0 - smoothstep(0.65, 1.0, off)) * mix(links, 0.75, smoothstep(0.6, 1.8, pixel));
+}
+void main() {
+float pixel_ = length(fwidth(vAt));
+if (classMode()) discard;
+float half_ = vShape.x;
+float along = vShape.z + vAt.y + vShape.y;
+float print = vShape.w == FEET ? feet(vAt, along, half_, pixel_) : bands(vAt, along, half_, pixel_);
+float uneven = 0.6 + 0.4 * noise(vWorld * 0.11);
+fragColour = vec4(0.5 * mix(vec3(1.0), PRESSED, print * uneven * vStrength), 1.0);
+}
+`;
+
+/** ground-track.vert */
+export const GROUND_TRACK_VERT = `${VERTEX_GLSL}
+${HEIGHTS_GLSL}
+${TERRAIN_AT_GLSL}
+${PLATE_AT_GLSL}
+layout(location = 0) in vec4 place;
+layout(location = 1) in vec4 sides;
+layout(location = 2) in vec4 shape;
+out vec2 vAt;
+out vec2 vWorld;
+flat out vec4 vShape;
+flat out float vStrength;
+void main() {
+vec2 corner = plateCorner(gl_VertexID, SCENE_PLATE_CELLS);
+gl_Position = plateAt(place.xyz, sides, corner);
+vAt = corner * sides.zw;
+vWorld = place.xz + sides.xy * vAt.x + vec2(-sides.y, sides.x) * vAt.y;
+vShape = shape;
+vStrength = place.w;
 }
 `;
 

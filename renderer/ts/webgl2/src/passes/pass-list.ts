@@ -11,6 +11,8 @@ export const PASSES = [
   "craters",
   "groundPlates",
   "wreckPlates",
+  "tracks",
+  "groundContacts",
   "features",
   "featureShapes",
   "rings",
