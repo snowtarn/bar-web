@@ -2,20 +2,23 @@
 // colour of its land in the minimap, lit as the ground is.
 
 export interface MapTone {
+  /** The share of its light the ground gets. */
+  exposure: number;
   /** The exponent of the curve 1 - (1 - x)^lift; 1: as it is. */
   lift: number;
   /** The map's mean brightness after it. */
   middle: number;
   /** How much contrast it gets around that. */
   contrast: number;
-  /** How red or orange its ground is, 0 to 1: the sun's warm light would only make it more so. */
-  warmth: number;
 }
 
 /** The brightness that maps are lifted towards, and how far. */
 const TARGET = 0.38;
 const SHARE = 0.75;
 const MOST = 2;
+/** A red or orange ground glares when bright: it gets less light where it is over this brightness, and is lifted less by this share. */
+const WARM_MOST = 0.32;
+const WARM_CALMED = 0.8;
 /** How far red is over green, as a share of red, where a ground starts to count as warm and where it is all warm. */
 const WARM_FROM = 0.08;
 const WARM_TO = 0.3;
@@ -31,11 +34,13 @@ export function warmth(red: number, green: number): number {
 
 /** The tone of a map whose lit ground is `brightness` on average, varies by `spread` of it and is `warm`. */
 export function mapTone(brightness: number, spread: number, warm: number): MapTone {
-  const mean = Math.min(Math.max(brightness, 0.02), 0.95);
-  const wanted = mean < TARGET ? mean + (TARGET - mean) * SHARE : mean;
+  const exposure = 1 - warm * (1 - Math.min(WARM_MOST / brightness, 1));
+  const mean = Math.min(Math.max(brightness * exposure, 0.02), 0.95);
+  const share = SHARE * (1 - WARM_CALMED * warm);
+  const wanted = mean + Math.max(TARGET - mean, 0) * share;
   const lift = Math.min(Math.log(1 - wanted) / Math.log(1 - mean), MOST);
   const contrast = Math.min(Math.max(0.95 - spread * 1.6, 0.2), 0.7);
-  return { lift, middle: 1 - (1 - mean) ** lift, contrast, warmth: warm };
+  return { exposure, lift, middle: 1 - (1 - mean) ** lift, contrast };
 }
 
 const channels = (rgb565: number): [number, number, number] => [
