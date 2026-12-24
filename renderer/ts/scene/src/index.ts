@@ -157,6 +157,7 @@ export {
 } from "./terrain/ground-data.ts";
 export { type GroundForm, groundForm } from "./terrain/ground-form.ts";
 export { groundLevelSetting, steppedDown } from "./terrain/ground-level.ts";
+export { MATTER_SIZE, MATTERS, type Matter, matterTexture } from "./terrain/ground-matter.ts";
 export { groundNormals, groundNormalsIn } from "./terrain/ground-normals.ts";
 export { GroundShade } from "./terrain/ground-shade.ts";
 export { type TerrainPatches, TILE_LEVELS, TILE_WORDS, terrainPatches } from "./terrain/terrain.ts";
@@ -208,6 +209,7 @@ export {
   DEFAULT_PRESET,
   Effect,
   isPreset,
+  MATTER_LOOKS,
   PRESETS,
   preset,
   type Quality,
