@@ -260,6 +260,8 @@ fn streakColour(d: f32, colour: vec3f) -> vec3f {
 // drawn out along its flight, yellow to white inside, blunt ahead and thinner behind.
 fn shellColour(in: Out) -> vec4f {
   let at = in.local;
+  let trail = shellTrail(at, in.place);
+  if (at.y < -SHELL_BEHIND) { return trail; }
   let away = length(vec2f(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
   let seed = in.colour.a * 97.0;
   let run = (frame.shots.x % 64.0) * 1.7; // a noise far from 0 is flat
@@ -268,7 +270,6 @@ fn shellColour(in: Out) -> vec4f {
   let body = 1.0 - smoothstep(0.33, 0.68, d);
   let core = 1.0 - smoothstep(0.1, 0.52, d);
   let hot = min(in.colour.rgb + 0.4, vec3f(1.0)) * 2.0;
-  let trail = shellTrail(at, in.place);
   return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
 }
 

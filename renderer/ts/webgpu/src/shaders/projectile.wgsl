@@ -72,11 +72,11 @@ fn shell(slot: u32, p: Projectile, weapon: u32, k: f32, head: vec3f, corner: u32
   (*out).place = vec3f((*out).place.x, flame.z / flame.y, shellGrain(half, head));
 }
 
-// The faint light around it, ten times its size in BAR; the outermost of it is too dim to see.
+// The faint light around it, ten times its size in BAR; only its middle can be seen.
 fn shellGlow(weapon: u32, head: vec3f, corner: u32, out: ptr<function, Out>) {
   let size = weaponFlame(weapon).y;
-  discCorner(head, 12.0 * size, corner, out);
-  let strength = 0.1 * min(size / 5.0, 1.0) * select(1.0, 3.0, look(LOOK_SHOTS));
+  discCorner(head, 7.0 * size, corner, out);
+  let strength = 0.08 * min(size / 5.0, 1.0) * select(1.0, 3.0, look(LOOK_SHOTS));
   (*out).round = SHELL_GLOW;
   (*out).colour = vec4f(weaponColour(weapon, CANNON) * strength, 1.0);
 }

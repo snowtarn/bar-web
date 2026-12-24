@@ -73,6 +73,8 @@ vec4 shellTrail(vec2 at, vec3 place) {
 }
 
 vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
+  vec4 trail = shellTrail(at, place);
+  if (at.y < -1.0) return trail;
   float away = length(vec2(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
   float seed = colour.a * 97.0;
   float run = mod(frame.shots.x, 64.0) * 1.7;
@@ -81,7 +83,6 @@ vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
   float body = 1.0 - smoothstep(0.33, 0.68, d);
   float core = 1.0 - smoothstep(0.1, 0.52, d);
   vec3 hot = min(colour.rgb + 0.4, vec3(1.0)) * 2.0;
-  vec4 trail = shellTrail(at, place);
   return vec4(mix(colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
 }
 

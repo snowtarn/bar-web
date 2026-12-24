@@ -61,9 +61,9 @@ void shell(uint weapon, vec3 head, float k, int corner) {
 
 void shellGlow(uint weapon, vec3 head, int corner) {
   float size = weaponFlame(weapon).y;
-  discCorner(head, 12.0 * size, corner);
+  discCorner(head, 7.0 * size, corner);
   vRound = SHELL_GLOW;
-  vColour = vec4(weaponColour(weapon, CANNON) * 0.1 * min(size / 5.0, 1.0), 1.0);
+  vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
 }
 
 // A flame thrower's fire (webgpu's blaze): two tongues a shot.

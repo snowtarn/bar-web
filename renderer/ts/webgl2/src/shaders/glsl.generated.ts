@@ -1200,6 +1200,8 @@ float heat = smoothstep(0.15, 0.75, across * (1.0 - t));
 return vec4(mix(vec3(1.1, 0.42, 0.1), vec3(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
 vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
+vec4 trail = shellTrail(at, place);
+if (at.y < -1.0) return trail;
 float away = length(vec2(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
 float seed = colour.a * 97.0;
 float run = mod(frame.shots.x, 64.0) * 1.7;
@@ -1208,7 +1210,6 @@ float d = away + mix(0.3, 0.85, place.z) * (grain - 0.5);
 float body = 1.0 - smoothstep(0.33, 0.68, d);
 float core = 1.0 - smoothstep(0.1, 0.52, d);
 vec3 hot = min(colour.rgb + 0.4, vec3(1.0)) * 2.0;
-vec4 trail = shellTrail(at, place);
 return vec4(mix(colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
 }
 float hash(float x) {
@@ -2703,9 +2704,9 @@ vPlace.yz = vec2(flame.z / flame.y, shellGrain(radius, head));
 }
 void shellGlow(uint weapon, vec3 head, int corner) {
 float size = weaponFlame(weapon).y;
-discCorner(head, 12.0 * size, corner);
+discCorner(head, 7.0 * size, corner);
 vRound = SHELL_GLOW;
-vColour = vec4(weaponColour(weapon, CANNON) * 0.1 * min(size / 5.0, 1.0), 1.0);
+vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
 }
 const float BLAZE_WIDTH = 0.17;
 const float BLAZE_RISE = 0.09;
