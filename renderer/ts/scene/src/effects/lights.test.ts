@@ -6,7 +6,14 @@ import type { WeaponDefInfo } from "../reader/records.ts";
 import { EventCopy } from "../reader/shot-copies.ts";
 import { BeamInstances } from "./beams.ts";
 import type { Flash } from "./light-looks.ts";
-import { burning, FLASH_CAPACITY, LIGHT_FLOATS, LightFloat, LightInstances } from "./lights.ts";
+import {
+  burning,
+  calmBurning,
+  FLASH_CAPACITY,
+  LIGHT_FLOATS,
+  LightFloat,
+  LightInstances,
+} from "./lights.ts";
 import { ProjectileFloat, ProjectileInstances } from "./shot-instances.ts";
 import { FULL_SIGHT, type ShownSight } from "./sight-watch.ts";
 
@@ -127,6 +134,17 @@ test("no flash jumps from one tenth of a frame to the next", () => {
   const flash = { sustain: 3, life: 10 } as Flash;
   for (let age = 0; age < 10; age += 0.1)
     assert.ok(Math.abs(burning(flash, age + 0.1) - burning(flash, age)) < 0.15, `${age}`);
+});
+
+test("a calm flash changes by a small part of itself from frame to frame, and gives no more light", () => {
+  const flash = { sustain: 1, life: 6 } as Flash;
+  const ages = Array.from({ length: 16 }, (_, age) => age);
+  const total = (strength: typeof burning) =>
+    ages.reduce((sum, age) => sum + Math.max(strength(flash, age), 0), 0);
+  for (const age of ages)
+    assert.ok(Math.abs(calmBurning(flash, age + 1) - calmBurning(flash, age)) < 0.25, `${age}`);
+  assert.equal(calmBurning(flash, 15), 0);
+  assert.ok(total(calmBurning) < 1.1 * total(burning));
 });
 
 test("a shot's light moves with it and comes up over its first frames", () => {

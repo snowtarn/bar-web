@@ -461,6 +461,7 @@ export class FrameBuilder {
     this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
     this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
     this.lightMapSize = quality.lightMapSize;
+    this.frame.lights.calm = ((quality.look ?? 0) & Look.glow) !== 0;
     this.featureBatches.dirty = true; // which are drawn for their shadow
     if (this.smokeTrails && !quality.smokeTrails) this.frame.trails.restart();
     this.smokeTrails = quality.smokeTrails;

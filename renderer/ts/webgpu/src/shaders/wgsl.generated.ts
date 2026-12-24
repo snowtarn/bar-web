@@ -2183,7 +2183,7 @@ let tint = mix(vec3f(1.0), 2.0 * max(albedo, vec3f(0.2)), mix(LIGHT_TINT.x, LIGH
 let light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
 if (look(LOOK_GLOW)) {
 let more = light * mix(1.8, 1.5, large);
-return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(1.5, 0.6, large));
+return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(0.9, 0.6, large));
 }
 let excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
 return light / sqrt(1.0 + excess * excess);

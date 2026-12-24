@@ -43,6 +43,9 @@ export const LightFloat = {
   endStrength: 11,
 } as const;
 
+/** A calm flash takes so many frames to its full strength, and burns so many longer. */
+const CALM_RISE = 3;
+const CALM_FADE = 9;
 /** Frames a shot's light takes to its full strength. */
 const SHOT_FADE = 2;
 /** A flash is lifted by this share of its radius, and an explosion's by some elmos besides. */
@@ -69,6 +72,8 @@ export class LightInstances {
   /** The lights at the time drawn (LIGHT_FLOATS each). */
   readonly data = new Float32Array(LIGHT_CAPACITY * LIGHT_FLOATS);
   count = 0;
+  /** On: flashes rise and fade over some frames (calmBurning), so that a large fight does not flicker. */
+  calm = false;
 
   private readonly map: Heightmap;
   private readonly view: LightView;
@@ -117,7 +122,7 @@ export class LightInstances {
     const to = this.freeSlot(frame) * FLASH_FLOATS;
     const end = type === EventType.Beam ? EventWord.vector : EventWord.position;
     flashes[to + F.frame] = frame;
-    flashes[to + F.out] = frame + flash.life;
+    flashes[to + F.out] = frame + this.lifeOf(flash);
     flashes[to + F.weapon] = weapon;
     flashes[to + F.type] = type;
     flashes[to + F.team] = (copy.words[at + EventWord.teamFlagsDuration] as number) & 0xff;
@@ -139,6 +144,10 @@ export class LightInstances {
       if ((this.flashes[slot * FLASH_FLOATS + F.out] as number) <= frame) return slot;
     }
     return this.flashesTaken++ % FLASH_CAPACITY;
+  }
+
+  private lifeOf({ life }: Flash): number {
+    return this.calm ? life + CALM_FADE : life;
   }
 
   private lookOf(weapon: number): LightLook {
@@ -206,7 +215,7 @@ export class LightInstances {
       const type = flashes[at + F.type] as number;
       const flash = flashOf(this.lookOf(flashes[at + F.weapon] as number), type);
       const age = time - (flashes[at + F.frame] as number);
-      if (!flash || age < 0 || age >= flash.life) continue;
+      if (!flash || age < 0 || age >= this.lifeOf(flash)) continue;
       const x = flashes[at + F.start] as number;
       const z = flashes[at + F.start + 2] as number;
       if (!sight.sees(x, z) && !sight.owns(flashes[at + F.team] as number)) continue;
@@ -216,7 +225,7 @@ export class LightInstances {
         const first = flash.colour[k] as number;
         next[LightFloat.colour + k] = first + ((flash.late[k] as number) - first) * late;
       }
-      next[LightFloat.startStrength] = burning(flash, age);
+      next[LightFloat.startStrength] = (this.calm ? calmBurning : burning)(flash, age);
       this.keep();
     }
   }
@@ -267,4 +276,16 @@ export class LightInstances {
 /** How strong a flash is `age` frames on: up within a frame, then full, then evenly down to nothing. */
 export function burning({ sustain, life }: Flash, age: number): number {
   return Math.min(age, 1, (life - age) / (life - sustain));
+}
+
+/** As `burning`, but without a jump: it rises and fades slowly, dimmer by as much as it burns longer. */
+export function calmBurning({ sustain, life }: Flash, age: number): number {
+  const longer = life + CALM_FADE;
+  const rise = smooth(age / CALM_RISE);
+  return (life / longer) * rise * smooth((longer - age) / (longer - sustain));
+}
+
+function smooth(share: number): number {
+  const t = clamp(share, 0, 1);
+  return t * t * (3 - 2 * t);
 }
