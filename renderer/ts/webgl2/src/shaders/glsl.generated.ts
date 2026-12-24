@@ -2608,16 +2608,17 @@ vec3 predicted(float k) {
 return positionFrame.xyz + k * velocityBorn.xyz + (k * (k + 1.0) * 0.5) * acceleration;
 }
 float tailFrames(uint kind, float speed) {
-return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 2.0;
+return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 3.0;
 }
+const float LEAST_SHELL = 7.5;
 float shotWidth(uint weapon, uint kind) {
 float shell = weaponFlame(weapon).y;
 vec4 size = weaponSize(weapon);
-if (shell > 0.0) return 1.9 * shell;
+if (shell > 0.0) return max(1.9 * shell, LEAST_SHELL);
 if (kind == 3u && size.y > 0.0) return 3.2 * size.y;
 return clamp(size.x, 1.5, 6.0) * 2.0;
 }
-const float MOST_TAIL = 8.0;
+const float MOST_TAIL = 10.0;
 const float HIT_FRAMES = 2.0;
 void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
 vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
@@ -2626,7 +2627,7 @@ if (kind == 3u && speed < 1e-3 && k > HIT_FRAMES) {
 hide();
 return;
 }
-float width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+float width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
 float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
 float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
 vRound = COMET;

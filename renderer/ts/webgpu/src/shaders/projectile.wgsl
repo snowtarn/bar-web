@@ -23,17 +23,19 @@ fn predicted(p: Projectile, k: f32) -> vec3f {
 
 // How long a shot's tail is, in frames of its flight: a rail gun's, the fastest bolt, is a long line.
 fn tailFrames(kind: u32, speed: f32) -> f32 {
-  return select(2.0, 1.4 + max(speed - 50.0, 0.0) * 0.035, kind == LASER);
+  return select(3.0, 1.4 + max(speed - 50.0, 0.0) * 0.035, kind == LASER);
 }
 
-const MOST_TAIL = 8.0; // times the width; a rail gun's bolt has no limit
+const MOST_TAIL = 10.0; // times the width; a rail gun's bolt has no limit
+
+const LEAST_SHELL = 7.5; // elmos: light bullets stay easy to see
 
 // How wide a shot is: a shell as BAR draws it (weapon-looks.ts shellWidth), a bolt by its
 // weapon's thickness, others by their size.
 fn shotWidth(weapon: u32, kind: u32) -> f32 {
   let shell = weaponFlame(weapon).y;
   let size = weaponSize(weapon);
-  if (shell > 0.0) { return 1.9 * shell; }
+  if (shell > 0.0) { return max(1.9 * shell, LEAST_SHELL); }
   if (kind == LASER && size.y > 0.0) { return 3.2 * size.y; }
   return clamp(size.x, 1.5, 6.0) * 2.0;
 }
@@ -43,13 +45,13 @@ fn shotWidth(weapon: u32, kind: u32) -> f32 {
 // light around it, wider and drawn out further (LOOK_SHOTS).
 const HIT_FRAMES = 2.0;
 const STREAK_WIDER = 3.4;
-const STREAK_FRAMES = 5.0;
+const STREAK_FRAMES = 6.0;
 fn comet(p: Projectile, weapon: u32, kind: u32, head: vec3f, streak: bool, corner: u32, out: ptr<function, Out>) {
   let k = frame.shots.x - p.frame;
   let motion = p.velocity + (k + 0.5) * p.acceleration;
   let speed = length(motion);
   if (kind == LASER && speed < 1e-3 && k > HIT_FRAMES) { return; }
-  let width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+  let width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
   let most = select(select(MOST_TAIL, 1e4, kind == LASER), 2.0 * MOST_TAIL, streak) * width / max(speed, 1e-3);
   let longest = select(tailFrames(kind, speed), STREAK_FRAMES, streak);
   let frames = min(min(longest, frame.shots.x - p.born), most);
