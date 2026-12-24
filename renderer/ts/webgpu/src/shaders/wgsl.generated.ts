@@ -1089,7 +1089,7 @@ if (!look(LOOK_CLOUDS)) { return 1.0; }
 let size = mapSize();
 let width = clamp(min(size.x, size.y) / 8.0, 900.0, 1600.0);
 let above = p.xz - frame.sun.xz / max(frame.sun.y, 0.2) * p.y;
-let q = (above - CLOUD_DRIFT * frame.shots.x) / width;
+let q = (above - CLOUD_DRIFT * frame.waterFresnel.z) / width;
 let turned = mat2x2f(0.8, 0.6, -0.6, 0.8) * q;
 let n = 0.62 * cloudNoise(q) + 0.26 * cloudNoise(turned * 2.3 + 17.0) + 0.12 * cloudNoise(q * 5.1 + 5.0);
 return mix(CLOUD_GAP, 1.0 - CLOUD_DARK, smoothstep(0.44, 0.64, n));
@@ -1112,7 +1112,7 @@ return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
 }
 fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
 if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
-let t = frame.shots.x;
+let t = frame.waterFresnel.z;
 let broad = cloudNoise(world / 85.0 + 7.0);
 let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
 let turned = vec2f(dot(world, vec2f(0.8, 0.6)), dot(world, vec2f(-0.6, 0.8)));

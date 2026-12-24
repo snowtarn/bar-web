@@ -22,7 +22,7 @@ fn waterBody(ground: vec3f, depth: f32, sunlight: f32) -> vec3f {
 // faint ones rolling in; thinner still from afar, where a pixel is `footprint` elmos.
 fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
   if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
-  let t = frame.shots.x;
+  let t = frame.waterFresnel.z;
   let broad = cloudNoise(world / 85.0 + 7.0);
   let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
   let turned = vec2f(dot(world, vec2f(0.8, 0.6)), dot(world, vec2f(-0.6, 0.8))); // so that no grid shows
