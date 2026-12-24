@@ -4,7 +4,13 @@
 // allocation buffer (tens of KB), so a round is long enough that a step is
 // under a byte per call; the function is run until it is optimised first and
 // the least of a few rounds is kept.
-import { getHeapStatistics } from "node:v8";
+//
+// V8 optimises in threads of its own, which a busy machine may leave waiting past all rounds.
+// Here it does so at once, in the test's own thread.
+import { getHeapStatistics, setFlagsFromString } from "node:v8";
+
+setFlagsFromString("--no-concurrent-recompilation");
+setFlagsFromString("--no-concurrent-sparkplug");
 
 const WARM_ROUNDS = 3;
 const ROUNDS = 5;
