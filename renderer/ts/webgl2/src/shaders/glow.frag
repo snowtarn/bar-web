@@ -6,6 +6,7 @@ in vec4 vColour;
 in vec2 vLocal;
 flat in uint vClass;
 flat in uint vRound;
+in vec3 vPlace;
 
 const uint SHAPED = 2u;
 const uint FLAME = 3u;
@@ -15,6 +16,8 @@ const uint BUBBLE = 6u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint LIGHTNING = 11u;
+const uint SHELL = 13u;
+const uint SHELL_GLOW = 14u;
 
 // BAR's thruster flame and glow, a piece of smoke, a bubble (webgpu's include/shot-common.wgsl
 // flameGlow, thrusterGlow, smokeColour, bubbleColour).
@@ -57,6 +60,28 @@ vec4 cometColour(float d, vec3 colour) {
   float edge = 1.0 - d * d;
   float core = 1.0 - smoothstep(0.0, 0.5, d);
   return vec4(mix(colour * 1.2, vec3(1.6), core * 0.8), 0.6) * edge * edge;
+}
+
+// A shell's plasma and the streak behind it (webgpu's shellColour, shellTrail).
+vec4 shellTrail(vec2 at, vec3 place) {
+  if (place.x <= 0.0) return vec4(0.0);
+  float t = clamp(-at.y / place.x, 0.0, 1.0);
+  float across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
+  float glow = smoothstep(0.0, 0.9, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+  return vec4(mix(vec3(1.9, 1.5, 0.75), vec3(1.0, 0.3, 0.1), smoothstep(0.1, 1.0, t)) * glow, 0.5 * glow);
+}
+
+vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
+  float away = length(vec2(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
+  float seed = colour.a * 97.0;
+  float run = frame.shots.x * 1.7;
+  float grain = 0.5 * noise(at * vec2(6.0, 7.0) + vec2(seed, run)) + 0.5 * noise(at * vec2(15.0, 17.0) + vec2(-seed, 2.3 * run));
+  float d = away + mix(0.3, 0.9, place.z) * (grain - 0.5);
+  float body = 1.0 - smoothstep(0.36, 0.72, d);
+  float core = 1.0 - smoothstep(0.1, 0.46, d);
+  vec3 hot = min(colour.rgb + 0.4, vec3(1.0)) * 2.0;
+  vec4 trail = shellTrail(at, place);
+  return vec4(mix(colour.rgb * 1.3, hot, core) * body + trail.rgb * (1.0 - body), max(0.85 * body, trail.a));
 }
 
 float hash(float x) {
@@ -107,12 +132,14 @@ vec3 shapedGlow(float d, vec3 colour, float fade) {
 
 void main() {
   float d = abs(vLocal.x);
-  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE;
+  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW;
   if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
   if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
-  if (d > 1.0) discard;
-  float glow = (1.0 - d * d) * (vRound == COMET ? 1.0 : vColour.a);
-  bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW;
+  bool shell = vRound == SHELL;
+  if (shell) d = 1.4 * length(vec2(vLocal.x, vLocal.y * (vLocal.y > 0.0 ? 1.8 : 1.0)));
+  if (d > 1.0 && !shell) discard;
+  float glow = (1.0 - d * d) * (vRound == COMET || shell ? 1.0 : vColour.a);
+  bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW;
   if (classMode()) {
     if (glow < 0.25 || trail) discard;
     fragColour = vec4(float(vClass) / 255.0, 0.0, 0.0, 1.0);
@@ -124,6 +151,14 @@ void main() {
   }
   if (vRound == COMET) {
     fragColour = cometColour(d, vColour.rgb);
+    return;
+  }
+  if (shell) {
+    fragColour = shellColour(vLocal, vColour, vPlace);
+    return;
+  }
+  if (vRound == SHELL_GLOW) {
+    fragColour = vec4(vColour.rgb * (1.0 - d) * (1.0 - d), 0.0);
     return;
   }
   if (vRound == SMOKE) {

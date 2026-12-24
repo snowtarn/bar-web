@@ -28,14 +28,9 @@ fn tailFrames(kind: u32, speed: f32) -> f32 {
 
 const MOST_TAIL = 10.0; // times the width; a rail gun's bolt has no limit
 
-const LEAST_SHELL = 7.5; // elmos: light bullets stay easy to see
-
-// How wide a shot is: a shell as BAR draws it (weapon-looks.ts shellWidth), a bolt by its
-// weapon's thickness, others by their size.
+// How wide a shot is: a bolt by its weapon's thickness, others by their size.
 fn shotWidth(weapon: u32, kind: u32) -> f32 {
-  let shell = weaponFlame(weapon).y;
   let size = weaponSize(weapon);
-  if (shell > 0.0) { return max(1.9 * shell, LEAST_SHELL); }
   if (kind == LASER && size.y > 0.0) { return 3.2 * size.y; }
   return clamp(size.x, 1.5, 6.0) * 2.0;
 }
@@ -60,6 +55,32 @@ fn comet(p: Projectile, weapon: u32, kind: u32, head: vec3f, streak: bool, corne
   (*out).colour = vec4f(weaponColour(weapon, kind), (*out).colour.a);
 }
 
+// A cannon's shell, as BAR's Plasma Cannon GL4 gadget sizes it (weapon-looks.ts shellLook): the
+// faster, the longer. Artillery draws a streak behind it.
+const LEAST_SHELL_PIXELS = 8.5;
+fn shell(slot: u32, p: Projectile, weapon: u32, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  let flame = weaponFlame(weapon);
+  let motion = p.velocity + (k + 0.5) * p.acceleration;
+  let speed = length(motion);
+  let forward = select(vec3f(0.0, 1.0, 0.0), motion / max(speed, 1e-3), speed > 1e-3);
+  let half = 0.5 * visibleWidth(2.0 * flame.y, head, LEAST_SHELL_PIXELS);
+  let longer = mix(2.2, 6.5, min(speed / 25.0, 1.0));
+  let trail = min(flame.x, frame.shots.x - p.born) * speed;
+  shellCorner(head, forward, half, longer, trail, corner, out);
+  (*out).round = SHELL;
+  (*out).colour = vec4f(weaponColour(weapon, CANNON), fract(f32(slot) * 0.618));
+  (*out).place = vec3f((*out).place.x, flame.z / flame.y, shellGrain(half, head));
+}
+
+// The faint light around it, ten times its size in BAR; the outermost of it is too dim to see.
+fn shellGlow(weapon: u32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  let size = weaponFlame(weapon).y;
+  discCorner(head, 12.0 * size, corner, out);
+  let strength = 0.1 * min(size / 5.0, 1.0) * select(1.0, 3.0, look(LOOK_SHOTS));
+  (*out).round = SHELL_GLOW;
+  (*out).colour = vec4f(weaponColour(weapon, CANNON) * strength, 1.0);
+}
+
 // Missiles and starburst rockets: BAR draws their exhaust as a flame of a
 // fixed size behind the nozzle, whatever the speed, not a streak along the
 // path (which at a nuke's speed outshone the missile): its length and width
@@ -69,6 +90,7 @@ fn isRocket(kind: u32) -> bool {
 }
 
 const FLAMES = 8u;
+const CANNON = 1u;
 const LASER = 3u;
 const DEBRIS = 12u; // drawn by shards.wgsl
 const TORPEDO = 7u;
@@ -101,8 +123,8 @@ fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<functio
   (*out).colour = vec4f(TORPEDO_WAKE, 1.0);
 }
 
-// Six vertices per slot draw a shot, a rocket's flame or a tongue of fire, six more a rocket's glow,
-// a second tongue or ultra's streak of light.
+// Six vertices per slot draw a shot, a rocket's flame or a tongue of fire, six more a rocket's or a
+// shell's glow, a second tongue or ultra's streak of light.
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) slot: u32) -> Out {
   let p = slots[slot];
   let kind = p.kindWeapon & 0xffffu;
@@ -139,6 +161,11 @@ fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<functio
   }
   if (kind == TORPEDO) {
     if (index < 6u) { torpedoWake(p, k, head, corner, &out); }
+    return out;
+  }
+  if (kind == CANNON && weaponHarmless(weapon)) { return out; }
+  if (kind == CANNON && weaponFlame(weapon).y > 0.0) { // no shell: it has a model
+    if (index < 6u) { shell(slot, p, weapon, k, head, corner, &out); } else { shellGlow(weapon, head, corner, &out); }
     return out;
   }
   let streak = index >= 6u;
