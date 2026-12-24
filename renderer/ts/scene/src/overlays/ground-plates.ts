@@ -16,6 +16,8 @@ export const PLATE_FLOATS = 12;
 
 /** A plate is drawn as this many cells a side, which follow the ground. */
 export const PLATE_CELLS = 4;
+/** A building's plate has more: it bends with the slopes around the level ground (levelled-ground.ts). */
+export const BUILDING_PLATE_CELLS = 12;
 
 /** The atlas and its table, in the game. */
 export const PLATE_ATLAS = "unittextures/decals/unitaoplates_atlas.dds";

@@ -14,6 +14,8 @@ import {
 } from "../../../scene/dist/index.js";
 import { gpuBuffer } from "../backend/buffers.ts";
 
+const UNCHANGED: readonly TerrainRect[] = [];
+
 export class TerrainHeightsGpu {
   readonly heights: GPUBuffer;
   readonly normals: GPUTexture;
@@ -35,12 +37,13 @@ export class TerrainHeightsGpu {
     this.write(this.whole());
   }
 
-  /** Uploads the terrain's changes since the last upload. */
-  update(terrain: TerrainCopy): void {
-    if (terrain.revision === this.revision) return;
+  /** Uploads the terrain's changes since the last upload, and says where they are. */
+  update(terrain: TerrainCopy): readonly TerrainRect[] {
+    if (terrain.revision === this.revision) return UNCHANGED;
     const rects = terrain.since(this.revision) ?? [this.whole()];
     this.revision = terrain.revision;
     for (const r of rects) this.write(r);
+    return rects;
   }
 
   private whole(): TerrainRect {

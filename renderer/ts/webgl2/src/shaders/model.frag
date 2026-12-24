@@ -140,6 +140,12 @@ vec3 shadingNormal(vec3 facing) {
   return mappedNormal(facing, dFdx(vWorld), -dFdy(vWorld), dFdx(vUv), -dFdy(vUv), bump);
 }
 
+// A rocket's or a torpedo's body (webgpu's model.wgsl shotShading).
+const float SHOT_BRIGHTNESS = 0.8;
+vec3 shotShading(vec3 lit, vec3 albedo, float nDotL, float sunlight) {
+  return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
+}
+
 void main() {
   vec4 c = texture(tex1, vUv);
   vec4 other = texture(tex2, vUv);
@@ -173,7 +179,11 @@ void main() {
   vec3 perPixel = fwidth(vWorld); // here, not where it is used: only some units are being built
   vec3 v = normalize(frame.eye.xyz - vWorld);
   float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-  vec3 shaded = barShading(albedo, material, n, v, vAo, sunlightAt(vWorld, facing));
+  float sunlight = sunlightAt(vWorld, facing);
+  vec3 shaded = barShading(albedo, material, n, v, vAo, sunlight);
+#ifndef FEATURES
+  if (vBuilt < 0.0) shaded = shotShading(shaded, albedo, nDotL, sunlight);
+#endif
 #ifdef GHOST
   if (vBuilt > CLOAKED) {
     vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);

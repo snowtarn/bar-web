@@ -2,12 +2,11 @@
 // terrain-at.glsl before it.
 const float PLATE_LIFT = 1.0;
 
-// Vertex `index` of a grid of SCENE_PLATE_CELLS cells a side, from -1 to 1.
-vec2 plateCorner(int index) {
+// Vertex `index` of a grid of `cells` a side, from -1 to 1.
+vec2 plateCorner(int index, int cells) {
   const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
-  int n = SCENE_PLATE_CELLS;
   int cell = index / 6;
-  return vec2(ivec2(cell % n, cell / n) + corners[index % 6]) / float(n) * 2.0 - 1.0;
+  return vec2(ivec2(cell % cells, cell / cells) + corners[index % 6]) / float(cells) * 2.0 - 1.0;
 }
 
 vec4 plateAt(vec3 place, vec4 sides, vec2 corner) {

@@ -19,11 +19,8 @@ float tailFrames(uint kind, float speed) {
   return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 3.0;
 }
 
-const float LEAST_SHELL = 7.5;
 float shotWidth(uint weapon, uint kind) {
-  float shell = weaponFlame(weapon).y;
   vec4 size = weaponSize(weapon);
-  if (shell > 0.0) return max(1.9 * shell, LEAST_SHELL);
   if (kind == 3u && size.y > 0.0) return 3.2 * size.y;
   return clamp(size.x, 1.5, 6.0) * 2.0;
 }
@@ -43,6 +40,30 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
   vRound = COMET;
   vColour.rgb = weaponColour(weapon, kind);
   cometCorner(head - motion * frames, head, width, corner);
+}
+
+// A cannon's shell and the faint light around it (webgpu's shell, shellGlow).
+const uint CANNON = 1u;
+const float LEAST_SHELL_PIXELS = 8.5;
+void shell(uint weapon, vec3 head, float k, int corner) {
+  vec4 flame = weaponFlame(weapon);
+  vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
+  float speed = length(motion);
+  vec3 forward = speed > 1e-3 ? motion / speed : vec3(0.0, 1.0, 0.0);
+  float radius = 0.5 * visibleWidth(2.0 * flame.y, head, LEAST_SHELL_PIXELS);
+  float longer = mix(2.2, 6.5, min(speed / 25.0, 1.0));
+  float trail = min(flame.x, frame.shots.x - velocityBorn.w) * speed;
+  shellCorner(head, forward, radius, longer, trail, corner);
+  vRound = SHELL;
+  vColour = vec4(weaponColour(weapon, CANNON), fract(float(gl_InstanceID) * 0.618));
+  vPlace.yz = vec2(flame.z / flame.y, shellGrain(radius, head));
+}
+
+void shellGlow(uint weapon, vec3 head, int corner) {
+  float size = weaponFlame(weapon).y;
+  discCorner(head, 5.5 * size, corner);
+  vRound = SHELL_GLOW;
+  vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
 }
 
 // A flame thrower's fire (webgpu's blaze): a tongue a shot, two where they are small.
@@ -72,14 +93,26 @@ void blaze(float range, float k, float second, int corner) {
   vColour = vec4(t, seed, 0.0, 1.0);
 }
 
-// BAR's torpedo trail: a thin pale blue wake behind it (webgpu's torpedoWake).
+// BAR's torpedo trail (webgpu's torpedoWake).
+const float WAKE_FRAMES = 5.5;
+const float WAKE_WIDTH = 3.4;
+const float WAKE_DEPTH = 90.0;
 void torpedoWake(vec3 head, float k, int corner) {
-  segmentCorner(predicted(k - 8.0), head, visibleWidth(1.5, head, 2.0), corner);
-  vColour = vec4(0.35, 0.65, 0.9, 1.0);
+  vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
+  float frames = min(WAKE_FRAMES, frame.shots.x - velocityBorn.w);
+  segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner);
+  vRound = WAKE;
+  vColour = vec4(float(gl_InstanceID % 64) * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+
+// A rocket's flame in this frame (webgpu's flicker).
+float flicker() {
+  float seed = float(gl_InstanceID % 512) + 0.37 * floor(mod(frame.shots.x, 1024.0));
+  return 1.0 + 0.3 * fract(sin(seed * 12.9898) * 43758.5453);
 }
 
 // Missiles and starburst rockets: a flame and a glow of the weapon's look
-// (webgpu's projectile.wgsl isRocket); six vertices draw a shot, a flame or a tongue of fire, six more the glow or a second tongue.
+// (webgpu's projectile.wgsl isRocket); six vertices draw a shot, a flame or a tongue of fire, six more a rocket's or a shell's glow or a second tongue.
 bool isRocket(uint kind) {
   return kind == 5u || kind == 6u;
 }
@@ -93,6 +126,7 @@ void main() {
   bool second = gl_VertexID >= 6;
   vClass = CLASS_SHOT;
   vRound = 0u;
+  vPlace = vec3(0.0);
   vec3 head = predicted(k);
   if (kind == 0u || kind == 12u || now < velocityBorn.w || !inSight(head)) {
     hide();
@@ -102,17 +136,18 @@ void main() {
     vec4 flame = weaponFlame(weapon);
     vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
     vec3 along = dot(motion, motion) > 1e-8 ? normalize(motion) : vec3(0.0, 1.0, 0.0);
+    vec3 root = head - along * flame.w;
     vColour = vec4(1.0);
     if (second) {
       if (flame.z <= 0.0) {
         hide();
         return;
       }
-      discCorner(head - along * flame.x * 0.4, flame.z * 2.2, corner);
+      discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner);
       vRound = GLOW;
       return;
     }
-    segmentCorner(head - along * flame.x, head, visibleWidth(flame.y * 2.0, head, 2.0), corner);
+    segmentCorner(root - along * flame.x * flicker(), root, visibleWidth(flame.y * 2.0, head, 2.0), corner);
     vRound = FLAME;
     return;
   }
@@ -120,7 +155,13 @@ void main() {
     blaze(weaponFlame(weapon).x, k, second ? 1.0 : 0.0, corner);
     return;
   }
-  if (second) {
+  bool isShell = kind == CANNON && weaponFlame(weapon).y > 0.0;
+  if (isShell) {
+    if (second) shellGlow(weapon, head, corner);
+    else shell(weapon, head, k, corner);
+    return;
+  }
+  if (second || (kind == CANNON && weaponHarmless(weapon))) {
     hide();
     return;
   }

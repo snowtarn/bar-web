@@ -315,6 +315,15 @@ export class AssetLoading implements FrameListener {
     this.defsSeen[def] = 1;
     this.definitionsSeen++;
     loader.want(def, this.builder.unitDefs[def]?.model ?? "", Surface.textured, inView);
+    this.expectShotModels(loader, this.builder.unitDefs[def]?.name ?? "");
+  }
+
+  // The models of what a unit seen may fire, so that its first rocket has a body. A recording
+  // has only those that were fired.
+  private expectShotModels(loader: ModelLoader, unit: string): void {
+    const { projectileModels } = this.builder;
+    for (const model of unit === "" ? [] : projectileModels.weapons.modelsOf(unit))
+      loader.expect(projectileModels.keyOf(model), projectileModels.weapons.names[model] as string);
   }
 
   /** Loads the models of these unit definitions (buildings being placed), once each. */

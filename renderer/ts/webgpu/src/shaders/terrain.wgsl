@@ -18,18 +18,7 @@
 @group(0) @binding(2) var mapTexture: texture_2d<f32>;
 @group(0) @binding(3) var mapSampler: sampler;
 
-// The ground's textures (passes/ground.ts): what is missing is off in flags.
-struct Ground {
-  flags: vec4u,       // tiles, splat detail normals (with their distribution), blend normals, splat alpha is detail
-  flips: vec4u,       // distribution, blend normals: their first row is the map's far edge
-  pages: vec4f,       // tile pages across x and z, texels (elmos) a side, mip levels
-  splatScales: vec4f, // repeats per elmo
-  splatMults: vec4f,
-  ambient: vec4f,     // groundAmbientColor
-  diffuse: vec4f,     // groundDiffuseColor
-  specular: vec4f,    // groundSpecularColor
-  specularTex: vec4u, // the specular texture: loaded, its first row is the map's far edge
-}
+#include "include/ground-block.wgsl"
 @group(0) @binding(4) var<uniform> ground: Ground;
 @group(0) @binding(5) var tiles: texture_2d_array<f32>;
 @group(0) @binding(6) var distribution: texture_2d<f32>;
@@ -51,6 +40,8 @@ struct Ground {
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>; // ground-form.ts
+@group(0) @binding(23) var matterTexture: texture_2d_array<f32>; // ground-matter.ts: what each matter looks like
+@group(0) @binding(24) var matterMap: texture_2d_array<f32>; // and where each lies
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
@@ -58,7 +49,9 @@ struct Ground {
 #include "include/water-over.wgsl"
 #include "include/sea-floor.wgsl"
 #include "include/water-depth.wgsl"
+#include "include/soft-noise.wgsl"
 #include "include/ground-look.wgsl"
+#include "include/ground-matter.wgsl"
 
 const TILE_FADE = vec2f(2.5, 3.5); // tile mip levels over which far ground turns to the minimap
 
@@ -226,6 +219,12 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
     }
   }
   if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footprint), normal, cliff)); }
+  let shown = matterShown(height, cliff, footprint);
+  if (shown > 0.0) {
+    let matter = matterAt(at, in.uv, footprint);
+    normal = normalize(normal - vec3f(matter.bend.x, 0.0, matter.bend.y) * shown);
+    diffuse *= 1.0 + matter.shade * shown;
+  }
   let form = formLight(in.world);
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
   let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;

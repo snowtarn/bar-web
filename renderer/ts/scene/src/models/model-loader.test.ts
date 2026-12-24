@@ -189,6 +189,41 @@ test("a model that is not found fails with its reason, the others still load", a
   assert.deepEqual(run.loaded, [5]);
 });
 
+const ROCKET = { ...ARM, "objects3d/rocket.s3o": "arm_other.dds,arm_other.dds" };
+
+test("a model expected is loaded after those wanted, before the textures drawn as previews", async () => {
+  const run = load(ROCKET, [[5, "units/armpw.s3o"]], { previews: PREVIEWS });
+  run.loader.expect(9, "rocket.s3o");
+  run.loader.want(6, "units/armck.s3o");
+  await run.loader.settled();
+  assert.deepEqual(run.loaded, [5, 6, 9]);
+  const order = ["preview:unittextures/Arm_color.dds", "objects3d/rocket.s3o"];
+  const at = [...order, "unittextures/Arm_color.dds"].map((path) => run.fetched.indexOf(path));
+  assert.deepEqual(
+    at,
+    at.toSorted((a, b) => a - b),
+  );
+});
+
+test("a model expected and then wanted is loaded once, with the wanted ones", async () => {
+  const run = load(ROCKET, [[5, "units/armpw.s3o"]]);
+  run.loader.expect(9, "rocket.s3o");
+  run.loader.want(9, "rocket.s3o");
+  run.loader.want(6, "units/armck.s3o");
+  await run.loader.settled();
+  assert.deepEqual(run.loaded, [5, 9, 6]);
+});
+
+test("a model expected that is not there fails only once it is wanted", async () => {
+  const run = load(ARM, []);
+  run.loader.expect(9, "rocket.s3o");
+  await run.loader.settled();
+  assert.deepEqual(run.loader.stats.failed, []);
+  run.loader.want(9, "rocket.s3o");
+  await run.loader.settled();
+  assert.equal(run.loader.stats.failed.length, 1);
+});
+
 test("a texture that cannot be read leaves the stand-in, and is not asked for again", async () => {
   const files = { ...ARM, "unittextures/arm_color.dds": "bad" };
   const run = load(files, [

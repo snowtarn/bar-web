@@ -1,8 +1,8 @@
 // Ground plates on WebGL2 (webgpu's passes/ground-plates.ts): BAR's atlas once the page has read
 // it, and the frame's plates as instances (three vec4s each).
 import {
+  BUILDING_PLATE_CELLS,
   type Discs,
-  PLATE_CELLS,
   PLATE_FLOATS,
   type TextureData,
 } from "../../../scene/dist/index.js";
@@ -29,7 +29,7 @@ export class GroundPlatesGl {
     this.pass = new InstancedPass(gl, program, {
       attributes: vec4Attributes(0, 3),
       floats: PLATE_FLOATS,
-      vertices: PLATE_CELLS ** 2 * 6,
+      vertices: BUILDING_PLATE_CELLS ** 2 * 6,
       state: STATES.shadows,
     });
   }
