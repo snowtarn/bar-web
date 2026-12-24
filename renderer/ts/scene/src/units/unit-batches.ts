@@ -11,7 +11,7 @@ import {
   iconsOff,
   overlayAlpha,
 } from "./icon-rule.ts";
-import { type InstanceRanges, makeRanges } from "./instance-ranges.ts";
+import { type InstanceRanges, makeRanges, markPartly } from "./instance-ranges.ts";
 import { LevelBlends, MOST_BLENDS, restOf } from "./level-blends.ts";
 import { LEVEL_SLOTS, LevelChoice, OWN_MODEL } from "./level-choice.ts";
 import { ellipsoidSpan, PickRay } from "./pick-ray.ts";
@@ -254,6 +254,7 @@ export class UnitBatches implements Growable {
   /** (definition, first instance, instance count) per drawn definition (and level). */
   readonly ranges: Uint32Array;
   readonly levels: Uint8Array;
+  readonly partly: Uint8Array;
   rangeCount = 0;
   /** The level of detail each unit's model is drawn at. */
   readonly detail: LevelChoice;
@@ -289,6 +290,7 @@ export class UnitBatches implements Growable {
   private levelsPerDef = 1;
   private perDef: Uint32Array; // levelsPerDef counts per definition
   private cloakedPerDef: Uint32Array;
+  private partlyPerDef: Uint8Array; // as perDef: 1 where a model is dissolved into its marker or another level
   private readonly planes = new Float32Array(24);
 
   constructor(slots: number, maxDefs: number) {
@@ -301,6 +303,7 @@ export class UnitBatches implements Growable {
     this.radarCell = new Int32Array(slots);
     this.ranges = new Uint32Array(maxDefs * LEVEL_SLOTS * 3);
     this.levels = new Uint8Array(maxDefs * LEVEL_SLOTS);
+    this.partly = new Uint8Array(maxDefs * LEVEL_SLOTS);
     this.cloaked = {
       ranges: new Uint32Array(maxDefs * LEVEL_SLOTS * 3),
       rangeCount: 0,
@@ -320,6 +323,7 @@ export class UnitBatches implements Growable {
     this.diameter = new Float32Array(slots);
     this.perDef = new Uint32Array(maxDefs);
     this.cloakedPerDef = new Uint32Array(maxDefs);
+    this.partlyPerDef = new Uint8Array(maxDefs);
   }
 
   /** Makes room for `slots` units in a frame (the instances and what is made per unit drawn). */
@@ -351,6 +355,7 @@ export class UnitBatches implements Growable {
     this.levelsPerDef = levels;
     this.perDef = new Uint32Array(defs * levels);
     this.cloakedPerDef = new Uint32Array(defs * levels);
+    this.partlyPerDef = new Uint8Array(defs * levels);
   }
 
   /** Makes room for unit ids below `slots`. */
@@ -372,6 +377,7 @@ export class UnitBatches implements Growable {
     frustumPlanes(view.viewProjection, this.planes);
     this.perDef.fill(0);
     this.cloakedPerDef.fill(0);
+    this.partlyPerDef.fill(0);
     this.casting.begin();
     this.detail.begin();
     this.blends.begin(view.now ?? 0);
@@ -407,6 +413,7 @@ export class UnitBatches implements Growable {
     }
     const levels = this.levelsPerDef;
     const opaque = makeRanges(this, this.perDef, 0, 0, levels);
+    markPartly(this, this.partlyPerDef, levels);
     this.modelCount = makeRanges(this.cloaked, this.cloakedPerDef, 0, opaque, levels);
     this.casting.take(this, view.casters?.stretch ?? 1);
     this.otherCount = others;
@@ -438,9 +445,15 @@ export class UnitBatches implements Growable {
       const level = this.detail.choose(id, def, this.scale[i] as number);
       this.levelOf[i] = level;
       this.share[i] = this.blends.share(id, level, kind === MODEL && this.drawnBefore(id));
-      if ((this.share[i] as number) < 1) counts[this.countAt(def, this.blends.before(id))]++;
+      if ((this.share[i] as number) < 1) {
+        const before = this.countAt(def, this.blends.before(id));
+        counts[before]++;
+        this.partlyPerDef[before] = 1;
+      }
     }
-    counts[this.countAt(def, this.levelOf[i] as number)]++;
+    const at = this.countAt(def, this.levelOf[i] as number);
+    counts[at]++;
+    if ((this.share[i] as number) < 1 || (this.fade[i] as number) < 1) this.partlyPerDef[at] = 1;
   }
 
   private drawnBefore(id: number): boolean {

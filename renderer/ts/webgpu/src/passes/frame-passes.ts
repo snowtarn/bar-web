@@ -53,6 +53,7 @@ import { LightMap } from "./light-map.ts";
 import { MinimapGpu } from "./minimap.ts";
 import { type ModelInputs, ModelInstances } from "./model-instances.ts";
 import { UnitModels } from "./models.ts";
+import { noiseTexture } from "./noise.ts";
 import { orbPass } from "./orbs.ts";
 import { OrdersGpu } from "./orders.ts";
 import { PiecePalette } from "./palette.ts";
@@ -62,6 +63,7 @@ import { rangeRingsPass } from "./range-rings.ts";
 import { RefractionCopy } from "./refraction.ts";
 import { selectionPass } from "./selection.ts";
 import { ShadowMap } from "./shadow-map.ts";
+import { ShadowRange } from "./shadow-range.ts";
 import { shadowShapePass } from "./shadow-shapes.ts";
 import { shardPass } from "./shards.ts";
 import { Shots } from "./shots.ts";
@@ -86,6 +88,8 @@ const opaque = (code: string, constants?: Record<string, number>): PipelineSpec 
 /** The pipelines drawn with here; the other passes have their own (pipelines.ts lists all). */
 export const FRAME_PIPELINES = {
   terrain: opaque(TERRAIN_SHADER),
+  /** Discards nothing, so that the GPU does not shade hidden ground. A few pixels differ by a rounding. */
+  wholeTerrain: { ...opaque(TERRAIN_SHADER), fragmentEntry: "fsWhole" },
   units: opaque(UNIT_SHADER),
   featureShapes: opaque(UNIT_SHADER, { FEATURES: 1 }),
   water: { code: WATER_SHADER, blend: PREMULTIPLIED_BLEND, depthCompare: "less" },
@@ -118,6 +122,7 @@ export class FramePasses {
   private readonly ranges: InstancedPass;
   private readonly shadowShapes: InstancedPass;
   private readonly shadowMap: ShadowMap;
+  private readonly shadowRange: ShadowRange;
   private readonly lightMap: LightMap;
   private readonly hills: GroundShadeGpu;
   private readonly form: GPUTextureView; // ground-form.ts
@@ -152,10 +157,10 @@ export class FramePasses {
   private readonly heightBuffer: GPUBuffer;
   private readonly teamBuffer: GPUBuffer;
   private defBuffer: GPUBuffer;
-  private readonly terrainPipeline: GPURenderPipeline;
+  private readonly terrainPipelines: { any: GPURenderPipeline; whole: GPURenderPipeline };
+  private terrainPipeline: GPURenderPipeline;
   private readonly unitPipeline: GPURenderPipeline;
   private readonly waterPipeline: GPURenderPipeline;
-  private readonly modelPipeline: GPURenderPipeline;
   private readonly ghostPipeline: GPURenderPipeline;
   private terrainBindGroups: [GPUBindGroup, GPUBindGroup]; // by the fog field drawn with
   private unitBindGroup: GPUBindGroup;
@@ -200,10 +205,13 @@ export class FramePasses {
     this.sky = new SkyGpu(device, render.sky, this.uniformBuffer);
     this.teamBuffer = gpuBuffer(device, MAX_TEAMS * 16, GPUBufferUsage.STORAGE);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
+    this.terrainPipelines = {
+      any: render.terrain,
+      whole: frame.uniforms.voidWater ? render.terrain : render.wholeTerrain,
+    };
     this.terrainPipeline = render.terrain;
     this.unitPipeline = render.units;
     this.waterPipeline = render.water;
-    this.modelPipeline = render.models;
     this.ghostPipeline = render.ghosts;
     this.models = new UnitModels(device, render.models.getBindGroupLayout(1));
     this.barPipeline = render.bars;
@@ -249,6 +257,7 @@ export class FramePasses {
     this.waves = uploadTexture(device, waveTexture());
     this.waveSampler = linearSampler(device, "repeat", 1);
     this.shadowMap = new ShadowMap(device);
+    this.shadowRange = new ShadowRange(device, render);
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
@@ -264,19 +273,21 @@ export class FramePasses {
       teams: this.teamBuffer,
       palette: this.palette,
       shadows: this.shadowMap,
+      shadowRange: this.shadowRange,
       lights: this.lightMap,
       hills: this.hills,
       mapPicture: () => this.mapTexture.createView(),
+      noise: noiseTexture(device),
     };
     this.modelInstances = new ModelInstances(
       device,
-      this.modelPipeline,
+      { any: render.models, whole: render.wholeModels },
       modelInputs,
-      render.modelShadows,
+      { any: render.modelShadows, whole: render.wholeModelShadows },
       this.ghostPipeline,
     );
-    this.projectileModelInstances = new ModelInstances(device, this.modelPipeline, modelInputs);
-    this.ghostInstances = new ModelInstances(device, this.ghostPipeline, modelInputs);
+    this.projectileModelInstances = new ModelInstances(device, { any: render.models }, modelInputs);
+    this.ghostInstances = new ModelInstances(device, { any: this.ghostPipeline }, modelInputs);
     this.features = sizes.features ? new FeatureGpu(device, render, modelInputs) : null;
     this.patches = terrainPatches();
     this.patchIndices = gpuBuffer(device, this.patches.indices.byteLength, GPUBufferUsage.INDEX);
@@ -301,8 +312,12 @@ export class FramePasses {
     this.terrainBindGroups = this.makeTerrainBindGroups();
   }
 
-  // The quality settings' samplers: anisotropy.
+  // The quality settings' samplers: anisotropy. The looks' ground is drawn by its cheaper pipeline.
   setQuality(quality: Quality): void {
+    const { any, whole } = this.terrainPipelines;
+    this.terrainPipeline = quality.look ? whole : any;
+    // with one sample a pixel some of the units' pixels come out a little different
+    this.modelInstances.wholeApart = quality.samples > 1;
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
     const matter = ((quality.look ?? 0) & MATTER_LOOKS) !== 0;
@@ -347,7 +362,8 @@ export class FramePasses {
     this.uploadTables(frame.tables);
     const relit = this.lightMap.upload(frame);
     const reshaded = this.hills.upload(frame);
-    const remapped = this.shadowMap.fit(frame.shadowMapSize) || relit || reshaded;
+    const reranged = this.shadowRange.fit(frame.softShadows ? frame.shadowMapSize : 0);
+    const remapped = this.shadowMap.fit(frame.shadowMapSize) || reranged || relit || reshaded;
     if (remapped) this.terrainBindGroups = this.makeTerrainBindGroups();
     const replaced = this.palette.upload();
     if (replaced || remapped) this.rebindModels();
@@ -422,6 +438,7 @@ export class FramePasses {
       this.wreckBeams,
       this.shots,
       this.lightMap,
+      this.shadowRange,
       this.hills,
     ];
     return (
@@ -463,6 +480,11 @@ export class FramePasses {
     const { casting } = frame.units;
     this.modelInstances.drawShadows(pass, this.models, casting);
     this.features?.drawShadows(pass, frame.features, this.models);
+  }
+
+  /** What is read of the shadow map beside itself, once it is drawn. */
+  rangeShadows(encoder: GPUCommandEncoder, frame: Frame): void {
+    if (frame.softShadows) this.shadowRange.draw(encoder, this.shadowMap.view);
   }
 
   /** Draws the frame's lights into the light map. */
@@ -591,6 +613,7 @@ export class FramePasses {
         this.form,
         this.matter.view,
         this.matterMap.view,
+        this.shadowRange.view,
       ]);
     return [group(this.fog.buffers[0]), group(this.fog.buffers[1])];
   }
@@ -681,12 +704,9 @@ class FeatureGpu {
     this.device = device;
     this.uniforms = inputs.uniforms;
     this.teams = inputs.teams;
-    this.modelInstances = new ModelInstances(
-      device,
-      pipelines.featureModels,
-      inputs,
-      pipelines.featureShadows,
-    );
+    this.modelInstances = new ModelInstances(device, { any: pipelines.featureModels }, inputs, {
+      any: pipelines.featureShadows,
+    });
     this.shapeInstances = new SlotBuffer(device, GPUBufferUsage.STORAGE, INSTANCE_FLOATS * 4);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
     this.shapePipeline = pipelines.featureShapes;

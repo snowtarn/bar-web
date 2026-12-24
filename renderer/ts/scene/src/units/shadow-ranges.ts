@@ -9,6 +9,7 @@ export const MIN_SHADOW_PIXELS = 6;
 export class ShadowRanges implements InstanceRanges {
   readonly ranges: Uint32Array;
   readonly levels?: Uint8Array;
+  readonly partly: Uint8Array; // none: a model that is partly shown throws its whole shadow
   rangeCount = 0;
   private readonly largest: Float32Array; // by key: the pixels across of its largest instance
 
@@ -19,6 +20,7 @@ export class ShadowRanges implements InstanceRanges {
     const ranges = detail ? keys * LEVEL_SLOTS : keys;
     this.detail = detail;
     this.ranges = new Uint32Array(ranges * 3);
+    this.partly = new Uint8Array(ranges);
     if (detail) this.levels = new Uint8Array(ranges);
     this.largest = new Float32Array(keys);
   }

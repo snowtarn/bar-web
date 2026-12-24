@@ -122,3 +122,11 @@ test("the sun's strength on the ground is its colour's brightness, the engine's 
   u.setGroundSun([1, 0, 0]);
   assert.ok(Math.abs(strength() - 0.299) < 1e-6);
 });
+
+test("the ground under water is left out only on a map with void water", () => {
+  const u = uniforms();
+  u.setSurroundings({ endlessOcean: true, voidWater: false, plane: null, extension: true });
+  assert.equal(u.voidWater, false);
+  u.setSurroundings({ endlessOcean: false, voidWater: true, plane: null, extension: true });
+  assert.equal(u.voidWater, true);
+});

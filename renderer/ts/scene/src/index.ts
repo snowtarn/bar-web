@@ -71,6 +71,7 @@ export type { Colour, Frame } from "./frame/frame.ts";
 export { type Heightmap, Mode, U, UNIFORM_FLOATS } from "./frame/frame-uniforms.ts";
 export { grownSlots, MIN_SLOTS, slotsOf } from "./frame/growth.ts";
 export { SHADER_CONSTANTS } from "./frame/shader-constants.ts";
+export { SHADOW_TILE } from "./frame/shadow-view.ts";
 export { type DrawTables, MAX_TEAMS, TableVersions, WEAPON_FLOATS } from "./frame/tables.ts";
 export { MATTE_SURFACE, Surface } from "./models/feature-surface.ts";
 export type { LevelIndex } from "./models/level-index.ts";
@@ -174,6 +175,7 @@ export {
   textureBytes,
   textureSize,
 } from "./terrain/texture-data.ts";
+export { hasHoles } from "./terrain/texture-holes.ts";
 export { parseWaterLook } from "./terrain/water-look.ts";
 export { type BuildStreams, STREAM_FLOATS, STREAM_PARTICLES } from "./units/build-streams.ts";
 export { type FeatureBatches, TREE_SHAPE } from "./units/feature-batches.ts";
@@ -187,6 +189,7 @@ export {
 } from "./units/icon-atlas.ts";
 export type { InstanceRanges } from "./units/instance-ranges.ts";
 export { OWN_MODEL } from "./units/level-choice.ts";
+export { NOISE_SIDE, noiseVolume } from "./units/noise-volume.ts";
 export type { UnitBar } from "./units/unit-bars.ts";
 export {
   BAR_FLOATS,

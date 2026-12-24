@@ -22,6 +22,7 @@ import { ORDER_PIPELINE } from "./orders.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 import { RANGE_RING_PIPELINE } from "./range-rings.ts";
 import { SELECTION_PIPELINE } from "./selection.ts";
+import { SHADOW_RANGE_PIPELINES } from "./shadow-range.ts";
 import { SHADOW_SHAPE_PIPELINE } from "./shadow-shapes.ts";
 import { SHARD_PIPELINE } from "./shards.ts";
 import { SHOT_PIPELINES } from "./shots.ts";
@@ -39,6 +40,7 @@ export const RENDER_PIPELINES = {
   ...SHOT_PIPELINES,
   ...CLOUD_PIPELINES,
   ...MINIMAP_PIPELINES,
+  ...SHADOW_RANGE_PIPELINES,
   edge: EDGE_PIPELINE,
   sky: SKY_PIPELINE,
   craters: CRATER_PIPELINE,

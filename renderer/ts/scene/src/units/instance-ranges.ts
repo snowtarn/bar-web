@@ -8,6 +8,8 @@ export interface InstanceRanges {
   rangeCount: number;
   /** Per range: the level of detail its model is drawn at (level-choice.ts; absent: all as their own model). */
   levels?: Uint8Array;
+  /** Per range: 1 if some of its instances may show only a part of their pixels, 0 if all are whole (absent: not known). */
+  partly?: Uint8Array;
 }
 
 /**
@@ -37,6 +39,15 @@ export function makeRanges(
     next += count;
   }
   return next;
+}
+
+/** Marks the ranges whose keys (and levels, as in `makeRanges`) are marked in `partlyShown`. */
+export function markPartly(into: InstanceRanges, partlyShown: Uint8Array, levels = 1): void {
+  if (!into.partly) return;
+  for (let r = 0; r < into.rangeCount; r++) {
+    const key = (into.ranges[r * 3] as number) * levels + (into.levels?.[r] ?? 0);
+    into.partly[r] = partlyShown[key] as number;
+  }
 }
 
 /** Writes where each range's model has its rest pose into restBase[key - keyBase]. */

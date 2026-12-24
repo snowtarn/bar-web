@@ -49,6 +49,9 @@ const CLOAKED = 3.0;
 @group(0) @binding(8) var lightSampler: sampler;
 @group(0) @binding(9) var groundShade: texture_2d<f32>;
 @group(0) @binding(10) var groundPicture: texture_2d<f32>;
+@group(0) @binding(11) var noiseVolume: texture_3d<f32>; // scene noise-volume.ts
+@group(0) @binding(12) var noiseSampler: sampler;
+@group(0) @binding(13) var shadowRange: texture_2d<f32>; // shadow-range.wgsl
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
@@ -288,7 +291,10 @@ fn turnedBy(then: vec4f, first: vec4f) -> vec4f {
 fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
   let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
   let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground, select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0));
+  let pixel = length(fwidth(in.rest)) * 0.6;
+  let tall = select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0);
+  let at = plane(in.rest, normal);
+  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
@@ -354,10 +360,19 @@ struct ShadowOut {
   let colour = textureSample(tex1, modelSampler, in.uv);
   let other = textureSample(tex2, modelSampler, in.uv);
   let threshold = dither(in.position.xy);
-  let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
   // a fade above 1: only where a model of the fade - 1 is not (level-blends.ts)
   let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
   if (!shown || other.a < 0.5) { discard; }
+  return surfaceColour(in, colour, other);
+}
+
+// Models without holes, wholly shown: with no discard in it the GPU shades only what is in front.
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+  return surfaceColour(in, textureSample(tex1, modelSampler, in.uv), textureSample(tex2, modelSampler, in.uv));
+}
+
+fn surfaceColour(in: Out, colour: vec4f, other: vec4f) -> vec4f {
+  let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
   if (frame.mode.x == 1u) {
     let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
     return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, building), 1.0);

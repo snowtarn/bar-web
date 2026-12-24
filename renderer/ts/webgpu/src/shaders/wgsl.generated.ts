@@ -216,6 +216,8 @@ const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 const LEAST_WIDTH = 0.0018;
 const GLOW_WIDTH = 8.0;
 const WIDE_GLOW = 13.0;
+const WIDER = 1.35;
+const COVERING = 0.75;
 const PULSE_WIDTH = 2.0;
 const FLARE = -1.0;
 const HIT = -2.0;
@@ -255,7 +257,7 @@ var least = max(LEAST_WIDTH * away, pixel);
 var across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
 var y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
 if (look(LOOK_SHOTS)) {
-least *= 1.35;
+least *= WIDER;
 across = max(width * WIDE_GLOW, max(width, least) * PULSE_WIDTH);
 y = select(-width * WIDE_GLOW, len + width * WIDE_GLOW, along > 0.0);
 }
@@ -309,7 +311,7 @@ let seconds = frame.shots.x / 30.0;
 let shimmer = sin(seconds * 40.0 + (in.light.w + share) * 6.28);
 let width = in.size.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
 let body = max(width, in.size.z);
-let coverage = width / body;
+let coverage = min(width * select(1.0, WIDER, look(LOOK_SHOTS)) / body, 1.0);
 let d = x / body;
 let inside = y >= 0.0 && y <= len;
 if (classes) {
@@ -317,10 +319,12 @@ if (!inside || d > 0.7 || in.light.x < 0.25) { discard; }
 return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 }
 var light = vec3f(0.0);
+var cover = 0.0;
 if (inside) {
 let edge = max(1.0 - d * d, 0.0);
 let strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
 light = hot(in.colour, d, pixel / body) * strip * sqrt(coverage);
+cover = select(0.0, COVERING, look(LOOK_SHOTS)) * strip;
 let across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
 let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
 light += in.colour * pulse * 3.3 * coverage * in.light.x;
@@ -333,7 +337,7 @@ light += in.colour * pow(wide, 1.8) * 0.4 * in.light.z;
 let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
 light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
 }
-return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
+return vec4f(light, cover) * in.light.x * (1.0 - in.light.y * share);
 }
 `;
 
@@ -1143,7 +1147,7 @@ if (!look(LOOK_CLOUDS)) { return 1.0; }
 let size = mapSize();
 let width = clamp(min(size.x, size.y) / 8.0, 900.0, 1600.0);
 let above = p.xz - frame.sun.xz / max(frame.sun.y, 0.2) * p.y;
-let q = (above - CLOUD_DRIFT * frame.shots.x) / width;
+let q = (above - CLOUD_DRIFT * frame.waterFresnel.z) / width;
 let turned = mat2x2f(0.8, 0.6, -0.6, 0.8) * q;
 let n = 0.62 * cloudNoise(q) + 0.26 * cloudNoise(turned * 2.3 + 17.0) + 0.12 * cloudNoise(q * 5.1 + 5.0);
 return mix(CLOUD_GAP, 1.0 - CLOUD_DARK, smoothstep(0.44, 0.64, n));
@@ -1164,20 +1168,25 @@ let deep = mix(waterHue(0.11), vec3f(0.02, 0.10, 0.20) * dot(airColour(), LUMA) 
 let body = mix(deep, shallow, exp(-depth / DEEP_WATER)) * (0.55 + 0.45 * sunlight);
 return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
 }
-fn foamAt(world: vec2f, shore: f32) -> f32 {
+fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
 if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
-let t = frame.shots.x;
-let bend = cloudNoise(world / 90.0) * 1.4 + cloudNoise(world / 23.0) * 0.5;
-let phase = shore / 20.0 + t * 0.02 + bend;
-let roll = pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * (1.0 - shore / FOAM_WIDTH);
-let edge = 1.0 - smoothstep(3.0, 9.0, shore + 5.0 * bend - 4.0);
-let torn = smoothstep(0.2, 0.7, cloudNoise(world / 11.0 + vec2f(t * 0.01, 0.0)));
-return clamp(max(edge, roll) * mix(0.35, 1.0, torn), 0.0, 1.0);
+let t = frame.waterFresnel.z;
+let broad = cloudNoise(world / 85.0 + 7.0);
+let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
+let turned = vec2f(dot(world, vec2f(0.8, 0.6)), dot(world, vec2f(-0.6, 0.8)));
+let fine = cloudNoise(turned / 9.0 - vec2f(0.0, t * 0.01));
+let finest = cloudNoise(turned.yx / 3.7 + vec2f(t * 0.006, 0.0));
+let edge = 1.0 - smoothstep(0.0, 2.0 + 12.0 * broad, shore + 5.0 - 5.0 * (middle + finest));
+let phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
+let out = 1.0 - shore / FOAM_WIDTH;
+let roll = 0.5 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * out * out;
+let torn = smoothstep(0.36, 0.62, 0.4 * middle + 0.35 * fine + 0.25 * finest);
+return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.7, smoothstep(1.0, 4.0, footprint));
 }
-fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32) -> vec3f {
+fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32, footprint: f32) -> vec3f {
 if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) { return ground; }
 let body = waterBody(ground, depth, sunlight);
-let foam = foamAt(world, depth / max(slope, 0.02));
+let foam = foamAt(world, depth / max(slope, 0.02), footprint);
 return mix(body, vec3f(0.80, 0.84, 0.86) * (0.6 + 0.4 * sunlight), 0.75 * foam);
 }
 `;
@@ -2433,7 +2442,7 @@ let tint = mix(vec3f(1.0), 2.0 * max(albedo, vec3f(0.2)), mix(LIGHT_TINT.x, LIGH
 let light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
 if (look(LOOK_GLOW)) {
 let more = light * mix(1.8, 1.5, large);
-return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(1.5, 0.6, large));
+return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(0.9, 0.6, large));
 }
 let excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
 return light / sqrt(1.0 + excess * excess);
@@ -2461,6 +2470,7 @@ return shadowLight(world, normal) * cloudLight(world);
 fn shadowLight(world: vec3f, normal: vec3f) -> f32 {
 let shadows = frame.shadowLook;
 if (shadows.x == 0.0) { return 1.0; }
+if (look(LOOK_SHADOWS) && dot(normal, frame.sun.xyz) <= 0.0) { return 1.0 - shadows.y; }
 let at = frame.shadow * vec4f(world + normal * shadows.z, 1.0);
 let uv = vec2f(0.5 + 0.5 * at.x, 0.5 - 0.5 * at.y);
 let lit = shadowEdge(uv, at.z);
@@ -2479,18 +2489,29 @@ const SUN_WIDTH = 0.02;
 const WIDEST = 6.0;
 const SEARCHED = 16;
 const TAPS = 12;
+const NARROW = 1.4;
+const SEARCHABLE = f32(SCENE_SHADOW_TILE * SCENE_SHADOW_TILES_AROUND);
 fn softEdge(uv: vec2f, depth: f32) -> f32 {
 let elmo = 0.5 * length(vec3f(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
 let deep = length(vec3f(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
 let texel = frame.shadowLook.w;
-let away = casterDistance(uv, depth, max(WIDEST * elmo, 2.0 * texel)) / deep;
-if (away < 0.0) { return 1.0; }
-let wide = max(min(away * SUN_WIDTH, WIDEST) * elmo, texel * 0.8);
+let range = depthsAround(uv);
+if (depth <= range.x) { return 1.0; }
+if (depth > range.y) { return 0.0; }
+let casters = castersAround(uv, depth, clamp(WIDEST * elmo, 2.0 * texel, SEARCHABLE * texel));
+if (casters.share == 0.0 || casters.share == 1.0) { return 1.0 - casters.share; }
+let wide = min(casters.away / deep * SUN_WIDTH, WIDEST) * elmo;
+if (wide < NARROW * texel) { return fourReads(uv, depth, 0.7 * max(wide, texel)) / 4.0; }
 var lit = 0.0;
 for (var i = 0; i < TAPS; i++) { lit += shadowRead(uv + spiral(i, TAPS) * wide, depth); }
 return lit / f32(TAPS);
 }
-fn casterDistance(uv: vec2f, depth: f32, reach: f32) -> f32 {
+fn depthsAround(uv: vec2f) -> vec2f {
+let at = clamp(uv, vec2f(0.0), vec2f(0.99999)) * vec2f(textureDimensions(shadowRange));
+return textureLoad(shadowRange, vec2i(at), 0).xy;
+}
+struct Casters { away: f32, share: f32 }
+fn castersAround(uv: vec2f, depth: f32, reach: f32) -> Casters {
 let size = 1.0 / frame.shadowLook.w;
 var sum = 0.0;
 var found = 0.0;
@@ -2499,7 +2520,7 @@ let at = vec2i(clamp(uv + spiral(i, SEARCHED) * reach, vec2f(0.0), vec2f(0.99999
 let there = textureLoad(shadowMap, at, 0);
 if (there < depth) { sum += depth - there; found += 1.0; }
 }
-return select(-1.0, sum / max(found, 1.0), found > 0.0);
+return Casters(sum / max(found, 1.0), found / f32(SEARCHED));
 }
 fn spiral(i: i32, n: i32) -> vec2f {
 let angle = f32(i) * 2.399963;
@@ -2664,11 +2685,24 @@ unit: f32,
 pixel: f32,
 ground: vec3f,
 tall: f32,
+dice: vec4f,
+plane: vec3f,
+plate: Plate,
 }
 struct Paint {
 base: vec3f,
 material: vec3f,
 normal: vec3f,
+}
+fn volumeNoise(p: vec3f) -> vec4f {
+let i = floor(p);
+let f = p - i;
+return textureSampleLevel(noiseVolume, noiseSampler, (i + f * f * (3.0 - 2.0 * f) + 0.5) / f32(SCENE_NOISE_SIDE), 0.0);
+}
+fn resolvedNoise(p: vec3f, size: f32, pixel: f32) -> vec4f {
+let shown = resolved(0.5 * size, pixel);
+if (shown <= 0.0) { return vec4f(0.5); }
+return mix(vec4f(0.5), volumeNoise(p / size), shown);
 }
 fn unitDice(unit: f32) -> vec4f {
 return vec4f(spaceCell(vec3f(unit, 3.0, 7.0)), spaceCell(vec3f(unit, 19.0, 2.0)), spaceCell(vec3f(5.0, unit, 31.0)), spaceCell(vec3f(11.0, 23.0, unit)));
@@ -2695,8 +2729,8 @@ return Plate(spaceCell(vec3f(floor(across) + 0.5, row + 17.0 * p.z, unit)), bord
 }
 fn shaded(paint: Paint, spot: Spot, bare: f32) -> Paint {
 var out = paint;
-let dice = unitDice(spot.unit);
-let plate = plateAt(plane(spot.at, spot.normal), spot.unit).dice * 2.0 - 1.0;
+let dice = spot.dice;
+let plate = spot.plate.dice * 2.0 - 1.0;
 let odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
 let warmth = mix(-0.045, 0.12, dice.y);
 let tint = vec3f(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
@@ -2713,19 +2747,18 @@ const DUST = vec3f(0.34, 0.29, 0.23);
 const BARE_METAL = vec3f(0.62, 0.60, 0.57);
 fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
 var out = paint;
-let dice = unitDice(spot.unit);
-let age = 0.1 + 1.1 * dice.w * dice.w;
+let age = 0.1 + 1.1 * spot.dice.w * spot.dice.w;
 let p = spot.at + spot.unit * 3.7;
-let broad = spaceNoise(p * 0.12);
-let middle = mix(0.5, spaceNoise(p * 0.45), resolved(1.1, spot.pixel));
-let fine = mix(0.5, spaceNoise(p * 1.7), resolved(0.3, spot.pixel));
+let broad = volumeNoise(p * 0.12).x;
+let middle = resolvedNoise(p, 2.2, spot.pixel).x;
+let fine = resolvedNoise(p, 0.6, spot.pixel).x;
 let patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
 let low = exp(-max(spot.height, 0.0) / 9.0);
 let up = select(max(spot.normal.y, 0.0), 0.0, look(LOOK_DUST));
 let seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
 let gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
 let dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
-let soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * spaceNoise(p * 0.17 + 41.0) + 0.4 * middle) * bare;
+let soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * volumeNoise(p * 0.17).y + 0.4 * middle) * bare;
 out.base = mix(out.base, out.base * 0.35, soot);
 let dirt = select(DUST, dustOf(spot.ground), look(LOOK_DUST));
 out.base = mix(out.base, dirt * (0.75 + 0.5 * patchy), dust);
@@ -2741,11 +2774,11 @@ const DUSTY = vec2f(8.0, 36.0);
 fn dusted(paint: Paint, spot: Spot, bare: f32) -> Paint {
 var out = paint;
 let p = spot.at + spot.unit * 2.9;
-let patchy = 0.65 * spaceNoise(p * 0.21) + 0.35 * mix(0.5, spaceNoise(p * 0.8), resolved(0.6, spot.pixel));
+let patchy = 0.65 * volumeNoise(p * 0.21).z + 0.35 * resolvedNoise(p, 1.2, spot.pixel).z;
 let share = max(spot.height, 0.0) / spot.tall;
 let foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
 let film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
-let much = 0.7 + 0.6 * unitDice(spot.unit).y;
+let much = 0.7 + 0.6 * spot.dice.y;
 let dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
 out.base = mix(out.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
 out.material = mix(out.material, vec3f(out.material.x, 0.02, 0.95), dust);
@@ -2766,26 +2799,32 @@ return shown * some * reach * (1.0 - smoothstep(0.06, 0.06 + max(pixel, 0.08), o
 }
 fn detailed(paint: Paint, spot: Spot, bare: f32) -> Paint {
 var out = paint;
-let p = plane(spot.at, spot.normal);
-let plate = plateAt(p, spot.unit);
-let grainShown = resolved(0.35, spot.pixel);
-let grain = spaceNoise(vec3f(p.x * 0.8, p.y * 5.0, p.z * 9.0)) + spaceNoise(vec3f(p.xy * 3.1, p.z * 5.0)) - 1.0;
-let line = min(plate.border.x, plate.border.y);
+let line = min(spot.plate.border.x, spot.plate.border.y);
 let seam = (1.0 - smoothstep(0.08, 0.16 + spot.pixel, line)) * resolved(0.7, spot.pixel);
 let hold = mix(0.35, 1.0, bare);
-out.base *= 1.0 + hold * (0.28 * grain * grainShown - 0.5 * seam);
-out.material.z = clamp(out.material.z + hold * (0.3 * grain * grainShown + 0.3 * seam), 0.0, 1.0);
-let bump = vec3f(spaceNoise(spot.at * 2.3), spaceNoise(spot.at * 2.3 + 17.0), spaceNoise(spot.at * 2.3 + 37.0)) - 0.5;
-out.normal = normalize(paint.normal + 0.22 * grainShown * bump);
+out.base *= 1.0 - hold * 0.5 * seam;
+out.material.z = clamp(out.material.z + hold * 0.3 * seam, 0.0, 1.0);
+let grainShown = resolved(0.35, spot.pixel);
+if (grainShown > 0.0) { return grained(out, spot, hold * grainShown, grainShown); }
+return out;
+}
+fn grained(paint: Paint, spot: Spot, much: f32, bumpy: f32) -> Paint {
+var out = paint;
+let p = spot.plane;
+let grain = volumeNoise(vec3f(p.x * 0.8, p.y * 5.0, p.z * 9.0)).x + volumeNoise(vec3f(p.xy * 3.1, p.z * 5.0)).y - 1.0;
+out.base *= 1.0 + 0.28 * much * grain;
+out.material.z = clamp(out.material.z + 0.3 * much * grain, 0.0, 1.0);
+out.normal = normalize(paint.normal + 0.22 * bumpy * (volumeNoise(spot.at * 2.3).xyz - 0.5));
 return out;
 }
 fn scorched(paint: Paint, spot: Spot, wear: f32, bare: f32) -> Paint {
+if (wear < 0.05) { return paint; }
 var out = paint;
 let p = spot.at + spot.unit * 5.3;
-let ragged = 0.62 * spaceNoise(p * 0.2) + 0.26 * spaceNoise(p * 0.7) + 0.12 * spaceNoise(p * 2.1);
+let ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0.12 * volumeNoise(p * 2.1).z;
 let depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
-let burn = smoothstep(0.0, 0.05, depth) * step(0.05, wear) * mix(0.45, 1.0, bare);
-let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * step(0.05, wear) * bare;
+let burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
+let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
 out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.88 * burn);
 out.base = mix(out.base, BARE_METAL, 0.55 * rim);
 out.material = mix(out.material, vec3f(0.3 * out.material.x, 0.1, 0.95), burn);
@@ -3195,6 +3234,9 @@ const CLOAKED = 3.0;
 @group(0) @binding(8) var lightSampler: sampler;
 @group(0) @binding(9) var groundShade: texture_2d<f32>;
 @group(0) @binding(10) var groundPicture: texture_2d<f32>;
+@group(0) @binding(11) var noiseVolume: texture_3d<f32>;
+@group(0) @binding(12) var noiseSampler: sampler;
+@group(0) @binding(13) var shadowRange: texture_2d<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
@@ -3376,7 +3418,10 @@ return vec4f(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz
 fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
 let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
 let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground, select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0));
+let pixel = length(fwidth(in.rest)) * 0.6;
+let tall = select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0);
+let at = plane(in.rest, normal);
+return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
 }
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 @vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
@@ -3427,9 +3472,15 @@ if (textureSample(tex2, modelSampler, in.uv).a < 0.5) { discard; }
 let colour = textureSample(tex1, modelSampler, in.uv);
 let other = textureSample(tex2, modelSampler, in.uv);
 let threshold = dither(in.position.xy);
-let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
 let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
 if (!shown || other.a < 0.5) { discard; }
+return surfaceColour(in, colour, other);
+}
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+return surfaceColour(in, textureSample(tex1, modelSampler, in.uv), textureSample(tex2, modelSampler, in.uv));
+}
+fn surfaceColour(in: Out, colour: vec4f, other: vec4f) -> vec4f {
+let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
 if (frame.mode.x == 1u) {
 let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
 return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, building), 1.0);
@@ -3873,6 +3924,42 @@ return in.colour;
 }
 `;
 
+/** shadow-range.wgsl */
+export const SHADOW_RANGE_WGSL = `@group(0) @binding(0) var shadowMap: texture_depth_2d;
+@group(0) @binding(1) var nearest: sampler;
+@group(0) @binding(2) var tiles: texture_2d<f32>;
+const TILE = i32(SCENE_SHADOW_TILE);
+const AROUND = i32(SCENE_SHADOW_TILES_AROUND);
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+return vec4f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fsTile(@builtin(position) at: vec4f) -> @location(0) vec2f {
+let size = vec2f(textureDimensions(shadowMap));
+let first = floor(at.xy) * f32(TILE) + 1.0;
+var range = vec2f(1.0, 0.0);
+for (var y = 0; y < TILE; y += 2) {
+for (var x = 0; x < TILE; x += 2) {
+let four = textureGather(shadowMap, nearest, (first + vec2f(f32(x), f32(y))) / size);
+let low = min(four.xy, four.zw);
+let high = max(four.xy, four.zw);
+range = vec2f(min(range.x, min(low.x, low.y)), max(range.y, max(high.x, high.y)));
+}
+}
+return range;
+}
+@fragment fn fsAround(@builtin(position) at: vec4f) -> @location(0) vec2f {
+let last = vec2i(textureDimensions(tiles)) - 1;
+var range = vec2f(1.0, 0.0);
+for (var y = -AROUND; y <= AROUND; y++) {
+for (var x = -AROUND; x <= AROUND; x++) {
+let tile = textureLoad(tiles, clamp(vec2i(at.xy) + vec2i(x, y), vec2i(0), last), 0).xy;
+range = vec2f(min(range.x, tile.x), max(range.y, tile.y));
+}
+}
+return range;
+}
+`;
+
 /** shadow-shape.wgsl */
 export const SHADOW_SHAPE_WGSL = `${FRAME_WGSL}
 ${HEIGHTS_WGSL}
@@ -4182,6 +4269,7 @@ ${GROUND_BLOCK_WGSL}
 @group(0) @binding(22) var groundForm: texture_2d<f32>;
 @group(0) @binding(23) var matterTexture: texture_2d_array<f32>;
 @group(0) @binding(24) var matterMap: texture_2d_array<f32>;
+@group(0) @binding(25) var shadowRange: texture_2d<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
@@ -4258,6 +4346,14 @@ let xz = textureSample(groundNormals, mapSampler, (world / frame.terrainScale.x 
 return vec3f(xz.x, sqrt(max(1.0 - dot(xz, xz), 0.0)), xz.y);
 }
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+let colour = groundPixel(in);
+if (outsideHas(OUTSIDE_VOID_WATER) && terrainAt(in.world.x, in.world.y) < 0.0) { discard; }
+return colour;
+}
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+return groundPixel(in);
+}
+fn groundPixel(in: Out) -> vec4f {
 let surface = groundNormal(in);
 let height = terrainAt(in.world.x, in.world.y);
 let cover = shoreCover(-height, fwidth(height));
@@ -4275,11 +4371,10 @@ let n2 = textureSample(splatNormals, repeatSampler, c1.xy, 2) * 2.0 - 1.0;
 let n3 = textureSample(splatNormals, repeatSampler, c1.zw, 3) * 2.0 - 1.0;
 let blend = textureSample(blendNormals, mapSampler, mapUv(in.uv, ground.flips.y));
 let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTex.y));
-if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; }
 if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
 let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
 let slope = length(surface.xz) / max(surface.y, 0.05);
-let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
+let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y)), footprint), in.world);
 let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
 return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }

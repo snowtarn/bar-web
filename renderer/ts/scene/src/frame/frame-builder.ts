@@ -464,6 +464,7 @@ export class FrameBuilder {
     this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
     this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
     this.lightMapSize = quality.lightMapSize;
+    this.frame.lights.calm = ((quality.look ?? 0) & Look.glow) !== 0;
     this.featureBatches.dirty = true; // which are drawn for their shadow
     if (this.smokeTrails && !quality.smokeTrails) this.frame.trails.restart();
     this.smokeTrails = quality.smokeTrails;
@@ -666,6 +667,7 @@ export class FrameBuilder {
     const mapped = this.shadows === "map";
     const sun = this.uniforms.shadowSun;
     this.frame.shadowMapSize = mapped ? this.shadowMapSize : 0;
+    this.frame.softShadows = mapped && this.betterShadows;
     this.casters.follow(mapped ? sun : null);
     if (mapped) {
       const ground = camera.target[1] as number;

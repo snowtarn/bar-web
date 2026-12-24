@@ -678,6 +678,7 @@ test("a unit that changes its level is drawn at both for a moment, one where the
   buildAt(-5, 1175);
   assert.deepEqual([...b.levels.subarray(0, b.rangeCount)], [1, 2]);
   assert.deepEqual([fadeOfModel(b, 0), fadeOfModel(b, 1)], [0.25, 1.25]);
+  assert.deepEqual([...b.partly.subarray(0, b.rangeCount)], [1, 1]);
   buildAt(-5, 1100 + 300);
-  assert.deepEqual([b.modelCount, b.levels[0], fadeOfModel(b, 0)], [1, 1, 1]);
+  assert.deepEqual([b.modelCount, b.levels[0], fadeOfModel(b, 0), b.partly[0]], [1, 1, 1, 0]);
 });

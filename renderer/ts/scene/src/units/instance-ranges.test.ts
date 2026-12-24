@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { makeRanges } from "./instance-ranges.ts";
+import { makeRanges, markPartly } from "./instance-ranges.ts";
 
 test("ranges follow the counted keys in order, and each count becomes its key's first slot", () => {
   const counts = Uint32Array.from([2, 0, 3, 1]);
@@ -17,4 +17,15 @@ test("with levels of detail each key's level in use is a range of its own", () =
   assert.equal(makeRanges(into, counts, 10, 5, 3), 12);
   assert.deepEqual([...into.ranges.subarray(0, 9)], [10, 5, 2, 10, 7, 1, 12, 8, 4]);
   assert.deepEqual([...into.levels.subarray(0, into.rangeCount)], [1, 2, 2]);
+});
+
+test("a range is marked partly shown by its key and level", () => {
+  const into = {
+    ranges: Uint32Array.of(0, 0, 1, 2, 1, 1, 2, 2, 1),
+    rangeCount: 3,
+    levels: Uint8Array.of(1, 0, 1),
+    partly: new Uint8Array(3),
+  };
+  markPartly(into, Uint8Array.of(0, 1, 0, 0, 0, 1), 2);
+  assert.deepEqual([...into.partly], [1, 0, 1]);
 });

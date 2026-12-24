@@ -30,6 +30,8 @@ export interface PipelineSpec {
   /** The stages' entry points (default "vs" and "fs"). */
   vertexEntry?: string;
   fragmentEntry?: string;
+  /** No fragment shader: every fragment's depth is written (with `depthOnly`). */
+  vertexOnly?: boolean;
   /** Values of the shader's override constants, in both stages. */
   constants?: Record<string, number>;
   /** Vertex buffers read (default none: the vertex shader makes its vertices). */
@@ -72,12 +74,14 @@ export function pipelineDescriptor(
       buffers: spec.vertexBuffers ?? [],
       constants,
     },
-    fragment: {
-      module,
-      entryPoint: spec.fragmentEntry ?? "fs",
-      targets: colours.map((format) => ({ format, blend: spec.blend })),
-      constants,
-    },
+    fragment: spec.vertexOnly
+      ? undefined
+      : {
+          module,
+          entryPoint: spec.fragmentEntry ?? "fs",
+          targets: colours.map((format) => ({ format, blend: spec.blend })),
+          constants,
+        },
     primitive: { topology: "triangle-list", cullMode: spec.cullMode ?? "none" },
     depthStencil: spec.colours
       ? undefined

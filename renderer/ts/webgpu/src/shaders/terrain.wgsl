@@ -42,6 +42,7 @@
 @group(0) @binding(22) var groundForm: texture_2d<f32>; // ground-form.ts
 @group(0) @binding(23) var matterTexture: texture_2d_array<f32>; // ground-matter.ts: what each matter looks like
 @group(0) @binding(24) var matterMap: texture_2d_array<f32>; // and where each lies
+@group(0) @binding(25) var shadowRange: texture_2d<f32>; // shadow-range.wgsl
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
@@ -140,6 +141,17 @@ fn surfaceNormal(world: vec2f) -> vec3f {
 }
 
 @fragment fn fs(in: Out) -> @location(0) vec4f {
+  let colour = groundPixel(in);
+  if (outsideHas(OUTSIDE_VOID_WATER) && terrainAt(in.world.x, in.world.y) < 0.0) { discard; } // the engine's SMF_VOID_WATER
+  return colour;
+}
+
+// For maps without void water: with no discard in it the GPU shades only the ground that is seen.
+@fragment fn fsWhole(in: Out) -> @location(0) vec4f {
+  return groundPixel(in);
+}
+
+fn groundPixel(in: Out) -> vec4f {
   // every sample first, in uniform control flow
   let surface = groundNormal(in);
   let height = terrainAt(in.world.x, in.world.y);
@@ -159,11 +171,10 @@ fn surfaceNormal(world: vec2f) -> vec3f {
   let blend = textureSample(blendNormals, mapSampler, mapUv(in.uv, ground.flips.y));
   let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTex.y));
 
-  if (outsideHas(OUTSIDE_VOID_WATER) && height < 0.0) { discard; } // the engine's SMF_VOID_WATER
   if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
   let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
   let slope = length(surface.xz) / max(surface.y, 0.05);
-  let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
+  let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y)), footprint), in.world);
   let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
   return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }

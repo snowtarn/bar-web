@@ -128,6 +128,8 @@ export class Frame {
   readonly marks = new UnitMarks();
   /** The side of the shadow map to draw, in texels (0: none). */
   shadowMapSize = 0;
+  /** Whether the shadows' edges are soft with distance, which reads the shadow map's depths in ranges. */
+  softShadows = false;
   /** Whether hills throw shadows (ground-shade.ts). */
   groundShaded = false;
   /** Selection rings (RING_FLOATS each). */
