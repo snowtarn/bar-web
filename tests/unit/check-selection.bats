@@ -16,7 +16,7 @@ affected() {
   echo "$output"
 }
 
-ALL_NODE="node tests/browser, node tools/bar-net, node tools/replay"
+ALL_NODE="node tests/browser, node tools/bar-net, node tools/model-levels, node tools/replay"
 RENDERER_NODE="node renderer/ts/assets, node renderer/ts/scene, node renderer/ts/shader-gen, node renderer/ts/stream, node renderer/ts/webgl2, node renderer/ts/webgpu"
 
 @test "steps by their paths" {

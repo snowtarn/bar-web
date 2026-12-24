@@ -28,14 +28,17 @@ function ground(player: StreamPlayer): number[] {
 const groundIs = (player: StreamPlayer, heights: number[]) =>
   ground(player).every((h, i) => h === heights[i]);
 
-// Ticks, 0.1 s of the clock apart, until `until` holds.
-async function tickUntil(player: StreamPlayer, until: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !until(); i++) {
-    player.tick(i * 100);
+// Ticks, `step` ms of the clock apart, until `until` holds.
+async function tickUntil(player: StreamPlayer, until: () => boolean, step = 100): Promise<void> {
+  for (let i = 0; i < 5000 && !until(); i++) {
+    player.tick(i * step);
     await later();
   }
   assert.ok(until(), "the player did not get there");
 }
+
+// Ticks with the clock held: a slow load is waited for at the frame drawn now.
+const heldUntil = (player: StreamPlayer, until: () => boolean) => tickUntil(player, until, 0);
 
 // Opened as the watch page opens it: the full heights only after the first picture.
 const openAsPage = () =>
@@ -56,7 +59,7 @@ test("after the first picture the block takes the full heights and logs the whol
   const reader = new InterfaceReader(player.buffer, 0);
   const copy = reader.terrainCopy();
   player.firstPictureDrawn();
-  await tickUntil(player, () => groundIs(player, FULL));
+  await heldUntil(player, () => groundIs(player, FULL));
   assert.equal(reader.readTerrain(copy), true);
   assert.deepEqual([...copy.heights], FULL);
   assert.deepEqual(copy.since(0), [{ x1: 0, z1: 0, x2: 2, z2: 1 }]);
@@ -73,10 +76,10 @@ test("the full heights keep the ground's changes up to the frame drawn", async (
 test("frames decoded before the full heights and drawn after take their changes over them", async () => {
   const player = await openAsPage();
   await player.start(0);
-  await tickUntil(player, () => player.stats.queued >= 8);
+  await heldUntil(player, () => player.stats.queued >= 8);
   assert.ok(player.frame < 105); // the crater's frame is waiting
   player.firstPictureDrawn();
-  await tickUntil(player, () => groundIs(player, FULL));
+  await heldUntil(player, () => groundIs(player, FULL));
   await tickUntil(player, () => player.frame >= 106);
   assert.deepEqual(ground(player), CRATERED);
 });
