@@ -10,6 +10,8 @@ import {
   EDGE_SHADER,
   EFFECT_SHADER,
   FRAME_UNIFORMS,
+  GROUND_CONTACT_SHADER,
+  GROUND_TRACK_SHADER,
   MINIMAP_SHADER,
   MODEL_SHADER,
   SNOW_SHADER,
@@ -29,7 +31,9 @@ import {
   FULL_SCREEN_VERTEX,
   GLOW_FRAGMENT,
   GROUND_BLOB_FRAGMENT,
+  GROUND_CONTACT_FRAGMENT,
   GROUND_PLATE_FRAGMENT,
+  GROUND_TRACK_FRAGMENT,
   ICON_FRAGMENT,
   JET_FRAGMENT,
   MAP_FRAGMENT,
@@ -120,6 +124,17 @@ test("the richer ground has WGSL's looks and numbers", () => {
   assert.deepEqual(numbers(TERRAIN_FRAGMENT, own), wgsl);
 });
 
+test("soil at walls and tracks have WGSL's numbers", () => {
+  for (const [glsl, wgsl, count] of [
+    [GROUND_CONTACT_FRAGMENT, GROUND_CONTACT_SHADER, 4],
+    [GROUND_TRACK_FRAGMENT, GROUND_TRACK_SHADER, 2],
+  ] as const) {
+    const own = /^(EARTH|SOILED|PICTURE_LEVEL|FEET|PRESSED)/;
+    assert.equal(Object.keys(numbers(wgsl, own)).length, count);
+    assert.deepEqual(numbers(glsl, own), numbers(wgsl, own));
+  }
+});
+
 // Textures a fragment shader reads with the looks: WebGL2 is certain to have 16.
 test("the ground reads no more textures than every device has", () => {
   const samplers = [...TERRAIN_FRAGMENT.matchAll(/^uniform (?:highp )?sampler\w+ (\w+);/gm)];
@@ -162,6 +177,8 @@ const SCENE_FRAGMENTS: Record<string, string> = {
   ranges: RANGE_RING_FRAGMENT,
   shadowShapes: SHADOW_SHAPE_FRAGMENT,
   groundPlates: GROUND_PLATE_FRAGMENT,
+  groundContacts: GROUND_CONTACT_FRAGMENT,
+  tracks: GROUND_TRACK_FRAGMENT,
   wreckPlates: GROUND_BLOB_FRAGMENT,
   jets: JET_FRAGMENT,
   waterEffects: WATER_PARTICLE_FRAGMENT,

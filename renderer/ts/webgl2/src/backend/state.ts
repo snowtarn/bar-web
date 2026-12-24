@@ -7,8 +7,10 @@
 const GL = {
   ZERO: 0,
   ONE: 1,
+  SRC_COLOR: 0x300,
   SRC_ALPHA: 0x302,
   ONE_MINUS_SRC_ALPHA: 0x303,
+  DST_COLOR: 0x306,
   LESS: 0x201,
   LEQUAL: 0x203,
   ALWAYS: 0x207,
@@ -37,6 +39,9 @@ const DARKEN: BlendFactors = [GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA, GL.ZERO, GL.
 // Glow plus the ground scaled by the alpha written, the alpha left as it is.
 const SCALE_GROUND: BlendFactors = [GL.ONE, GL.SRC_ALPHA, GL.ZERO, GL.ONE];
 
+// Twice the product of the colour and the ground's: 0.5 leaves the ground as it is.
+const SCALED: BlendFactors = [GL.DST_COLOR, GL.SRC_COLOR, GL.ZERO, GL.ONE];
+
 // Everything added up.
 const SUM: BlendFactors = [GL.ONE, GL.ONE, GL.ONE, GL.ONE];
 
@@ -60,6 +65,8 @@ export const STATES = {
   shadows: { blend: DARKEN, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
   /** Scorch marks: glow plus the ground scaled by the alpha written (crater.frag). */
   craters: { blend: SCALE_GROUND, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
+  /** Soil at walls, tracks (webgpu's passes/ground-contacts.ts SCALED). */
+  scaled: { blend: SCALED, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
   /** The light map's lights (webgpu's passes/light-map.ts). */
   lights: { blend: SUM, depthFunc: GL.ALWAYS, depthWrite: false, cullBack: false },
   /** Health bars (overlayPipeline). */

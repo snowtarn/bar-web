@@ -30,6 +30,7 @@ import { DiscsGl } from "../passes/discs.ts";
 import { FiresGl } from "../passes/fires.ts";
 import { FogGl } from "../passes/fog.ts";
 import { GroundGl } from "../passes/ground.ts";
+import { GroundContactsGl } from "../passes/ground-contacts.ts";
 import { GroundPlatesGl } from "../passes/ground-plates.ts";
 import { GroundShadeGl } from "../passes/ground-shade.ts";
 import { JetsGl } from "../passes/jets.ts";
@@ -51,6 +52,7 @@ import { BuildsGl, ShotsGl } from "../passes/shots.ts";
 import { SnowGl } from "../passes/snow.ts";
 import { SparksGl } from "../passes/sparks.ts";
 import { TerrainGl } from "../passes/terrain.ts";
+import { TracksGl } from "../passes/tracks.ts";
 import { WaterEffectsGl } from "../passes/water-effects.ts";
 import { WreckBeamsGl } from "../passes/wreck-beams.ts";
 import { WreckPlatesGl } from "../passes/wreck-plates.ts";
@@ -131,6 +133,8 @@ export class GlBackend implements Backend {
   private readonly craters: CratersGl;
   private readonly groundPlates: GroundPlatesGl;
   private readonly wreckPlates: WreckPlatesGl;
+  private readonly tracks: TracksGl;
+  private readonly groundContacts: GroundContactsGl;
   private readonly jets: JetsGl;
   private readonly orbs: OrbsGl;
   private readonly sparks: SparksGl;
@@ -210,6 +214,8 @@ export class GlBackend implements Backend {
     this.craters = new CratersGl(gl, programs.craters);
     this.groundPlates = new GroundPlatesGl(gl, programs.groundPlates);
     this.wreckPlates = new WreckPlatesGl(gl, programs.wreckPlates);
+    this.tracks = new TracksGl(gl, programs.tracks);
+    this.groundContacts = new GroundContactsGl(gl, programs.groundContacts);
     this.jets = new JetsGl(gl, programs.jets);
     this.orbs = new OrbsGl(gl, programs.orbs);
     this.sparks = new SparksGl(gl, programs.sparks);
@@ -270,6 +276,8 @@ export class GlBackend implements Backend {
       this.craters,
       this.groundPlates,
       this.wreckPlates,
+      this.tracks,
+      this.groundContacts,
       this.jets,
       this.orbs,
       this.sparks,
@@ -374,6 +382,8 @@ export class GlBackend implements Backend {
     this.shadowMap.fit(frame.shadowMapSize);
     this.craters.upload(frame.craters);
     this.groundPlates.upload(frame.groundPlates);
+    this.tracks.upload(frame.tracks);
+    this.groundContacts.upload(frame.unitContacts);
     this.jets.upload(frame.jets);
     this.orbs.upload(frame.orbs);
     this.sparks.upload(frame.sparks);
@@ -564,6 +574,9 @@ export class GlBackend implements Backend {
       this.craters.draw(this.terrain.heights, this.samplers);
     if (this.drawn("groundPlates")) this.groundPlates.draw(this.terrain.heights, this.samplers);
     if (this.drawn("wreckPlates")) this.wreckPlates.draw(this.terrain.heights);
+    if (this.drawn("tracks")) this.tracks.draw(this.terrain.heights);
+    if (this.drawn("groundContacts"))
+      this.groundContacts.draw(this.terrain.heights, this.terrain.mapTexture, this.samplers);
     if (this.drawn("features"))
       this.models.draw("features", this.refresh(this.featureInputs), features);
     if (this.drawn("featureShapes")) this.featureShapes.draw(features.otherCount, teams);
