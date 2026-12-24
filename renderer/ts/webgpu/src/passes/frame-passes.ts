@@ -307,6 +307,8 @@ export class FramePasses {
   setQuality(quality: Quality): void {
     const { any, whole } = this.terrainPipelines;
     this.terrainPipeline = quality.look ? whole : any;
+    // with one sample a pixel some of the units' pixels come out a little different
+    this.modelInstances.wholeApart = quality.samples > 1;
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
     this.terrainBindGroups = this.makeTerrainBindGroups();

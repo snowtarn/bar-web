@@ -34,6 +34,8 @@ interface Drawn {
 }
 
 export class ModelInstances {
+  /** Whole models are drawn by their cheaper pipelines (off: by the same one as any other). */
+  wholeApart = false;
   private readonly device: GPUDevice;
   private readonly inputs: ModelInputs;
   private readonly instances: SlotBuffer;
@@ -106,7 +108,7 @@ export class ModelInstances {
   ): void {
     if (ranges.rangeCount === 0) return;
     pass.setBindGroup(0, group);
-    models.draw(pass, ranges, pipelines);
+    models.draw(pass, ranges, this.wholeApart ? pipelines : { any: pipelines.any });
   }
 
   // The shadow map is not bound while it is drawn.
