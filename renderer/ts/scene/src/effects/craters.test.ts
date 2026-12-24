@@ -4,7 +4,13 @@ import { EventType, EventWord, ShotKind } from "../reader/layout.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
 import { EventCopy } from "../reader/shot-copies.ts";
 import { bytesPerCall, NO_ALLOCATION } from "../testing/alloc-meter.ts";
-import { atlasRects, CRATERS_DROPPED_AT_ONCE, Craters, MAX_CRATERS } from "./craters.ts";
+import {
+  atlasRects,
+  CRATER_FLOATS,
+  CRATERS_DROPPED_AT_ONCE,
+  Craters,
+  MAX_CRATERS,
+} from "./craters.ts";
 import { FULL_SIGHT } from "./sight-watch.ts";
 
 const LASER: WeaponDefInfo = {
@@ -175,7 +181,7 @@ test("only a new crater has changed since the build before it", () => {
   explode(c, 0, 5);
   c.update(100);
   const seen = c.builds;
-  explode(c, 5, 6);
+  explode(c, 10, 11); // clear of the others
   c.update(100);
   assert.equal(c.count, 6);
   assert.equal(c.changedSince(seen), 5);
@@ -215,4 +221,89 @@ test("the oldest go when there are too many, some at a time", () => {
   explode(c, MAX_CRATERS, MAX_CRATERS + 1);
   c.update(100);
   assert.equal(c.count, MAX_CRATERS - CRATERS_DROPPED_AT_ONCE);
+});
+
+// The crowd of the crater in slot `slot`, once its change is over.
+const crowdOf = (c: Craters, slot: number) => c.data[slot * CRATER_FLOATS + 18] as number;
+
+// Adds `count` explosions from frame `frame` on, a frame apart, each `step` elmos on from the last.
+function addPile(c: Craters, count: number, frame: number, step = 0): void {
+  for (let i = 0; i < count; i++)
+    c.takeEvents(explosion(64 + i * step, 96, frame + i), 1, FULL_SIGHT);
+  c.update(frame + count);
+}
+
+function pile(count: number, step = 0): Craters {
+  const c = craters();
+  addPile(c, count, 100, step);
+  return c;
+}
+
+// The alphas at the place `x` together, each thinned by its crowd as the shaders do it.
+function alphaAt(c: Craters, x: number): number {
+  let sum = 0;
+  for (let slot = 0; slot < c.count; slot++) {
+    const [cx = 0, , radius = 0] = c.data.subarray(slot * CRATER_FLOATS);
+    const [start = 0, , max = 0] = c.data.subarray(slot * CRATER_FLOATS + 9);
+    if (Math.abs(cx - x) < radius / 2) sum += Math.min(start, max) / (1 + 0.5 * crowdOf(c, slot));
+  }
+  return sum;
+}
+
+test("a crater alone has no crowd, nor have those side by side", () => {
+  const c = pile(3, 128);
+  assert.deepEqual([crowdOf(c, 0), crowdOf(c, 1), crowdOf(c, 2)], [0, 0, 0]);
+});
+
+test("craters on one spot darken it more the more they are, up to a limit", () => {
+  const sums = [1, 2, 5, 200].map((count) => alphaAt(pile(count), 64));
+  assert.deepEqual(
+    sums,
+    sums.toSorted((a, b) => a - b),
+  );
+  assert.ok((sums[3] as number) < 2.5, `${sums}`);
+});
+
+test("a dense line of craters is as dark at its start and middle as at its end", () => {
+  const c = pile(200, 2);
+  for (const x of [64, 264, 462]) {
+    const sum = alphaAt(c, x);
+    assert.ok(sum > 1 && sum < 2.5, `${sum} at ${x}`);
+  }
+});
+
+test("a crater out of sight is in no crowd", () => {
+  const c = craters();
+  c.takeEvents(explosion(64, 96), 1, FULL_SIGHT);
+  c.takeEvents(explosion(64, 96, 101), 1, blind(1));
+  c.update(101);
+  assert.equal(crowdOf(c, 0), 0);
+});
+
+test("a crater whose crowd grew is uploaded again", () => {
+  const c = craters();
+  explode(c, 0, 5);
+  c.update(100);
+  const seen = c.builds;
+  c.takeEvents(explosion(64 * 2, 96, 101), 1, FULL_SIGHT);
+  c.update(101);
+  assert.ok(c.changedSince(seen) <= 2);
+});
+
+test("writing the craters again leaves their crowds", () => {
+  const c = pile(2);
+  const crowd = crowdOf(c, 0);
+  c.setAtlas(atlasRects(TABLE));
+  c.update(102);
+  assert.equal(crowdOf(c, 0), crowd);
+});
+
+test("craters that have faded leave the crowds", () => {
+  const c = craters();
+  addPile(c, CRATERS_DROPPED_AT_ONCE, 100);
+  addPile(c, 1, 1000);
+  assert.ok(crowdOf(c, c.count - 1) > 10);
+  for (let frame = 1100; c.count > 1; frame += 10) c.update(frame);
+  assert.equal(c.count, 1);
+  assert.ok(crowdOf(c, 0) < 1e-6);
 });
