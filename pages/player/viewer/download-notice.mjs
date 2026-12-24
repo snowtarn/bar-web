@@ -4,6 +4,7 @@
 
 import { browserStorage } from "../../shared/storage.mjs";
 import { ACTIONS } from "../../ui/problems.mjs";
+import { megabytes } from "../replay/megabytes.mjs";
 
 const MIB = 1024 * 1024;
 
@@ -16,21 +17,6 @@ export const GAME_STORED_FILES = 1000;
 export const SKIP_BELOW_BYTES = 20 * MIB;
 
 export const ACCEPTED_KEY = "bar-web.engine-download-accepted";
-
-// The program's address: the manifest's `wasm` (a built site's is on a data host), else beside the
-// script.
-const programAddress = (manifest, base) =>
-  new URL(manifest.wasm ?? String(manifest.engine).replace(/\.js$/, ".wasm"), base);
-
-export async function programBytesOf(manifest, base, fetchFn = fetch) {
-  const url = programAddress(manifest, base);
-  try {
-    const answer = await fetchFn(url, { method: "HEAD" });
-    return Number(answer.headers.get("content-length")) || 0;
-  } catch {
-    return 0;
-  }
-}
 
 // Megabytes told roughly: rounded to 10 under 100, else to 50, and never less than the step.
 function roughMb(bytes) {
@@ -59,18 +45,32 @@ export const bytesToDownload = ({ engine, content }) => engine + content;
 
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
+// {total, engine, content} in whole megabytes as told, so that the parts add up: a known size as
+// the loading screen tells it, a typical one roughly.
+function toldSizes({ engine, content, contentKnown }) {
+  if (contentKnown) {
+    const [total, first] = [engine + content, engine].map((n) => Number(megabytes(n)));
+    return {
+      total: Math.round(total),
+      engine: Math.round(first),
+      content: Math.round(total) - Math.round(first),
+    };
+  }
+  const [first, rest] = [engine, content].map((n) => (n > 0 ? roughMb(n) : 0));
+  return { total: first + rest, engine: first, content: rest };
+}
+
 export function noticeText(plan, what = "replay") {
   const { engine, content, contentKnown, stored } = plan;
+  const told = toldSizes(plan);
   const parts = [
-    engine > 0 && `about ${approximate(engine)} for the engine`,
+    engine > 0 && `about ${told.engine} MB for the engine`,
     content > 0 &&
-      `${contentKnown ? "about" : "typically about"} ${approximate(content)} for its game files and map`,
+      `${contentKnown ? "about" : "typically about"} ${told.content} MB for its game files and map`,
   ].filter(Boolean);
   const kept = stored ? " Part of it is stored on this device already." : "";
-  // the total is the parts as told, so the two add up
-  const total = [engine, content].filter((bytes) => bytes > 0).map(roughMb);
   return {
-    title: `This ${what} downloads about ${total.reduce((a, b) => a + b, 0)} MB`,
+    title: `This ${what} downloads about ${told.total} MB`,
     text: `${capitalised(parts.join(" and "))}.${kept} Around 4 GB of memory is needed. Consider closing other tabs and using Wi-Fi.`,
   };
 }

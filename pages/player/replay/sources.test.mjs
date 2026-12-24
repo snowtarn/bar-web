@@ -81,5 +81,7 @@ test("a lookup source says what is not stored yet, with the sizes expected", asy
     { path: "pool/cd/new.gz", estimate: 300 },
     { path: "pool/ef/exact.gz", size: 50 },
   ]);
-  assert.deepEqual(missing, { files: 2, bytes: 350, estimated: true, storedFiles: 1 });
+  const { entries, ...sums } = missing;
+  assert.deepEqual(sums, { files: 2, bytes: 350, estimated: true, storedFiles: 1 });
+  assert.equal(entries.length, 2);
 });

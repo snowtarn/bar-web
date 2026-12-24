@@ -32,30 +32,25 @@ export async function persist(
   { line, limits = {}, sleep = delay, reach = () => 0, onRetry = () => {}, signal },
 ) {
   const { attempts, backoffMs, maxPauseMs } = { ...DEFAULT_LIMITS, ...limits };
-  const leave = line.enter();
   let failures = 0;
   let furthest = 0;
   let pause = backoffMs;
-  try {
-    for (let n = 1; ; n++) {
-      const before = line.count();
-      try {
-        return await once();
-      } catch (error) {
-        const further = reach() > furthest;
-        furthest = Math.max(furthest, reach());
-        if (isOwn(error, { further, heard: line.count() > before })) failures++;
-        Object.assign(error, { attempts: n });
-        if (!error.retry || failures >= attempts || signal?.aborted) throw error;
-        onRetry({ attempt: n, error, failures });
-        if (further) pause = backoffMs;
-        await sleep(pause);
-        if (signal?.aborted) throw error;
-        pause = Math.min(2 * pause, maxPauseMs);
-      }
+  for (let n = 1; ; n++) {
+    const before = line.count();
+    try {
+      return await once();
+    } catch (error) {
+      const further = reach() > furthest;
+      furthest = Math.max(furthest, reach());
+      if (isOwn(error, { further, heard: line.count() > before })) failures++;
+      Object.assign(error, { attempts: n });
+      if (!error.retry || failures >= attempts || signal?.aborted) throw error;
+      onRetry({ attempt: n, error, failures });
+      if (further) pause = backoffMs;
+      await sleep(pause);
+      if (signal?.aborted) throw error;
+      pause = Math.min(2 * pause, maxPauseMs);
     }
-  } finally {
-    leave();
   }
 }
 
@@ -70,7 +65,7 @@ async function fromNetwork(step, line, promise) {
   }
 }
 
-function checkStatus({ ok, status }) {
+export function checkStatus({ ok, status }) {
   if (ok) return;
   const missing = HTTP_NOT_RETRIED.has(status);
   throw new AttemptError(`HTTP ${status}`, {
@@ -135,6 +130,7 @@ export async function downloadFile(entry, store, options = {}) {
   const { fetchFn = fetch, onBytes = () => {}, onRetry = () => {}, sleep, signal } = options;
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const line = options.line ?? createLine(limits);
+  const leave = line.enter();
   const parts = createParts(entry, store, { limit: entry.size ?? limits.maxBytes, onBytes });
   const once = async () => {
     try {
@@ -155,6 +151,7 @@ export async function downloadFile(entry, store, options = {}) {
     throw loadError(entry, error);
   } finally {
     parts.close();
+    leave();
   }
 }
 

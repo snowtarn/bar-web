@@ -51,8 +51,10 @@ export function poolEntries(sdpFiles) {
   }));
 }
 
-export function loadPlan({ lazy, files, poolFiles, backgroundBytes = 0 }) {
-  return lazy ? { lazy, files, poolFiles, backgroundBytes } : { lazy, files: poolFiles, poolFiles };
+// `bytes`: all that the source still has to send, `backgroundBytes` of them while the engine loads.
+export function loadPlan({ lazy, files, poolFiles, bytes = 0, backgroundBytes = 0 }) {
+  if (!lazy) return { lazy, files: poolFiles, poolFiles, bytes };
+  return { lazy, files, poolFiles, bytes, backgroundBytes };
 }
 
 export function demoProblems(expected, info) {
@@ -174,10 +176,14 @@ async function gamePlan(source, gameVersion, lazy) {
   return { game, packageEntries, ...(await withBundles(source, game.md5, fetched)) };
 }
 
-// What a lazy start would download on this device, before anything is.
+// Bundles in place of the files in them.
+const aheadFetched = (plan) => (plan.bundles.length > 0 ? plan.bundles : plan.ahead);
+
+// What a lazy start would download on this device, before anything is: the background files too,
+// since the engine opens nearly all of them before the game begins.
 export async function contentToDownload(source, { game, map }) {
   const plan = await gamePlan(source, game, true);
-  return source.missing([...plan.ahead, mapEntry({ map })]);
+  return source.missing([...aheadFetched(plan), ...plan.background, mapEntry({ map })]);
 }
 
 // What a lazy start needs, before anything of it is downloaded: `all` its entries and, of them,
@@ -185,12 +191,15 @@ export async function contentToDownload(source, { game, map }) {
 export async function startEntries(source, { game, map, replay }) {
   const plan = await gamePlan(source, game, true);
   const others = [mapEntry({ map }), ...(replay ? [demoEntry(replay)] : [])];
-  const fetched = [
-    ...(plan.bundles.length > 0 ? plan.bundles : plan.ahead),
-    ...plan.background,
-    ...others,
-  ];
+  const fetched = [...aheadFetched(plan), ...plan.background, ...others];
   return { all: [...new Set([...plan.ahead, ...fetched])], fetched };
+}
+
+// The bytes `plan` still downloads, and its map with the size the server told.
+async function sizeOf(source, plan, map) {
+  const missing = await source.missing?.([...aheadFetched(plan), ...plan.background, map]);
+  const asked = missing?.entries.find(({ path }) => path === map.path);
+  return { bytes: missing?.bytes, map: asked ?? map };
 }
 
 // What a game and map need from the source without a replay. `options.lazy` loads only the
@@ -201,19 +210,20 @@ export async function gameContent(
   { game: gameVersion, map },
   { lazy = false, onPlan } = {},
 ) {
-  const {
-    game,
-    packageEntries,
-    ahead: wanted,
-    bundles,
-    background,
-  } = await gamePlan(source, gameVersion, lazy);
-  const backgroundBytes = background.reduce((sum, e) => sum + expectedBytes(e), 0);
+  const plan = await gamePlan(source, gameVersion, lazy);
+  const { game, packageEntries, ahead: wanted, bundles, background } = plan;
+  const { bytes, map: sizedMap } = await sizeOf(source, plan, mapEntry({ map }));
   onPlan?.(
-    loadPlan({ lazy, files: wanted.length, poolFiles: packageEntries.length, backgroundBytes }),
+    loadPlan({
+      lazy,
+      files: wanted.length,
+      poolFiles: packageEntries.length,
+      bytes,
+      backgroundBytes: background.reduce((sum, e) => sum + expectedBytes(e), 0),
+    }),
   );
-  const rest = [...wanted, mapEntry({ map })];
-  if (bundles.length > 0) await source.files([...bundles, mapEntry({ map })]);
+  const rest = [...wanted, sizedMap];
+  if (bundles.length > 0) await source.files([...bundles, sizedMap]);
   const files = await source.files(rest);
   const read = [...game.read, ...rest.map((e, i) => [e, files[i]])];
   const byPath = new Map(read.map(([entry, file]) => [entry.path, file]));

@@ -160,6 +160,26 @@ export const PROBLEMS = {
     title: "Not enough space for the game",
     text: `The game needs ${size} in this browser's storage. Free some space on this device, then try again.`,
   }),
+  partMissing: () => ({
+    title: "A part of the game is missing",
+    text: "The server does not have one of its files. Try again in a few minutes.",
+  }),
+  serverFailed: () => ({
+    title: "The server did not send the game",
+    text: "It answered with an error several times. Try again in a few minutes.",
+  }),
+  partDamaged: () => ({
+    title: "A part of the game arrived damaged",
+    text: "It was downloaded several times and was wrong each time. Try again, or use another connection.",
+  }),
+  partRefused: () => ({
+    title: "A part of the game did not arrive",
+    text: "The rest came through, so something in this browser or network may block it. Try again, or use another connection.",
+  }),
+  notStarted: () => ({
+    title: "The game did not start",
+    text: "Something went wrong while it was loading. Try again. The log below says more.",
+  }),
   storageRefused: () => ({
     title: "Nothing is kept on this device",
     text: "This browser does not let the page keep your place or settings; they last while the page is open.",

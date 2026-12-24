@@ -42,8 +42,9 @@ import { poolPath } from "../data/rapid.mjs";
 import { downloadFile } from "./download.mjs";
 import { limiter } from "./game-files.mjs";
 import { createLine } from "./line.mjs";
+import { memoryStore } from "./memory-store.mjs";
 import { createPackIndex, createPackWriter, packable, storePack } from "./pack-store.mjs";
-import { bundleProblem, problemWith } from "./verify-file.mjs";
+import { problemWith } from "./verify-file.mjs";
 
 const LEGACY_CACHES = ["bar-web-content"];
 
@@ -168,40 +169,6 @@ async function packsOf(dir) {
   const index = packIndexes.get(dir);
   await index.refresh();
   return index;
-}
-
-function memoryStore({ full }) {
-  let chunks = [];
-  return {
-    async open() {
-      chunks = [];
-      let size = 0;
-      return {
-        write(chunk) {
-          chunks.push(chunk);
-          size += chunk.length;
-        },
-        finish: () => size,
-        close() {},
-      };
-    },
-    async verify(entry, written) {
-      const problem = await problemWith(new File(chunks, "download"), entry, written, { full });
-      return problem ?? (entry.bundle ? bundleProblem(joined(chunks), entry.bundle.sha256) : null);
-    },
-    bytes: () => joined(chunks),
-  };
-}
-
-function joined(chunks) {
-  if (chunks.length === 1) return chunks[0];
-  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  return bytes;
 }
 
 // --- where an entry is kept ---
@@ -551,15 +518,26 @@ async function keepStamps(dir, entries, onNote) {
 // get(entry) resolves with the File, downloaded once (waiting for another tab that has it); a
 // failed download is retried on the next ask. prefetch(entries, concurrency) goes in order and
 // calls onEach(entry) as each is stored or failed; what get() asks for meanwhile starts first.
+// `onProgress(stats)` tells of the prefetched files. What get() downloads besides is in
+// stats.asideBytes: it is no part of the plan, but shows that the line gives.
 // How long the store waits after the last downloaded pool file before it writes a pack.
 const IDLE_FLUSH_MS = 2000;
 
 export async function openStore(
   dir,
-  { limits, line = createLine(limits), onNote = () => {}, fetchFn = fetch } = {},
+  {
+    limits,
+    line = createLine(limits),
+    onNote = () => {},
+    onProgress = () => {},
+    fetchFn = fetch,
+  } = {},
 ) {
   await sweepDeadContexts(dir);
   const stats = emptyStats(0);
+  const aside = emptyStats(0);
+  const planned = new Set(); // the paths prefetched
+  const tell = () => onProgress({ ...stats, asideBytes: aside.receivedBytes });
   const writer = idleFlushed(createPackWriter(dir, await packsOf(dir), { onNote }));
   const run = {
     dir,
@@ -567,7 +545,7 @@ export async function openStore(
     limits,
     line,
     full: false,
-    onProgress: () => {},
+    onProgress: tell,
     onNote,
     fetchFn,
     writer,
@@ -575,7 +553,8 @@ export async function openStore(
   const asked = new Map(); // path -> Promise<File>
   const load = async (entry) => {
     const [kept] = (await sortEntries(dir, [entry])).kept;
-    if (!kept) await fetchOne(entry, run, { wait: true });
+    const own = planned.has(entry.path) ? run : { ...run, stats: aside };
+    if (!kept) await fetchOne(entry, own, { wait: true });
     const [file] = await openCached(dir, [entry], { writer });
     return file;
   };
@@ -592,10 +571,15 @@ export async function openStore(
     get,
     asked: (entry) => asked.has(entry.path),
     prefetch: async (entries, concurrency, onEach = () => {}) => {
+      for (const { path } of entries) planned.add(path);
+      plan(stats, [], entries);
+      tell();
       await forEachLimited(entries, concurrency, async (entry) => {
         await quietly(entry);
         onEach(entry);
       });
+      stats.finished = true;
+      tell();
       await writer.flush();
     },
     // The ones of `entries` already stored, with their files; nothing is downloaded.
@@ -607,8 +591,8 @@ export async function openStore(
       return kept.map((entry, i) => ({ path: entry.path, file: files[i] }));
     },
     stats: () => ({
-      downloadedFiles: stats.downloadedFiles,
-      downloadedBytes: stats.downloadedBytes,
+      downloadedFiles: stats.downloadedFiles + aside.downloadedFiles,
+      downloadedBytes: stats.downloadedBytes + aside.downloadedBytes,
     }),
   };
 }

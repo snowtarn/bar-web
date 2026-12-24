@@ -9,6 +9,7 @@ import { ASKING, askConversion } from "../../ui/ask-conversion.mjs";
 import { canTryAgain } from "../../ui/conversion-texts.mjs";
 import { showProblem } from "../../ui/problem.mjs";
 import { ACTIONS, PROBLEMS } from "../../ui/problems.mjs";
+import { downloadProblem } from "../replay/told-failure.mjs";
 import { homeAddress } from "./home-link.mjs";
 
 // The page's scripts are bundled apart, so each has its own copy of the class: `instanceof`
@@ -87,6 +88,8 @@ const KINDS = {
   },
   filesRefused: { say: () => PROBLEMS.filesRefused(), actions: ["retry", "recorded"] },
   storageShort: { say: (p) => PROBLEMS.storageShort(p.detail), actions: ["retry", "recorded"] },
+  // detail: the run's {error, reason}
+  downloadFailed: { say: (p) => downloadProblem(p.detail), actions: ["retry", "recorded"] },
   engineOff: { say: () => PROBLEMS.engineOff(), actions: ["recorded"] },
   engineVersion: { say: (p) => PROBLEMS.engineVersion(p.detail), actions: ["recorded"] },
   engineFailed: {

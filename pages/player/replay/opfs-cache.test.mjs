@@ -399,6 +399,23 @@ test("a store gives a pool file at once and keeps it in a pack after its prefetc
   assert.equal((await sync(fakeDirectoryLike(dir), files)).reusedFiles, 4);
 });
 
+test("a store tells its prefetch as a plan, and what is asked for besides apart from it", async () => {
+  const told = [];
+  const onProgress = (stats) => told.push(stats);
+  const store = await openStore(fakeDirectory(), { limits: LIMITS, onProgress });
+  const [first, ...rest] = entriesOf(files);
+  const sizes = files.map((f) => f.bytes.length);
+  await store.get(first);
+  await store.prefetch(
+    rest.map((e, i) => ({ ...e, estimate: sizes[i + 1] })),
+    1,
+  );
+  const all = sizes.slice(1).reduce((a, b) => a + b, 0);
+  assert.equal(told.find((s) => s.plannedFiles > 0).plannedBytes, all);
+  const { receivedBytes, asideBytes, finished } = told.at(-1);
+  assert.deepEqual([receivedBytes, asideBytes, finished], [all, sizes[0], true]);
+});
+
 // A server that counts the requests in flight and holds its answers until no request has
 // come for QUIET_MS, so every request the client lets out is in flight at once, however
 // slowly a loaded machine sends them.
