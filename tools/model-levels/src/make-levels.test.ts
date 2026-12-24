@@ -107,3 +107,23 @@ test("a vertex to keep is in every level", () => {
   assert.equal(has(makeLevels(mesh, [2])[0] as LevelMesh), false);
   assert.equal(has(makeLevels(mesh, [2], new Set([kept]))[0] as LevelMesh), true);
 });
+
+test("a level that does not look right is made with more care", () => {
+  const seen: number[] = [];
+  const [level] = makeLevels(
+    domes(1),
+    [1],
+    new Set(),
+    ({ indices }) => seen.push(indices.length) === 2,
+  );
+  assert.equal(seen.length, 2);
+  assert.equal(level?.indices.length, seen[1]);
+});
+
+test("an error whose level never looks right has none", () => {
+  const levels = makeLevels(domes(1), [0.1, 2], new Set(), ({ error }) => error < 1);
+  assert.deepEqual(
+    levels.map(({ error }) => error),
+    [0.1],
+  );
+});
