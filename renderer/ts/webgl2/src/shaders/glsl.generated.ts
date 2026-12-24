@@ -1977,7 +1977,7 @@ float pattern;
 };
 Worn wornTeam(float code) {
 uint bits = uint(code);
-return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float(bits / 65536u) * 17.0);
+return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0);
 }
 const float DENT = 2.5;
 const float DENT_SHARE = 0.12;
@@ -2464,8 +2464,10 @@ return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDot
 void main() {
 vec4 c = texture(tex1, vUv);
 vec4 other = texture(tex2, vUv);
-bool building = vDrawHeight < 1e8;
-if (dither(pixel()) >= vFade || other.a < 0.5) discard;
+bool building = vDrawHeight >= 0.0 && vDrawHeight < 1e8;
+float threshold = dither(pixel());
+bool shown = vFade > 1.0 ? threshold >= vFade - 1.0 : threshold < vFade;
+if (!shown || other.a < 0.5) discard;
 #ifdef FEATURES
 uint kind = CLASS_FEATURE;
 #else

@@ -149,8 +149,11 @@ vec3 shotShading(vec3 lit, vec3 albedo, float nDotL, float sunlight) {
 void main() {
   vec4 c = texture(tex1, vUv);
   vec4 other = texture(tex2, vUv);
-  bool building = vDrawHeight < 1e8;
-  if (dither(pixel()) >= vFade || other.a < 0.5) discard;
+  bool building = vDrawHeight >= 0.0 && vDrawHeight < 1e8; // below 0: built, and how high it is
+  float threshold = dither(pixel());
+  // a fade above 1: only where a model of the fade - 1 is not (level-blends.ts)
+  bool shown = vFade > 1.0 ? threshold >= vFade - 1.0 : threshold < vFade;
+  if (!shown || other.a < 0.5) discard;
 #ifdef FEATURES
   uint kind = CLASS_FEATURE;
 #else
