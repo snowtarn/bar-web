@@ -10,8 +10,9 @@ import type { ConsoleMessage, Frame, Page, Response } from "playwright-core";
 import { isLoopback } from "./local-network.ts";
 import { type Clock, type Limits, type Seen, whileMoving } from "./moving.ts";
 
-// In loaded passing checks the longest stretch between two steps of a start was 48 s.
-export const STILL_MS = 180_000;
+// The longest stretch between two steps of a start is the engine's check of the game archive: it
+// took up to 7 min in a passing run on a busy machine.
+export const STILL_MS = 600_000;
 const SERVER_POLL_MS = 2000;
 const ANSWER_MS = 10_000; // for a page that may never answer
 const CONSOLE_LINES = 300;
