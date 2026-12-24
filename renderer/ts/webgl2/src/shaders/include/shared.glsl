@@ -61,9 +61,16 @@ bool effect(uint bit) {
   return (frame.quality.x & bit) != 0u;
 }
 
+// Only the programs built for the looks have them (backend/look-programs.ts, which defines LOOKS):
+// in all others look() is false when they are compiled, and what it guards is gone. What is long or
+// reads a sampler of its own is left out with #ifdef LOOKS besides.
+#ifdef LOOKS
 bool look(uint bit) {
   return (frame.quality.y & bit) != 0u;
 }
+#else
+#define look(bit) false
+#endif
 
 #include "looks.glsl"
 

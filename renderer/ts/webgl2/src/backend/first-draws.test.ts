@@ -17,6 +17,8 @@ function replay(count: number, { slow = false } = {}) {
     (): Program => ({
       program: {},
       units: {},
+      uniforms: new Map(),
+      looks: false,
       turn: "none",
     }),
   );
