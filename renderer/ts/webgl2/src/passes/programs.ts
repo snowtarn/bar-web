@@ -10,6 +10,7 @@ import { CRATER_PROGRAM } from "./craters.ts";
 import { DISC_PROGRAMS } from "./discs.ts";
 import { FIRE_PROGRAM } from "./fires.ts";
 import { FOG_PROGRAM } from "./fog.ts";
+import { GROUND_MATTER_MAP_PROGRAM } from "./ground-matter-map.ts";
 import { GROUND_PLATE_PROGRAM } from "./ground-plates.ts";
 import { JET_PROGRAM } from "./jets.ts";
 import { LIGHT_PROGRAM } from "./light-map.ts";
@@ -19,6 +20,7 @@ import { ORB_PROGRAM } from "./orbs.ts";
 import { ORDER_PROGRAM } from "./orders.ts";
 import { BAR_PROGRAM, ICON_PROGRAM } from "./overlays.ts";
 import { RANGE_RING_PROGRAM } from "./range-rings.ts";
+import { SHADOW_RANGE_PROGRAMS } from "./shadow-range.ts";
 import { SHAPE_PROGRAMS } from "./shapes.ts";
 import { SHARD_PROGRAM } from "./shards.ts";
 import { BUILD_PROGRAM, SHOT_PROGRAMS } from "./shots.ts";
@@ -31,12 +33,14 @@ import { WRECK_PLATE_PROGRAM } from "./wreck-plates.ts";
 
 export const PROGRAMS = {
   ...TERRAIN_PROGRAMS,
+  groundMatterMap: GROUND_MATTER_MAP_PROGRAM,
   fogFold: FOG_PROGRAM,
   icons: ICON_PROGRAM,
   ...MINIMAP_PROGRAMS,
   ...MODEL_PROGRAMS,
   ...SHAPE_PROGRAMS,
   ...DISC_PROGRAMS,
+  ...SHADOW_RANGE_PROGRAMS,
   craters: CRATER_PROGRAM,
   groundPlates: GROUND_PLATE_PROGRAM,
   wreckPlates: WRECK_PLATE_PROGRAM,

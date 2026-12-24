@@ -21,5 +21,6 @@ test("cloud particles are read where particle-systems.ts writes them", () => {
     ParticleFloat.colour,
     ParticleFloat.shape,
     ParticleFloat.shape + 1,
+    ParticleFloat.shape + 2,
   ]);
 });

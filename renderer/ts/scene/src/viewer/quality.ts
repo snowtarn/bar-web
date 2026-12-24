@@ -45,7 +45,7 @@ export interface Quality {
   look?: number;
   /**
    * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
-   * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   * many CSS pixels (level-choice.ts; none or 0: as their own model).
    */
   levelErrorPixels?: number;
   /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
@@ -142,7 +142,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   fineFire: true, // costs only the pixels of the fire, but those are drawn many times over
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
+/** The looks ultra adds to high, as bits of Quality.look. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground

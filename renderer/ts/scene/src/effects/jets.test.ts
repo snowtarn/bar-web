@@ -111,10 +111,14 @@ test("the flames of a hundred aircraft allocate nothing per aircraft", () => {
   const shown = { mirror, poses: { baseOf: () => 0 }, palette: palette(), shown: () => true };
   const j = jets();
   let alpha = 0;
-  const bytes = bytesPerCall(() => {
-    alpha = (alpha + 0.13) % 1;
-    j.build(shown, alpha);
-  }, FRAME_CALLS);
+  const bytes = bytesPerCall(
+    () => {
+      alpha = (alpha + 0.13) % 1;
+      j.build(shown, alpha);
+    },
+    FRAME_CALLS,
+    units.length,
+  );
   assert.equal(j.count, units.length);
   assert.ok(bytes < units.length, `${bytes} bytes per frame`);
 });

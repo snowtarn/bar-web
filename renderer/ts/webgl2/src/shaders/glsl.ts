@@ -24,6 +24,9 @@ export function shader(source: string, names: readonly string[] = []): string {
 /** The uniform block, as webgpu's include/frame.wgsl (glsl.test.ts checks the order). */
 export const FRAME_BLOCK = glsl.FRAME_GLSL;
 
+/** Those of include/sunlight.glsl. */
+const SUN_SAMPLERS = ["shadowMap", "shadowDepths", "shadowRange"] as const;
+
 export const TERRAIN_VERTEX = shader(glsl.TERRAIN_VERT);
 export const TERRAIN_FRAGMENT = shader(glsl.TERRAIN_FRAG);
 export const TERRAIN_SAMPLERS = [
@@ -37,11 +40,14 @@ export const TERRAIN_SAMPLERS = [
   "specularTex",
   "fogField",
   "waveTexture",
-  "shadowMap",
-  "lightColours",
-  "lightPlaces",
+  ...SUN_SAMPLERS,
+  "lightMap",
   "groundShade",
+  "matterTexture",
+  "matterMap",
 ] as const;
+export const GROUND_MATTER_MAP_VERTEX = shader(glsl.GROUND_MATTER_MAP_VERT);
+export const GROUND_MATTER_MAP_FRAGMENT = shader(glsl.GROUND_MATTER_MAP_FRAG);
 export const WATER_VERTEX = shader(glsl.WATER_VERT);
 export const WATER_FRAGMENT = shader(glsl.WATER_FRAG);
 export const EDGE_VERTEX = shader(glsl.EDGE_VERT);
@@ -56,23 +62,33 @@ export const MODEL_SAMPLERS = [
   "tex1",
   "tex2",
   "normalTex",
-  "shadowMap",
-  "lightColours",
-  "lightPlaces",
+  ...SUN_SAMPLERS,
+  "lightMap",
   "groundShade",
+  "groundPicture",
+  "noiseVolume",
 ] as const;
 
 /**
  * What a model program draws: units, features, or ghosts (buildings being placed, translucent);
- * units and features into the shadow map.
+ * units and features into the shadow map. The whole ones are units without holes that are wholly shown.
  */
-export type ModelKind = "units" | "features" | "ghosts" | "unitShadows" | "featureShadows";
+export type ModelKind =
+  | "units"
+  | "wholeUnits"
+  | "features"
+  | "ghosts"
+  | "unitShadows"
+  | "wholeUnitShadows"
+  | "featureShadows";
 
 const MODEL_DEFINES: Record<ModelKind, string[]> = {
   units: [],
+  wholeUnits: ["WHOLE"],
   features: ["FEATURES"],
   ghosts: ["GHOST"],
   unitShadows: ["SHADOW"],
+  wholeUnitShadows: ["SHADOW", "WHOLE"],
   featureShadows: ["FEATURES", "SHADOW"],
 };
 
@@ -109,6 +125,8 @@ export const RANGE_RING_VERTEX = shader(glsl.RANGE_RING_VERT);
 export const RANGE_RING_FRAGMENT = shader(glsl.RANGE_RING_FRAG);
 export const SHADOW_SHAPE_VERTEX = shader(glsl.SHADOW_SHAPE_VERT);
 export const SHADOW_SHAPE_FRAGMENT = shader(glsl.SHADOW_SHAPE_FRAG);
+export const SHADOW_TILE_FRAGMENT = shader(glsl.SHADOW_TILE_FRAG);
+export const SHADOW_AROUND_FRAGMENT = shader(glsl.SHADOW_AROUND_FRAG);
 export const CRATER_VERTEX = shader(glsl.CRATER_VERT);
 export const CRATER_FRAGMENT = shader(glsl.CRATER_FRAG);
 export const GROUND_PLATE_VERTEX = shader(glsl.GROUND_PLATE_VERT);

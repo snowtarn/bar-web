@@ -10,10 +10,12 @@
 // A context lost meanwhile (a phone's page in the background) is asked back, and its
 // programs made again.
 import { PROGRAMS, type Programs } from "../passes/programs.ts";
-import { finishProgram, type ProgramSpec, startProgram } from "./program.ts";
+import { finishProgram, type Program, type ProgramSpec, startProgram, unmade } from "./program.ts";
 import { nextTask } from "./timer.ts";
 
-const SPECS: readonly [string, ProgramSpec][] = Object.entries(PROGRAMS);
+const ALL: readonly [string, ProgramSpec][] = Object.entries(PROGRAMS);
+/** Those made here; what only looks need is made with them (look-programs.ts). */
+const SPECS = ALL.filter(([, spec]) => spec.looks !== "only");
 const POLL_MS = 8;
 /** How long programs that never say they are done are waited for. */
 const LINK_LIMIT_MS = 20_000;
@@ -79,11 +81,12 @@ async function oneByOne(gl: WebGL2RenderingContext): Promise<WebGLProgram[]> {
 }
 
 function finished(gl: WebGL2RenderingContext, programs: readonly WebGLProgram[]): Programs {
-  const made = SPECS.map(([name, spec], i) => [
-    name,
-    finishProgram(gl, programs[i] as WebGLProgram, spec),
-  ]);
-  return Object.fromEntries(made) as Programs;
+  const made: Record<string, Program> = {};
+  for (const [name, spec] of ALL) made[name] = unmade(spec);
+  SPECS.forEach(([name, spec], i) => {
+    made[name] = finishProgram(gl, programs[i] as WebGLProgram, spec);
+  });
+  return made as Programs;
 }
 
 // On a timer, for what takes long: timer.ts's poll asks again in every task.

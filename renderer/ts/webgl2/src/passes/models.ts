@@ -1,18 +1,23 @@
 // Unit and feature models for WebGL2 (webgpu's passes/models.ts's counterpart, the model
-// loader's sink): one vertex array per definition holding its mesh, textures
+// loader's sink): one vertex array per definition and level of detail holding its mesh, textures
 // shared by name, a material per three textures (tex1, tex2, the normal map)
 // and a surface (feature-surface.ts, the uniform `surface`),
 // and the programs for units and for features (FEATURES). WebGL2 has no base
 // instance, so each instanced draw points the instance attributes at its first
 // instance instead.
 import {
+  hasHoles,
   INSTANCE_FLOATS,
+  type InstanceRanges,
+  type LevelMesh,
+  type LevelSink,
   MATTE_SURFACE,
   MESH_VERTEX_FLOATS,
   type ModelMesh,
   type ModelSink,
   type ModelStats,
   meshBytes,
+  OWN_MODEL,
   Surface,
   solidTexture,
   type TextureData,
@@ -20,12 +25,14 @@ import {
 } from "../../../scene/dist/index.js";
 import { mayDraw } from "../backend/first-draws.ts";
 import { pointAttributes, vec4Attributes } from "../backend/instances.ts";
-import { bindTexture, type Program, type ProgramSpec } from "../backend/program.ts";
+import { bindTexture, type Program, type ProgramSpec, uniformOf } from "../backend/program.ts";
 import { applyState, STATES } from "../backend/state.ts";
 import { type GlCaps, uploadTexture } from "../backend/textures.ts";
 import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
 import type { GroundShadeGl } from "./ground-shade.ts";
 import type { LightMapGl } from "./light-map.ts";
+import { noiseTexture } from "./noise.ts";
+import type { ShadowMapGl } from "./shadow-map.ts";
 
 // The engine's stand-ins for a texture that cannot be loaded, and a flat normal map (webgpu's passes/models.ts).
 const MISSING = [
@@ -43,9 +50,17 @@ const MODEL_INSTANCE = vec4Attributes(4, 3);
 
 interface GlModel {
   vao: WebGLVertexArrayObject;
+  buffers: WebGLBuffer[]; // vertices, indices
+  bytes: number;
   indexType: number;
   indexCount: number;
   material: number;
+}
+
+interface GlTexture {
+  texture: WebGLTexture;
+  bytes: number;
+  holes: boolean;
 }
 
 interface GlMaterial {
@@ -58,23 +73,39 @@ export interface ModelInputs {
   palette: WebGLTexture;
   teams: WebGLTexture;
   /** null: drawn into the shadow map, which is not read then. */
-  shadowMap: WebGLTexture | null;
+  shadowMap: ShadowMapGl | null;
   lightMap: LightMapGl;
   hills: GroundShadeGl;
+  /** The map's own, from above. */
+  mapPicture: WebGLTexture;
+  mapSampler: WebGLSampler;
   sampler: WebGLSampler;
   instances: WebGLBuffer;
 }
 
 export const MODEL_PROGRAMS = {
-  units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS },
-  features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS },
-  ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS },
+  units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS, looks: true },
+  wholeUnits: { sources: modelSources("wholeUnits"), samplers: MODEL_SAMPLERS, looks: "only" },
+  features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS, looks: true },
+  ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS, looks: true },
   unitShadows: { sources: modelSources("unitShadows"), samplers: MODEL_SAMPLERS },
+  wholeUnitShadows: {
+    sources: modelSources("wholeUnitShadows"),
+    samplers: MODEL_SAMPLERS,
+    looks: "only",
+  },
   featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
 } satisfies Record<ModelKind, ProgramSpec>;
 
-export class ModelsGl implements ModelSink {
-  readonly stats: ModelStats = {
+/** What draws the whole models without holes of a kind, where there are the looks: much cheaper. */
+const WHOLE: Partial<Record<ModelKind, ModelKind>> = {
+  units: "wholeUnits",
+  unitShadows: "wholeUnitShadows",
+};
+
+export class ModelsGl implements ModelSink, LevelSink {
+  readonly stats: ModelStats & { triangles: number } = {
+    triangles: 0,
     models: 0,
     textures: 0,
     materials: 0,
@@ -85,27 +116,18 @@ export class ModelsGl implements ModelSink {
   private readonly caps: GlCaps;
   private readonly programs: Record<ModelKind, Program>;
   private readonly byDef: (GlModel | undefined)[] = [];
-  private readonly textures = new Map<string, WebGLTexture>();
-  private readonly textureSizes = new Map<string, number>(); // bytes, by key
+  private readonly levels: (GlModel | undefined)[][] = []; // by definition and level (from 1)
+  private readonly textures = new Map<string, GlTexture>();
   private readonly materials: GlMaterial[] = [];
-  private readonly surfaceAt: Record<ModelKind, WebGLUniformLocation | null>;
   private readonly materialIds = new Map<string, number>();
   private readonly missing: WebGLTexture[];
+  private noise: WebGLTexture | null = null; // made for the first draw with looks
 
   constructor(gl: WebGL2RenderingContext, caps: GlCaps, programs: Record<ModelKind, Program>) {
     this.gl = gl;
     this.caps = caps;
     this.programs = programs;
     this.missing = MISSING.map((t) => uploadTexture(gl, caps, t));
-    const surface = (kind: ModelKind) =>
-      gl.getUniformLocation(this.programs[kind].program, "surface");
-    this.surfaceAt = {
-      units: surface("units"),
-      features: surface("features"),
-      ghosts: surface("ghosts"),
-      unitShadows: surface("unitShadows"),
-      featureShadows: surface("featureShadows"),
-    };
   }
 
   // A texture set again (the file after its preview) replaces the one before; materials
@@ -113,10 +135,13 @@ export class ModelsGl implements ModelSink {
   setTexture(key: string, texture: TextureData): void {
     const old = this.textures.get(key);
     const bytes = textureBytes(texture);
-    this.stats.textureBytes += bytes - (this.textureSizes.get(key) ?? 0);
-    this.textures.set(key, uploadTexture(this.gl, this.caps, texture));
-    this.textureSizes.set(key, bytes);
-    if (old) this.gl.deleteTexture(old);
+    this.stats.textureBytes += bytes - (old?.bytes ?? 0);
+    this.textures.set(key, {
+      texture: uploadTexture(this.gl, this.caps, texture),
+      bytes,
+      holes: hasHoles(texture),
+    });
+    if (old) this.gl.deleteTexture(old.texture);
     else this.stats.textures++;
   }
 
@@ -144,70 +169,127 @@ export class ModelsGl implements ModelSink {
       known.material = material;
       return;
     }
-    const sixteen = mesh.indices instanceof Uint16Array;
-    this.byDef[def] = {
-      vao: this.vertexArray(mesh),
-      indexType: sixteen ? this.gl.UNSIGNED_SHORT : this.gl.UNSIGNED_INT,
-      indexCount: mesh.indices.length,
-      material,
-    };
+    this.byDef[def] = this.upload(mesh, material);
     this.stats.models++;
-    this.stats.modelBytes += meshBytes(mesh);
+  }
+
+  setLevel(def: number, level: number, mesh: LevelMesh, material: number): void {
+    this.dropLevel(def, level);
+    this.levels[def] ??= [];
+    (this.levels[def] as GlModel[])[level] = this.upload(mesh, material);
+  }
+
+  dropLevel(def: number, level: number): void {
+    const known = this.levels[def]?.[level];
+    if (!known) return;
+    this.gl.deleteVertexArray(known.vao);
+    for (const buffer of known.buffers) this.gl.deleteBuffer(buffer);
+    this.stats.modelBytes -= known.bytes;
+    (this.levels[def] as (GlModel | undefined)[])[level] = undefined;
   }
 
   has(def: number): boolean {
     return this.byDef[def] !== undefined;
   }
 
-  /** Draws the instances by `ranges` ((definition, first, count) triples) as `kind`. */
-  draw(kind: ModelKind, inputs: ModelInputs, ranges: Uint32Array, rangeCount: number): void {
-    const program = this.programs[kind];
-    if (rangeCount === 0 || !mayDraw(program)) return;
+  /** Draws the instances of `drawn` as `kind`. */
+  draw(kind: ModelKind, inputs: ModelInputs, drawn: InstanceRanges): void {
+    const { ranges, rangeCount, levels, partly } = drawn;
+    const any = this.programs[kind];
+    if (rangeCount === 0 || !mayDraw(any)) return;
+    const whole = this.wholeProgram(kind);
     const { gl } = this;
     applyState(gl, kind === "ghosts" ? STATES.ghosts : STATES.models);
-    gl.useProgram(program.program);
-    bindTexture(gl, program, "palette", inputs.palette);
-    bindTexture(gl, program, "teams", inputs.teams);
-    if (inputs.shadowMap) bindTexture(gl, program, "shadowMap", inputs.shadowMap);
-    inputs.lightMap.bind(program);
-    inputs.hills.bind(program);
+    this.bindFrame(any, inputs);
+    let program: Program | null = null;
     let material = -1;
     for (let r = 0; r < rangeCount; r++) {
-      const model = this.byDef[ranges[r * 3] as number];
+      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
       if (!model || model.indexCount === 0) continue;
-      if (model.material !== material) {
+      const next = whole && partly?.[r] === 0 && !this.hasHoles(model.material) ? whole : any;
+      if (next !== program || model.material !== material) {
+        if (next !== program) gl.useProgram(next.program);
+        program = next;
         material = model.material;
-        this.bindMaterial(program, kind, material, inputs.sampler);
+        this.bindMaterial(program, material, inputs.sampler);
       }
-      gl.bindVertexArray(model.vao);
-      pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, ranges[r * 3 + 1]);
-      const count = ranges[r * 3 + 2] as number;
-      gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
+      this.drawInstances(model, inputs, ranges[r * 3 + 1] as number, ranges[r * 3 + 2] as number);
     }
     gl.bindVertexArray(null);
   }
 
-  private bindMaterial(
-    program: Program,
-    kind: ModelKind,
-    material: number,
-    sampler: WebGLSampler,
-  ): void {
+  private drawInstances(model: GlModel, inputs: ModelInputs, first: number, count: number): void {
+    const { gl } = this;
+    gl.bindVertexArray(model.vao);
+    pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, first);
+    gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
+    this.stats.triangles += (count * model.indexCount) / 3;
+  }
+
+  // The program for the whole models of a kind, once it may be drawn with.
+  private wholeProgram(kind: ModelKind): Program | null {
+    const whole = WHOLE[kind];
+    return whole && mayDraw(this.programs[whole]) ? this.programs[whole] : null;
+  }
+
+  // What a frame's draws share; every model program has its samplers at the same units.
+  private bindFrame(program: Program, inputs: ModelInputs): void {
+    const { gl } = this;
+    bindTexture(gl, program, "palette", inputs.palette);
+    bindTexture(gl, program, "teams", inputs.teams);
+    inputs.shadowMap?.bind(program);
+    inputs.lightMap.bind(program);
+    inputs.hills.bind(program);
+    if (!program.looks) return;
+    this.noise ??= noiseTexture(gl);
+    bindTexture(gl, program, "groundPicture", inputs.mapPicture, inputs.mapSampler);
+    bindTexture(gl, program, "noiseVolume", this.noise, null, gl.TEXTURE_3D);
+  }
+
+  // Whether the second texture of a material has holes; the stand-in has none.
+  private hasHoles(material: number): boolean {
+    const [, tex2] = (this.materials[material] as GlMaterial).keys;
+    return this.textures.get(tex2 ?? "")?.holes ?? false;
+  }
+
+  private bindMaterial(program: Program, material: number, sampler: WebGLSampler): void {
     const { keys, surface } = this.materials[material] as GlMaterial;
     const [tex1, tex2, normals] = keys.map(
-      (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
+      (k, i) => this.textures.get(k ?? "")?.texture ?? (this.missing[i] as WebGLTexture),
     );
-    this.gl.uniform4fv(this.surfaceAt[kind], SURFACES[surface] as Float32Array);
+    this.gl.uniform4fv(uniformOf(this.gl, program, "surface"), SURFACES[surface] as Float32Array);
     bindTexture(this.gl, program, "tex1", tex1 as WebGLTexture, sampler);
     bindTexture(this.gl, program, "tex2", tex2 as WebGLTexture, sampler);
     bindTexture(this.gl, program, "normalTex", normals as WebGLTexture, sampler);
   }
 
-  private vertexArray(mesh: ModelMesh): WebGLVertexArrayObject {
+  private modelAt(def: number, level: number): GlModel | undefined {
+    return level === OWN_MODEL ? this.byDef[def] : this.levels[def]?.[level];
+  }
+
+  private upload(mesh: LevelMesh, material: number): GlModel {
+    const { gl } = this;
+    const bytes = meshBytes(mesh);
+    this.stats.modelBytes += bytes;
+    const buffers = [gl.createBuffer(), gl.createBuffer()] as [WebGLBuffer, WebGLBuffer];
+    return {
+      vao: this.vertexArray(mesh, buffers),
+      buffers,
+      bytes,
+      indexType: mesh.indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
+      indexCount: mesh.indices.length,
+      material,
+    };
+  }
+
+  private vertexArray(
+    mesh: LevelMesh,
+    [vertices, indices]: [WebGLBuffer, WebGLBuffer],
+  ): WebGLVertexArrayObject {
     const { gl } = this;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
     gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_BYTES, 0);
@@ -217,7 +299,7 @@ export class ModelsGl implements ModelSink {
     gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_BYTES, 24);
     gl.enableVertexAttribArray(3);
     gl.vertexAttribIPointer(3, 1, gl.UNSIGNED_INT, VERTEX_BYTES, 32); // the vertex's piece
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
     for (const { location } of MODEL_INSTANCE) {
       gl.enableVertexAttribArray(location);

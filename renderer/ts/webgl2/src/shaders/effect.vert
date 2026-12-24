@@ -39,6 +39,10 @@ void main() {
   vRound = 0u;
   bool flash = type_ == EXPLOSION || type_ == FIRED;
   vec3 p = positionFrame.xyz;
+  if (type_ == EXPLOSION && look(LOOK_BLASTS)) { // clouds.ts draws them
+    hide();
+    return;
+  }
   if (type_ == 0u || age < 0.0 || age > life || (flash && weaponHarmless(weapon)) || !inSight(p)) {
     hide();
     return;
@@ -57,4 +61,9 @@ void main() {
   flashCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
   vRound = type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES) ? SHAPED : ROUND;
   vColour = vec4(colour, fade);
+  if (type_ == FIRED && look(LOOK_SHOTS)) { // a muzzle flash as large as the shot
+    flashCorner(p, visibleWidth(24.0 + 14.0 * min(weaponSize(weapon).x, 6.0), p, 11.0), gl_VertexID);
+    vRound = HALO;
+    vColour = vec4(2.4, 1.8, 1.0, fade);
+  }
 }

@@ -61,9 +61,16 @@ bool effect(uint bit) {
   return (frame.quality.x & bit) != 0u;
 }
 
+// Only the programs built for the looks have them (backend/look-programs.ts, which defines LOOKS):
+// in all others look() is false when they are compiled, and what it guards is gone. What is long or
+// reads a sampler of its own is left out with #ifdef LOOKS besides.
+#ifdef LOOKS
 bool look(uint bit) {
   return (frame.quality.y & bit) != 0u;
 }
+#else
+#define look(bit) false
+#endif
 
 #include "looks.glsl"
 
@@ -84,6 +91,12 @@ bool classMode() {
 vec3 skyLight(vec3 n) {
   if (!effect(FX_SKY_LIGHT)) return vec3(1.0);
   return mix(GROUND_BELOW, SKY_ABOVE, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+}
+
+// webgpu's include/frame.wgsl airColour: the map's sky, or a plain haze, between dusk and full day.
+vec3 airColour() {
+  vec3 sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+  return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
 }
 
 float hazeAt(vec3 p) {

@@ -13,6 +13,7 @@ import {
   type FrameTimer,
   type GroundTextures,
   INSTANCE_FLOATS,
+  type LevelSink,
   type Lost,
   Mode,
   type ModelStats,
@@ -40,7 +41,7 @@ import { OrdersGl } from "../passes/orders.ts";
 import { BarsGl, IconsGl } from "../passes/overlays.ts";
 import { PalettesGl } from "../passes/palette.ts";
 import type { PassName } from "../passes/pass-list.ts";
-import type { Programs } from "../passes/programs.ts";
+import { PROGRAMS, type Programs } from "../passes/programs.ts";
 import { RangeRingsGl } from "../passes/range-rings.ts";
 import { RefractionGl } from "../passes/refraction.ts";
 import { ShadowMapGl } from "../passes/shadow-map.ts";
@@ -55,6 +56,7 @@ import { WreckBeamsGl } from "../passes/wreck-beams.ts";
 import { WreckPlatesGl } from "../passes/wreck-plates.ts";
 import { FirstDraws } from "./first-draws.ts";
 import { InstanceBuffer } from "./instances.ts";
+import { LookPrograms } from "./look-programs.ts";
 import { BLOCK_BINDINGS } from "./program.ts";
 import { GlSamplers } from "./samplers.ts";
 import { TableTexture } from "./tables.ts";
@@ -148,6 +150,7 @@ export class GlBackend implements Backend {
   private readonly minimap: MinimapGl;
   private readonly refraction: RefractionGl;
   private readonly firstDraws: FirstDraws;
+  private readonly lookPrograms: LookPrograms;
   private refracting = false;
   private readonly multisampled: Multisampled | null;
   private readonly uploaded = new TableVersions();
@@ -201,7 +204,7 @@ export class GlBackend implements Backend {
     this.unitShapes = new ShapesGl(gl, programs.unitShapes, this.units.others.buffer);
     this.featureShapes = new ShapesGl(gl, programs.featureShapes, this.features.others.buffer);
     this.discs = new DiscsGl(gl, programs);
-    this.shadowMap = new ShadowMapGl(gl);
+    this.shadowMap = new ShadowMapGl(gl, programs);
     this.lightMap = new LightMapGl(gl, programs.lights);
     this.hills = new GroundShadeGl(gl);
     this.craters = new CratersGl(gl, programs.craters);
@@ -226,6 +229,7 @@ export class GlBackend implements Backend {
     this.minimap = new MinimapGl(gl, programs);
     this.refraction = new RefractionGl(gl);
     this.firstDraws = new FirstDraws(gl, Object.values(programs));
+    this.lookPrograms = new LookPrograms(gl, PROGRAMS, programs);
     this.unitInputs = this.modelInputs(this.units.models);
     this.featureInputs = this.modelInputs(this.features.models);
     this.projectileInputs = this.modelInputs(this.projectileModels);
@@ -241,7 +245,11 @@ export class GlBackend implements Backend {
   }
 
   get unfinished(): boolean {
-    return this.firstDraws.waiting;
+    return this.firstDraws.waiting || this.lookPrograms.waiting;
+  }
+
+  get levels(): LevelSink {
+    return this.models;
   }
 
   get modelStats(): ModelStats {
@@ -312,6 +320,7 @@ export class GlBackend implements Backend {
 
   setGround(ground: GroundTextures | null): void {
     this.ground.set(ground);
+    this.terrain.groundReplaced();
   }
 
   setPlateAtlas(atlas: TextureData): void {
@@ -328,7 +337,9 @@ export class GlBackend implements Backend {
 
   setQuality(quality: Quality): void {
     this.samplers.setQuality(quality);
+    this.terrain.setQuality(quality);
     this.refracting = quality.effects.waterRefraction;
+    this.lookPrograms.want((quality.look ?? 0) !== 0);
   }
 
   resize(width: number, height: number): void {
@@ -360,7 +371,7 @@ export class GlBackend implements Backend {
     }
     this.icons.upload(units, frame.marks, frame.orders.pictures);
     this.discs.upload(frame.rings, frame.shadowShapes);
-    this.shadowMap.fit(frame.shadowMapSize);
+    this.shadowMap.fit(frame.shadowMapSize, frame.softShadows);
     this.craters.upload(frame.craters);
     this.groundPlates.upload(frame.groundPlates);
     this.jets.upload(frame.jets);
@@ -385,10 +396,13 @@ export class GlBackend implements Backend {
     const into = target instanceof GlFramebuffer ? target : null;
     const width = into?.width ?? this.gl.drawingBufferWidth;
     const height = into?.height ?? this.gl.drawingBufferHeight;
-    if (into) this.firstDraws.all();
+    if (into) this.everyProgram();
+    this.lookPrograms.begin();
     this.firstDraws.begin(performance.now());
     const timer = this.activeTimer;
     timer?.begin();
+    this.frameUniforms();
+    this.terrain.drawMatters(this.ground, this.samplers);
     if (frame.shadowMapSize > 0 && this.drawn("shadowMap")) this.drawShadowMap(frame);
     if (frame.lightMapSize > 0 && this.drawn("lights")) this.drawLightMap(frame);
     if (this.multisampled) {
@@ -401,12 +415,18 @@ export class GlBackend implements Backend {
 
   readback(frame: Frame): Promise<PixelImage> {
     try {
-      this.firstDraws.all();
+      this.everyProgram();
       this.render(frame);
       return Promise.resolve(this.readPixels());
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  // For a picture that must have everything.
+  private everyProgram(): void {
+    this.firstDraws.all();
+    this.lookPrograms.all();
   }
 
   /** The canvas as drawn (right after render): rows top to bottom, RGBA. */
@@ -455,6 +475,7 @@ export class GlBackend implements Backend {
       models: this.models.stats.modelBytes,
       modelTextures: this.models.stats.textureBytes,
       ground: this.ground.bytes,
+      groundMatters: this.terrain.matterBytes,
       palette: this.palette.bytes,
       frameBuffers: this.frameBufferBytes,
       fog: this.fog.bytes,
@@ -479,26 +500,23 @@ export class GlBackend implements Backend {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  // What casts shadows, seen from the sun.
-  private drawShadowMap({ units, features }: Frame): void {
-    const { gl, models, unitInputs, featureInputs } = this;
+  // Binds the frame's uniforms for what is drawn next.
+  private frameUniforms(): void {
+    const { gl } = this;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
+  }
+
+  // What casts shadows, seen from the sun.
+  private drawShadowMap({ units, features, softShadows }: Frame): void {
+    const { models, unitInputs, featureInputs } = this;
     this.shadowMap.begin();
-    const { casting: ofUnits } = units;
-    models.draw("unitShadows", this.casting(unitInputs), ofUnits.ranges, ofUnits.rangeCount);
-    const { casting: ofFeatures } = features;
-    models.draw(
-      "featureShadows",
-      this.casting(featureInputs),
-      ofFeatures.ranges,
-      ofFeatures.rangeCount,
-    );
+    models.draw("unitShadows", this.casting(unitInputs), units.casting);
+    models.draw("featureShadows", this.casting(featureInputs), features.casting);
+    if (softShadows) this.shadowMap.drawRange();
   }
 
   // The lights of shots, beams and explosions over the ground in view.
   private drawLightMap(frame: Frame): void {
-    const { gl } = this;
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.lightMap.draw(frame.lightMapSize);
   }
 
@@ -518,7 +536,6 @@ export class GlBackend implements Backend {
     gl.disable(gl.SCISSOR_TEST);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.draw(frame, framebuffer, width, height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -538,7 +555,7 @@ export class GlBackend implements Backend {
         this.ground,
         this.samplers,
         this.fog.field,
-        this.shadowMap.texture,
+        this.shadowMap,
         this.lightMap,
         this.hills,
       );
@@ -549,18 +566,13 @@ export class GlBackend implements Backend {
     if (this.drawn("groundPlates")) this.groundPlates.draw(this.terrain.heights, this.samplers);
     if (this.drawn("wreckPlates")) this.wreckPlates.draw(this.terrain.heights);
     if (this.drawn("features"))
-      this.models.draw(
-        "features",
-        this.refresh(this.featureInputs),
-        features.ranges,
-        features.rangeCount,
-      );
+      this.models.draw("features", this.refresh(this.featureInputs), features);
     if (this.drawn("featureShapes")) this.featureShapes.draw(features.otherCount, teams);
     if (this.drawn("rings")) this.discs.drawRings(this.terrain.heights, teams);
     if (this.drawn("ranges")) this.ranges.draw(this.terrain.heights);
-    if (this.drawn("shadowShapes")) this.discs.drawShadowShapes(this.terrain.heights);
-    if (this.drawn("units"))
-      this.models.draw("units", this.refresh(this.unitInputs), units.ranges, units.rangeCount);
+    if (this.drawn("shadowShapes"))
+      this.discs.drawShadowShapes(this.terrain.heights, frame.softShadows);
+    if (this.drawn("units")) this.models.draw("units", this.refresh(this.unitInputs), units);
     if (this.drawn("projectileModels")) this.drawProjectileModels(frame);
     if (this.drawn("unitShapes")) this.unitShapes.draw(units.otherCount, teams);
     if (this.drawn("shards")) this.shards.draw();
@@ -578,7 +590,8 @@ export class GlBackend implements Backend {
     if (this.drawn("beams")) this.beams.draw();
     if (this.drawn("sparks")) this.sparks.draw();
     if (this.drawn("fires")) this.fires.draw(this.fog.grid);
-    if (this.drawn("clouds")) this.clouds.draw(this.terrain.heights);
+    if (this.drawn("clouds"))
+      this.clouds.draw(this.terrain.heights, this.terrain.mapTexture, this.samplers.map);
     if (this.drawn("snow")) this.snow.draw();
     if (this.drawn("builds")) this.builds.draw(teams);
     if (this.drawn("orders")) {
@@ -593,21 +606,18 @@ export class GlBackend implements Backend {
 
   // Projectiles drawn as their weapon's model: the units' program over their own instances.
   private drawProjectileModels(frame: Frame): void {
-    const { ranges, rangeCount } = frame.projectileModels;
-    this.models.draw("units", this.refresh(this.projectileInputs), ranges, rangeCount);
+    this.models.draw("units", this.refresh(this.projectileInputs), frame.projectileModels);
   }
 
   // Cloaked units: see-through, the ghosts' program over the units' instances.
   private drawCloaked(frame: Frame): void {
-    const { ranges, rangeCount } = frame.units.cloaked;
-    this.models.draw("ghosts", this.refresh(this.unitInputs), ranges, rangeCount);
+    this.models.draw("ghosts", this.refresh(this.unitInputs), frame.units.cloaked);
   }
 
   // Buildings being placed: translucent models (not in the classes pass, which picks what is there).
   private drawGhosts(frame: Frame): void {
-    const { ranges, rangeCount } = frame.ghosts;
     if (frame.uniforms.mode === Mode.Classes) return;
-    this.models.draw("ghosts", this.refresh(this.ghostInputs), ranges, rangeCount);
+    this.models.draw("ghosts", this.refresh(this.ghostInputs), frame.ghosts);
   }
 
   private drawn(pass: PassName): boolean {
@@ -623,13 +633,15 @@ export class GlBackend implements Backend {
   }
 
   private modelInputs(instances: InstanceBuffer): ModelInputs {
-    const { palette, teams, samplers, shadowMap, lightMap, hills } = this;
+    const { palette, teams, samplers, shadowMap, lightMap, hills, terrain } = this;
     return {
       palette: palette.texture,
       teams: teams.texture,
-      shadowMap: shadowMap.texture,
+      shadowMap,
       lightMap,
       hills,
+      mapPicture: terrain.mapTexture,
+      mapSampler: samplers.map,
       sampler: samplers.model,
       instances: instances.buffer,
     };
@@ -639,7 +651,9 @@ export class GlBackend implements Backend {
   private refresh(inputs: ModelInputs): ModelInputs {
     inputs.palette = this.palette.texture;
     inputs.teams = this.teams.texture;
-    inputs.shadowMap = this.shadowMap.texture;
+    inputs.shadowMap = this.shadowMap;
+    inputs.mapPicture = this.terrain.mapTexture;
+    inputs.mapSampler = this.samplers.map;
     inputs.sampler = this.samplers.model;
     return inputs;
   }

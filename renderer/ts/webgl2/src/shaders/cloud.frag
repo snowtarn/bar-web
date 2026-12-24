@@ -10,6 +10,9 @@ in vec2 vLocal;
 flat in uint vShape;
 flat in float vSeed;
 in vec3 vWorld;
+#ifdef LOOKS
+#include "include/cloud-looks.glsl"
+#endif
 
 const uint SHAPE_SMOKE = 0u;
 const uint SHAPE_PUFF = 1u;
@@ -54,9 +57,16 @@ float overGround(vec3 world) {
 }
 
 void main() {
+  uint shape = vShape & 0xffu;
+#ifdef LOOKS
+  if (ofLooks(shape)) {
+    if (classMode()) discard;
+    fragColour = lookColour(shape);
+    return;
+  }
+#endif
   float r = length(vLocal);
   if (r >= 1.0) discard;
-  uint shape = vShape & 0xffu;
   float n = 0.5; // the smooth shapes (glow, flash, flare, ring) need no noise
   if (uneven(shape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
   vec2 t = texel(shape, r, n);
@@ -68,5 +78,9 @@ void main() {
     fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
     return;
   }
-  fragColour = vec4(vColour.rgb * t.x, a);
+  vec3 colour = vColour.rgb * t.x;
+#ifdef LOOKS
+  if (look(LOOK_SMOKE) && a > 0.0 && uneven(shape) && shape != SHAPE_FIRE) colour = litSmoke(colour, a);
+#endif
+  fragColour = vec4(colour, a);
 }

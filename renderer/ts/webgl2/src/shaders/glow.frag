@@ -13,10 +13,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 
@@ -50,6 +52,34 @@ vec4 smokeColour(vec2 local, vec4 colour) {
   float a = colour.a * (1.0 - smoothstep(0.2, 1.0, abs(local.x)));
   return vec4(colour.rgb * a, a);
 }
+
+#ifdef LOOKS
+// A piece of trail as a round, lumpy column in the sun (webgpu's trailSmoke).
+vec4 trailSmoke() {
+  vec3 at = vPlace / 9.0;
+  float n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+  float d = abs(vLocal.x) + 0.7 * (n - 0.5);
+  float thick = 1.0 - smoothstep(0.2, 0.9, d);
+  float round_ = 0.55 + 0.45 * n - 0.35 * vLocal.x * sign(frame.sun.x);
+  vec3 tone = mix(0.22, 0.8, vColour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round_, 0.0));
+  float a = vColour.a * thick;
+  return vec4(tone * a, a);
+}
+
+vec3 streakColour(float d, vec3 colour) {
+  float near = 1.0 - d;
+  return colour * near * near * (0.4 + 0.5 * near * near);
+}
+
+// The rounds only the looks have (webgpu's fs), and the smoke as they draw it.
+bool lookRound(float d) {
+  if (vRound == STREAK) fragColour = vec4(streakColour(d, vColour.rgb), 0.0);
+  else if (vRound == HALO) fragColour = vec4(vColour.rgb * (vColour.a * pow(1.0 - d, 2.2)), 0.0);
+  else if (vRound == SMOKE && look(LOOK_SMOKE)) fragColour = trailSmoke();
+  else return false;
+  return true;
+}
+#endif
 
 vec4 bubbleColour(float d, float alpha) {
   float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
@@ -148,19 +178,23 @@ vec3 shapedGlow(float d, vec3 colour, float fade) {
 
 void main() {
   float d = abs(vLocal.x);
-  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW;
+  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW || vRound == HALO;
   if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
-  if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
+  bool comet = vRound == COMET || vRound == STREAK;
+  if (comet) d = cometDistance(vLocal, vColour.a);
   bool shell = vRound == SHELL;
   if (shell) d = 1.4 * length(vec2(vLocal.x, vLocal.y * (vLocal.y > 0.0 ? 1.8 : 1.0)));
   if (d > 1.0 && !shell) discard;
-  float glow = (1.0 - d * d) * (vRound == COMET || shell ? 1.0 : vColour.a);
-  bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW;
+  float glow = (1.0 - d * d) * (comet || shell ? 1.0 : vColour.a);
+  bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW || vRound == HALO || vRound == STREAK;
   if (classMode()) {
     if (glow < 0.25 || trail) discard;
     fragColour = vec4(float(vClass) / 255.0, 0.0, 0.0, 1.0);
     return;
   }
+#ifdef LOOKS
+  if (lookRound(d)) return;
+#endif
   if (vRound == LIGHTNING) {
     fragColour = vec4(lightningColour(vLocal, vColour), 0.0);
     return;
