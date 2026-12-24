@@ -7,7 +7,7 @@ const LOOK_GROUNDED = LOOK_BOUNCE | LOOK_DUST;
 
 const PICTURE_LEVEL = 2.0; // of the map's picture: a patch about as large as a unit
 const BOUNCE = 1.15;       // over what a flat ground of its colour gives back
-const MIRRORED = 0.45;      // how bright the ground is in what reflects it
+const MIRRORED = 0.9;       // how bright the ground is in what reflects it
 const TEAM_HELD = 0.9;     // how much of a change the team's colour holds off, all of it on upper faces
 
 // The ground around a fragment, and how much of the fragment is not its team's colour.
@@ -35,7 +35,7 @@ fn groundedAmbient(plain: vec3f, sky: vec3f, n: vec3f, near: Around) -> vec3f {
 // What a face reflects from direction r: the ground where today's surroundings have a grey one.
 fn groundedReflection(plain: vec3f, r: vec3f, roughness: f32, near: Around) -> vec3f {
   if (!look(LOOK_BOUNCE)) { return plain; }
-  let share = mix(1.0 - smoothstep(-0.25, 0.35, r.y), 0.2, roughness);
+  let share = mix(1.0 - smoothstep(-0.3, 0.1, r.y), 0.15, roughness);
   return mix(plain, near.light * MIRRORED, share * near.open);
 }
 

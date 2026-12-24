@@ -43,7 +43,7 @@ struct Out {
 
 const EARTH = vec3f(1.16, 0.98, 0.78); // the hue of soil
 const EARTHY = 0.45;                   // how much of it the ground's own colour takes
-const SOILED = 0.70;
+const SOILED = 0.78;                   // and how dark it is over it
 const PICTURE_LEVEL = 2.0;
 
 // The factor that turns the ground at a place into soil: the ground's own colour, dirtier and darker.
@@ -54,11 +54,11 @@ fn soil(world: vec2f) -> vec3f {
 
 // How dirty the ground is: most at the wall, then ragged, 0 at the plate's edge.
 fn dirt(in: Out) -> f32 {
-  let round = min(in.shape.x, in.shape.y) * 0.3;
+  let round = min(min(in.shape.x, in.shape.y) * 0.6, 20.0);
   let corner = max(abs(in.at) - in.shape.xy + round, vec2f(0.0));
   let beyond = max(length(corner) - round, 0.0) / in.shape.z;
   let ragged = 0.55 * noise(in.world * 0.13) + 0.45 * noise(in.world * 0.37);
-  return in.strength * (1.0 - smoothstep(0.0, 0.85, beyond + 0.8 * (ragged - 0.4))) * (1.0 - smoothstep(0.8, 1.0, beyond));
+  return in.strength * (1.0 - smoothstep(0.0, 0.85, beyond + 1.1 * (ragged - 0.45))) * (1.0 - smoothstep(0.8, 1.0, beyond));
 }
 
 struct Soil {

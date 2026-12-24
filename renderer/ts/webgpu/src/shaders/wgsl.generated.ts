@@ -1590,18 +1590,18 @@ return out;
 }
 const EARTH = vec3f(1.16, 0.98, 0.78);
 const EARTHY = 0.45;
-const SOILED = 0.70;
+const SOILED = 0.78;
 const PICTURE_LEVEL = 2.0;
 fn soil(world: vec2f) -> vec3f {
 let ground = max(textureSampleLevel(groundPicture, pictureSampler, world / mapSize(), PICTURE_LEVEL).rgb, vec3f(0.02));
 return min(SOILED * mix(ground, dot(ground, LUMA) * EARTH, EARTHY) / ground, vec3f(1.4));
 }
 fn dirt(in: Out) -> f32 {
-let round = min(in.shape.x, in.shape.y) * 0.3;
+let round = min(min(in.shape.x, in.shape.y) * 0.6, 20.0);
 let corner = max(abs(in.at) - in.shape.xy + round, vec2f(0.0));
 let beyond = max(length(corner) - round, 0.0) / in.shape.z;
 let ragged = 0.55 * noise(in.world * 0.13) + 0.45 * noise(in.world * 0.37);
-return in.strength * (1.0 - smoothstep(0.0, 0.85, beyond + 0.8 * (ragged - 0.4))) * (1.0 - smoothstep(0.8, 1.0, beyond));
+return in.strength * (1.0 - smoothstep(0.0, 0.85, beyond + 1.1 * (ragged - 0.45))) * (1.0 - smoothstep(0.8, 1.0, beyond));
 }
 struct Soil {
 @location(0) factor: vec4f,
@@ -2251,7 +2251,7 @@ const LOOK_CONTACT = 67108864u;
 const LOOK_GROUNDED = LOOK_BOUNCE | LOOK_DUST;
 const PICTURE_LEVEL = 2.0;
 const BOUNCE = 1.15;
-const MIRRORED = 0.45;
+const MIRRORED = 0.9;
 const TEAM_HELD = 0.9;
 struct Around { ground: vec3f, light: vec3f, open: f32 }
 fn groundUnder(world: vec3f) -> vec3f {
@@ -2270,7 +2270,7 @@ return mix(plain, mix(near.light, sky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)), near.o
 }
 fn groundedReflection(plain: vec3f, r: vec3f, roughness: f32, near: Around) -> vec3f {
 if (!look(LOOK_BOUNCE)) { return plain; }
-let share = mix(1.0 - smoothstep(-0.25, 0.35, r.y), 0.2, roughness);
+let share = mix(1.0 - smoothstep(-0.3, 0.1, r.y), 0.15, roughness);
 return mix(plain, near.light * MIRRORED, share * near.open);
 }
 fn groundedTint(half: vec3f, tint: vec3f, near: Around) -> vec3f {
