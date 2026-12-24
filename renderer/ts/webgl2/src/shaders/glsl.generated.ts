@@ -42,6 +42,61 @@ vec4 lights;
 } frame;
 `;
 
+/** include/looks.glsl */
+export const LOOKS_GLSL = `const uint LOOK_LIGHT = 16u;
+const uint LOOK_TONE = 32u;
+const uint LOOK_UNITS = 64u;
+const uint LOOK_SHADOWS = 128u;
+const vec3 WARM = vec3(1.13, 1.01, 0.80);
+const vec3 COOL = vec3(0.85, 0.99, 1.24);
+const float SUN_GAIN = 1.07;
+const float SHEEN = 0.055;
+vec3 skyTint() {
+vec3 own = frame.sky.rgb / max(dot(frame.sky.rgb, LUMA), 0.05);
+return mix(COOL, clamp(own, vec3(0.6), vec3(1.6)), 0.3 * frame.sky.w);
+}
+vec3 sunTint(float sunlight) {
+if (!look(LOOK_LIGHT)) return vec3(1.0);
+return mix(skyTint(), WARM * SUN_GAIN, sunlight);
+}
+vec3 ambientTint() {
+if (!look(LOOK_LIGHT)) return vec3(1.0);
+return skyTint();
+}
+vec3 skySheen(float light) {
+if (!look(LOOK_LIGHT)) return vec3(0.0);
+return skyTint() * SHEEN * (1.0 - clamp(light, 0.0, 1.0));
+}
+vec3 toned(vec3 colour) {
+if (!look(LOOK_TONE) || frame.pieces.y == 0.0) return colour;
+float peak = mix(dot(colour, LUMA), max(colour.r, max(colour.g, colour.b)), 0.5);
+if (peak <= 1e-4 || peak >= 1.0) return colour;
+float lifted = 1.0 - pow(1.0 - peak, frame.pieces.y);
+float away = lifted - frame.pieces.z;
+float steep = lifted + frame.pieces.w * away * (away < 0.0 ? 0.45 : 1.0) * 4.0 * lifted * (1.0 - lifted);
+return colour * clamp(steep, 0.3 * peak, 1.0) / peak;
+}
+const vec3 DARKER = vec3(0.91, 1.0, 1.13);
+const vec3 BRIGHTER = vec3(1.05, 1.0, 0.92);
+vec3 groundTone(vec3 lit) {
+if (!look(LOOK_TONE)) return lit;
+vec3 colour = lit * frame.haze.w;
+float top = max(colour.r, max(colour.g, colour.b));
+float saturation = (top - min(colour.r, min(colour.g, colour.b))) / max(top, 1e-3);
+vec3 calm = mix(vec3(dot(colour, LUMA)), colour, 1.2 - 0.38 * smoothstep(0.3, 0.95, saturation));
+float middle = 1.0 - pow(1.0 - frame.pieces.z, 1.0 / max(frame.pieces.y, 1.0));
+float bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
+return calm * mix(DARKER, BRIGHTER, bright);
+}
+const float GLEAM_OWN = 0.7;
+const float GLEAM_MOST = 0.22;
+vec3 calmGleam(vec3 gleam, vec3 ground) {
+if (!look(LOOK_TONE)) return gleam;
+vec3 own = gleam * mix(vec3(1.0), ground / max(dot(ground, LUMA), 0.05), GLEAM_OWN);
+return own / (1.0 + max(own.r, max(own.g, own.b)) / GLEAM_MOST);
+}
+`;
+
 /** include/shared.glsl */
 export const SHARED_GLSL = `${PRECISION_GLSL}
 ${FRAME_GLSL}
@@ -76,10 +131,20 @@ const uint CLASS_ICON = 10u;
 const uint CLASS_BUILD = 11u;
 const uint CLASS_SELECTION = 12u;
 const uint CLASS_ORDER = 13u;
+const uint LOOK_BEYOND = 256u;
+const uint LOOK_WATER = 1024u;
+const uint LOOK_BLASTS = 4096u;
+const uint LOOK_SHOTS = 8192u;
+const uint LOOK_GLOW = 16384u;
+const uint LOOK_SMOKE = 32768u;
 const int TABLE_WIDTH = 1024;
 bool effect(uint bit) {
 return (frame.quality.x & bit) != 0u;
 }
+bool look(uint bit) {
+return (frame.quality.y & bit) != 0u;
+}
+${LOOKS_GLSL}
 bool outsideHas(uint bit) {
 return (frame.terrain.z & bit) != 0u;
 }
@@ -99,7 +164,7 @@ if (!effect(FX_HAZE)) return 0.0;
 return clamp((distance(frame.eye.xyz, p) - frame.haze.x) * frame.haze.y, 0.0, 1.0) * frame.haze.z;
 }
 vec3 hazed(vec3 colour, vec3 p) {
-return mix(colour, HAZE_COLOUR, hazeAt(p));
+return mix(toned(colour), HAZE_COLOUR, hazeAt(p));
 }
 vec3 rotateBy(vec4 q, vec3 v) {
 return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);

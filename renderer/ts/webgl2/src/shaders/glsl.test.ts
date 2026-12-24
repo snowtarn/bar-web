@@ -55,7 +55,9 @@ test("the ground and minimap blocks have WGSL's members in their order", () => {
 
 // The shader's own numbers by name: `const float A = 1.0;`, `const A = vec2f(1.0, 2.0);`
 function numbers(source: string, prefix: RegExp): Record<string, string> {
-  const declared = source.matchAll(/^const (?:float |vec2 )?(\w+) = (?:vec2f?)?([^;]*);/gm);
+  const declared = source.matchAll(
+    /^const (?:float |vec2 |uint |vec3 )?(\w+) = (?:vec[23]f?)?([^;]*);/gm,
+  );
   return Object.fromEntries(
     [...declared].map((m) => [m[1], m[2]]).filter(([name]) => prefix.test(name as string)),
   );
@@ -73,6 +75,14 @@ test("blasts clear the ground and light it by WGSL's numbers", () => {
     assert.equal(Object.keys(numbers(wgsl, prefix)).length, count);
     assert.deepEqual(numbers(glsl, prefix), numbers(wgsl, prefix));
   }
+});
+
+test("the looks have WGSL's bits, and light and tone its numbers", () => {
+  const all =
+    /^(LOOK_(?!AIR|CLOUDS|MATTER|DRIFTS)|WARM|COOL|SUN_GAIN|SHEEN|DARKER|BRIGHTER|GLEAM_)/;
+  const wgsl = numbers(FRAME_UNIFORMS, all);
+  assert.equal(Object.keys(wgsl).length, 18);
+  assert.deepEqual(numbers(TERRAIN_FRAGMENT, all), wgsl);
 });
 
 test("a shader starts with its version, the scene's constants, then its defines", () => {

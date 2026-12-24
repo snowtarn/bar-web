@@ -47,11 +47,25 @@ const uint CLASS_BUILD = 11u;
 const uint CLASS_SELECTION = 12u;
 const uint CLASS_ORDER = 13u;
 
+// Looks (scene's quality.ts ULTRA_LOOKS), bits of frame.quality.y; more in looks.glsl.
+const uint LOOK_BEYOND = 256u;
+const uint LOOK_WATER = 1024u;
+const uint LOOK_BLASTS = 4096u;
+const uint LOOK_SHOTS = 8192u;
+const uint LOOK_GLOW = 16384u;
+const uint LOOK_SMOKE = 32768u;
+
 const int TABLE_WIDTH = 1024; // texels a row of a data texture (backend/tables.ts)
 
 bool effect(uint bit) {
   return (frame.quality.x & bit) != 0u;
 }
+
+bool look(uint bit) {
+  return (frame.quality.y & bit) != 0u;
+}
+
+#include "looks.glsl"
 
 bool outsideHas(uint bit) {
   return (frame.terrain.z & bit) != 0u;
@@ -78,7 +92,7 @@ float hazeAt(vec3 p) {
 }
 
 vec3 hazed(vec3 colour, vec3 p) {
-  return mix(colour, HAZE_COLOUR, hazeAt(p));
+  return mix(toned(colour), HAZE_COLOUR, hazeAt(p));
 }
 
 vec3 rotateBy(vec4 q, vec3 v) {
