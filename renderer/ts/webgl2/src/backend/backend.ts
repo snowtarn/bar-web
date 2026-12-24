@@ -563,7 +563,8 @@ export class GlBackend implements Backend {
     if (this.drawn("featureShapes")) this.featureShapes.draw(features.otherCount, teams);
     if (this.drawn("rings")) this.discs.drawRings(this.terrain.heights, teams);
     if (this.drawn("ranges")) this.ranges.draw(this.terrain.heights);
-    if (this.drawn("shadowShapes")) this.discs.drawShadowShapes(this.terrain.heights);
+    if (this.drawn("shadowShapes"))
+      this.discs.drawShadowShapes(this.terrain.heights, frame.softShadows);
     if (this.drawn("units")) this.models.draw("units", this.refresh(this.unitInputs), units);
     if (this.drawn("projectileModels")) this.drawProjectileModels(frame);
     if (this.drawn("unitShapes")) this.unitShapes.draw(units.otherCount, teams);
