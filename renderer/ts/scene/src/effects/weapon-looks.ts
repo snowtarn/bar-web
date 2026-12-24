@@ -22,7 +22,7 @@ export type Trail = (typeof Trail)[keyof typeof Trail];
 
 export interface WeaponLook {
   trail: Trail;
-  /** The flame behind the nozzle: length and half width (elmos; 0: no flame). */
+  /** The flame behind the nozzle: length and half width (elmos; 0: no flame). A shell has a half width alone. */
   flameLength: number;
   flameWidth: number;
   /** The glow around the flame: its half size (elmos; 0: none). */
@@ -68,8 +68,22 @@ export function weaponLook(def: WeaponDefInfo): WeaponLook {
   if (!def.present) return NONE;
   if (def.kind === ShotKind.Missile) return missileLook(def.size);
   if (def.kind === ShotKind.Starburst) return starburstLook(def.size, def.nuclear);
+  if (isShell(def)) return { ...NONE, flameWidth: shellWidth(def) };
   if (def.kind === ShotKind.Torpedo) return { ...NONE, trail: Trail.bubbles };
   return NONE;
+}
+
+/** BAR draws a cannon's shell itself unless it has a model, and hides the engine's by a size of nearly nothing. */
+function isShell(def: WeaponDefInfo): boolean {
+  return def.kind === ShotKind.Cannon && !def.model;
+}
+
+/**
+ * Half the width of a shell as BAR's Plasma Cannon GL4 gadget has it: by the weapon's own size (2
+ * unless it sets one, which the interface does not carry), its damage radius and its range.
+ */
+function shellWidth(def: WeaponDefInfo): number {
+  return 1.5 * (2 * 0.55 + def.areaOfEffect / 66 + 2 * Math.min(1, def.range / 1500));
 }
 
 function missileLook(size: number): WeaponLook {

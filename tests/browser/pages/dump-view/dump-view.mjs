@@ -11,7 +11,13 @@
 //   ground=0                 the ground as the minimap alone
 //   specular=0               the ground without its specular texture
 //   width=W, height=H        the canvas in CSS pixels (default 1200 x 640)
+//   pixels=WxH               the canvas in the screen's pixels, whatever the zoom (canvas-pixels.mjs)
 //   shot=...                 the cameras (shots.mjs), repeatable
+//   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
+//                            with try=levels1 (off by a pixel at most)
+//   finer=BASE               finer models from a folder with a published set (tools/model-levels
+//                            model-set.ts), read as the watch page does at quality ultra
+//   previews=1               the overlay's textures as previews until something needs them whole
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
 //   iconscale=S              the icon size setting's scale (0: icons off)
@@ -55,6 +61,9 @@
 //                            place of the map's originals, at full (default) or half size
 //   glupload=M               with WebGL2: how instances are uploaded, sub or orphan
 //                            (default: the backend's)
+//   place=...                shots in flight placed in the dump (placed-shots.mjs)
+//   blast=..., ages=...      explosions placed in the dump, each shot at each of these ages (placed-blasts.mjs)
+//   film=N                   films of N frames of them, one for each of try= (blast-film.mjs)
 //   trailsfrom=URL,URL...    earlier dumps of the same game, oldest first: the smoke
 //                            trails are laid through them first, as playing would lay
 //                            them (a dump alone holds each projectile's latest keyframe);
@@ -62,6 +71,7 @@
 
 import { fetchGunzipped } from "../../../../pages/player/data/gzip.mjs";
 import { createViewer } from "../../../../pages/player/viewer/create-viewer.mjs";
+import { finerModels, withFinerModels } from "../../../../pages/player/viewer/finer-models.mjs";
 import { mountHud } from "../../../../pages/player/viewer/hud.mjs";
 import { JET_TABLE } from "../../../../pages/player/viewer/jet-table.mjs";
 import { minimapTexture } from "../../../../pages/player/viewer/minimap.mjs";
@@ -86,10 +96,14 @@ import {
   preset,
   rendererSetting,
 } from "../../../../renderer/ts/scene/dist/index.js";
+import { sizeCanvas } from "../canvas-pixels.mjs";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
-import { withOverlay } from "../overlay.mjs";
+import { overlayLevels, overlayPreviews, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
+import { filmBlasts } from "./blast-film.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
+import { parseAges, placedBlasts } from "./placed-blasts.mjs";
+import { placeShots } from "./placed-shots.mjs";
 import { parseShots } from "./shots.mjs";
 import { parseWithout, withSwitchedOff } from "./switches.mjs";
 import { unitBars } from "./unit-bars.mjs";
@@ -135,6 +149,29 @@ function drawnCounts(viewer) {
   };
 }
 
+const BLENDED_MS = 400; // longer than a level is blended into another
+
+// A few frames after the levels of detail that the view needs are there.
+async function drawnWhole(viewer) {
+  await frames(2);
+  await viewer.levelsSettled();
+  await new Promise((resolve) => setTimeout(resolve, BLENDED_MS));
+  await frames(3);
+}
+
+// The triangles of all models in a frame, their shadows' too, and what is loaded of them.
+async function modelCosts(viewer) {
+  const { gpu } = viewer.models ?? {};
+  if (gpu?.triangles === undefined) return {};
+  const [triangles, drawn] = [gpu.triangles, viewer.framesDrawn];
+  await frames(4);
+  return {
+    triangles: Math.round((gpu.triangles - triangles) / (viewer.framesDrawn - drawn)),
+    modelBytes: gpu.modelBytes,
+    levels: viewer.levelStats && { ...viewer.levelStats },
+  };
+}
+
 // The shot's bench again with each switch in `without` off in turn.
 async function benchWithout(viewer, without, bench) {
   const results = [];
@@ -154,11 +191,12 @@ async function tryCandidates(viewer, tries, bench, pictureWidth) {
   for (const names of tries)
     results.push(
       await withCandidatesOn(viewer, names, async () => {
-        await frames(5);
+        await drawnWhole(viewer);
         const image = await viewer.readCanvas({ classes: names.includes("classes") });
         return {
           on: names.join("+") || "none",
           ...drawnCounts(viewer),
+          ...(await modelCosts(viewer)),
           bench: bench ? await bench() : null,
           png: await pngDataUrl(image, pictureWidth ?? image.width),
         };
@@ -169,9 +207,9 @@ async function tryCandidates(viewer, tries, bench, pictureWidth) {
 
 async function takeShot(viewer, shot, { bench, without, tries, pictureWidth }) {
   if (!look(viewer, shot)) return { name: shot.name, error: `no unit ${shot.unit} in the frame` };
-  await frames(5);
+  await drawnWhole(viewer);
   const image = await viewer.readCanvas();
-  const drawn = drawnCounts(viewer);
+  const drawn = { ...drawnCounts(viewer), ...(await modelCosts(viewer)) };
   const benchResult = bench ? await bench() : null;
   const benchWithoutResult =
     bench && without.length > 0 ? await benchWithout(viewer, without, bench) : null;
@@ -183,6 +221,18 @@ async function takeShot(viewer, shot, { bench, without, tries, pictureWidth }) {
     tries: tries.length > 0 ? await tryCandidates(viewer, tries, bench, pictureWidth) : null,
     png: await pngDataUrl(image, pictureWidth ?? image.width),
   };
+}
+
+// Each shot, or with explosions placed each at each age.
+async function takeShots(viewer, shots, how, blasts, ages) {
+  const taken = [];
+  if (!blasts) for (const shot of shots) taken.push(await takeShot(viewer, shot, how));
+  for (const age of blasts ? parseAges(ages) : []) {
+    await blasts.goTo(age);
+    for (const shot of shots)
+      taken.push(await takeShot(viewer, { ...shot, name: `${shot.name}-a${age}` }, how));
+  }
+  return taken;
 }
 
 // The page's quality preset, if it names one (else null).
@@ -220,12 +270,22 @@ async function layEarlierTrails(viewer, urls) {
   await frames(2);
 }
 
+// The finer models published in a content store at `base` (null: none), before the game's files.
+async function withPublished(base, viewer, assets) {
+  if (base === null) return assets;
+  const finer = finerModels(fetch, base);
+  await finer.qualityIs("ultra", viewer);
+  return withFinerModels(assets, finer);
+}
+
 export async function runDumpView(canvas, params) {
   canvas.style.width = `${Number(params.get("width") ?? 1200)}px`;
   canvas.style.height = `${Number(params.get("height") ?? 640)}px`;
+  sizeCanvas(canvas, params);
   const block = await fetchGunzipped(params.get("block"));
   const minimap = await fetchGunzipped(params.get("minimap"));
   const reader = new InterfaceReader(block.buffer, 0);
+  placeShots(block.buffer, reader, params.getAll("place"));
   const quality = qualityOf(params);
   const samples = Number(params.get("msaa") ?? quality?.samples ?? 1);
   const renderer = rendererSetting(params.get("renderer"));
@@ -255,6 +315,9 @@ export async function runDumpView(canvas, params) {
     ? await withOverlay(params.get("overlay"), sources.read)
     : null;
   const read = overlay?.read ?? sources.read;
+  const preview =
+    overlay && params.get("previews") === "1" ? overlayPreviews(read, overlay.used) : undefined;
+  const levels = overlay ? await overlayLevels(params.get("overlay")) : undefined;
   const ground = await dumpGround(viewer, map, {
     ground: params.get("ground") !== "0",
     phoneTiles: sources.phoneTiles,
@@ -262,7 +325,17 @@ export async function runDumpView(canvas, params) {
   }).catch((e) => ({ error: `${e}` }));
   const normals = params.get("normals") === "1" || viewer.quality.effects.normalMaps;
   if (params.get("models") !== "0")
-    viewer.enableModels(modelAssets(read, { bc: viewer.supportsBc }), { normals });
+    viewer.enableModels(
+      {
+        ...(await withPublished(
+          params.get("finer"),
+          viewer,
+          modelAssets(read, { bc: viewer.supportsBc, preview }),
+        )),
+        levels,
+      },
+      { normals },
+    );
   if (viewer.showIcons) viewer.enableIcons(iconAssets(read));
   if (params.get("craters") !== "0")
     await viewer.enableCraters(decalAssets(read, { bc: viewer.supportsBc }));
@@ -291,9 +364,14 @@ export async function runDumpView(canvas, params) {
   const warmup = Number(params.get("warmup") ?? 0);
   if (warmup > 0) await viewer.benchmark(warmup, beforeFrame);
   const pictureWidth = params.has("picture") ? Number(params.get("picture")) : null;
-  const shots = [];
-  for (const shot of parseShots(params))
-    shots.push(await takeShot(viewer, shot, { bench, without, tries, pictureWidth }));
+  const blasts = placedBlasts(block.buffer, reader, viewer, params, nextFrame);
+  const how = { bench, without, tries, pictureWidth };
+  const filmed = Number(params.get("film") ?? 0);
+  if (filmed > 0) look(viewer, parseShots(params)[0]);
+  const films = filmed > 0 ? await filmBlasts(viewer, blasts, tries, filmed, frames) : null;
+  const shots = films
+    ? []
+    : await takeShots(viewer, parseShots(params), how, blasts, params.get("ages"));
   if (hud) {
     hud.update();
     await frames(10);
@@ -322,5 +400,6 @@ export async function runDumpView(canvas, params) {
       projectileSlots: pulse.projectileSlots.length,
     },
     shots,
+    films,
   };
 }

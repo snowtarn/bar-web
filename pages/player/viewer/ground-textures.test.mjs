@@ -37,6 +37,46 @@ test("splat normals in DDS files are decoded and brought to the smallest one's s
   }
 });
 
+// A DDS file of 4 x 4 uncompressed texels, all these four bytes, blue first.
+function bgraDds(texel) {
+  const bytes = new Uint8Array(128 + 4 * 4 * 4);
+  bytes.set(dxt5(4).subarray(0, 128));
+  const view = new DataView(bytes.buffer);
+  view.setUint32(80, 0x41, true); // RGB with alpha
+  view.setUint32(84, 0, true);
+  view.setUint32(88, 32, true); // bits a texel, then the masks
+  for (const [i, mask] of [0xff0000, 0xff00, 0xff, 0xff000000].entries())
+    view.setUint32(92 + 4 * i, mask, true);
+  for (let at = 128; at < bytes.length; at += 4) bytes.set(texel, at);
+  return bytes;
+}
+
+test("splat normals stored blue first are read as red first", async () => {
+  const files = [0, 1, 2, 3].map((i) => ({ bytes: bgraDds([10, 20, 30, 40]), path: `n${i}.dds` }));
+  const [first] = await splatNormals(files);
+  assert.deepEqual([...first.levels[0].data.subarray(0, 4)], [30, 20, 10, 40]);
+});
+
+async function groundWithBlendNormals(path) {
+  const ground = groundWithSpecular("maps/x_specular.dds");
+  const record = { ...ground.viewer.groundRecord(), blendNormalsTex: path };
+  ground.viewer.groundRecord = () => record;
+  const read = async (requested) => dxt5(requested === path ? 16 : 8);
+  const { used } = await load({ ...ground, read }, { specular: true, maxSize: 8 });
+  return { drawn: ground.viewer.ground, used };
+}
+
+for (const [why, path] of [
+  ["too large for the device", "maps/normals.dds"],
+  ["in a format the page does not read", "maps/normal.bmp"],
+])
+  test(`blend normals ${why} are left out, the rest of the ground stays`, async () => {
+    const { drawn, used } = await groundWithBlendNormals(path);
+    assert.equal(drawn.blendNormals, null);
+    assert.equal(drawn.specular.levels[0].width, 8);
+    assert.ok(used.blendNormals.skipped);
+  });
+
 // A viewer holding a ground record that names only the specular texture, and the
 // paths `read` was asked for.
 function groundWithSpecular(path) {

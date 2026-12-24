@@ -19,6 +19,7 @@ export {
   teamMaskedColour,
 } from "./diagnostics/pixel-census.ts";
 export { BEAM_FLOATS, BeamFloat, type BeamInstances } from "./effects/beams.ts";
+export { BLAST_STYLES } from "./effects/blast-styles.ts";
 export {
   type CloudInstances,
   GROUND_CAPACITY,
@@ -72,13 +73,20 @@ export { grownSlots, MIN_SLOTS, slotsOf } from "./frame/growth.ts";
 export { SHADER_CONSTANTS } from "./frame/shader-constants.ts";
 export { type DrawTables, MAX_TEAMS, TableVersions, WEAPON_FLOATS } from "./frame/tables.ts";
 export { MATTE_SURFACE, Surface } from "./models/feature-surface.ts";
+export type { LevelIndex } from "./models/level-index.ts";
+export type { LevelSink } from "./models/level-loader.ts";
 export {
   type ModelSink,
   type ModelStats,
   modelPaths,
   texturePaths,
 } from "./models/model-loader.ts";
-export { MESH_VERTEX_FLOATS, type ModelMesh, meshBytes } from "./models/model-mesh.ts";
+export {
+  type LevelMesh,
+  MESH_VERTEX_FLOATS,
+  type ModelMesh,
+  meshBytes,
+} from "./models/model-mesh.ts";
 export { PALETTE_FLOATS, type PaletteStore } from "./models/palette-store.ts";
 export {
   DEFAULT_SELECTION_ALPHA,
@@ -174,6 +182,8 @@ export {
   cellLevels,
   cellOrigin,
 } from "./units/icon-atlas.ts";
+export type { InstanceRanges } from "./units/instance-ranges.ts";
+export { OWN_MODEL } from "./units/level-choice.ts";
 export type { UnitBar } from "./units/unit-bars.ts";
 export {
   BAR_FLOATS,

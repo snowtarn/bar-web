@@ -27,9 +27,20 @@ const isDds = (path) => path.toLowerCase().endsWith(".dds");
 // its whole ground would fall back to the minimap.
 function ddsImage(bytes) {
   const { format, levels } = ddsForUpload(readDds(bytes), { bc: false, maxDecodedSize: Infinity });
-  if (format !== "rgba8unorm") throw new Error(`a ${format} DDS where an RGBA image is needed`);
   const [top] = levels;
-  return { width: top.width, height: top.height, data: top.data };
+  const { width, height } = top;
+  if (format === "bgra8unorm") return { width, height, data: redBlueSwapped(top.data) };
+  if (format !== "rgba8unorm") throw new Error(`a ${format} DDS where an RGBA image is needed`);
+  return { width, height, data: top.data };
+}
+
+function redBlueSwapped(bgra) {
+  const rgba = Uint8Array.from(bgra);
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = bgra[i + 2];
+    rgba[i + 2] = bgra[i];
+  }
+  return rgba;
 }
 
 async function readImage(bytes, path) {
@@ -83,6 +94,12 @@ async function specularTexture(bytes, path, options) {
     : options.maxSize;
   const texture = await mapTexture(bytes, path, { ...options, maxSize });
   return { ...texture, levels: texture.levels.filter((l) => l.width <= maxSize) };
+}
+
+async function blendNormals(bytes, path, options) {
+  const texture = await mapTexture(bytes, path, options);
+  if (texture.levels.length === 0) throw new Error("no stored level is small enough");
+  return texture;
 }
 
 function phoneTiles(smf, ktx) {
@@ -153,7 +170,11 @@ async function loadParts(record, smf, read, options, used) {
   if (normals.length === 4) parts.splatNormals = await splatNormals(normals);
   step("blend normals");
   const blend = await file(read, record.blendNormalsTex, used, "blendNormals");
-  if (blend) parts.blendNormals = await mapTexture(blend, record.blendNormalsTex, options);
+  if (blend)
+    parts.blendNormals = await blendNormals(blend, record.blendNormalsTex, options).catch((e) => {
+      used.blendNormals = { skipped: `drawn without them: ${e.message}` };
+      return null;
+    });
   step("specular");
   if (options.specular !== false) await loadSpecular(record, read, options, used, parts);
   else

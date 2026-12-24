@@ -10,6 +10,7 @@ import type {
   FrameSizes,
   FrameTimer,
   GroundTextures,
+  LevelSink,
   Lost,
   ModelSink,
   ModelStats,
@@ -87,6 +88,10 @@ export class WebGpuBackend implements Backend {
   }
 
   get models(): ModelSink {
+    return this.passes.models;
+  }
+
+  get levels(): LevelSink {
     return this.passes.models;
   }
 

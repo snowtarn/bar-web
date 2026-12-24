@@ -225,6 +225,7 @@ export class FrameBuilder {
   showBuilds = true;
   /** Off: no units are drawn (the ground and features alone). */
   showUnits = true;
+  private levelErrorPixels = 0; // CSS pixels a level of detail may be off by (0: none is drawn)
   markerPixels = MARKER_CSS_PIXELS;
   /** The icon rule's numbers (the lod's view holds this object). */
   readonly iconRule: IconRule = { ...DEFAULT_ICON_RULE };
@@ -453,6 +454,7 @@ export class FrameBuilder {
     this.units.numbered = ((quality.look ?? 0) & VARIETY_LOOKS) !== 0;
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
+    this.levelErrorPixels = quality.levelErrorPixels ?? 0;
     this.shadows = quality.shadows;
     this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
     this.contacts = ((quality.look ?? 0) & Look.contact) !== 0;
@@ -465,6 +467,7 @@ export class FrameBuilder {
     this.smokeTrails = quality.smokeTrails;
     this.frame.clouds.full = quality.smokeClouds;
     this.frame.clouds.ordinary = ((quality.look ?? 0) & Look.blasts) !== 0;
+    this.frame.clouds.style = quality.blasts ?? "fire";
     this.frame.fires.full = quality.smokeClouds;
     this.frame.water.full = quality.smokeClouds;
     this.frame.snow.full = quality.smokeClouds;
@@ -504,6 +507,7 @@ export class FrameBuilder {
 
   /** Reads what is new, places the camera and builds this frame (at time `now`, ms). */
   build(now: number, camera: OrbitCamera, size: ViewSize): Frame {
+    this.lod.now = now;
     this.read(now);
     this.place(camera, size);
     const visibility = this.showUnits ? this.teamView : NO_UNITS;
@@ -638,6 +642,7 @@ export class FrameBuilder {
     this.lod.markerPixels = markerPixels;
     this.lod.viewWidth = width;
     this.lod.viewHeight = height;
+    this.units.setDetail(this.levelErrorPixels * pixelRatio);
     this.lod.iconSide = iconSide(width, height, pixelRatio, screenSide);
     this.lod.groundDistance = camera.distance;
     this.placeShadows(camera);

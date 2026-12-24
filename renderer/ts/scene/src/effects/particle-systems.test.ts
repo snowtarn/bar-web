@@ -115,3 +115,17 @@ test("a particle that adds is weighted by its alpha and hides nothing", () => {
     [0.5, 0.25, 0, 0],
   );
 });
+
+test("a jet knows the way from its source to where it is", () => {
+  const jet = place({ ...rising, shape: Shape.jet }, 3, at(10, 20, 30));
+  const way = jet?.slice(ParticleFloat.shape + 1, ParticleFloat.shape + 4);
+  assert.deepEqual([...(way ?? [])], [0, 6, 0]);
+});
+
+test("only a tinted particle has its weapon's colour", () => {
+  const red = { ...at(), tint: [1, 0, 0] };
+  const colourOf = (tinted: boolean) =>
+    [...(place({ ...rising, tinted }, 0, red) ?? [])].slice(ParticleFloat.colour).slice(0, 3);
+  assert.deepEqual(colourOf(true), [1, 0, 0]);
+  assert.deepEqual(colourOf(false), [1, 1, 1]);
+});

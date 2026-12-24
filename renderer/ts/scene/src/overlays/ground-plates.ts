@@ -52,6 +52,9 @@ export function plateRects(table: string): Map<string, Rect> {
 // The scavengers' buildings are the players' under another name.
 const nameOf = (def: UnitDefInfo) => def.name.toLowerCase().replace(/_scav$/, "");
 
+// How much of a model its fade shows: a fade above 1 is what its other level leaves (level-blends.ts).
+const shownOf = (fade: number) => (fade > 1 ? 2 - fade : fade);
+
 /** Plates under the model instances whose definition has one. */
 export class PlateInstances extends Discs {
   /** By definition. */
@@ -94,7 +97,7 @@ export class PlateInstances extends Discs {
     data[o] = (models[at] as number) + (x * mx - z * mz) / length;
     data[o + 1] = models[at + 1] as number;
     data[o + 2] = (models[at + 2] as number) + (z * mx + x * mz) / length;
-    data[o + 3] = plate.alpha * (models[at + 8] as number);
+    data[o + 3] = plate.alpha * shownOf(models[at + 8] as number);
     data[o + 4] = x / length;
     data[o + 5] = z / length;
     data[o + 6] = plate.halfX;

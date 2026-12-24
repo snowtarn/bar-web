@@ -97,6 +97,7 @@ export class FrameUniforms {
     this.setMarkers(true);
     this.setBars(1, 1);
     this.setLooks(DEFAULT_SELECTION_ALPHA, 1);
+    this.data[U.haze + 3] = 1; // all its light, until the map's tone is known
   }
 
   /** The view-projection matrix's floats (column-major, clip depth 0..1). */
@@ -189,7 +190,7 @@ export class FrameUniforms {
   }
 
   // Where the haze starts (distance from the camera), over what
-  // distance it reaches its most, and its most (0..1). The fourth is setMapTone's.
+  // distance it reaches its most, and its most (0..1).
   setHaze(start: number, range: number, most: number): void {
     this.data.set([start, 1 / Math.max(range, 1), most], U.haze);
   }
@@ -200,9 +201,9 @@ export class FrameUniforms {
   }
 
   /** The map's tone, for the looks being tried out (map-tone.ts). */
-  setMapTone({ lift, middle, contrast, warmth }: MapTone): void {
+  setMapTone({ exposure, lift, middle, contrast }: MapTone): void {
     this.data.set([lift, middle, contrast], U.pieces + 1);
-    this.data[U.haze + 3] = warmth;
+    this.data[U.haze + 3] = exposure;
   }
 
   // The simulation time drawn (in frames, fractional), for the shots.

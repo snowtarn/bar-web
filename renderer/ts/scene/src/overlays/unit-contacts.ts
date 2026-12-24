@@ -5,8 +5,8 @@ import type { UnitDefInfo } from "../reader/records.ts";
 import { BOX_FLOATS, type DefShapes } from "../units/unit-batches.ts";
 import { type Plate, PlateInstances } from "./ground-plates.ts";
 
-/** How far the dirt reaches beyond a building's box, as a share of its shorter half side, and at most (elmos). */
-const DIRT = { share: 0.8, most: 40 } as const;
+/** How far the dirt reaches beyond a building's footprint, as a share of its shorter half side, its least and most (elmos). */
+const DIRT = { share: 0.7, least: 14, most: 44 } as const;
 /** How far the shade of a unit that moves reaches beyond its box. */
 const SHADE = 7;
 /** A moving unit's feet or tracks take so much of its box. */
@@ -40,12 +40,20 @@ export class UnitContacts extends PlateInstances {
 /** Its rect: the blob's half sizes x and z, how far it reaches beyond them, 1 for a building. */
 function contactOf(def: UnitDefInfo, id: number, shapes: DefShapes): Plate | null {
   if (def.canFly || shapes.hasBox[id] !== 1) return null;
+  if (def.building) return trodden(def);
   const at = id * BOX_FLOATS;
   const [x = 0, , z = 0, boxX = 0, , boxZ = 0] = shapes.box.subarray(at, at + BOX_FLOATS);
-  const share = def.building ? 1 : FOOT;
-  const halfX = boxX * share;
-  const halfZ = boxZ * share;
-  const soft = def.building ? Math.min(Math.min(halfX, halfZ) * DIRT.share, DIRT.most) : SHADE;
-  const rect = [halfX, halfZ, soft, def.building ? 1 : 0];
-  return { halfX: halfX + soft, halfZ: halfZ + soft, alpha: 1, middle: [x, z], rect };
+  return blob(boxX * FOOT, boxZ * FOOT, SHADE, 0, [x, z]);
+}
+
+// By a building's footprint: its model's box holds blades and barrels too.
+function trodden({ footprintX, footprintZ }: UnitDefInfo): Plate {
+  const halfX = footprintX / 2;
+  const halfZ = footprintZ / 2;
+  const reach = Math.min(Math.max(Math.min(halfX, halfZ) * DIRT.share, DIRT.least), DIRT.most);
+  return blob(halfX, halfZ, reach, 1);
+}
+
+function blob(x: number, z: number, soft: number, kind: number, middle?: [number, number]): Plate {
+  return { halfX: x + soft, halfZ: z + soft, alpha: 1, middle, rect: [x, z, soft, kind] };
 }

@@ -3,6 +3,7 @@
 // presets of them. Items that only change a shader's arithmetic are bits of
 // one uniform (Effect); the others change resources (samplers, passes).
 
+import type { BlastStyleName } from "../effects/blast-styles.ts";
 import { TERRAIN_CELLS } from "../terrain/terrain-lod.ts";
 
 /** Shader effects, as bits of the frame uniforms' quality.x. */
@@ -30,6 +31,7 @@ export const Look = {
   shots: 8192,
   glow: 16384,
   smoke: 32768,
+  shotShapes: 1048576,
   dust: 33554432,
   contact: 67108864,
   tracks: 134217728,
@@ -38,6 +40,13 @@ export const Look = {
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
+  /**
+   * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
+   * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   */
+  levelErrorPixels?: number;
+  /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
+  blasts?: BlastStyleName;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;
@@ -128,7 +137,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   unitStateNoise: true, // costs only the pixels of units in these states
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
+/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them, but for shotShapes. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground
@@ -147,6 +156,7 @@ export const ULTRA_LOOKS = {
   paint: 131072, // each unit its own shade of paint
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
+  shotShapes: 1048576, // shots round, pointed and hot inside, shells as wide as BAR's (WebGL2 too)
 } as const;
 
 const ULTRA_BITS = Object.values(ULTRA_LOOKS).reduce((bits, bit) => bits | bit, 0);
@@ -213,10 +223,10 @@ const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
   },
 };
 
-/** Ultra is high with the looks being tried out; nothing chooses it by itself. */
+/** Ultra is high with the looks being tried out and the detailed models; nothing chooses it by itself. */
 export const PRESETS: Record<PresetName, Quality> = {
   ...LADDER,
-  ultra: { ...LADDER.high, look: ULTRA_BITS },
+  ultra: { ...LADDER.high, look: ULTRA_BITS, blasts: "together", levelErrorPixels: 1 },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";

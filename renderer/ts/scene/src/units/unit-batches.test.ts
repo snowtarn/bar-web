@@ -639,3 +639,45 @@ test("the bars the page reports follow the unit's own, those with a value of 0 l
 test("from further off a unit has its health bar alone", () => {
   assert.deepEqual(reportedBars(4), [[0.5, 0, Bar.health]]);
 });
+
+test("with levels of detail near and far units of one definition are ranges of their own", () => {
+  const b = new UnitBatches(16, 3);
+  b.setDetail(1);
+  b.detail.set(1, [0, 0.12]); // the coarser one is off by a pixel 12 units away
+  for (const level of [1, 2]) b.detail.setLoaded(1, level, true);
+  const units = source([
+    { def: 1, z: -5 },
+    { def: 1, z: -18 },
+    { def: 1, z: -6 },
+  ]);
+  b.build(units, 1, shapes(), { ...view(), markerPixels: 0 });
+  assert.deepEqual([...b.ranges.subarray(0, b.rangeCount * 3)], [1, 0, 2, 1, 2, 1]);
+  assert.deepEqual([...b.levels.subarray(0, b.rangeCount)], [1, 2]);
+  assert.equal(b.models[2 * INSTANCE_FLOATS + 2], -18);
+});
+
+test("without, a definition is one range, as its own model", () => {
+  const b = batch([
+    { def: 1, z: -5 },
+    { def: 1, z: -9 },
+  ]);
+  assert.deepEqual([b.rangeCount, b.levels[0]], [1, 0]);
+});
+
+test("a unit that changes its level is drawn at both for a moment, one where the other is not", () => {
+  const b = new UnitBatches(16, 3);
+  b.reserveIds(16);
+  b.setDetail(1);
+  b.detail.set(1, [0, 0.12]);
+  for (const level of [1, 2]) b.detail.setLoaded(1, level, true);
+  const buildAt = (z: number, now: number) =>
+    b.build(source([{ def: 1, z }]), 1, shapes(), { ...view(), markerPixels: 0, now });
+  buildAt(-18, 1000);
+  assert.equal(b.modelCount, 1);
+  buildAt(-5, 1100);
+  buildAt(-5, 1175);
+  assert.deepEqual([...b.levels.subarray(0, b.rangeCount)], [1, 2]);
+  assert.deepEqual([fadeOfModel(b, 0), fadeOfModel(b, 1)], [0.25, 1.25]);
+  buildAt(-5, 1100 + 300);
+  assert.deepEqual([b.modelCount, b.levels[0], fadeOfModel(b, 0)], [1, 1, 1]);
+});

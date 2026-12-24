@@ -11,6 +11,7 @@
 // the page checks read it.
 
 import type { PixelImage } from "../diagnostics/pixel-census.ts";
+import type { LevelSink } from "../models/level-loader.ts";
 import type { ModelSink, ModelStats } from "../models/model-loader.ts";
 import type { GroundTextures } from "../terrain/ground-data.ts";
 import type { TextureData } from "../terrain/texture-data.ts";
@@ -59,6 +60,8 @@ export interface Backend {
   readonly caps: BackendCaps;
   /** Where the model loader puts models. */
   readonly models: ModelSink;
+  /** Where the levels of detail of models go (absent: it draws none). */
+  readonly levels?: LevelSink;
   readonly modelStats: ModelStats;
   /** Bytes of the buffers that follow the frame's arrays (instances, rings, dots, ...). */
   readonly frameBufferBytes: number;

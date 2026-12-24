@@ -17,8 +17,11 @@ function contactUnder(def: Partial<UnitDefInfo>, box = true): number[] {
   return [...contacts.data.subarray(0, contacts.count * PLATE_FLOATS)];
 }
 
-test("a building's dirt lies around its whole box", () => {
-  assert.deepEqual(contactUnder({ building: true }), [10, 20, 30, 1, 1, 0, 36, 36, 20, 20, 16, 1]);
+test("a building's dirt lies around its footprint, whatever its blades reach", () => {
+  assert.deepEqual(
+    contactUnder({ building: true, footprintX: 80, footprintZ: 80 }),
+    [10, 20, 30, 1, 1, 0, 68, 68, 40, 40, 28, 1],
+  );
 });
 
 test("a unit that moves shades less than its box", () => {
