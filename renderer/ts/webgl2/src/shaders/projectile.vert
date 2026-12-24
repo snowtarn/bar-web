@@ -57,7 +57,7 @@ void blaze(float range, float k, float second, int corner) {
   float t = age * speed / max(range, 1.0);
   bool fine = effect(FX_FINE_FIRE);
   float width = range * mix(0.025, fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH, sqrt(max(t, 0.0)));
-  float left = 1.0 - second * smoothstep(1.0, 1.8, width / max(2.0 * speed, 1e-3));
+  float left = 1.0 - second * smoothstep(1.3, 2.1, width / max(2.0 * speed, 1e-3));
   if (age < 0.0 || t >= (fine ? 1.0 : LOW_BLAZE_END) || left < 0.4) {
     hide();
     return;

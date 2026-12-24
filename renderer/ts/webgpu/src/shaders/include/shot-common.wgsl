@@ -273,7 +273,7 @@ fn blazeColour(at: vec2f, t: f32, seed: f32) -> vec4f {
   let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
   let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
   let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
-  let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  let smoky = smoothstep(0.42, 0.75, t + 0.5 * (n - 0.5));
   let end = select(LOW_BLAZE_END, 1.0, effect(FX_FINE_FIRE));
   let cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
   return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);

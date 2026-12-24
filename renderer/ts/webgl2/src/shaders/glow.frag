@@ -98,7 +98,7 @@ vec4 blazeColour(vec2 at, float t, float seed) {
   float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
   float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
   float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
-  float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  float smoky = smoothstep(0.42, 0.75, t + 0.5 * (n - 0.5));
   float end = effect(FX_FINE_FIRE) ? 1.0 : LOW_BLAZE_END;
   float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
   return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);

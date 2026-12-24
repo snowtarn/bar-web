@@ -89,7 +89,7 @@ fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Ou
   let t = age * speed / max(range, 1.0);
   let fine = effect(FX_FINE_FIRE);
   let width = range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine), sqrt(max(t, 0.0)));
-  let left = 1.0 - second * smoothstep(1.0, 1.8, width / max(2.0 * speed, 1e-3));
+  let left = 1.0 - second * smoothstep(1.3, 2.1, width / max(2.0 * speed, 1e-3));
   if (age < 0.0 || t >= select(LOW_BLAZE_END, 1.0, fine) || left < 0.4) { return; }
   let seed = fract(f32(slot) * 0.618 + 0.37 * second);
   let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);

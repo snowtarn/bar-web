@@ -554,7 +554,7 @@ let narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
 let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
 let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
 let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
-let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+let smoky = smoothstep(0.42, 0.75, t + 0.5 * (n - 0.5));
 let end = select(LOW_BLAZE_END, 1.0, effect(FX_FINE_FIRE));
 let cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
 return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);
@@ -3460,7 +3460,7 @@ let speed = length(p.velocity);
 let t = age * speed / max(range, 1.0);
 let fine = effect(FX_FINE_FIRE);
 let width = range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine), sqrt(max(t, 0.0)));
-let left = 1.0 - second * smoothstep(1.0, 1.8, width / max(2.0 * speed, 1e-3));
+let left = 1.0 - second * smoothstep(1.3, 2.1, width / max(2.0 * speed, 1e-3));
 if (age < 0.0 || t >= select(LOW_BLAZE_END, 1.0, fine) || left < 0.4) { return; }
 let seed = fract(f32(slot) * 0.618 + 0.37 * second);
 let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
