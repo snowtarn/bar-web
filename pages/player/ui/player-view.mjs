@@ -50,7 +50,8 @@ function allyHead(group, actions) {
     title: "See the game as this team sees it (again: everything)",
     dataset: { ally: String(group.allyTeam), tracked: "fog" },
   });
-  head.append(element("span", { className: "label", textContent: group.label }), bars());
+  const label = element("span", { className: "label" }, [group.label, icon("eye", 12)]);
+  head.append(label, bars());
   head.addEventListener("click", () => actions.view(group.allyTeam));
   return head;
 }
