@@ -12,6 +12,8 @@ flat out vec4 vLight;
 
 const float LEAST_WIDTH = 0.0018;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
 const float PULSE_WIDTH = 2.0;
 const float FLARE = -1.0;
 const float HIT = -2.0;
@@ -52,9 +54,10 @@ void main() {
   float away = length(toEye);
   float pixelSize = away / frame.viewport.w;
   float width = startWidth.w * strength;
-  float least = max(LEAST_WIDTH * away, pixelSize);
-  float across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
-  float y = along > 0.0 ? len + width * GLOW_WIDTH : -width * GLOW_WIDTH;
+  float least = max(LEAST_WIDTH * away, pixelSize) * (look(LOOK_SHOTS) ? WIDER : 1.0);
+  float glow = width * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH);
+  float across = max(glow, max(width, least) * PULSE_WIDTH);
+  float y = along > 0.0 ? len + glow : -glow;
   vec3 right = squareTo(cross(forward, toEye), vec3(1.0, 0.0, 0.0));
   gl_Position = clipOf(start + forward * y + right * side * across);
   vPlace = vec2(side * across, y);

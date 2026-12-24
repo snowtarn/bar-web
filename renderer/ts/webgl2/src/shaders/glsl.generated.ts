@@ -209,6 +209,9 @@ flat in vec4 vSize;
 flat in vec4 vLight;
 const float HIT = -2.0;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
+const float COVERING = 0.75;
 const float PULSE_WIDTH = 2.0;
 const float PULSE_SPEED = 950.0;
 const float PULSE_SPACING = 200.0;
@@ -254,7 +257,7 @@ float seconds = frame.shots.x / 30.0;
 float shimmer = sin(seconds * 40.0 + (vLight.w + share) * 6.28);
 float width = vSize.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
 float body = max(width, vSize.z);
-float coverage = width / body;
+float coverage = look(LOOK_SHOTS) ? min(width * WIDER / body, 1.0) : width / body;
 float d = x / body;
 bool inside = y >= 0.0 && y <= len;
 if (classMode()) {
@@ -263,18 +266,20 @@ fragColour = classColour(CLASS_EFFECT, 0u);
 return;
 }
 vec3 light = vec3(0.0);
+float cover = 0.0;
 if (inside) {
 float edge = max(1.0 - d * d, 0.0);
 float strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
 light = hot(d, pixelSize / body) * strip * sqrt(coverage);
+if (look(LOOK_SHOTS)) cover = COVERING * strip;
 float across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
 float pulse = pulsesAt(y, len, vLight.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
 light += vColour * pulse * 3.3 * coverage * vLight.x;
 }
 float past = y - clamp(y, 0.0, len);
-float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * GLOW_WIDTH), 0.0);
-light += vColour * pow(glow, 1.8) * 0.17 * vLight.z;
-fragColour = vec4(light * vLight.x * (1.0 - vLight.y * share), 0.0);
+float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH)), 0.0);
+light += vColour * pow(glow, 1.8) * (look(LOOK_SHOTS) ? 0.4 : 0.17) * vLight.z;
+fragColour = vec4(light, cover) * vLight.x * (1.0 - vLight.y * share);
 }
 `;
 
@@ -301,6 +306,8 @@ flat out vec4 vSize;
 flat out vec4 vLight;
 const float LEAST_WIDTH = 0.0018;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
 const float PULSE_WIDTH = 2.0;
 const float FLARE = -1.0;
 const float HIT = -2.0;
@@ -338,9 +345,10 @@ vec3 toEye = frame.eye.xyz - (start + end) * 0.5;
 float away = length(toEye);
 float pixelSize = away / frame.viewport.w;
 float width = startWidth.w * strength;
-float least = max(LEAST_WIDTH * away, pixelSize);
-float across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
-float y = along > 0.0 ? len + width * GLOW_WIDTH : -width * GLOW_WIDTH;
+float least = max(LEAST_WIDTH * away, pixelSize) * (look(LOOK_SHOTS) ? WIDER : 1.0);
+float glow = width * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH);
+float across = max(glow, max(width, least) * PULSE_WIDTH);
+float y = along > 0.0 ? len + glow : -glow;
 vec3 right = squareTo(cross(forward, toEye), vec3(1.0, 0.0, 0.0));
 gl_Position = clipOf(start + forward * y + right * side * across);
 vPlace = vec2(side * across, y);
@@ -362,10 +370,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 float visibleWidth(float width, vec3 p, float minPixels) {
@@ -1194,6 +1204,10 @@ vClass = CLASS_EFFECT;
 vRound = 0u;
 bool flash = type_ == EXPLOSION || type_ == FIRED;
 vec3 p = positionFrame.xyz;
+if (type_ == EXPLOSION && look(LOOK_BLASTS)) {
+hide();
+return;
+}
 if (type_ == 0u || age < 0.0 || age > life || (flash && weaponHarmless(weapon)) || !inSight(p)) {
 hide();
 return;
@@ -1212,6 +1226,11 @@ colour = mix(vec3(1.0, 0.5, 0.15), vec3(1.0, 0.95, 0.8), fade);
 flashCorner(p, visibleWidth(size, p, type_ == EXPLOSION ? 5.0 : 3.0), gl_VertexID);
 vRound = type_ == EXPLOSION && effect(FX_EXPLOSION_SHAPES) ? SHAPED : ROUND;
 vColour = vec4(colour, fade);
+if (type_ == FIRED && look(LOOK_SHOTS)) {
+flashCorner(p, visibleWidth(24.0 + 14.0 * min(weaponSize(weapon).x, 6.0), p, 11.0), gl_VertexID);
+vRound = HALO;
+vColour = vec4(2.4, 1.8, 1.0, fade);
+}
 }
 `;
 
@@ -1405,10 +1424,12 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
+const uint HALO = 8u;
 const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint STREAK = 12u;
 const uint SHELL = 13u;
 const uint SHELL_GLOW = 14u;
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
@@ -1438,6 +1459,29 @@ vec4 smokeColour(vec2 local, vec4 colour) {
 float a = colour.a * (1.0 - smoothstep(0.2, 1.0, abs(local.x)));
 return vec4(colour.rgb * a, a);
 }
+#ifdef LOOKS
+vec4 trailSmoke() {
+vec3 at = vPlace / 9.0;
+float n = noise(at.xz + at.y * 0.7) * 0.6 + noise(at.xz * 2.3 - at.y * 1.6) * 0.4;
+float d = abs(vLocal.x) + 0.7 * (n - 0.5);
+float thick = 1.0 - smoothstep(0.2, 0.9, d);
+float round_ = 0.55 + 0.45 * n - 0.35 * vLocal.x * sign(frame.sun.x);
+vec3 tone = mix(0.22, 0.8, vColour.r) * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(round_, 0.0));
+float a = vColour.a * thick;
+return vec4(tone * a, a);
+}
+vec3 streakColour(float d, vec3 colour) {
+float near = 1.0 - d;
+return colour * near * near * (0.4 + 0.5 * near * near);
+}
+bool lookRound(float d) {
+if (vRound == STREAK) fragColour = vec4(streakColour(d, vColour.rgb), 0.0);
+else if (vRound == HALO) fragColour = vec4(vColour.rgb * (vColour.a * pow(1.0 - d, 2.2)), 0.0);
+else if (vRound == SMOKE && look(LOOK_SMOKE)) fragColour = trailSmoke();
+else return false;
+return true;
+}
+#endif
 vec4 bubbleColour(float d, float alpha) {
 float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
 float a = alpha * (0.25 * rim + 0.08);
@@ -1520,19 +1564,23 @@ return (vec3(1.0, 0.95, 0.85) * core + colour * (ring * 0.9 + fill)) * fade;
 }
 void main() {
 float d = abs(vLocal.x);
-bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW;
+bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE || vRound == SHELL_GLOW || vRound == HALO;
 if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
-if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
+bool comet = vRound == COMET || vRound == STREAK;
+if (comet) d = cometDistance(vLocal, vColour.a);
 bool shell = vRound == SHELL;
 if (shell) d = 1.4 * length(vec2(vLocal.x, vLocal.y * (vLocal.y > 0.0 ? 1.8 : 1.0)));
 if (d > 1.0 && !shell) discard;
-float glow = (1.0 - d * d) * (vRound == COMET || shell ? 1.0 : vColour.a);
-bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW;
+float glow = (1.0 - d * d) * (comet || shell ? 1.0 : vColour.a);
+bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW || vRound == SHELL_GLOW || vRound == HALO || vRound == STREAK;
 if (classMode()) {
 if (glow < 0.25 || trail) discard;
 fragColour = vec4(float(vClass) / 255.0, 0.0, 0.0, 1.0);
 return;
 }
+#ifdef LOOKS
+if (lookRound(d)) return;
+#endif
 if (vRound == LIGHTNING) {
 fragColour = vec4(lightningColour(vLocal, vColour), 0.0);
 return;
@@ -1999,6 +2047,10 @@ float facing = clamp(dot(normal, towards) / away, 0.0, 1.0);
 float large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
 vec3 tint = mix(vec3(1.0), 2.0 * max(albedo, vec3(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
 vec3 light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+if (look(LOOK_GLOW)) {
+vec3 more = light * mix(1.8, 1.5, large);
+return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(0.9, 0.6, large));
+}
 float excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
 return light / sqrt(1.0 + excess * excess);
 }
@@ -2391,9 +2443,9 @@ float reach = length(line);
 vec2 along = reach > 1e-3 ? line / reach : vec2(1.0, 0.0);
 vec2 side = vec2(-along.y, along.x);
 vec2 corner = CORNERS[gl_VertexID];
-float radius = startRadius.w;
+float radius = startRadius.w * (look(LOOK_GLOW) ? 1.6 : 1.0);
 vGround = mix(startRadius.xz - along * radius, endStrength.xz + along * radius, corner.x) + side * corner.y * radius;
-vStart = startRadius;
+vStart = vec4(startRadius.xyz, radius);
 vEnd = endStrength;
 vColour = colourStrength;
 gl_Position = vec4((vGround - frame.lights.xy) * frame.lights.zw, 0.0, 1.0);
@@ -3011,7 +3063,9 @@ return clamp(size.x, 1.5, 6.0) * 2.0;
 }
 const float MOST_TAIL = 10.0;
 const float HIT_FRAMES = 2.0;
-void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
+const float STREAK_WIDER = 3.4;
+const float STREAK_FRAMES = 6.0;
+void comet(uint weapon, uint kind, vec3 head, float k, bool streak, int corner) {
 vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
 float speed = length(motion);
 if (kind == 3u && speed < 1e-3 && k > HIT_FRAMES) {
@@ -3019,11 +3073,12 @@ hide();
 return;
 }
 float width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
-float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
-float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
-vRound = COMET;
+float most = (streak ? 2.0 * MOST_TAIL * width : kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
+float longest = streak ? STREAK_FRAMES : tailFrames(kind, speed);
+float frames = min(min(longest, frame.shots.x - velocityBorn.w), most);
+vRound = streak ? STREAK : COMET;
 vColour.rgb = weaponColour(weapon, kind);
-cometCorner(head - motion * frames, head, width, corner);
+cometCorner(head - motion * frames, head, width * (streak ? STREAK_WIDER : 1.0), corner);
 }
 const uint CANNON = 1u;
 const float LEAST_SHELL_PIXELS = 8.5;
@@ -3044,7 +3099,7 @@ void shellGlow(uint weapon, vec3 head, int corner) {
 float size = weaponFlame(weapon).y;
 discCorner(head, 5.5 * size, corner);
 vRound = SHELL_GLOW;
-vColour = vec4(weaponColour(weapon, CANNON) * 0.08 * min(size / 5.0, 1.0), 1.0);
+vColour = vec4(weaponColour(weapon, CANNON) * (look(LOOK_SHOTS) ? 0.24 : 0.08) * min(size / 5.0, 1.0), 1.0);
 }
 const float BLAZE_WIDTH = 0.17;
 const float LOW_BLAZE_WIDTH = 0.145;
@@ -3132,12 +3187,13 @@ if (second) shellGlow(weapon, head, corner);
 else shell(weapon, head, k, corner);
 return;
 }
-if (second || (kind == CANNON && weaponHarmless(weapon))) {
+bool streak = second && look(LOOK_SHOTS) && kind != 7u;
+if ((second && !streak) || (kind == CANNON && weaponHarmless(weapon))) {
 hide();
 return;
 }
 if (kind == 7u) torpedoWake(head, k, corner);
-else comet(weapon, kind, head, k, corner);
+else comet(weapon, kind, head, k, streak, corner);
 }
 `;
 
@@ -3818,7 +3874,9 @@ vec3 e = normalize(end - frame.eye.xyz);
 vec3 across = cross(e, dir);
 across = dot(across, across) > 1e-8 ? normalize(across) : vec3(1.0, 0.0, 0.0);
 float half_ = visibleWidth((1.0 + t * smoke.y) * 2.0, end, 1.0) * 0.5;
-gl_Position = clipOf(end + across * side * half_);
+if (look(LOOK_SMOKE)) half_ = visibleWidth((2.5 + sqrt(t) * smoke.y * 1.5) * 2.0, end, 3.0) * 0.5;
+vPlace = end + across * side * half_;
+gl_Position = clipOf(vPlace);
 vLocal = vec2(side, newer ? 1.0 : 0.0);
 float fade = smokeFade(t, e, dir) * smoke.w;
 if (!newer && (word & FIRST_PIECE) != 0u) fade = 0.0;
@@ -3830,6 +3888,7 @@ uint weapon = word >> 16u;
 float age = frame.shots.x - fromFrame.w;
 vClass = CLASS_EFFECT;
 vRound = 0u;
+vPlace = vec3(0.0);
 if (age < 0.0) {
 hide();
 return;

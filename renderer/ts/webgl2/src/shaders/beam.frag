@@ -8,6 +8,9 @@ flat in vec4 vLight;
 
 const float HIT = -2.0;
 const float GLOW_WIDTH = 8.0;
+const float WIDE_GLOW = 13.0;
+const float WIDER = 1.35;
+const float COVERING = 0.75;
 const float PULSE_WIDTH = 2.0;
 const float PULSE_SPEED = 950.0;
 const float PULSE_SPACING = 200.0;
@@ -58,7 +61,7 @@ void main() {
   float shimmer = sin(seconds * 40.0 + (vLight.w + share) * 6.28);
   float width = vSize.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
   float body = max(width, vSize.z);
-  float coverage = width / body;
+  float coverage = look(LOOK_SHOTS) ? min(width * WIDER / body, 1.0) : width / body;
   float d = x / body;
   bool inside = y >= 0.0 && y <= len;
   if (classMode()) {
@@ -67,16 +70,18 @@ void main() {
     return;
   }
   vec3 light = vec3(0.0);
+  float cover = 0.0; // of the bright ground behind it, on which red would hardly show
   if (inside) {
     float edge = max(1.0 - d * d, 0.0);
     float strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
     light = hot(d, pixelSize / body) * strip * sqrt(coverage);
+    if (look(LOOK_SHOTS)) cover = COVERING * strip;
     float across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
     float pulse = pulsesAt(y, len, vLight.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
     light += vColour * pulse * 3.3 * coverage * vLight.x;
   }
   float past = y - clamp(y, 0.0, len);
-  float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * GLOW_WIDTH), 0.0);
-  light += vColour * pow(glow, 1.8) * 0.17 * vLight.z;
-  fragColour = vec4(light * vLight.x * (1.0 - vLight.y * share), 0.0);
+  float glow = max(1.0 - length(vec2(x, past)) / (vSize.y * (look(LOOK_SHOTS) ? WIDE_GLOW : GLOW_WIDTH)), 0.0);
+  light += vColour * pow(glow, 1.8) * (look(LOOK_SHOTS) ? 0.4 : 0.17) * vLight.z;
+  fragColour = vec4(light, cover) * vLight.x * (1.0 - vLight.y * share);
 }

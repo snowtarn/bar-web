@@ -12,6 +12,7 @@ const TEXEL_BYTES = 2 * 8;
 
 export const LIGHT_PROGRAM: ProgramSpec = {
   sources: [LIGHT_VERTEX, LIGHT_FRAGMENT],
+  looks: true,
 };
 
 export class LightMapGl {

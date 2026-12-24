@@ -27,6 +27,10 @@ vec3 lightsAt(vec3 p, vec3 normal, vec3 albedo) {
   float large = smoothstep(LIGHT_LARGE.x, LIGHT_LARGE.y, radius);
   vec3 tint = mix(vec3(1.0), 2.0 * max(albedo, vec3(0.2)), mix(LIGHT_TINT.x, LIGHT_TINT.y, large));
   vec3 light = colour.rgb * tint * (LIGHT_STRENGTH * facing * height * (1.0 - smoothstep(LIGHT_RIM, 1.0, rim)));
+  if (look(LOOK_GLOW)) { // more of the light, but many small ones add up to no more than a few
+    vec3 more = light * mix(1.8, 1.5, large);
+    return more / (1.0 + max(more.r, max(more.g, more.b)) / mix(0.9, 0.6, large));
+  }
   float excess = max(light.r, max(light.g, light.b)) / mix(LIGHT_MOST.x, LIGHT_MOST.y, large);
   return light / sqrt(1.0 + excess * excess);
 }

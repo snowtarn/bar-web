@@ -62,9 +62,13 @@ export function weaponCount(floats: number): number {
 const SHOT_SAMPLERS = ["weapons", "viewGrid"];
 
 export const SHOT_PROGRAMS = {
-  projectiles: { sources: [PROJECTILE_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
-  effects: { sources: [EFFECT_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
-  trails: { sources: [TRAIL_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS },
+  projectiles: {
+    sources: [PROJECTILE_VERTEX, GLOW_FRAGMENT],
+    samplers: SHOT_SAMPLERS,
+    looks: true,
+  },
+  effects: { sources: [EFFECT_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS, looks: true },
+  trails: { sources: [TRAIL_VERTEX, GLOW_FRAGMENT], samplers: SHOT_SAMPLERS, looks: true },
 } satisfies Record<string, ProgramSpec>;
 
 export class ShotsGl {
@@ -172,6 +176,7 @@ export class ShotsGl {
 export const BUILD_PROGRAM: ProgramSpec = {
   sources: [BUILD_VERTEX, GLOW_FRAGMENT],
   samplers: ["teams"],
+  looks: true,
 };
 
 export class BuildsGl {
