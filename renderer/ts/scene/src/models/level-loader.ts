@@ -3,7 +3,7 @@
 // model the coarser level first, one file at a time. Until it is here something else stands in for
 // it (level-choice.ts). What nothing has needed for a while is dropped again. A model's levels
 // have textures of their own, so none is fetched before those can be drawn: first their previews,
-// and the whole files once a unit is so near that it shows.
+// then a middle step once a unit is so near that it shows, and the whole files once that shows too.
 
 import { type LevelChoice, levelBit } from "../units/level-choice.ts";
 import type { LevelEntry, LevelIndex, LevelledModel } from "./level-index.ts";
@@ -26,8 +26,8 @@ export interface LevelSink {
 /** A model's textures on the GPU. */
 export interface Dressed {
   material: number;
-  /** Loads whole those of which there is only a preview. */
-  sharpen(): void;
+  /** Loads more of those of which there is only a preview: their middle step, or the whole files. */
+  sharpen(whole: boolean): void;
 }
 
 /** A model's textures once they can be drawn; null when one cannot be read. */
@@ -39,6 +39,9 @@ export interface LevelStats {
   dropped: number;
   failed: string[];
 }
+
+/** The middle step is this many times as sharp as the preview (512 and 1024 texels a side). */
+const HALF_SHARPER = 2;
 
 /** A level nothing has needed for this long is dropped (milliseconds). */
 export const KEEP_MS = 60_000;
@@ -111,7 +114,9 @@ export class LevelLoader {
   }
 
   private sharpenIfNear({ def, model, dressed }: Known): void {
-    if ((this.choice.nearness[def] as number) > model.previewUntil) dressed?.sharpen();
+    const nearness = this.choice.nearness[def] as number;
+    if (nearness > model.previewUntil)
+      dressed?.sharpen(nearness > model.previewUntil * HALF_SHARPER);
   }
 
   private dropIfOld(known: Known, level: number, now: number): void {

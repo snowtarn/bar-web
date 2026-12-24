@@ -31,7 +31,6 @@ export const Look = {
   shots: 8192,
   glow: 16384,
   smoke: 32768,
-  shotShapes: 1048576,
   dust: 33554432,
   contact: 67108864,
   tracks: 134217728,
@@ -137,7 +136,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   unitStateNoise: true, // costs only the pixels of units in these states
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them, but for shotShapes. */
+/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground
@@ -149,14 +148,13 @@ export const ULTRA_LOOKS = {
   beyond: 256, // the land beyond the map calm and dim
   water: 1024, // depth colour, foam at the shore, livelier light
   blasts: 4096, // explosions as fire, smoke and sparks
-  shots: 8192, // shots that glow, larger muzzle flashes, flames
+  shots: 8192, // light around shots, larger muzzle flashes
   glow: 16384, // shots and explosions light more around them
   smoke: 32768, // trails and smoke with body, lit by the sun
   wear: 65536, // units of one type differ: dust, soot, worn edges
   paint: 131072, // each unit its own shade of paint
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
-  shotShapes: 1048576, // shots round, pointed and hot inside, shells as wide as BAR's (WebGL2 too)
   bounce: 16777216, // units lit by the ground's colour, with its sun, shade and haze
   dust: 33554432, // dust in the map's own colour, low on units
   contact: 67108864, // worn soil at the walls of buildings

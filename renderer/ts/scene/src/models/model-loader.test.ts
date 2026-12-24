@@ -33,11 +33,12 @@ const bytesOf = (files: Record<string, string>, path: string) => {
 };
 
 // Files (and previews) by path, in any case as in the engine's file system; every fetch is
-// logged (a preview as "preview:<path>"); at most `atOnce` are in flight at a time.
+// logged (a preview as "preview:<path>", a middle step as "half:<path>"); at most `atOnce` are in flight at a time.
 function fakeAssets(
   files: Record<string, string>,
   previews: Record<string, string> = {},
   atOnce = 1,
+  halves: Record<string, string> = {},
 ) {
   const fetched: string[] = [];
   const state = { inFlight: 0, most: 0 };
@@ -54,6 +55,10 @@ function fakeAssets(
     preview: async (path) => {
       const bytes = bytesOf(previews, path);
       return bytes && served(`preview:${path}`, bytes);
+    },
+    half: async (path) => {
+      const bytes = bytesOf(halves, path);
+      return bytes && served(`half:${path}`, bytes);
     },
     parseModel: parse,
     async parseTexture(bytes) {
@@ -90,10 +95,15 @@ function load(
   wanted: [number, string][],
   {
     previews = {},
+    halves = {},
     concurrency = 1,
-  }: { previews?: Record<string, string>; concurrency?: number } = {},
+  }: {
+    previews?: Record<string, string>;
+    halves?: Record<string, string>;
+    concurrency?: number;
+  } = {},
 ) {
-  const { assets, fetched, state } = fakeAssets(files, previews, concurrency);
+  const { assets, fetched, state } = fakeAssets(files, previews, concurrency, halves);
   const { sink, textures, models, events } = fakeSink();
   const loaded: number[] = [];
   const loader = new ModelLoader(assets, sink, (def) => loaded.push(def), null, { concurrency });
@@ -327,9 +337,25 @@ test("a level's textures are previews, its normal map too, until sharpened", asy
     [...run.textures.values()],
     ["small cor colour", "cor other", "small cor normal"],
   );
-  dressed?.sharpen();
+  dressed?.sharpen(true);
   await run.loader.settled();
   assert.deepEqual([...run.textures.values()], ["cor colour", "cor other", "cor normal"]);
+});
+
+test("a level's textures are sharpened by their middle step first, where they have one", async () => {
+  const run = load(COR, [], {
+    previews: PREVIEWS,
+    halves: { "unittextures/cor_color.dds": "half" },
+  });
+  const dressed = await run.loader.dressed(5, ["cor_color.dds", "cor_other.dds"]);
+  const drawn = async (whole: boolean) => {
+    dressed?.sharpen(whole);
+    await run.loader.settled();
+    return run.textures.get("cor_color.dds");
+  };
+  assert.equal(await drawn(false), "half");
+  assert.equal(await drawn(true), "cor colour");
+  assert.equal(await drawn(false), "cor colour");
 });
 
 test("textures one of which cannot be read dress no level", async () => {

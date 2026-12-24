@@ -1,6 +1,6 @@
 // Projectiles (webgpu's projectile.wgsl).
 //
-// One instance per projectile slot: a streak from where it was a moment ago to where it is.
+// One instance per projectile slot, with a tail from where it was a moment ago to where it is.
 #include "include/vertex.glsl"
 #include "include/shot-vertex.glsl"
 #include "include/view-grid.glsl"
@@ -14,28 +14,21 @@ vec3 predicted(float k) {
   return positionFrame.xyz + k * velocityBorn.xyz + (k * (k + 1.0) * 0.5) * acceleration;
 }
 
-float trail(uint kind) {
-  switch (kind) {
-    case 3u: case 4u: return 2.5;
-    case 7u: return 8.0;
-    default: return 1.5;
-  }
-}
-
 // How long a shot's tail is (frames) and how wide it is (webgpu's projectile.wgsl tailFrames, shotWidth, comet).
 float tailFrames(uint kind, float speed) {
-  return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 2.0;
+  return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 3.0;
 }
 
+const float LEAST_SHELL = 7.5;
 float shotWidth(uint weapon, uint kind) {
   float shell = weaponFlame(weapon).y;
   vec4 size = weaponSize(weapon);
-  if (shell > 0.0) return 1.9 * shell;
+  if (shell > 0.0) return max(1.9 * shell, LEAST_SHELL);
   if (kind == 3u && size.y > 0.0) return 3.2 * size.y;
   return clamp(size.x, 1.5, 6.0) * 2.0;
 }
 
-const float MOST_TAIL = 8.0;
+const float MOST_TAIL = 10.0;
 const float HIT_FRAMES = 2.0;
 void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
   vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
@@ -44,7 +37,7 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
     hide();
     return;
   }
-  float width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+  float width = visibleWidth(shotWidth(weapon, kind), head, 7.0);
   float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
   float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
   vRound = COMET;
@@ -52,8 +45,35 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
   cometCorner(head - motion * frames, head, width, corner);
 }
 
+// A flame thrower's fire (webgpu's blaze): two tongues a shot.
+const float BLAZE_WIDTH = 0.17;
+const float BLAZE_RISE = 0.09;
+const float BLAZE_HALF_STEP = 0.7;
+void blaze(float range, float k, float second, int corner) {
+  float age = frame.shots.x - velocityBorn.w - second * BLAZE_HALF_STEP;
+  float t = age * length(velocityBorn.xyz) / max(range, 1.0);
+  if (age < 0.0 || t >= 1.0) {
+    hide();
+    return;
+  }
+  float seed = fract(float(gl_InstanceID) * 0.618 + 0.37 * second);
+  vec3 at = predicted(k - second * BLAZE_HALF_STEP) + vec3(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
+  vec3 forward = normalize(velocityBorn.xyz + vec3(0.0, 1e-4, 0.0));
+  vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
+  float size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+  tongueCorner(at, way, size, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
+  vRound = BLAZE;
+  vColour = vec4(t, seed, 0.0, 1.0);
+}
+
+// BAR's torpedo trail: a thin pale blue wake behind it (webgpu's torpedoWake).
+void torpedoWake(vec3 head, float k, int corner) {
+  segmentCorner(predicted(k - 8.0), head, visibleWidth(1.5, head, 2.0), corner);
+  vColour = vec4(0.35, 0.65, 0.9, 1.0);
+}
+
 // Missiles and starburst rockets: a flame and a glow of the weapon's look
-// (webgpu's projectile.wgsl isRocket); six vertices draw the streak or flame, six more the glow.
+// (webgpu's projectile.wgsl isRocket); six vertices draw a shot, a flame or a tongue of fire, six more the glow or a second tongue.
 bool isRocket(uint kind) {
   return kind == 5u || kind == 6u;
 }
@@ -90,25 +110,14 @@ void main() {
     vRound = FLAME;
     return;
   }
+  if (kind == 8u) {
+    blaze(weaponFlame(weapon).x, k, second ? 1.0 : 0.0, corner);
+    return;
+  }
   if (second) {
     hide();
     return;
   }
-  if (lookOn(LOOK_SHOT_SHAPES) && kind != 7u) {
-    comet(weapon, kind, head, k, corner);
-    return;
-  }
-  vec4 size = weaponSize(weapon);
-  float width = clamp(size.x, 1.5, 6.0) * 1.5;
-  vec3 colour = weaponColour(weapon, kind);
-  if (kind == 7u) { // BAR's torpedo trail: a thin pale blue wake (webgpu's projectile.wgsl TORPEDO_WAKE)
-    width = 1.5;
-    colour = vec3(0.35, 0.65, 0.9);
-  }
-  if (kind == 3u && size.y > 0.0) { // a laser bolt (webgpu's projectile.wgsl LASER)
-    width = 2.0 * size.y;
-    vRound = BOLT;
-  }
-  segmentCorner(predicted(k - trail(kind)), head, visibleWidth(width, head, 2.0), corner);
-  vColour = vec4(colour, 1.0);
+  if (kind == 7u) torpedoWake(head, k, corner);
+  else comet(weapon, kind, head, k, corner);
 }
