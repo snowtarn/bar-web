@@ -24,8 +24,15 @@ export const VARIETY_LOOKS = 65536 | 131072 | 262144 | 524288;
 
 export type EffectName = keyof typeof Effect;
 
-/** The looks being tried out in battles (Quality.look). */
-export const Look = { blasts: 4096, shots: 8192, glow: 16384, smoke: 32768 } as const;
+/** The looks being tried out in battles and on the ground under units (Quality.look). */
+export const Look = {
+  blasts: 4096,
+  shots: 8192,
+  glow: 16384,
+  smoke: 32768,
+  contact: 67108864,
+  tracks: 134217728,
+} as const;
 
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */

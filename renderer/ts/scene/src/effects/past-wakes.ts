@@ -1,9 +1,8 @@
-// The wakes as playing up to a jump's target would have laid them (wakes.ts), from where the units
+// The wakes and the tracks as playing up to a jump's target would have laid them (wakes.ts, tracks.ts), from where the units
 // were in the frames before it, as far as the source of the frames has those.
 import { FrameCopy } from "../reader/interface-reader.ts";
 import { Flags } from "../reader/layout.ts";
 import { UnitMirror } from "../units/unit-mirror.ts";
-import type { Wakes } from "./wakes.ts";
 
 /** Units of one frame before a jump's target, as the interface's records. */
 export interface UnitsAt {
@@ -12,12 +11,18 @@ export interface UnitsAt {
   readonly words: Uint32Array;
 }
 
+/** What units leave behind them, laid frame by frame. */
+export interface Laid {
+  restart(): void;
+  advance(mirror: UnitMirror, cloaked: (id: number) => boolean): void;
+}
+
 const NONE: readonly FrameCopy[] = [];
 
 export class PastWakes {
   /** Gives the frames before the latest jump's target, the oldest first; without it none are known. */
   source: (() => readonly UnitsAt[]) | null = null;
-  private readonly wakes: Wakes;
+  private readonly laid: readonly Laid[];
   private readonly mirror = new UnitMirror();
   /** Whether a unit was cloaked in the frame being laid, not whether it is at the target. */
   private readonly cloaked = (id: number) =>
@@ -27,8 +32,8 @@ export class PastWakes {
   private target = -1;
   private due = false;
 
-  constructor(wakes: Wakes) {
-    this.wakes = wakes;
+  constructor(...laid: readonly Laid[]) {
+    this.laid = laid;
   }
 
   /** Time did not follow on: `target` is the first frame since. */
@@ -50,15 +55,15 @@ export class PastWakes {
     if (latest.frame !== this.target) this.before = NONE;
   }
 
-  /** The wakes as playing through `frames` lays them, in place of those there are. */
+  /** What playing through `frames` lays, in place of what there is. */
   layThrough(frames: readonly FrameCopy[]): void {
-    const { mirror, wakes } = this;
+    const { mirror, laid } = this;
     mirror.restart();
-    wakes.restart();
+    for (const each of laid) each.restart();
     for (const frame of frames) {
       mirror.reserve(frame.idLimit());
       mirror.apply(frame);
-      wakes.advance(mirror, this.cloaked);
+      for (const each of laid) each.advance(mirror, this.cloaked);
     }
   }
 }

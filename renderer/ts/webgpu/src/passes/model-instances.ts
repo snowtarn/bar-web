@@ -19,6 +19,8 @@ export interface ModelInputs {
   shadows: ShadowMap;
   lights: LightMap;
   hills: GroundShadeGpu;
+  /** The map's picture from above. */
+  mapPicture: () => GPUTextureView;
 }
 
 /** A pipeline and its group 0 for the instances. */
@@ -67,7 +69,7 @@ export class ModelInstances {
     if (this.instances.reserve(slotsOf(models, INSTANCE_FLOATS))) this.rebind();
   }
 
-  /** Binds the palette, the shadow map, the light map and the hills' shade again (one was replaced). */
+  /** Binds the palette, the shadow map, the light map, the hills' shade and the map's picture again (one was replaced). */
   rebind(): void {
     this.seen.group = this.group(this.seen.pipeline, true);
     if (this.casting) this.casting.group = this.group(this.casting.pipeline, false);
@@ -118,13 +120,15 @@ export class ModelInstances {
 
   // The shadow map is not bound while it is drawn.
   private group(pipeline: GPURenderPipeline, readsShadows: boolean): GPUBindGroup {
-    const { uniforms, teams, palette, shadows, lights, hills } = this.inputs;
+    const { uniforms, teams, palette, shadows, lights, hills, mapPicture } = this.inputs;
     return bindGroup(this.device, pipeline, [
       uniforms,
       this.instances.buffer,
       teams,
       palette.buffer,
-      ...(readsShadows ? [shadows.view, shadows.sampler, ...lights.resources, hills.view] : []),
+      ...(readsShadows
+        ? [shadows.view, shadows.sampler, ...lights.resources, hills.view, mapPicture()]
+        : []),
     ]);
   }
 }

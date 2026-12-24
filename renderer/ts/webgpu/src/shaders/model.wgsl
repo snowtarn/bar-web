@@ -48,11 +48,13 @@ const CLOAKED = 3.0;
 @group(0) @binding(7) var lightPlaces: texture_2d<f32>;
 @group(0) @binding(8) var lightSampler: sampler;
 @group(0) @binding(9) var groundShade: texture_2d<f32>;
+@group(0) @binding(10) var groundPicture: texture_2d<f32>;
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"
 #include "include/unit-states.wgsl"
 #include "include/unit-wear.wgsl"
+#include "include/unit-ground.wgsl"
 #include "include/unit-variety.wgsl"
 #include "include/build-grid.wgsl"
 
@@ -153,7 +155,7 @@ fn barTone(x: vec3f) -> vec3f {
 }
 
 // sunlight: how much of it no shadow holds back.
-fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight: f32) -> vec3f {
+fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight: f32, near: Around) -> vec3f {
   let metal = clamp(other.g, 0.0, 1.0);
   let roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
   let r2 = roughness * roughness;
@@ -179,15 +181,16 @@ fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight
   let distribution = r4 / (d * d);
   let diffuseSun = frame.modelDiffuse.rgb;
   let specularSun = frame.modelSpecular.rgb;
-  let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA)) * unitTint(sunTint(sunlight));
+  let sun = select(specularSun, diffuseSun, dot(diffuseSun, LUMA) >= dot(specularSun, LUMA)) * groundedTint(unitTint(sunTint(sunlight)), sunTint(sunlight), near);
   let highlight = fresnel * visibility * distribution * sun * nDotL * shadow * compensation;
   let direct = sun * ((1.0 - fresnel) * (1.0 - metal) * albedo) * nDotL * shadow + highlight;
   // ambient and the environment
   let fresnelAmbient = f0 + (max(f90 - vec3f(roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
   let kD = (1.0 - fresnelAmbient) * (1.0 - metal);
-  let ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n) * unitTint(ambientTint());
+  let plain = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT);
+  let ambient = groundedAmbient(plain * skyLight(n) * unitTint(ambientTint()), plain * SKY_ABOVE * ambientTint(), n, near);
   let rv = mix(reflect(-v, n), n, r4);
-  let reflection = environment(rv, roughness) * (1.0 - roughness);
+  let reflection = groundedReflection(environment(rv, roughness), rv, roughness, near) * (1.0 - roughness);
   let specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0, 1.0);
   let environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * compensation;
   let colour = kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo;
@@ -275,10 +278,10 @@ fn turnedBy(then: vec4f, first: vec4f) -> vec4f {
 }
 
 // Where a fragment is on its unit, for the looks that make units differ.
-fn spotOf(in: Out, luma: f32) -> Spot {
+fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
   let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
   let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6);
+  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground);
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
@@ -362,8 +365,9 @@ struct ShadowOut {
   }
   let facing = normalize(select(vec3f(0.0, 1.0, 0.0), in.normal, dot(in.normal, in.normal) > 0.0));
   var n = shadingNormal(facing, in);
+  let ground = groundUnder(in.world);
   if (!FEATURES && look(LOOK_VARIETY)) {
-    let spot = spotOf(in, dot(colour.rgb, LUMA));
+    let spot = spotOf(in, dot(colour.rgb, LUMA), ground);
     let paint = varied(Paint(base, material, spot.normal), spot, in.worn.x, mask);
     base = paint.base;
     material = paint.material;
@@ -373,8 +377,10 @@ struct ShadowOut {
   let perPixel = fwidth(in.world); // here, not where it is used: only some units are being built
   let v = normalize(frame.eye.xyz - in.world);
   let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
-  var lit = barShading(albedo, material, n, v, in.ao, sunlightAt(in.world, facing));
-  lit = standingOut(lit, teams[in.team].rgb, mask, n, v);
+  let sunlight = sunlightAt(in.world, facing);
+  let near = around(ground, mask, sunlight);
+  var lit = barShading(albedo, material, n, v, in.ao * footShade(in.model.y), sunlight, near);
+  lit = groundedRange(standingOut(lit, teams[in.team].rgb, mask, n, v), near);
   if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
   if (GHOST && in.built > CLOAKED) {
     let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);

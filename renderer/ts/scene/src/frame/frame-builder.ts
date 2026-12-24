@@ -33,6 +33,7 @@ import { type ShownSight, SightWatch } from "../effects/sight-watch.ts";
 import { TRAIL_CAPACITY, TrailInstances } from "../effects/smoke-trails.ts";
 import { Snow } from "../effects/snow.ts";
 import { Splashes } from "../effects/splashes.ts";
+import { Tracks } from "../effects/tracks.ts";
 import { TreeFires } from "../effects/tree-fires.ts";
 import { pieceSpots, Wakes, type WakeTable } from "../effects/wakes.ts";
 import { WreckFires } from "../effects/wreck-fires.ts";
@@ -236,6 +237,7 @@ export class FrameBuilder {
   simFramesSeen = 0;
   private featuresShown = true;
   private betterShadows = false;
+  private contacts = false; // Look.contact
   private shadows: ShadowKind = preset(DEFAULT_PRESET).shadows;
   private shadowMapSize = preset(DEFAULT_PRESET).shadowMapSize;
   private readonly shadowView = new ShadowView();
@@ -373,12 +375,14 @@ export class FrameBuilder {
       minimap: this.minimap,
       palette,
       tables: new DrawTables(),
+      shapes: this.shapes,
+      tracks: new Tracks(this.shapes, this.heightmap, this.map.hasWater),
     });
     this.frame.effects.blasts = this.frame.clouds;
     this.splashes = new Splashes(this.heightmap, EFFECT_CAPACITY);
     this.frame.effects.splashes = this.splashes;
     this.wakes = new Wakes(this.heightmap, this.map.hasWater);
-    this.pastWakes = new PastWakes(this.wakes);
+    this.pastWakes = new PastWakes(this.wakes, this.frame.tracks);
     this.frame.ghosts.follow(this.queuedBuilds);
     this.frame.mapEdge = around.extension;
     this.streamUnits = streamUnits({
@@ -450,6 +454,8 @@ export class FrameBuilder {
     this.projectileModels.minPixels = quality.projectileModelPixels;
     this.shadows = quality.shadows;
     this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
+    this.contacts = ((quality.look ?? 0) & Look.contact) !== 0;
+    this.frame.tracks.on = ((quality.look ?? 0) & Look.tracks) !== 0;
     this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
     this.frame.groundShaded = quality.shadows === "map" && quality.groundShade;
     this.lightMapSize = quality.lightMapSize;
@@ -552,9 +558,9 @@ export class FrameBuilder {
   private growUnits(): void {
     const slots = this.copy.unitCount;
     const ids = this.copy.idLimit();
-    const { shadowShapes, groundPlates, rings } = this.frame;
-    for (const perUnit of [this.units, shadowShapes, groundPlates, rings, this.minimap])
-      perUnit.reserve(slots);
+    const { shadowShapes, groundPlates, unitContacts, rings } = this.frame;
+    const drawn = [this.units, shadowShapes, groundPlates, unitContacts, rings, this.minimap];
+    for (const perUnit of drawn) perUnit.reserve(slots);
     for (const perId of [this.mirror, this.poses, this.selection, this.view]) perId.reserve(ids);
     this.units.reserveIds(ids);
   }
@@ -572,6 +578,7 @@ export class FrameBuilder {
     this.unitStates.read(this.mirror);
     this.frame.orbs.reserveFor(this.mirror);
     this.wakes.advance(this.mirror, this.cloaked);
+    if (this.mirror.count > 0) this.frame.tracks.advance(this.mirror, this.cloaked);
     this.frame.jets.reserveFor(this.mirror);
   }
 
@@ -598,6 +605,7 @@ export class FrameBuilder {
     this.frame.clouds.restart(); // and the blasts and launch clouds
     this.splashes.restart(); // and the splashes
     this.wakes.restart(); // and wakes
+    this.frame.tracks.restart(); // and tracks
     this.felledTrees.restart(); // the trees that fall or burn
     this.wreckFires.restart(); // and the wrecks that do
     this.groundKnown = true;
@@ -700,6 +708,9 @@ export class FrameBuilder {
         ? writeShadowShapes(this.units, this.shapes, frame.shadowShapes.data)
         : 0;
     frame.groundPlates.write(this.units);
+    if (this.contacts) frame.unitContacts.write(this.units);
+    else frame.unitContacts.count = 0;
+    frame.tracks.build(frame.drawnFrame, this.foamSight, this.lod);
     frame.jets.build(this.jetUnits, alpha);
     frame.orbs.build(this.orbUnits, alpha);
     frame.marks.build(this.markUnits, this.markView, alpha);
@@ -991,10 +1002,12 @@ export class FrameBuilder {
       tables.setUnitDefs(defs);
       this.setFootprints(defs);
       this.frame.groundPlates.setDefs(defs);
+      this.frame.unitContacts.setDefs(defs);
       this.frame.jets.setDefs(defs);
       this.frame.orbs.setDefs(defs);
       this.splashes.setUnitDefs(defs);
       this.wakes.setDefs(defs);
+      this.frame.tracks.setDefs(defs);
       this.pastWakes.again();
       this.frame.marks.setDefs(defs);
     }
@@ -1089,6 +1102,8 @@ export class FrameBuilder {
     if (key >= this.shapes.count || !this.poses.addModel(key, mesh.parents, mesh.offsets)) return;
     this.shapes.set(key, bounds.centre, bounds.radius, true, bounds.min[1], bounds.max[1]);
     this.shapes.setBox(key, bounds.min, bounds.max, selectionScale(this.unitDefs[key]));
+    this.frame.unitContacts.modelLoaded(key);
+    this.frame.tracks.modelLoaded(key, mesh.pieceNames);
     this.shapes.wear[key] = wearRule(this.unitDefs[key]?.name ?? "");
     this.poses.adopt(this.mirror, key);
     this.frame.jets.modelLoaded(key, mesh.pieceNames);
@@ -1099,12 +1114,13 @@ export class FrameBuilder {
   /** What ships and hovercraft leave on the water; no unit leaves foam before. */
   setWakes(table: WakeTable): void {
     this.wakes.setTable(table);
+    this.frame.tracks.setAfloat(table);
     this.pastWakes.again();
   }
 
   /** Where units were before each jump in time (past-wakes.ts), if the source of the frames knows. */
   setUnitsBefore(source: () => readonly UnitsAt[]): void {
-    if (this.map.hasWater) this.pastWakes.source = source;
+    this.pastWakes.source = () => (this.map.hasWater || this.frame.tracks.on ? source() : []);
   }
 
   /** Which aircraft have which jet flames; none is drawn before. */
