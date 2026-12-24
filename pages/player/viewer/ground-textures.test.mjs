@@ -57,16 +57,25 @@ test("splat normals stored blue first are read as red first", async () => {
   assert.deepEqual([...first.levels[0].data.subarray(0, 4)], [30, 20, 10, 40]);
 });
 
-test("blend normals too large for the device are left out, the rest of the ground stays", async () => {
+async function groundWithBlendNormals(path) {
   const ground = groundWithSpecular("maps/x_specular.dds");
-  const record = { ...ground.viewer.groundRecord(), blendNormalsTex: "maps/normals.dds" };
+  const record = { ...ground.viewer.groundRecord(), blendNormalsTex: path };
   ground.viewer.groundRecord = () => record;
-  const read = async (path) => dxt5(path === "maps/normals.dds" ? 16 : 8);
+  const read = async (requested) => dxt5(requested === path ? 16 : 8);
   const { used } = await load({ ...ground, read }, { specular: true, maxSize: 8 });
-  assert.equal(ground.viewer.ground.blendNormals, null);
-  assert.equal(ground.viewer.ground.specular.levels[0].width, 8);
-  assert.ok(used.blendNormals.skipped);
-});
+  return { drawn: ground.viewer.ground, used };
+}
+
+for (const [why, path] of [
+  ["too large for the device", "maps/normals.dds"],
+  ["in a format the page does not read", "maps/normal.bmp"],
+])
+  test(`blend normals ${why} are left out, the rest of the ground stays`, async () => {
+    const { drawn, used } = await groundWithBlendNormals(path);
+    assert.equal(drawn.blendNormals, null);
+    assert.equal(drawn.specular.levels[0].width, 8);
+    assert.ok(used.blendNormals.skipped);
+  });
 
 // A viewer holding a ground record that names only the specular texture, and the
 // paths `read` was asked for.
