@@ -12,6 +12,7 @@ import { browserStorage } from "../shared/storage.mjs";
 import { SETTING, sessionId, switchedOff, usageConfig } from "./config.mjs";
 import { QUEUE_KEY } from "./delivery.mjs";
 import { watchErrors } from "./errors.mjs";
+import { forgetMarks } from "./load-mark.mjs";
 import { forgetVisitor, visitorId } from "./visitor.mjs";
 import { loadWebAnalytics } from "./web-analytics.mjs";
 
@@ -115,6 +116,7 @@ class UsageHandle {
 
   forgetUnsent() {
     forgetVisitor(this.env.storage);
+    forgetMarks(this.env.storage);
     try {
       this.env.storage?.()?.removeItem(QUEUE_KEY);
     } catch {

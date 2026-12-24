@@ -327,6 +327,29 @@ export const SKIRMISH = {
     when: "every minute while a game runs (its game time so far; whether this client is out of sync; the engine's memory in MiB, by 64, once it runs)",
     fields: { seconds: "int", desync: "bool", memory_mb: "int?" },
   },
+  skirmish_first: {
+    when: "what a player has done or met so far in a game, each with the game's time in seconds at its first time, looked at once a second from the game's start; what is left out has not happened. Sent with a batch (each minute, as the page is hidden or left) when there is something new, and once with nothing: a game's last one holds all. select_s: units selected (with the pointer), order_s: an order given with the pointer other than to build (a factory's orders and a stop from BAR's menus are not seen), choose_s: a building chosen to be placed, place_s: one placed, built_s: a unit or building of theirs finished, camera_s: the camera moved by a tenth, loss_s: a unit of theirs gone (also a building site given up), enemy_s: an enemy's unit in sight",
+    fields: {
+      select_s: "int?",
+      order_s: "int?",
+      choose_s: "int?",
+      place_s: "int?",
+      built_s: "int?",
+      camera_s: "int?",
+      loss_s: "int?",
+      enemy_s: "int?",
+    },
+  },
+  load_lost: {
+    when: "a skirmish's tab died without a word while it loaded or ran (killed for lack of memory, a crash, a browser ended hard), told by the next page load of any page in this browser, at most 7 days later: whether it was loading or shown (as in error), the load's step, the seconds since the load began at its last sign of life (one every 5 s, a minute in a hidden tab), whether its tab was hidden then, and the engine",
+    fields: {
+      state: ["loading", "shown"],
+      step: "word?",
+      seconds: "int",
+      hidden: "bool",
+      arch: ["wasm32", "wasm64"],
+    },
+  },
   skirmish_end: {
     when: "the game ended: won, lost or stopped by the engine (its game time)",
     fields: { result: ["won", "lost", "ended"], seconds: "int" },

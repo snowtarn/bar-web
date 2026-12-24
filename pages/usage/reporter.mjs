@@ -20,10 +20,11 @@ import {
   round,
 } from "./events.mjs";
 import { FrameMeter, meterFrames } from "./frame-meter.mjs";
+import { claimLost, LoadMark } from "./load-mark.mjs";
 import { Outbox } from "./outbox.mjs";
 import { PlaybackWatch } from "./playback-watch.mjs";
 import { listenForSeeks, SeekSource } from "./seek-source.mjs";
-import { listenTo, listenToErrors, runSamples, stepNow } from "./track.mjs";
+import { listenTo, listenToErrors, listenToSteps, runSamples, stepNow } from "./track.mjs";
 import { viewportOf } from "./viewport.mjs";
 import { VisibilityLog } from "./visibility-log.mjs";
 import { isBeacon } from "./web-analytics.mjs";
@@ -100,6 +101,7 @@ export class Reporter {
       origin: env.location?.origin ?? "",
     });
     this.visibility = new VisibilityLog(env.document.hidden);
+    this.mark = new LoadMark(env, stepNow);
     this.watch = new PlaybackWatch(
       (event) => this.add(event.name, event.name === "stall" ? this.withVisibility(event) : event),
       () => this.position(),
@@ -114,9 +116,12 @@ export class Reporter {
     this.stops.push(listenForSeeks(env.document, this.seekSource));
     listenTo((name, fields) => this.tracked(name, fields));
     listenToErrors((kind, thrown, extra) => this.errors.report(kind, thrown, extra));
+    listenToSteps(() => this.mark.refresh());
     this.stops.push(() => {
       listenTo(null);
       listenToErrors(null);
+      listenToSteps(null);
+      this.mark.end();
     });
     if (env.requestAnimationFrame) this.stops.push(meterFrames(this.frames, env));
     this.watchVisibility();
@@ -156,8 +161,21 @@ export class Reporter {
       return this.add(name, { ...fields, via: this.seekSource.via() });
     if (name === "skirmish_start") this.engine = { arch: fields.arch, build: fields.build };
     if (name === "skirmish_loaded") this.pictured = true;
+    this.markLoad(name, fields);
     this.add(name, fields);
     if (name === "ui_ready") this.flush(); // as the first picture: sent before a later failure
+  }
+
+  markLoad(name, { arch }) {
+    if (name === "skirmish_start") this.mark.begin(arch);
+    if (name === "skirmish_loaded") this.mark.shown();
+    if (name === "skirmish_end") this.mark.end();
+  }
+
+  // Sent at once: this page load may die as the last one did.
+  tellLost(fields) {
+    this.add("load_lost", fields);
+    this.flush();
   }
 
   // The analytics beacon refused by a blocker is not the page's error.
@@ -242,6 +260,7 @@ export class Reporter {
   }
 
   failed(error) {
+    this.mark.end();
     this.errors.report("load", error);
   }
 
@@ -281,6 +300,7 @@ export class Reporter {
     this.add("start", viewportOf(env.window));
     this.addEntry();
     this.watchTurns();
+    claimLost(env, (fields) => this.tellLost(fields));
     const timer = env.setInterval(() => this.heartbeat(false), HEARTBEAT_MS);
     const onVisibility = () => (env.document.hidden ? this.hidden("hidden") : this.shown());
     const onHide = (event) => this.hidden(event?.persisted ? "bfcache" : "unload");
@@ -322,6 +342,8 @@ export class Reporter {
 
   // Hidden or left: everything waiting goes at once.
   hidden(why) {
+    if (why === "hidden") this.mark.refresh();
+    else this.mark.end();
     const first = this.hiddenAt === null;
     if (first) this.hiddenAt = this.env.performance.now();
     if (first || why !== "hidden") this.add("leave", this.leaveFields(why));
@@ -343,6 +365,7 @@ export class Reporter {
   shown() {
     if (this.hiddenAt === null) return;
     this.delivery?.back();
+    this.mark.refresh();
     const away = Math.round((this.env.performance.now() - this.hiddenAt) / 1000);
     this.hiddenAt = null;
     this.add("back", { away });

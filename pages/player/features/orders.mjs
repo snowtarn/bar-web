@@ -132,7 +132,9 @@ export function targetUnder(viewer, at, viewport) {
 
 function create({ viewer, channel, canvas, root, host, mode, minimap = null, dataSource = null }) {
   viewer.rightButtonRotates = false; // the right button gives orders (BAR: alt + middle rotates)
-  const sent = { orders: 0, dropped: 0, minimap: 0, last: null }; // last: the last click's target
+  // builds: the orders that place a building. buildings: chosen to be placed. last: the last
+  // click's target
+  const sent = { orders: 0, builds: 0, buildings: 0, dropped: 0, minimap: 0, last: null };
   const hint = Object.assign(document.createElement("div"), { className: "command-hint" });
   root.append(hint);
   const touch = globalThis.matchMedia?.("(pointer: coarse)").matches === true;
@@ -163,6 +165,7 @@ function create({ viewer, channel, canvas, root, host, mode, minimap = null, dat
       commandId === null
         ? channel.defaultClick(target, options)
         : channel.commandClick(commandId, target, options);
+    if (given && commandId < 0) sent.builds++;
     return counted(given, target);
   };
   const clickWith = (meaning, targetOf, keys) => {
@@ -193,7 +196,10 @@ function create({ viewer, channel, canvas, root, host, mode, minimap = null, dat
       const at = canvasPoint(canvas, e);
       if (isClick(down, at)) click(clickMeaning(mode.state, e.button), at, e);
     },
-    choose: (commandId) => send({ type: "choose-command", commandId }),
+    choose(commandId) {
+      if (commandId < 0) sent.buildings++;
+      send({ type: "choose-command", commandId });
+    },
     giveAt: (at, keys) => click("give", at, keys),
     issued: (queued) => send({ type: "issued", queued }),
     chosenCommand: () => (mode.state.kind === "command" ? mode.state.commandId : null),
