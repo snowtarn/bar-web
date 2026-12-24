@@ -2,7 +2,11 @@
 // colour texture from a few sides, at the distance the level's error is for, and compared.
 import { bcDecoder, readDds } from "../../../renderer/ts/assets/src/index.ts";
 import type { LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
-import { LEVEL_VERTEX_WORDS } from "../../../renderer/ts/assets/src/level-file.ts";
+import {
+  LEVEL_VERTEX_WORDS,
+  readLevel,
+  writeLevel,
+} from "../../../renderer/ts/assets/src/level-file.ts";
 import type { LooksRight } from "./make-levels.ts";
 import type { Point } from "./points.ts";
 
@@ -76,9 +80,9 @@ const cellFor = (view: View, error: number) =>
 export const withinLimits = ({ team, colour, spots }: PaintDifference): boolean =>
   team <= PAINT_LIMITS.team && colour <= PAINT_LIMITS.colour && spots <= PAINT_LIMITS.spots;
 
-/** The test makeLevels needs. */
+/** The test makeLevels needs: of the level as its file holds it, rounded. */
 export function paintedRight(check: ReturnType<typeof paintCheck>): LooksRight {
-  return (level) => withinLimits(check(level));
+  return (level) => withinLimits(check({ ...readLevel(writeLevel(level)), error: level.error }));
 }
 
 /** Cells of CHANNELS values each, both pictures' in the same order. */
