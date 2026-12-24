@@ -1269,11 +1269,10 @@ fragColour = vec4(0.0, 0.0, 0.0, vShape.w * near * near);
 
 /** include/plate-at.glsl */
 export const PLATE_AT_GLSL = `const float PLATE_LIFT = 1.0;
-vec2 plateCorner(int index) {
+vec2 plateCorner(int index, int cells) {
 const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
-int n = SCENE_PLATE_CELLS;
 int cell = index / 6;
-return vec2(ivec2(cell % n, cell / n) + corners[index % 6]) / float(n) * 2.0 - 1.0;
+return vec2(ivec2(cell % cells, cell / cells) + corners[index % 6]) / float(cells) * 2.0 - 1.0;
 }
 vec4 plateAt(vec3 place, vec4 sides, vec2 corner) {
 vec2 offset = corner * sides.zw;
@@ -1294,7 +1293,7 @@ layout(location = 2) in vec4 shape;
 out vec2 vAt;
 flat out vec4 vShape;
 void main() {
-vec2 corner = plateCorner(gl_VertexID);
+vec2 corner = plateCorner(gl_VertexID, SCENE_PLATE_CELLS);
 gl_Position = plateAt(place.xyz, sides, corner);
 vAt = corner * sides.zw;
 float height = shape.w;
@@ -1327,7 +1326,7 @@ layout(location = 2) in vec4 rect;
 out vec2 vUv;
 flat out float vAlpha;
 void main() {
-vec2 corner = plateCorner(gl_VertexID);
+vec2 corner = plateCorner(gl_VertexID, SCENE_BUILDING_PLATE_CELLS);
 gl_Position = plateAt(place.xyz, sides, corner);
 vUv = mix(rect.xw, rect.yz, corner * 0.5 + 0.5);
 vAlpha = place.w;
