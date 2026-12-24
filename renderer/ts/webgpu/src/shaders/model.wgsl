@@ -49,6 +49,8 @@ const CLOAKED = 3.0;
 @group(0) @binding(8) var lightSampler: sampler;
 @group(0) @binding(9) var groundShade: texture_2d<f32>;
 @group(0) @binding(10) var groundPicture: texture_2d<f32>;
+@group(0) @binding(11) var noiseVolume: texture_3d<f32>; // scene noise-volume.ts
+@group(0) @binding(12) var noiseSampler: sampler;
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"

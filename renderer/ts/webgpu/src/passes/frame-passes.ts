@@ -50,6 +50,7 @@ import { LightMap } from "./light-map.ts";
 import { MinimapGpu } from "./minimap.ts";
 import { type ModelInputs, ModelInstances } from "./model-instances.ts";
 import { UnitModels } from "./models.ts";
+import { noiseTexture } from "./noise.ts";
 import { orbPass } from "./orbs.ts";
 import { OrdersGpu } from "./orders.ts";
 import { PiecePalette } from "./palette.ts";
@@ -260,6 +261,7 @@ export class FramePasses {
       lights: this.lightMap,
       hills: this.hills,
       mapPicture: () => this.mapTexture.createView(),
+      noise: noiseTexture(device),
     };
     this.modelInstances = new ModelInstances(
       device,

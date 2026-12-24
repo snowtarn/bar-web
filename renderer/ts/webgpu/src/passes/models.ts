@@ -44,7 +44,7 @@ const MODEL_VERTEX_LAYOUT: GPUVertexBufferLayout = {
 };
 
 // The bind groups of the model pipelines: group 0 uniforms and three storage buffers
-// (instances, teams, pieces), then the shadow map, the light map, the hills' shade and the map's picture but in the pipelines that
+// (instances, teams, pieces), then the shadow map, the light map, the hills' shade, the map's picture and the units' noise but in the pipelines that
 // draw the shadow map; group 1, the same in all so that the materials work with each, two textures, a
 // sampler, the normal map and the surface.
 function modelGroups(readsShadows: boolean): GPUBindGroupLayoutDescriptor[] {
@@ -89,12 +89,14 @@ function lightMapEntries(): GPUBindGroupLayoutEntry[] {
   ];
 }
 
-// The hills' shade and the map's picture.
+// The hills' shade, the map's picture and the noise that units differ by.
 function groundEntries(): GPUBindGroupLayoutEntry[] {
   const visibility = GPUShaderStage.FRAGMENT;
   return [
     { binding: 9, visibility, texture: { sampleType: "float" } },
     { binding: 10, visibility, texture: { sampleType: "float" } },
+    { binding: 11, visibility, texture: { sampleType: "float", viewDimension: "3d" } },
+    { binding: 12, visibility, sampler: { type: "filtering" } },
   ];
 }
 

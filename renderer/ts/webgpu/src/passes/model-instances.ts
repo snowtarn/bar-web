@@ -9,6 +9,7 @@ import { SlotBuffer } from "../backend/slots.ts";
 import type { GroundShadeGpu } from "./ground-shade.ts";
 import type { LightMap } from "./light-map.ts";
 import type { ModelPipelines, UnitModels } from "./models.ts";
+import type { Noise } from "./noise.ts";
 import type { PiecePalette } from "./palette.ts";
 import type { ShadowMap } from "./shadow-map.ts";
 
@@ -21,6 +22,7 @@ export interface ModelInputs {
   hills: GroundShadeGpu;
   /** The map's picture from above. */
   mapPicture: () => GPUTextureView;
+  noise: Noise;
 }
 
 /** Pipelines and their group 0 for the instances. */
@@ -107,14 +109,22 @@ export class ModelInstances {
 
   // The shadow map is not bound while it is drawn.
   private group({ any }: ModelPipelines, readsShadows: boolean): GPUBindGroup {
-    const { uniforms, teams, palette, shadows, lights, hills, mapPicture } = this.inputs;
+    const { uniforms, teams, palette, shadows, lights, hills, mapPicture, noise } = this.inputs;
     return bindGroup(this.device, any, [
       uniforms,
       this.instances.buffer,
       teams,
       palette.buffer,
       ...(readsShadows
-        ? [shadows.view, shadows.sampler, ...lights.resources, hills.view, mapPicture()]
+        ? [
+            shadows.view,
+            shadows.sampler,
+            ...lights.resources,
+            hills.view,
+            mapPicture(),
+            noise.view,
+            noise.sampler,
+          ]
         : []),
     ]);
   }

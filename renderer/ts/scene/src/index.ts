@@ -186,6 +186,7 @@ export {
 } from "./units/icon-atlas.ts";
 export type { InstanceRanges } from "./units/instance-ranges.ts";
 export { OWN_MODEL } from "./units/level-choice.ts";
+export { NOISE_SIDE, noiseVolume } from "./units/noise-volume.ts";
 export type { UnitBar } from "./units/unit-bars.ts";
 export {
   BAR_FLOATS,

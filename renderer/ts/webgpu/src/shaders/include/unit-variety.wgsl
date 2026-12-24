@@ -20,12 +20,30 @@ struct Spot {
   pixel: f32,    // elmos a pixel covers
   ground: vec3f, // the ground's colour around it (unit-ground.wgsl)
   tall: f32,     // how high the unit is
+  dice: vec4f,   // four numbers of the unit's own, 0 to 1 each
+  plane: vec3f,  // the point on the surface's plane, and which plane
+  plate: Plate,  // the plate it lies on
 }
 
 struct Paint {
   base: vec3f,
   material: vec3f, // emission, metalness, roughness
   normal: vec3f,   // in the piece
+}
+
+// Four smooth noises at once, 0 to 1, one hill a unit. The coordinates are bent, so that the texture's
+// straight blend between its texels has no creases.
+fn volumeNoise(p: vec3f) -> vec4f {
+  let i = floor(p);
+  let f = p - i;
+  return textureSampleLevel(noiseVolume, noiseSampler, (i + f * f * (3.0 - 2.0 * f) + 0.5) / f32(SCENE_NOISE_SIDE), 0.0);
+}
+
+// The noises of hills of `size` elmos, even where those are smaller than some pixels.
+fn resolvedNoise(p: vec3f, size: f32, pixel: f32) -> vec4f {
+  let shown = resolved(0.5 * size, pixel);
+  if (shown <= 0.0) { return vec4f(0.5); }
+  return mix(vec4f(0.5), volumeNoise(p / size), shown);
 }
 
 // Four numbers of a unit, 0 to 1 each.
@@ -63,8 +81,8 @@ fn plateAt(p: vec3f, unit: f32) -> Plate {
 // ones from black to gunmetal or brown, duller or shinier, and some plates lighter or darker.
 fn shaded(paint: Paint, spot: Spot, bare: f32) -> Paint {
   var out = paint;
-  let dice = unitDice(spot.unit);
-  let plate = plateAt(plane(spot.at, spot.normal), spot.unit).dice * 2.0 - 1.0;
+  let dice = spot.dice;
+  let plate = spot.plate.dice * 2.0 - 1.0;
   let odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
   let warmth = mix(-0.045, 0.12, dice.y); // hardly blue: that would read as a team's colour
   let tint = vec3f(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
@@ -84,12 +102,11 @@ const DUST = vec3f(0.34, 0.29, 0.23);
 const BARE_METAL = vec3f(0.62, 0.60, 0.57);
 fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   var out = paint;
-  let dice = unitDice(spot.unit);
-  let age = 0.1 + 1.1 * dice.w * dice.w; // how long it has been out here
+  let age = 0.1 + 1.1 * spot.dice.w * spot.dice.w; // how long it has been out here
   let p = spot.at + spot.unit * 3.7;
-  let broad = spaceNoise(p * 0.12);
-  let middle = mix(0.5, spaceNoise(p * 0.45), resolved(1.1, spot.pixel));
-  let fine = mix(0.5, spaceNoise(p * 1.7), resolved(0.3, spot.pixel));
+  let broad = volumeNoise(p * 0.12).x;
+  let middle = resolvedNoise(p, 2.2, spot.pixel).x;
+  let fine = resolvedNoise(p, 0.6, spot.pixel).x;
   let patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
 
   let low = exp(-max(spot.height, 0.0) / 9.0);
@@ -97,14 +114,14 @@ fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   let seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
   let gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
   let dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
-  let soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * spaceNoise(p * 0.17 + 41.0) + 0.4 * middle) * bare;
+  let soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * volumeNoise(p * 0.17).y + 0.4 * middle) * bare;
   out.base = mix(out.base, out.base * 0.35, soot);
   let dirt = select(DUST, dustOf(spot.ground), look(LOOK_DUST));
   out.base = mix(out.base, dirt * (0.75 + 0.5 * patchy), dust);
   out.material = mix(out.material, vec3f(out.material.x, 0.05, 0.9), max(dust, 0.7 * soot));
 
   let edge = smoothstep(0.02, 0.09, spot.relief) * smoothstep(0.38, 0.56, patchy);
-  let worn = max(edge, scratches(plane(p, spot.normal), spot.pixel)) * age * bare * (1.0 - dust);
+  let worn = max(edge, scratches(spot.plane, spot.pixel)) * age * bare * (1.0 - dust);
   out.base = mix(out.base, BARE_METAL, 0.7 * worn);
   out.material = mix(out.material, vec3f(out.material.x, 0.85, 0.35), 0.7 * worn);
   return out;
@@ -117,11 +134,11 @@ const DUSTY = vec2f(8.0, 36.0); // the least and the most of a unit that gets du
 fn dusted(paint: Paint, spot: Spot, bare: f32) -> Paint {
   var out = paint;
   let p = spot.at + spot.unit * 2.9;
-  let patchy = 0.65 * spaceNoise(p * 0.21) + 0.35 * mix(0.5, spaceNoise(p * 0.8), resolved(0.6, spot.pixel));
+  let patchy = 0.65 * volumeNoise(p * 0.21).z + 0.35 * resolvedNoise(p, 1.2, spot.pixel).z;
   let share = max(spot.height, 0.0) / spot.tall;
   let foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
   let film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
-  let much = 0.7 + 0.6 * unitDice(spot.unit).y;
+  let much = 0.7 + 0.6 * spot.dice.y;
   let dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
   out.base = mix(out.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
   out.material = mix(out.material, vec3f(out.material.x, 0.02, 0.95), dust);
@@ -146,28 +163,35 @@ fn scratches(p: vec3f, pixel: f32) -> f32 {
 // DETAIL: brushed grain, seams between plates and a small relief, for close views.
 fn detailed(paint: Paint, spot: Spot, bare: f32) -> Paint {
   var out = paint;
-  let p = plane(spot.at, spot.normal);
-  let plate = plateAt(p, spot.unit);
-  let grainShown = resolved(0.35, spot.pixel);
-  let grain = spaceNoise(vec3f(p.x * 0.8, p.y * 5.0, p.z * 9.0)) + spaceNoise(vec3f(p.xy * 3.1, p.z * 5.0)) - 1.0;
-  let line = min(plate.border.x, plate.border.y);
+  let line = min(spot.plate.border.x, spot.plate.border.y);
   let seam = (1.0 - smoothstep(0.08, 0.16 + spot.pixel, line)) * resolved(0.7, spot.pixel);
   let hold = mix(0.35, 1.0, bare);
-  out.base *= 1.0 + hold * (0.28 * grain * grainShown - 0.5 * seam);
-  out.material.z = clamp(out.material.z + hold * (0.3 * grain * grainShown + 0.3 * seam), 0.0, 1.0);
-  let bump = vec3f(spaceNoise(spot.at * 2.3), spaceNoise(spot.at * 2.3 + 17.0), spaceNoise(spot.at * 2.3 + 37.0)) - 0.5;
-  out.normal = normalize(paint.normal + 0.22 * grainShown * bump);
+  out.base *= 1.0 - hold * 0.5 * seam;
+  out.material.z = clamp(out.material.z + hold * 0.3 * seam, 0.0, 1.0);
+  let grainShown = resolved(0.35, spot.pixel);
+  if (grainShown > 0.0) { return grained(out, spot, hold * grainShown, grainShown); }
+  return out;
+}
+
+fn grained(paint: Paint, spot: Spot, much: f32, bumpy: f32) -> Paint {
+  var out = paint;
+  let p = spot.plane;
+  let grain = volumeNoise(vec3f(p.x * 0.8, p.y * 5.0, p.z * 9.0)).x + volumeNoise(vec3f(p.xy * 3.1, p.z * 5.0)).y - 1.0;
+  out.base *= 1.0 + 0.28 * much * grain;
+  out.material.z = clamp(out.material.z + 0.3 * much * grain, 0.0, 1.0);
+  out.normal = normalize(paint.normal + 0.22 * bumpy * (volumeNoise(spot.at * 2.3).xyz - 0.5));
   return out;
 }
 
 // DAMAGE: over today's soot, burnt blots with crisp ragged rims and bare metal, by the health lost.
 fn scorched(paint: Paint, spot: Spot, wear: f32, bare: f32) -> Paint {
+  if (wear < 0.05) { return paint; }
   var out = paint;
   let p = spot.at + spot.unit * 5.3;
-  let ragged = 0.62 * spaceNoise(p * 0.2) + 0.26 * spaceNoise(p * 0.7) + 0.12 * spaceNoise(p * 2.1);
+  let ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0.12 * volumeNoise(p * 2.1).z;
   let depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
-  let burn = smoothstep(0.0, 0.05, depth) * step(0.05, wear) * mix(0.45, 1.0, bare);
-  let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * step(0.05, wear) * bare;
+  let burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
+  let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
   out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.88 * burn);
   out.base = mix(out.base, BARE_METAL, 0.55 * rim);
   out.material = mix(out.material, vec3f(0.3 * out.material.x, 0.1, 0.95), burn);
