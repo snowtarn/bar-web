@@ -278,8 +278,8 @@ fn shellTrail(at: vec2f, place: vec3f) -> vec4f {
   if (place.x <= 0.0) { return vec4f(0.0); }
   let t = clamp(-at.y / place.x, 0.0, 1.0);
   let across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
-  let glow = smoothstep(0.0, 0.65, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
-  let heat = smoothstep(0.15, 0.75, across * (1.0 - t));
+  let glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+  let heat = smoothstep(0.1, 0.55, across * (1.0 - t));
   return vec4f(mix(vec3f(1.1, 0.42, 0.1), vec3f(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
 

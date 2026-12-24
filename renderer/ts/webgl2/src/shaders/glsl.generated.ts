@@ -1196,8 +1196,8 @@ vec4 shellTrail(vec2 at, vec3 place) {
 if (place.x <= 0.0) return vec4(0.0);
 float t = clamp(-at.y / place.x, 0.0, 1.0);
 float across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
-float glow = smoothstep(0.0, 0.65, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
-float heat = smoothstep(0.15, 0.75, across * (1.0 - t));
+float glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+float heat = smoothstep(0.1, 0.55, across * (1.0 - t));
 return vec4(mix(vec3(1.1, 0.42, 0.1), vec3(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
 vec4 shellColour(vec2 at, vec4 colour, vec3 place) {
