@@ -147,6 +147,7 @@ const BUBBLE = 6u; // a torpedo's bubble
 const HALO = 8u;   // the glow of its colour around a shot
 const BLAZE = 9u;  // a flame thrower's fire (colour: its heat, unused, its seed)
 const COMET = 10u; // a shell, bullet or bolt in flight: a hot round head drawn out into a pointed tail (cometCorner)
+const STREAK = 12u; // the light around a shot and behind it (cometCorner)
 const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
 const BOLT = 7u;   // a laser bolt: a white core in its colour
 
@@ -218,6 +219,11 @@ fn cometColour(d: f32, colour: vec3f) -> vec4f {
   return vec4f(mix(colour * 1.2, vec3f(1.6), core * 0.8), 0.6) * edge * edge;
 }
 
+fn streakColour(d: f32, colour: vec3f) -> vec3f {
+  let near = 1.0 - d;
+  return colour * near * near * (0.4 + 0.5 * near * near);
+}
+
 fn hashOf(x: f32) -> f32 {
   return fract(sin(x * 12.9898) * 43758.5453);
 }
@@ -272,16 +278,17 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   var d = abs(in.local.x);
   let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
   if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
-  let comet = in.round == COMET;
+  let comet = in.round == COMET || in.round == STREAK;
   if (comet) { d = cometDistance(in.local, in.colour.a); }
   if (d > 1.0) { discard; }
   let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet);
-  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO;
+  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO || in.round == STREAK;
   if (frame.mode.x == 1u) {
     if (glow < 0.25 || trail) { discard; }
     return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
   }
   if (in.round == LIGHTNING) { return vec4f(lightningColour(in.local, in.colour), 0.0); }
+  if (in.round == STREAK) { return vec4f(streakColour(d, in.colour.rgb), 0.0); }
   if (in.round == COMET) { return cometColour(d, in.colour.rgb); }
   if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
   if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
