@@ -224,6 +224,7 @@ export class FrameBuilder {
   showBuilds = true;
   /** Off: no units are drawn (the ground and features alone). */
   showUnits = true;
+  private levelErrorPixels = 0; // CSS pixels a level of detail may be off by (0: none is drawn)
   markerPixels = MARKER_CSS_PIXELS;
   /** The icon rule's numbers (the lod's view holds this object). */
   readonly iconRule: IconRule = { ...DEFAULT_ICON_RULE };
@@ -448,7 +449,7 @@ export class FrameBuilder {
     this.units.numbered = ((quality.look ?? 0) & VARIETY_LOOKS) !== 0;
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;
-    this.units.setDetail(quality.levelErrorPixels ?? 0);
+    this.levelErrorPixels = quality.levelErrorPixels ?? 0;
     this.shadows = quality.shadows;
     this.betterShadows = ((quality.look ?? 0) & LOOK_SHADOWS) !== 0;
     this.shadowMapSize = this.betterShadows ? FINE_SHADOW_MAP : quality.shadowMapSize;
@@ -631,6 +632,7 @@ export class FrameBuilder {
     this.lod.markerPixels = markerPixels;
     this.lod.viewWidth = width;
     this.lod.viewHeight = height;
+    this.units.setDetail(this.levelErrorPixels * pixelRatio);
     this.lod.iconSide = iconSide(width, height, pixelRatio, screenSide);
     this.lod.groundDistance = camera.distance;
     this.placeShadows(camera);

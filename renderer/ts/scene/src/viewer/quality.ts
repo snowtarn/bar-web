@@ -38,7 +38,7 @@ export interface Quality {
   look?: number;
   /**
    * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
-   * many pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
    */
   levelErrorPixels?: number;
   effects: Record<EffectName, boolean>;

@@ -47,10 +47,10 @@ test("it goes to a finer level as soon as it needs it", () => {
   assert.equal(levels.choose(UNIT, DEF, 0.26), 2);
 });
 
-test("a shadow is a level coarser than its unit, down to the last", () => {
+test("a shadow is two levels coarser than its unit, down to the last", () => {
   const levels = choice();
-  assert.equal(levels.shadowOf(DEF, 1), 2);
-  assert.equal(levels.shadowOf(DEF, 3), 3);
+  assert.equal(levels.shadowOf(DEF, 1), 3);
+  assert.equal(levels.shadowOf(DEF, 2), 3);
   assert.equal(levels.shadowOf(DEF, OWN_MODEL), OWN_MODEL);
 });
 

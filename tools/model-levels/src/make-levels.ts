@@ -13,16 +13,16 @@ export interface MadeLevel extends LevelMesh {
 }
 
 /**
- * The errors tried, elmos: each level has about half the triangles of the one before. The first is
- * under a pixel up to 25 pixels per elmo, nearer than the camera goes, so the full model is none.
+ * The errors tried, elmos: each level has about 0.6 of the triangles of the one before. The first is
+ * under a pixel up to 10 pixels per elmo, about as near as one looks, so the full model is none.
  */
-export const LEVEL_ERRORS = [0.04, 0.1, 0.22, 0.5, 1.2, 3] as const;
+export const LEVEL_ERRORS = [0.1, 0.2, 0.4, 0.75, 1.5, 3] as const;
 /** A level has at most this part of the triangles of the one before, or it is left out. */
 const WORTH_IT = 0.7;
-// What a wrong normal or texture coordinate counts for, in elmos the surface is off: a normal by its
-// difference (a flat plate next to a merged bevel would else be shaded as if it were round), a
-// texture coordinate by how far it moves the picture on the surface.
-const NORMAL_WEIGHT = 4;
+// What a wrong normal or texture coordinate counts for, in elmos the surface is off: a texture
+// coordinate by how far it moves the picture on the surface, a normal by its difference. On the fine
+// levels a flat plate must not be shaded as if it were round, on a coarse one it is a few pixels.
+const normalWeight = (error: number) => Math.min(4, Math.max(1, 0.8 / error));
 const TEXTURE_WEIGHT = 0.3;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
@@ -96,18 +96,35 @@ function columns(
   return out;
 }
 
-// The triangles left of a piece, by the mesh's vertices. Small parts go once they are smaller than
-// the error, but not the ones that make the piece as large as it is.
+// The triangles left of a piece, by the mesh's vertices. Hard edges and texture seams may merge too
+// (Permissive), at the price of the wrong normals and texture coordinates that gives. Small parts
+// go once they are smaller than the error, but not the ones that make the piece as large as it is.
 function simplified(piece: Piece, error: number): Uint32Array {
   const { source, indices, positions } = piece;
   if (error === 0) return indices.map((i) => source[i] as number);
   const held = outermost(positions);
   const { marked, rest } = splitByMark(indices, positions, held);
   const left = joined([
-    merged(piece, marked, held, error, []),
-    merged(piece, rest, held, error, ["Prune"]),
+    mergedToHeld(piece, marked, held, error),
+    merged(piece, rest, held, error, ["Permissive", "Prune"]),
   ]);
   return left.map((i) => source[i] as number);
+}
+
+// The parts with the held vertices. Merging across edges can fold all triangles at one away: then
+// with less error, and at last without merging across edges.
+function mergedToHeld(
+  piece: Piece,
+  indices: Uint32Array,
+  held: Uint8Array,
+  error: number,
+): Uint32Array {
+  for (const part of [1, 0.5, 0.25]) {
+    const left = merged(piece, indices, held, error * part, ["Permissive"]);
+    const used = new Set(left);
+    if (held.every((mark, vertex) => mark === 0 || used.has(vertex))) return left;
+  }
+  return merged(piece, indices, held, error, []);
 }
 
 function merged(
@@ -119,7 +136,7 @@ function merged(
 ): Uint32Array {
   if (indices.length === 0) return indices;
   const scale = MeshoptSimplifier.getScale(piece.positions, 3); // what its errors are relative to
-  const normal = NORMAL_WEIGHT / scale;
+  const normal = normalWeight(error) / scale;
   const texture = (TEXTURE_WEIGHT * elmosPerUv(piece)) / scale;
   const [left] = MeshoptSimplifier.simplifyWithAttributes(
     indices,

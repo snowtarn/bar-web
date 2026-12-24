@@ -15,6 +15,9 @@ export const COARSER_BELOW = 0.8;
 /** A level this much coarser than the wanted one still stands in for it; else the own model does. */
 export const COARSER_STAND_IN = 2;
 
+/** A shadow is only an outline, and drawn into a map much coarser than the screen: this many levels coarser. */
+const SHADOW_COARSER = 2;
+
 /** The bit of a level in `wanted` and `loaded`. */
 export const levelBit = (level: number): number => 1 << level;
 
@@ -82,10 +85,10 @@ export class LevelChoice {
     return this.drawnFor(def, level);
   }
 
-  /** What the shadow of a unit drawn at `level` is drawn at: a level coarser. */
+  /** What the shadow of a unit drawn at `level` is drawn at. */
   shadowOf(def: number, level: number): number {
     if (level === OWN_MODEL) return OWN_MODEL;
-    return this.drawnFor(def, Math.min(level + 1, this.counts[def] as number));
+    return this.drawnFor(def, Math.min(level + SHADOW_COARSER, this.counts[def] as number));
   }
 
   private drawnFor(def: number, level: number): number {
