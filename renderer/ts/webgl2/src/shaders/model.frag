@@ -186,8 +186,8 @@ void main() {
 #endif
 #ifdef GHOST
   if (vBuilt > CLOAKED) {
-    vec4 look = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
-    fragColour = vec4(hazed(look.rgb, vWorld), look.a);
+    vec4 veiled = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+    fragColour = vec4(hazed(veiled.rgb, vWorld), veiled.a);
     return;
   }
   vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);
