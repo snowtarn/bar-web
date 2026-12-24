@@ -60,3 +60,13 @@ fn groundTone(lit: vec3f) -> vec3f {
   let bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
   return calm * mix(DARKER, BRIGHTER, bright);
 }
+
+// The sun's reflection on the ground, mostly in the ground's own colour and bounded: a map whose
+// ground reflects widely would turn white where the sun's mirror image is, since the tone lifts it.
+const GLEAM_OWN = 0.7;
+const GLEAM_MOST = 0.22;
+fn calmGleam(gleam: vec3f, ground: vec3f) -> vec3f {
+  if (!look(LOOK_TONE)) { return gleam; }
+  let own = gleam * mix(vec3f(1.0), ground / max(dot(ground, LUMA), 0.05), GLEAM_OWN);
+  return own / (1.0 + max(own.r, max(own.g, own.b)) / GLEAM_MOST);
+}

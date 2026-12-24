@@ -48,6 +48,13 @@ let middle = 1.0 - pow(1.0 - frame.pieces.z, 1.0 / max(frame.pieces.y, 1.0));
 let bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
 return calm * mix(DARKER, BRIGHTER, bright);
 }
+const GLEAM_OWN = 0.7;
+const GLEAM_MOST = 0.22;
+fn calmGleam(gleam: vec3f, ground: vec3f) -> vec3f {
+if (!look(LOOK_TONE)) { return gleam; }
+let own = gleam * mix(vec3f(1.0), ground / max(dot(ground, LUMA), 0.05), GLEAM_OWN);
+return own / (1.0 + max(own.r, max(own.g, own.b)) / GLEAM_MOST);
+}
 `;
 
 /** include/frame.wgsl */
@@ -3846,7 +3853,7 @@ if (look(LOOK_RELIEF)) { normal = normalize(mix(relief(normal, in.world, footpri
 let form = formLight(in.world);
 let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
 let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
+return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * calmGleam(groundSpecular(in, height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 fn groundSpecular(in: Out, height: f32, normal: vec3f, spec: vec4f) -> vec3f {
 if (!effect(FX_GROUND_SPECULAR)) { return vec3f(0.0); }
