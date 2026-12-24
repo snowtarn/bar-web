@@ -7,12 +7,14 @@
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as wait } from "node:timers/promises";
 import type { Browser, Page } from "playwright-core";
 import { INLINE_CONFIG_ID, siteConfigText } from "../../../pages/shared/site-config.mjs";
 import { configBlock } from "../../../pages/site/site-hints.ts";
 import { SITE_PAGES } from "../../../pages/site/site-layout.ts";
+import { ENGINE_NEEDS } from "../../../pages/ui/engine-support.mjs";
+import { PROBLEMS } from "../../../pages/ui/problems.mjs";
 import { cdpOf, emulate, LAPTOP, type Screen } from "../phone/touch.ts";
+import { STILL_MS } from "../src/page-watch.ts";
 import { PHONE } from "./checks.ts";
 import { ENGINE_PAGE } from "./site.ts";
 
@@ -40,10 +42,10 @@ interface Card {
   actions: string[];
 }
 
-// The card the page shows within `ms`, or null.
-async function cardOf(page: Page, ms = 30_000): Promise<Card | null> {
+// The card the page shows, or null.
+async function cardOf(page: Page): Promise<Card | null> {
   try {
-    await page.waitForSelector(".problem-card", { timeout: ms });
+    await page.waitForSelector(".problem-card");
   } catch {
     return null;
   }
@@ -61,6 +63,9 @@ async function cardOf(page: Page, ms = 30_000): Promise<Card | null> {
 async function freshPage(browser: Browser, screen: Screen): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // For a machine that runs much else: each step (a load, a wait, a picture) ends as soon as it
+  // can, and is given up only as late as a watched page that stands still.
+  page.setDefaultTimeout(STILL_MS);
   await emulate(page, await cdpOf(page), { ...screen, scale: 1 });
   return page;
 }
@@ -81,6 +86,11 @@ const NO_STORAGE = () => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     },
   });
+};
+
+// A browser without 64-bit WebAssembly, which the engine needs.
+const NO_MEMORY64 = () => {
+  WebAssembly.validate = () => false;
 };
 
 // navigator.onLine reads false until the check sets window.backOnline.
@@ -104,7 +114,7 @@ async function listRetried(page: Page, site: UnhappySite): Promise<Result> {
     .then(() => true)
     .catch(() => false);
   const listed = await page
-    .waitForSelector(".card", { timeout: 20_000 })
+    .waitForSelector(".card")
     .then(() => true)
     .catch(() => false);
   return { asked, waiting, listed, ok: waiting && listed && asked === 3 };
@@ -119,7 +129,7 @@ async function listFailed(page: Page, site: UnhappySite, shot: Shot): Promise<Re
   await page.unroute("**/replays/list.json");
   if (card) await page.click(".problem-card .button.primary");
   const recovered = await page
-    .waitForSelector(".card", { timeout: 20_000 })
+    .waitForSelector(".card")
     .then(() => true)
     .catch(() => false);
   return { card, recovered, ok: titled(card, /did not load/) && recovered };
@@ -149,29 +159,46 @@ async function listOffline(page: Page, site: UnhappySite, shot: Shot): Promise<R
     dispatchEvent(new Event("online"));
   });
   const recovered = await page
-    .waitForSelector(".card", { timeout: 20_000 })
+    .waitForSelector(".card")
     .then(() => true)
     .catch(() => false);
   return { card, recovered, ok: titled(card, /offline/) && recovered };
 }
 
-// Storage refused: the list still shows, and a request says it cannot be kept.
+// What the pasted link is answered with, once it is.
+async function linkAnswer(page: Page): Promise<string> {
+  await page
+    .waitForFunction(() => document.getElementById("link-answer")?.textContent)
+    .catch(() => {});
+  return (await page.textContent("#link-answer").catch(() => "")) ?? "";
+}
+
+const NOT_ON_SITE = "This replay is not on this site";
+
+// Storage refused: the list and a pasted link's answer still show, and the watch page says that
+// nothing is kept.
 async function storageRefused(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
   await page.addInitScript(NO_STORAGE);
   await page.goto(`${site.plain}${site.landing}?replay=00000000000000000000000000000abc`);
   const listed = await page
-    .waitForSelector(".card", { timeout: 20_000 })
+    .waitForSelector(".card")
     .then(() => true)
     .catch(() => false);
-  await page.click("#link-answer button").catch(() => {});
-  await wait(200);
-  const answer = (await page.textContent("#link-answer").catch(() => "")) ?? "";
+  const answer = await linkAnswer(page);
   await shot("storage-refused");
-  return { listed, answer, ok: listed && /does not let the page keep/.test(answer) };
+  await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
+  const toast = page.locator(".toast", { hasText: PROBLEMS.storageRefused().title });
+  const told = await toast
+    .waitFor()
+    .then(() => true)
+    .catch(() => false);
+  await shot("storage-refused-watch");
+  return { listed, answer, told, ok: listed && told && answer.includes(NOT_ON_SITE) };
 }
 
 const MIRRORED_ID = "00000000000000000000000000000abc";
 const ABSENT_ID = "00000000000000000000000000000def";
+const ENGINE_VERSION = "2026.09.03";
 
 // An engine index naming the mirrored replay (playable), written for the switch's "on" half;
 // returns how to put the site back.
@@ -179,25 +206,26 @@ function withEngineIndex(root: string): () => void {
   const path = join(root, "replays", "engine.json");
   const before = existsSync(path) ? readFileSync(path, "utf8") : null;
   mkdirSync(join(root, "replays"), { recursive: true });
-  const replays = [{ id: MIRRORED_ID, playable: true, engine: "2026.09.03" }];
+  const replays = [{ id: MIRRORED_ID, playable: true, engine: ENGINE_VERSION }];
   writeFileSync(path, JSON.stringify({ replays }));
   return () => (before === null ? rmSync(path) : writeFileSync(path, before));
 }
 
 // The site's engine switch, off (as site.json comes) and on: the engine choice and a
-// pasted link's offer; on a phone the offer says what is missing. A link to a replay the engine
-// index does not mirror is told as not on this site.
+// pasted link's offer, which in a browser without 64-bit WebAssembly says what is missing. A link
+// to a replay the engine index does not mirror is told as not on this site.
 async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Promise<Result> {
-  const offers = async (screen: Screen, name: string, id = MIRRORED_ID) => {
+  const offers = async (screen: Screen, name: string, { id = MIRRORED_ID, old = false } = {}) => {
     const page = await freshPage(browser, screen);
+    if (old) await page.addInitScript(NO_MEMORY64);
     await page.goto(`${site.plain}${site.landing}?replay=${id}`);
-    await page.waitForSelector(".card", { timeout: 20_000 }).catch(() => {});
+    await page.waitForSelector(".card").catch(() => {});
+    const answer = await linkAnswer(page);
     await page.click("#filters-toggle").catch(() => {});
-    await wait(200);
-    const seen = await page.evaluate(() => ({
-      engineChoice: (document.getElementById("all")?.closest("label")?.hidden ?? true) === false,
-      answer: document.getElementById("link-answer")?.textContent ?? "",
-    }));
+    const engineChoice = await page.evaluate(
+      () => document.getElementById("all")?.closest("label")?.hidden === false,
+    );
+    const seen = { engineChoice, answer };
     await shot(name, page);
     await page.context().close();
     return seen;
@@ -211,8 +239,9 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
   const withEngine = siteConfigText({
     ...JSON.parse(before),
     engine: {
-      build: `${site.plain}/engine/x/`,
-      manifest: "/manifest.json",
+      versions: [
+        { version: ENGINE_VERSION, build: `${site.plain}/engine/x/`, manifest: "/manifest.json" },
+      ],
       index: `${site.plain}/replays/engine.json`,
     },
   });
@@ -224,8 +253,8 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
   const restoreIndex = withEngineIndex(site.root);
   try {
     const on = await offers(LAPTOP, "engine-on");
-    const phone = await offers(PHONE, "engine-on-phone");
-    const absent = await offers(LAPTOP, "engine-on-absent", ABSENT_ID);
+    const phone = await offers(PHONE, "engine-on-phone", { old: true });
+    const absent = await offers(LAPTOP, "engine-on-absent", { id: ABSENT_ID });
     return {
       off,
       on,
@@ -236,9 +265,9 @@ async function engineSwitch(browser: Browser, site: UnhappySite, shot: Shot): Pr
         !off.answer.includes("Run with the engine") &&
         on.engineChoice &&
         on.answer.includes("Run with the engine") &&
-        phone.answer.includes("need a desktop computer") &&
+        phone.answer.includes(ENGINE_NEEDS.memory64) &&
         !absent.answer.includes("Run with the engine") &&
-        absent.answer.includes("not on this site yet"),
+        absent.answer.includes(NOT_ON_SITE),
     };
   } finally {
     writeFileSync(config, before);
@@ -268,7 +297,7 @@ async function recordingGone(page: Page, site: UnhappySite): Promise<Result> {
 async function replayFailed(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
   await page.route("**/manifest.json", (route) => route.fulfill({ status: 503, body: "" }));
   await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
-  const card = await cardOf(page, 60_000);
+  const card = await cardOf(page);
   await shot("replay-failed");
   return { card, ok: titled(card, /did not load/) && card?.actions[0] === "Try again" };
 }
@@ -276,7 +305,7 @@ async function replayFailed(page: Page, site: UnhappySite, shot: Shot): Promise<
 async function noDrawing(page: Page, site: UnhappySite, shot: Shot): Promise<Result> {
   await page.addInitScript(NO_3D);
   await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
-  const card = await cardOf(page, 60_000);
+  const card = await cardOf(page);
   await shot("no-drawing");
   return { card, ok: titled(card, /cannot draw/) };
 }
@@ -294,7 +323,7 @@ async function updated(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
     else await route.fulfill({ response, body });
   });
   await page.goto(`${site.plain}${site.watch(site.duel.id, "?renderer=webgl2")}`);
-  const card = await cardOf(page, 60_000);
+  const card = await cardOf(page);
   await shot("updated");
   return { card, ok: titled(card, /site was updated/) && card?.actions[0] === "Reload" };
 }
@@ -305,16 +334,14 @@ async function damaged(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
     route.fulfill({ status: 200, body: "not a start file" }),
   );
   await page.goto(`${site.plain}${site.watch(site.duel.id)}`);
-  const card = await cardOf(page, 60_000);
+  const card = await cardOf(page);
   await shot("damaged");
   return { card, ok: titled(card, /could not be read|did not load/) };
 }
 
 // The replay's interface is up (globalThis.ui is set once the first picture's work is done).
 const replayUp = (page: Page) =>
-  page.waitForFunction(() => (globalThis as { ui?: { viewer?: unknown } }).ui?.viewer, null, {
-    timeout: 120_000,
-  });
+  page.waitForFunction(() => (globalThis as { ui?: { viewer?: unknown } }).ui?.viewer);
 
 // Takes the renderer's own device (a WebGPU backend's), else the canvas's WebGL2 context.
 function loseGraphics(page: Page): Promise<string> {
@@ -359,15 +386,11 @@ const setPlace = (page: Page, place: typeof PLACE) =>
 
 // Resolves once the player itself says it is at `place`.
 const isAt = (page: Page, place: typeof PLACE) =>
-  page.waitForFunction(
-    ({ frame, speed, paused }) => {
-      const { player, ui } = (globalThis as unknown as Playing).ui;
-      const { wantedSpeed, transport } = ui.ctx;
-      return player.frame === frame && wantedSpeed === speed && transport.paused() === paused;
-    },
-    place,
-    { timeout: 60_000 },
-  );
+  page.waitForFunction(({ frame, speed, paused }) => {
+    const { player, ui } = (globalThis as unknown as Playing).ui;
+    const { wantedSpeed, transport } = ui.ctx;
+    return player.frame === frame && wantedSpeed === speed && transport.paused() === paused;
+  }, place);
 
 // Whether a page loaded again has come to `place`.
 const cameBack = (page: Page, place: typeof PLACE) =>
@@ -378,9 +401,8 @@ const cameBack = (page: Page, place: typeof PLACE) =>
 
 // The page's next load, begun by `act`.
 async function loadedAgain(page: Page, act: () => Promise<unknown>): Promise<void> {
-  const loaded = page.waitForEvent("load", { timeout: 60_000 });
-  await act();
-  await loaded;
+  // together, so that a load that never comes fails its check and not the whole run
+  await Promise.all([page.waitForEvent("load"), act()]);
 }
 
 // The graphics lost three times in a row: the page comes back by itself at the same moment twice,
@@ -397,7 +419,7 @@ async function gpuLost(page: Page, site: UnhappySite, shot: Shot): Promise<Resul
     back.push(await cameBack(page, PLACE));
   }
   await loseGraphics(page);
-  const card = await cardOf(page, 15_000);
+  const card = await cardOf(page);
   await shot("gpu-lost");
   await loadedAgain(page, () => page.click(".problem-card .button.primary"));
   back.push(await cameBack(page, PLACE));
