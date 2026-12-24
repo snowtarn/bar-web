@@ -26,13 +26,13 @@ fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
   let broad = cloudNoise(world / 85.0 + 7.0);
   let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
   let fine = cloudNoise(world / 8.0 - vec2f(0.0, t * 0.01));
-  let width = 1.5 + 13.0 * broad * broad;
+  let width = 2.0 + 24.0 * broad * broad;
   let edge = 1.0 - smoothstep(0.0, width, shore + 5.0 * (middle - 0.4));
   let phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
   let out = 1.0 - shore / FOAM_WIDTH;
   let roll = 0.45 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * out * out;
-  let torn = smoothstep(0.3, 0.68, 0.55 * middle + 0.45 * fine);
-  return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.5, smoothstep(1.0, 4.0, footprint));
+  let torn = smoothstep(0.32, 0.56, 0.55 * middle + 0.45 * fine);
+  return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.7, smoothstep(1.0, 4.0, footprint));
 }
 
 // The ground's colour with the water's over it. `slope`: how fast the depth grows, elmos an elmo.
