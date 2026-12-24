@@ -8,6 +8,7 @@ import {
   createFirsts,
   enemySeen,
   finishedUnit,
+  lostUnit,
   teller,
 } from "./first-actions.mjs";
 
@@ -20,6 +21,7 @@ function unitsOf(byId) {
     },
     id: (index) => ids()[index],
     team: (id) => byId[id].team,
+    alive: (id) => id in byId,
     built: (id) => byId[id].built ?? 1,
   };
 }
@@ -85,6 +87,18 @@ test("a unit is finished when one of ours seen in construction is complete", () 
   assert.equal(finished(), false);
   byId[2].built = 1;
   assert.equal(finished(), true);
+});
+
+test("a unit is lost when one of ours is gone or taken, not when the enemy's is", () => {
+  for (const lose of [(byId) => delete byId[1], (byId) => (byId[1].team = 1)]) {
+    const byId = { 1: { team: 0 }, 2: { team: 1 } };
+    const lost = lostUnit(unitsOf(byId), 0);
+    assert.equal(lost(), false);
+    delete byId[2];
+    assert.equal(lost(), false);
+    lose(byId);
+    assert.equal(lost(), true);
+  }
 });
 
 test("an enemy is seen in sight, not on the radar, and never an ally or Gaia", () => {

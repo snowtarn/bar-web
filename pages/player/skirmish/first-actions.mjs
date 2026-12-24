@@ -58,6 +58,20 @@ export function finishedUnit(units, team) {
   return () => someUnit(units, finished);
 }
 
+// True once a unit of `team` seen before is gone or another's.
+export function lostUnit(units, team) {
+  const known = new Set();
+  const isGone = (id) => !units.alive(id) || units.team(id) !== team;
+  const keep = (id) => {
+    if (units.team(id) === team) known.add(id);
+    return false;
+  };
+  return () => {
+    for (const id of known) if (isGone(id)) return true;
+    return someUnit(units, keep);
+  };
+}
+
 // In sight, not only on the radar.
 export function enemySeen(viewer, team) {
   const own = viewer.teams[team]?.allyTeam;
@@ -71,8 +85,6 @@ function signsOf({ viewer, host, team }) {
   const start = countsOf(host);
   const more = (name) => () => countsOf(host)[name] > start[name];
   const camera = poseOf(viewer.camera);
-  const died = () => viewer.teamStatistics()?.teams[team]?.unitsDied ?? 0;
-  const diedBefore = died();
   const selected = more("selections");
   return {
     select_s: () => selected() && viewer.selection.length > 0, // a click on the ground clears it
@@ -81,7 +93,7 @@ function signsOf({ viewer, host, team }) {
     place_s: more("places"),
     built_s: finishedUnit(viewer.units, team),
     camera_s: () => cameraMoved(camera, viewer.camera),
-    loss_s: () => died() > diedBefore,
+    loss_s: lostUnit(viewer.units, team),
     enemy_s: enemySeen(viewer, team),
   };
 }
