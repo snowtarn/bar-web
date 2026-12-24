@@ -39,6 +39,40 @@ fn segmentCorner(a: vec3f, b: vec3f, w: f32, c: u32, out: ptr<function, Out>) {
   (*out).local = vec2f(side, along);
 }
 
+// Corner c (0..5) of a shot's quad, width w, from its tail to a round head around `head`, as seen
+// from the eye: flying towards it, it is a disc. local: across and along in half widths, 0 the
+// head's middle, 1 its nose; colour.a: one over the tail's length in them (cometDistance).
+fn cometCorner(tail: vec3f, head: vec3f, w: f32, c: u32, out: ptr<function, Out>) {
+  let along = c == 1u || c == 2u || c == 4u;
+  let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+  let toEye = normalize(frame.eye.xyz - head);
+  let behind = tail - head;
+  let across = cross(toEye, behind);
+  let seen = length(across); // the tail's length as seen
+  let right = select(normalize(cross(toEye, vec3f(0.6, 0.0, 0.8))), across / max(seen, 1e-3), seen > 1e-3);
+  let back = cross(right, toEye);
+  let half = w * 0.5;
+  let end = tail + back * max(half - seen, 0.0); // at least a disc
+  let world = select(end, head - back * half, along) + right * side * half;
+  let tailLength = max(seen / half, 1.0);
+  (*out).position = frame.viewProjection * vec4f(world, 1.0);
+  (*out).local = vec2f(side, select(-tailLength, 1.0, along));
+  (*out).colour.a = 1.0 / tailLength;
+}
+
+// Corner c (0..5) of a lightning's quad from a to b: local.y runs from its seed to one more,
+// colour.a is half the bolt's own width as a share of the quad's.
+const LIGHTNING_REACH = 36.0; // elmos across, room for its corners and its glow
+fn lightningCorner(a: vec3f, b: vec3f, seed: u32, colour: vec3f, c: u32, out: ptr<function, Out>) {
+  let reach = visibleWidth(LIGHTNING_REACH, a, 12.0);
+  let away = b - a;
+  let inset = away * 0.5 * min(reach / max(length(away), 1e-3), 0.98); // segmentCorner sticks out by as much
+  segmentCorner(a + inset, b - inset, reach, c, out);
+  (*out).local.y = f32(seed % 64u) + 0.001 + 0.998 * (*out).local.y;
+  (*out).round = LIGHTNING;
+  (*out).colour = vec4f(colour, visibleWidth(1.8, a, 2.0) / reach);
+}
+
 // Corner c (0..5) of a square, across and up (-1 or 1).
 fn squareCorner(c: u32) -> vec2f {
   return vec2f(select(-1.0, 1.0, c == 2u || c == 4u || c == 5u), select(-1.0, 1.0, c == 1u || c == 2u || c == 4u));
@@ -112,6 +146,8 @@ const SMOKE = 5u;  // a piece of smoke trail (premultiplied, not added)
 const BUBBLE = 6u; // a torpedo's bubble
 const HALO = 8u;   // the glow of its colour around a shot
 const BLAZE = 9u;  // a flame thrower's fire (colour: its heat, unused, its seed)
+const COMET = 10u; // a shell, bullet or bolt in flight: a hot round head drawn out into a pointed tail (cometCorner)
+const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
 const BOLT = 7u;   // a laser bolt: a white core in its colour
 
 // BAR's thruster flame (its Missile Thruster GL4 gadget): its colour runs
@@ -123,7 +159,8 @@ const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
 const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
 fn flameGlow(local: vec2f) -> vec3f {
   let t = 1.0 - local.y;
-  let d = abs(local.x) / mix(1.0, 0.25, t);
+  var d = abs(local.x) / mix(1.0, 0.25, t);
+  if (look(LOOK_SHOT_SHAPES)) { d /= sqrt(min(t * 6.0, 1.0)) + 1e-3; } // round at the nozzle
   if (d > 1.0) { return vec3f(0.0); }
   let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
   let blob = (1.0 - d * d) * pow(1.0 - t, 1.5); // the texture: brightest at the nozzle
@@ -166,6 +203,44 @@ fn boltColour(d: f32, colour: vec3f) -> vec3f {
   return (colour + core) * edge * edge;
 }
 
+// How far a point of a shot's quad is from its middle line, 1 at its edge: a circle around the
+// nose, behind it an ellipse that narrows to the tail's end.
+fn cometDistance(local: vec2f, perTail: f32) -> f32 {
+  let behind = max(-local.y * perTail, 0.0);
+  return length(vec2f(local.x * (1.0 + behind * (1.0 - perTail)), max(local.y, behind)));
+}
+
+// White-hot inside, its colour around that, soft at its edge. It covers a part of what is behind
+// (alpha), so that its colour holds on bright ground.
+fn cometColour(d: f32, colour: vec3f) -> vec4f {
+  let edge = 1.0 - d * d;
+  let core = 1.0 - smoothstep(0.0, 0.5, d);
+  return vec4f(mix(colour * 1.2, vec3f(1.6), core * 0.8), 0.6) * edge * edge;
+}
+
+fn hashOf(x: f32) -> f32 {
+  return fract(sin(x * 12.9898) * 43758.5453);
+}
+
+// A line of random corners, one at each whole y (-1..1).
+fn jagged(y: f32) -> f32 {
+  return mix(hashOf(floor(y)), hashOf(floor(y) + 1.0), fract(y)) * 2.0 - 1.0;
+}
+
+// A lightning, as BAR's Lightning Cannon GL4 gadget has it: a jagged bolt, white inside, that
+// jumps every other frame, in a dim glow. Its ends stay where they are.
+fn lightningColour(local: vec2f, colour: vec4f) -> vec3f {
+  let along = fract(local.y);
+  let place = floor(local.y) * 31.0 + (floor(frame.shots.x * 0.5) * 17.0) % 997.0;
+  let bend = 0.4 * jagged(place + along * 11.0) + 0.14 * jagged(place + 400.0 + along * 29.0);
+  let away = abs(local.x - bend * min(8.0 * min(along, 1.0 - along), 1.0));
+  let body = 1.0 - smoothstep(0.3 * colour.a, 1.6 * colour.a, away);
+  let glow = max(1.0 - 2.6 * away, 0.0);
+  let core = 1.0 - smoothstep(0.0, 0.9 * colour.a, away);
+  let hottest = max(colour.r, max(colour.g, colour.b));
+  return colour.rgb * body + vec3f(0.6 * hottest * core) + colour.rgb * 0.35 * glow * glow;
+}
+
 // A puff of a flame thrower's fire: ragged, yellow where it is thick, red at its edges.
 fn blazeColour(at: vec2f, colour: vec4f) -> vec4f {
   let n = noise(at * 1.8 + colour.b * 97.0) * 0.65 + noise(at * 4.4 + colour.b * 31.0) * 0.35;
@@ -197,13 +272,17 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   var d = abs(in.local.x);
   let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
   if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
+  let comet = in.round == COMET;
+  if (comet) { d = cometDistance(in.local, in.colour.a); }
   if (d > 1.0) { discard; }
-  let glow = (1.0 - d * d) * in.colour.a;
+  let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet);
   let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO;
   if (frame.mode.x == 1u) {
     if (glow < 0.25 || trail) { discard; }
     return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
   }
+  if (in.round == LIGHTNING) { return vec4f(lightningColour(in.local, in.colour), 0.0); }
+  if (in.round == COMET) { return cometColour(d, in.colour.rgb); }
   if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
   if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
   if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }

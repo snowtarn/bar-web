@@ -30,6 +30,39 @@ fn trail(kind: u32) -> f32 {
   }
 }
 
+// How long a shot's tail is, in frames of its flight: a rail gun's, the fastest bolt, is a long line.
+fn tailFrames(kind: u32, speed: f32) -> f32 {
+  return select(2.0, 1.4 + max(speed - 50.0, 0.0) * 0.035, kind == LASER);
+}
+
+const MOST_TAIL = 8.0; // times the width; a rail gun's bolt has no limit
+
+// How wide a shot is: a shell as BAR draws it (weapon-looks.ts shellWidth), a bolt by its
+// weapon's thickness, others by their size.
+fn shotWidth(weapon: u32, kind: u32) -> f32 {
+  let shell = weaponFlame(weapon).y;
+  let size = weaponSize(weapon);
+  if (shell > 0.0) { return 1.9 * shell; }
+  if (kind == LASER && size.y > 0.0) { return 3.2 * size.y; }
+  return clamp(size.x, 1.5, 6.0) * 2.0;
+}
+
+// A shot in flight: its tail no further back than where it was fired. A bolt that has hit
+// stands still for a while in the engine, unseen after its tail has caught up.
+const HIT_FRAMES = 2.0;
+fn comet(p: Projectile, weapon: u32, kind: u32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  let k = frame.shots.x - p.frame;
+  let motion = p.velocity + (k + 0.5) * p.acceleration;
+  let speed = length(motion);
+  if (kind == LASER && speed < 1e-3 && k > HIT_FRAMES) { return; }
+  let width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+  let most = select(MOST_TAIL * width, 1e4, kind == LASER) / max(speed, 1e-3);
+  let frames = min(min(tailFrames(kind, speed), frame.shots.x - p.born), most);
+  cometCorner(head - motion * frames, head, width, corner, out);
+  (*out).round = COMET;
+  (*out).colour = vec4f(weaponColour(weapon, kind), (*out).colour.a);
+}
+
 // Missiles and starburst rockets: BAR draws their exhaust as a flame of a
 // fixed size behind the nozzle, whatever the speed, not a streak along the
 // path (which at a nuke's speed outshone the missile): its length and width
@@ -100,6 +133,10 @@ fn blaze(slot: u32, at: vec3f, age: f32, corner: u32, out: ptr<function, Out>) {
   }
   if (index >= 6u) {
     if (look(LOOK_SHOTS) && kind != TORPEDO) { halo(weapon, kind, head, corner, &out); }
+    return out;
+  }
+  if (look(LOOK_SHOT_SHAPES) && kind != TORPEDO) {
+    comet(p, weapon, kind, head, corner, &out);
     return out;
   }
   let size = weaponSize(weapon);

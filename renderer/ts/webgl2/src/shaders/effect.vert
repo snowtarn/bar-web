@@ -44,6 +44,10 @@ void main() {
     return;
   }
   float fade = 1.0 - age / life;
+  if (type_ == BEAM && lookOn(LOOK_SHOT_SHAPES)) {
+    lightningCorner(p, endRadius.xyz, gl_InstanceID, weaponColour(weapon, kind) * fade, gl_VertexID);
+    return;
+  }
   if (type_ == BEAM) {
     float width = visibleWidth(clamp(radius, 1.0, 8.0) * 2.0, p, 1.5);
     segmentCorner(p, endRadius.xyz, width, gl_VertexID);

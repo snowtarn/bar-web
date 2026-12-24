@@ -55,6 +55,7 @@ const uint FX_GROUND_SPECULAR = 32u;
 const uint FX_NORMAL_MAPS = 64u;
 const uint FX_GROUND_NORMALS = 128u;
 const uint FX_UNIT_STATE_NOISE = 1024u;
+const uint LOOK_SHOT_SHAPES = 1048576u;
 const uint OUTSIDE_ENDLESS_OCEAN = 1u;
 const uint OUTSIDE_VOID_WATER = 2u;
 const vec3 HAZE_COLOUR = vec3(0.62, 0.68, 0.76);
@@ -78,6 +79,9 @@ const uint CLASS_ORDER = 13u;
 const int TABLE_WIDTH = 1024;
 bool effect(uint bit) {
 return (frame.quality.x & bit) != 0u;
+}
+bool lookOn(uint bit) {
+return (frame.quality.y & bit) != 0u;
 }
 bool outsideHas(uint bit) {
 return (frame.terrain.z & bit) != 0u;
@@ -292,6 +296,8 @@ const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BOLT = 7u;
+const uint COMET = 10u;
+const uint LIGHTNING = 11u;
 float visibleWidth(float width, vec3 p, float minPixels) {
 return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
 }
@@ -308,6 +314,32 @@ vec3 ends = normalize(dir) * w * 0.5 * (along * 2.0 - 1.0);
 vec3 world = mix(a, b, along) + ends + normalize(across) * side * w * 0.5;
 gl_Position = clipOf(world);
 vLocal = vec2(side, along);
+}
+void cometCorner(vec3 tail, vec3 head, float w, int c) {
+bool along = c == 1 || c == 2 || c == 4;
+float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+vec3 toEye = normalize(frame.eye.xyz - head);
+vec3 across = cross(toEye, tail - head);
+float seen = length(across);
+vec3 right = seen > 1e-3 ? across / seen : normalize(cross(toEye, vec3(0.6, 0.0, 0.8)));
+vec3 back = cross(right, toEye);
+float radius = w * 0.5;
+vec3 end = tail + back * max(radius - seen, 0.0);
+vec3 world = (along ? head - back * radius : end) + right * side * radius;
+float tailLength = max(seen / radius, 1.0);
+gl_Position = clipOf(world);
+vLocal = vec2(side, along ? 1.0 : -tailLength);
+vColour.a = 1.0 / tailLength;
+}
+const float LIGHTNING_REACH = 36.0;
+void lightningCorner(vec3 a, vec3 b, int seed, vec3 colour, int c) {
+float reach = visibleWidth(LIGHTNING_REACH, a, 12.0);
+vec3 away = b - a;
+vec3 inset = away * 0.5 * min(reach / max(length(away), 1e-3), 0.98);
+segmentCorner(a + inset, b - inset, reach, c);
+vLocal.y = float(seed % 64) + 0.001 + 0.998 * vLocal.y;
+vRound = LIGHTNING;
+vColour = vec4(colour, visibleWidth(1.8, a, 2.0) / reach);
 }
 vec2 squareCorner(int c) {
 return vec2(c == 2 || c == 4 || c == 5 ? 1.0 : -1.0, c == 1 || c == 2 || c == 4 ? 1.0 : -1.0);
@@ -883,6 +915,10 @@ hide();
 return;
 }
 float fade = 1.0 - age / life;
+if (type_ == BEAM && lookOn(LOOK_SHOT_SHAPES)) {
+lightningCorner(p, endRadius.xyz, gl_InstanceID, weaponColour(weapon, kind) * fade, gl_VertexID);
+return;
+}
 if (type_ == BEAM) {
 float width = visibleWidth(clamp(radius, 1.0, 8.0) * 2.0, p, 1.5);
 segmentCorner(p, endRadius.xyz, width, gl_VertexID);
@@ -1090,11 +1126,14 @@ const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
 const uint BOLT = 7u;
+const uint COMET = 10u;
+const uint LIGHTNING = 11u;
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
 float t = 1.0 - local.y;
 float d = abs(local.x) / mix(1.0, 0.25, t);
+if (lookOn(LOOK_SHOT_SHAPES)) d /= sqrt(min(t * 6.0, 1.0)) + 1e-3;
 if (d > 1.0) return vec3(0.0);
 vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
 float blob = (1.0 - d * d) * pow(1.0 - t, 1.5);
@@ -1119,6 +1158,32 @@ float edge = 1.0 - d * d;
 float core = 1.0 - smoothstep(0.1, 0.4, d);
 return (colour + core) * edge * edge;
 }
+float cometDistance(vec2 local, float perTail) {
+float behind = max(-local.y * perTail, 0.0);
+return length(vec2(local.x * (1.0 + behind * (1.0 - perTail)), max(local.y, behind)));
+}
+vec4 cometColour(float d, vec3 colour) {
+float edge = 1.0 - d * d;
+float core = 1.0 - smoothstep(0.0, 0.5, d);
+return vec4(mix(colour * 1.2, vec3(1.6), core * 0.8), 0.6) * edge * edge;
+}
+float hash(float x) {
+return fract(sin(x * 12.9898) * 43758.5453);
+}
+float jagged(float y) {
+return mix(hash(floor(y)), hash(floor(y) + 1.0), fract(y)) * 2.0 - 1.0;
+}
+vec3 lightningColour(vec2 local, vec4 colour) {
+float along = fract(local.y);
+float place = floor(local.y) * 31.0 + mod(floor(frame.shots.x * 0.5) * 17.0, 997.0);
+float bend = 0.4 * jagged(place + along * 11.0) + 0.14 * jagged(place + 400.0 + along * 29.0);
+float away = abs(local.x - bend * min(8.0 * min(along, 1.0 - along), 1.0));
+float body = 1.0 - smoothstep(0.3 * colour.a, 1.6 * colour.a, away);
+float glow = max(1.0 - 2.6 * away, 0.0);
+float core = 1.0 - smoothstep(0.0, 0.9 * colour.a, away);
+float hottest = max(colour.r, max(colour.g, colour.b));
+return colour.rgb * body + 0.6 * hottest * core + colour.rgb * 0.35 * glow * glow;
+}
 vec3 shapedGlow(float d, vec3 colour, float fade) {
 float core = pow(max(1.0 - d / max(fade, 0.15), 0.0), 2.0);
 float ring = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.85, 1.0, d));
@@ -1129,12 +1194,21 @@ void main() {
 float d = abs(vLocal.x);
 bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE;
 if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
+if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
 if (d > 1.0) discard;
-float glow = (1.0 - d * d) * vColour.a;
+float glow = (1.0 - d * d) * (vRound == COMET ? 1.0 : vColour.a);
 bool trail = vRound == SMOKE || vRound == BUBBLE || vRound == GLOW;
 if (classMode()) {
 if (glow < 0.25 || trail) discard;
 fragColour = vec4(float(vClass) / 255.0, 0.0, 0.0, 1.0);
+return;
+}
+if (vRound == LIGHTNING) {
+fragColour = vec4(lightningColour(vLocal, vColour), 0.0);
+return;
+}
+if (vRound == COMET) {
+fragColour = cometColour(d, vColour.rgb);
 return;
 }
 if (vRound == SMOKE) {
@@ -2525,6 +2599,32 @@ case 7u: return 8.0;
 default: return 1.5;
 }
 }
+float tailFrames(uint kind, float speed) {
+return kind == 3u ? 1.4 + max(speed - 50.0, 0.0) * 0.035 : 2.0;
+}
+float shotWidth(uint weapon, uint kind) {
+float shell = weaponFlame(weapon).y;
+vec4 size = weaponSize(weapon);
+if (shell > 0.0) return 1.9 * shell;
+if (kind == 3u && size.y > 0.0) return 3.2 * size.y;
+return clamp(size.x, 1.5, 6.0) * 2.0;
+}
+const float MOST_TAIL = 8.0;
+const float HIT_FRAMES = 2.0;
+void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
+vec3 motion = velocityBorn.xyz + (k + 0.5) * acceleration;
+float speed = length(motion);
+if (kind == 3u && speed < 1e-3 && k > HIT_FRAMES) {
+hide();
+return;
+}
+float width = visibleWidth(shotWidth(weapon, kind), head, 5.0);
+float most = (kind == 3u ? 1e4 : MOST_TAIL * width) / max(speed, 1e-3);
+float frames = min(min(tailFrames(kind, speed), frame.shots.x - velocityBorn.w), most);
+vRound = COMET;
+vColour.rgb = weaponColour(weapon, kind);
+cometCorner(head - motion * frames, head, width, corner);
+}
 bool isRocket(uint kind) {
 return kind == 5u || kind == 6u;
 }
@@ -2562,6 +2662,10 @@ return;
 }
 if (second) {
 hide();
+return;
+}
+if (lookOn(LOOK_SHOT_SHAPES) && kind != 7u) {
+comet(weapon, kind, head, k, corner);
 return;
 }
 vec4 size = weaponSize(weapon);

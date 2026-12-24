@@ -66,6 +66,7 @@ const LOOK_BLASTS = 4096u;
 const LOOK_SHOTS = 8192u;
 const LOOK_GLOW = 16384u;
 const LOOK_SMOKE = 32768u;
+const LOOK_SHOT_SHAPES = 1048576u; // shots round, pointed and hot inside
 fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
 }
