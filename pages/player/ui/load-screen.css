@@ -124,14 +124,14 @@
   font-variant-numeric: tabular-nums;
   white-space: pre;
 }
-.load-detail,
-.load-error {
+.load-detail {
   font: 12px / 1.4 var(--ui-mono);
   color: var(--ui-dim);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.load-quiet {
+.load-quiet,
+.load-error {
   margin-top: 6px;
   font-size: 13px;
   color: var(--ui-text);
@@ -142,8 +142,6 @@
   display: none;
 }
 .load-error {
-  margin-top: 6px;
-  color: var(--ui-text);
   user-select: text;
 }
 
