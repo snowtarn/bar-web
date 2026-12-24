@@ -1,6 +1,7 @@
-// Models finer than the game's own, for the Ultra quality: read from the page's own address once
+// Models finer than the game's own, for the Ultra quality: read from the site's folder of them once
 // Ultra is on, level by level as units are seen near enough (renderer/ts/scene level-loader.ts).
-// Nothing is asked for before. A site that has none answers with a 404 or a page (a login's, say):
+// Nothing is asked for before. A site that has none answers with a 404 or a page (a login's, say),
+// one that has them switched off with an empty list:
 // then every unit is drawn as the game's own model. The site's build never holds them.
 
 import {
@@ -11,17 +12,15 @@ import {
 } from "../../../renderer/ts/assets/dist/index.js";
 import { assetReader, previewReader } from "../watch/assets.mjs";
 
-/** Where a site has them: a folder like a content store's (tools/model-levels model-set.ts). */
-export const FINER_MODELS = "/finer-models";
-
 // The list of what there is; null where there is none.
 async function readSet(base, fetchFn) {
-  const response = await fetchFn(`${base}/${MODEL_SET}`).catch(() => null); // a login elsewhere fails
+  const response = await fetchFn(`${base}${MODEL_SET}`).catch(() => null); // a login elsewhere fails
   if (!response?.ok || /html/i.test(response.headers.get("content-type") ?? "")) return null;
   return response.json().catch(() => null);
 }
 
-export function finerModels(fetchFn = fetch, base = FINER_MODELS) {
+/** `base`: the folder (shared/finer-models.mjs finerModelsAt). */
+export function finerModels(fetchFn, base) {
   let set = null;
   let asked = null;
   const load = async (viewer) => {
