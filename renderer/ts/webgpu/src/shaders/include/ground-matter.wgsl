@@ -16,7 +16,8 @@ const MATTER_DEPTH = -12.0; // the height under water at which it ends
 // Elmos over which a layer repeats, close up and at normal height.
 const CLOSE = array(170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
 const WIDE = array(610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
-const WIDE_STRENGTH = array(0.5, 0.75, 1.0, 0.5, 0.7, 0.7);
+const CLOSE_STRENGTH = array(0.8, 0.8, 1.0, 0.7, 0.5, 0.6);
+const WIDE_STRENGTH = array(0.4, 0.55, 1.0, 0.35, 0.3, 0.35);
 const WIDE_TURN = vec2f(0.83, 0.5577); // the wide layers lie turned, so that the two never fall together
 
 struct Matter {
@@ -24,11 +25,26 @@ struct Matter {
   shade: f32,  // brighter or darker than the map's colour, as a share of it
 }
 
+// How much is left for the matter beside the map's own detail normals, weighted as on the ground
+// (cofac): the rougher a layer of them, the shorter the mean of its normals, its smallest mip level.
+const OWN = vec2f(0.03, 0.11); // the roughness from which it gives way, and where it is down to LEFT
+const LEFT = 0.5;
+fn besideOwn(cofac: vec4f) -> f32 {
+  if (ground.flags.y == 0u) { return 1.0; }
+  let last = i32(textureNumLevels(splatNormals)) - 1;
+  var rough = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let mean = textureLoad(splatNormals, vec2i(0), i, last).xyz * 2.0 - 1.0;
+    rough += cofac[i] * max(1.0 - length(mean), 0.0);
+  }
+  return mix(1.0, LEFT, smoothstep(OWN.x, OWN.y, rough));
+}
+
 // How much of it shows: none on cliffs (they have their own look), under water or from far off.
 const MATTER_FAR = vec2f(6.0, 11.0); // elmos per pixel over which it ends
-fn matterShown(height: f32, cliff: f32, footprint: f32) -> f32 {
+fn matterShown(height: f32, cliff: f32, footprint: f32, cofac: vec4f) -> f32 {
   if (!look(LOOK_MATTER | LOOK_DRIFTS)) { return 0.0; }
-  return (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
+  return besideOwn(cofac) * (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
 }
 
 fn mapColour(uv: vec2f) -> vec3f {
@@ -54,7 +70,7 @@ fn matterShares(uv: vec2f, world: vec2f, surface: vec3f) -> array<f32, 6> {
   var shares: array<f32, 6>;
   shares[SAND] = warm * (1.0 - steep) * (1.0 - stony);
   shares[GRASS] = green * (1.0 - steep) * (1.0 - 0.6 * stony);
-  shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.3 * stony);
+  shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.15 * stony);
   shares[ROCK] = bare * rough;
   shares[EARTH] = bare * (1.0 - rough) * (1.0 - stony);
   shares[GRAVEL] = max(1.0 - shares[SAND] - shares[GRASS] - shares[SNOW] - shares[ROCK] - shares[EARTH], 0.0);
@@ -80,7 +96,7 @@ fn bentPlace(p: Place) -> Place {
 
 fn matterSample(layer: i32, p: Place) -> vec4f {
   var sum = vec4f(0.0);
-  if (look(LOOK_MATTER)) { sum += matterLayer(layer, p.at.xz, p.dx.xz, p.dy.xz, CLOSE[layer]); }
+  if (look(LOOK_MATTER)) { sum += CLOSE_STRENGTH[layer] * matterLayer(layer, p.at.xz, p.dx.xz, p.dy.xz, CLOSE[layer]); }
   if (look(LOOK_DRIFTS)) {
     let wide = matterLayer(layer, turnedBy(p.at.xz, WIDE_TURN), turnedBy(p.dx.xz, WIDE_TURN), turnedBy(p.dy.xz, WIDE_TURN), WIDE[layer]);
     sum += WIDE_STRENGTH[layer] * vec4f(turnedBy(wide.xy, vec2f(WIDE_TURN.x, -WIDE_TURN.y)), wide.zw);
