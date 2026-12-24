@@ -18,6 +18,7 @@ export const Effect = {
   waterWaves: 256, // the water's surface rippled by moving waves (the engine's bump-mapped water)
   waterRefraction: 512, // what is under water seen through the waves, displaced (a copy of the picture before the water)
   unitStateNoise: 1024, // the lightning over paralysed units and the lines over cloaked ones (else a plain tint)
+  fineFire: 2048, // a flame thrower's fire with fine threads (else its large ones alone)
 } as const;
 
 /** The looks (Quality.look) that make units of one type differ: include/unit-variety.wgsl. */
@@ -115,6 +116,7 @@ const NO_EFFECTS: Record<EffectName, boolean> = {
   waterWaves: false,
   waterRefraction: false,
   unitStateNoise: false,
+  fineFire: false,
 };
 
 // The water's sky term: in every preset (0.01 to 0.04 ms; without it the
@@ -134,6 +136,7 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   // at 2,880 x 1,800 on an M4 Pro (0.85 ms when they were noise in the shader)
   waterWaves: true,
   unitStateNoise: true, // costs only the pixels of units in these states
+  fineFire: true, // costs only the pixels of the fire, but those are drawn many times over
 };
 
 /** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */

@@ -23,6 +23,7 @@ const uint FX_GROUND_SPECULAR = 32u;
 const uint FX_NORMAL_MAPS = 64u;
 const uint FX_GROUND_NORMALS = 128u;
 const uint FX_UNIT_STATE_NOISE = 1024u;
+const uint FX_FINE_FIRE = 2048u;
 // What is beyond the map (frame-uniforms.ts Outside), bits of frame.terrain.z.
 const uint OUTSIDE_ENDLESS_OCEAN = 1u;
 const uint OUTSIDE_VOID_WATER = 2u;
