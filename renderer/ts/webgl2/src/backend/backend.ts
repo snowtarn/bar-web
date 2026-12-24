@@ -582,7 +582,8 @@ export class GlBackend implements Backend {
     if (this.drawn("beams")) this.beams.draw();
     if (this.drawn("sparks")) this.sparks.draw();
     if (this.drawn("fires")) this.fires.draw(this.fog.grid);
-    if (this.drawn("clouds")) this.clouds.draw(this.terrain.heights);
+    if (this.drawn("clouds"))
+      this.clouds.draw(this.terrain.heights, this.terrain.mapTexture, this.samplers.map);
     if (this.drawn("snow")) this.snow.draw();
     if (this.drawn("builds")) this.builds.draw(teams);
     if (this.drawn("orders")) {

@@ -587,11 +587,23 @@ return (side < 0.0 ? nearer : 0.0) + NEARER_SLOPE * halfWidth;
 }
 `;
 
+/** include/cloud-looks-vertex.glsl */
+export const CLOUD_LOOKS_VERTEX_GLSL = `#ifdef LOOKS
+uniform sampler2D mapTexture;
+flat out vec3 vSun;
+flat out vec3 vGround;
+vec3 groundPicture(vec3 p) {
+return textureLod(mapTexture, clamp(p.xz / mapSize(), vec2(0.0), vec2(1.0)), 2.0).rgb;
+}
+#endif
+`;
+
 /** cloud-ground.vert */
 export const CLOUD_GROUND_VERT = `${VERTEX_GLSL}
 ${HEIGHTS_GLSL}
 ${GROUND_AT_GLSL}
 ${NEARER_GLSL}
+${CLOUD_LOOKS_VERTEX_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
@@ -628,6 +640,10 @@ vColour = colour * (1.0 - smoothstep(climb, 2.0 * climb, abs(ground - middle)));
 vLocal = local;
 vShape = shape & 0xffu;
 vSeed = seed;
+#ifdef LOOKS
+vSun = frame.sun.xyz;
+vGround = groundPicture(positionSize.xyz);
+#endif
 }
 `;
 
@@ -664,6 +680,115 @@ return clamp(1.0 + 6.0 * (0.18 - dot(r, r)), 0.0, 1.0);
 }
 `;
 
+/** include/cloud-looks.glsl */
+export const CLOUD_LOOKS_GLSL = `flat in vec3 vSun;
+flat in vec3 vGround;
+const uint SHAPE_SPARK = 8u;
+const uint SHAPE_BILLOW = 9u;
+const uint SHAPE_DUST = 10u;
+const uint SHAPE_EARTH = 11u;
+const uint SHAPE_JET = 12u;
+const uint SHAPE_CLOD = 13u;
+const uint SHAPE_CHIP = 14u;
+const uint SHAPE_WAVE = 15u;
+const vec3 SMOKE_TONE = vec3(0.2, 0.19, 0.185);
+const float DUST_TONE = 1.15;
+float lump(vec2 at, float seed) {
+float coarse = noise(at * 1.7 + seed * 97.0);
+float fine = noise(at * 4.3 + seed * 41.0 + coarse);
+float ragged = length(at) + 0.75 * (coarse - 0.5) + 0.35 * (fine - 0.5);
+return 1.0 - smoothstep(0.15, 0.85, ragged);
+}
+vec3 lumpLight(vec2 at, float thick, float seed, vec3 sun) {
+float apart = 0.12;
+vec2 slope = vec2(thick - lump(at + vec2(apart, 0.0), seed), thick - lump(at + vec2(0.0, apart), seed));
+vec3 ball = vec3(at * 0.9 + slope * 1.6, sqrt(max(1.0 - dot(at, at), 0.0)) * 0.8 + 0.2);
+float facing = dot(normalize(ball), sun) * 0.65 + 0.35;
+return frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(facing, 0.0) * 1.25;
+}
+const vec3 SOIL = vec3(1.2, 0.97, 0.74);
+vec3 earthTone() {
+float brightness = dot(vGround, vec3(0.3, 0.5, 0.2));
+vec3 soil = mix(vGround, brightness * SOIL, 0.65);
+return mix(soil, vec3(brightness * 0.5 + 0.3), vColour.g) * vColour.r;
+}
+vec4 earthColour() {
+float thick = lump(vLocal, vSeed);
+float a = vColour.a * thick;
+return vec4(earthTone() * lumpLight(vLocal, thick, vSeed, vSun) * a, a);
+}
+vec4 jetColour() {
+float along = vLocal.y * 0.5 + 0.5;
+float clumps = noise(vec2(vLocal.x * 2.2, along * 6.0) + vSeed * 97.0);
+float grains = noise(vec2(vLocal.x * 7.0, along * 26.0) + vSeed * 41.0 + clumps);
+float width = mix(0.22, 1.0, along) * (1.0 - smoothstep(0.6, 1.0, along));
+float inside = width + 0.9 * (clumps - 0.5) + 0.9 * (grains - 0.5) * (0.4 + along) - abs(vLocal.x);
+float edges = smoothstep(0.0, 0.12, along) * smoothstep(1.0, 0.85, abs(vLocal.x));
+float a = vColour.a * smoothstep(0.0, 0.2, inside) * edges * (0.65 + 0.35 * clumps);
+float facing = clamp(0.5 + 0.5 * vLocal.x * vSun.x + 1.3 * (grains - 0.5), 0.0, 1.4);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+return vec4(earthTone() * light * a, a);
+}
+vec4 tumbling(uint shape) {
+float turn = (vSeed + vColour.g * (2.0 + 3.0 * vSeed)) * 6.283;
+float c = cos(turn);
+float s = sin(turn);
+vec2 at = vec2(c * vLocal.x - s * vLocal.y, s * vLocal.x + c * vLocal.y);
+float slim = shape == SHAPE_CHIP ? 2.0 : 1.2;
+if (abs(at.x + 0.35 * at.y) + abs(at.y) * slim + 0.4 * max(at.x, 0.0) > 0.95) discard;
+float facing = 0.5 + 0.5 * sin(turn * 3.0 + vSeed * 40.0);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+if (shape == SHAPE_CLOD) return vec4(vGround * SOIL * vColour.r * light, 1.0);
+vec3 steel = vec3(0.17, 0.175, 0.19) * light + frame.modelDiffuse.rgb * pow(facing, 24.0) * 0.4;
+return vec4(mix(steel, vec3(2.2, 1.0, 0.25), vColour.r), 1.0);
+}
+vec4 waveColour() {
+float r = length(vLocal);
+vec2 way = vLocal / max(r, 0.01);
+float torn = noise(way * 3.5 + vSeed * 97.0) * 0.6 + noise(way * 11.0 + vSeed * 41.0) * 0.4;
+float front = 0.88 + 0.2 * (torn - 0.5);
+float ring = smoothstep(front - 0.2, front - 0.02, r) * (1.0 - smoothstep(front, front + 0.04, r));
+float a = vColour.a * ring * smoothstep(0.2, 0.75, torn);
+vec3 light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * 0.9;
+return vec4(earthTone() * light, 1.0) * min(a, 1.0);
+}
+vec4 sparkGlow(vec2 local, vec3 colour) {
+float across = 1.0 - abs(local.x);
+return vec4(colour * across * (0.5 + 0.5 * local.y), 0.0);
+}
+vec3 burning(float heat) {
+float h = clamp(heat, 0.0, 1.2);
+return vec3(1.35 * smoothstep(0.08, 0.6, h), 1.0 * smoothstep(0.22, 0.95, h), 0.75 * smoothstep(0.6, 1.1, h));
+}
+vec4 lumpColour(uint shape) {
+float seed = vSeed;
+float thick = lump(vLocal, seed);
+float a = vColour.a * thick;
+vec3 light = lumpLight(vLocal, thick, seed, vSun);
+vec3 tone = shape == SHAPE_DUST ? vGround * DUST_TONE : SMOKE_TONE;
+float billows = noise(vLocal * 2.6 + seed * 13.0);
+float veins = 0.6 * billows + 0.4 * noise(vLocal * 6.3 + seed * 53.0 + billows);
+float heat = vColour.r * thick * (0.6 + 0.65 * veins);
+return vec4(tone * light * a + burning(heat) * a, a);
+}
+vec3 litSmoke(vec3 colour, float a) {
+vec3 light = lumpLight(vLocal, lump(vLocal, vSeed), vSeed, vSun);
+return max(colour, SMOKE_TONE * a) * light;
+}
+bool ofLooks(uint shape) {
+return shape >= SHAPE_SPARK && shape <= SHAPE_WAVE;
+}
+vec4 lookColour(uint shape) {
+if (shape == SHAPE_SPARK) return sparkGlow(vLocal, vColour.rgb);
+if (shape == SHAPE_JET) return jetColour();
+if (shape == SHAPE_CLOD || shape == SHAPE_CHIP) return tumbling(shape);
+if (length(vLocal) >= 1.0) discard;
+if (shape == SHAPE_WAVE) return waveColour();
+if (shape == SHAPE_EARTH) return earthColour();
+return lumpColour(shape);
+}
+`;
+
 /** cloud.frag */
 export const CLOUD_FRAG = `${FRAGMENT_GLSL}
 ${NOISE_GLSL}
@@ -675,6 +800,9 @@ in vec2 vLocal;
 flat in uint vShape;
 flat in float vSeed;
 in vec3 vWorld;
+#ifdef LOOKS
+${CLOUD_LOOKS_GLSL}
+#endif
 const uint SHAPE_SMOKE = 0u;
 const uint SHAPE_PUFF = 1u;
 const uint SHAPE_FIRE = 2u;
@@ -710,9 +838,16 @@ vec2 place = mirroredOnMap(world.xz);
 return smoothstep(0.0, FLAT_SOFT, world.y - groundAt(place.x, place.y));
 }
 void main() {
+uint shape = vShape & 0xffu;
+#ifdef LOOKS
+if (ofLooks(shape)) {
+if (classMode()) discard;
+fragColour = lookColour(shape);
+return;
+}
+#endif
 float r = length(vLocal);
 if (r >= 1.0) discard;
-uint shape = vShape & 0xffu;
 float n = 0.5;
 if (uneven(shape)) n = noise(vLocal * 2.5 + vSeed * 97.0) * 0.6 + noise(vLocal * 5.0 + vSeed * 41.0) * 0.4;
 vec2 t = texel(shape, r, n);
@@ -724,7 +859,11 @@ if (t.y < 0.25 || shape == SHAPE_SMOKE || shape == SHAPE_PUFF || shape == SHAPE_
 fragColour = vec4(float(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 return;
 }
-fragColour = vec4(vColour.rgb * t.x, a);
+vec3 colour = vColour.rgb * t.x;
+#ifdef LOOKS
+if (look(LOOK_SMOKE) && a > 0.0 && uneven(shape) && shape != SHAPE_FIRE) colour = litSmoke(colour, a);
+#endif
+fragColour = vec4(colour, a);
 }
 `;
 
@@ -733,16 +872,53 @@ export const CLOUD_VERT = `${VERTEX_GLSL}
 ${HEIGHTS_GLSL}
 ${GROUND_AT_GLSL}
 ${NEARER_GLSL}
+${CLOUD_LOOKS_VERTEX_GLSL}
 layout(location = 0) in vec4 positionSize;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in uint shape;
 layout(location = 3) in float seed;
+#ifdef LOOKS
+layout(location = 4) in vec2 streak;
+#endif
 out vec4 vColour;
 out vec2 vLocal;
 flat out uint vShape;
 flat out float vSeed;
 out vec3 vWorld;
 const uint SHAPE_FLAT = 0x100u;
+#ifdef LOOKS
+const uint SHAPE_SPARK = 8u;
+const uint SHAPE_JET = 12u;
+const uint SHAPE_CLOD = 13u;
+const uint SHAPE_CHIP = 14u;
+vec3 acrossRibbon(vec3 way) {
+vec3 across = cross(way, frame.eye.xyz - positionSize.xyz);
+return dot(across, across) > 1e-6 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+}
+vec3 sparkCorner(float sx, float sy) {
+vec3 way = vec3(seed, streak);
+vec3 p = positionSize.xyz;
+float halfWidth = max(min(positionSize.w, 1.4), 0.8 * distance(frame.eye.xyz, p) / frame.viewport.w);
+return p - way * (0.5 - 0.5 * sy) + acrossRibbon(way) * sx * halfWidth;
+}
+vec3 jetCorner(float sx, float sy) {
+vec3 way = vec3(seed, streak) + vec3(0.0, 0.1, 0.0);
+float size = positionSize.w;
+vec3 end = positionSize.xyz + normalize(way) * size * 0.6;
+return end - (way + normalize(way) * size) * (0.5 - 0.5 * sy) + acrossRibbon(way) * sx * size;
+}
+void lookCorner(float sx, float sy, vec3 right, vec3 up) {
+float size = positionSize.w;
+if (shape == SHAPE_SPARK || shape == SHAPE_JET) {
+vWorld = shape == SHAPE_SPARK ? sparkCorner(sx, sy) : jetCorner(sx, sy);
+gl_Position = clipNearer(vWorld, size);
+}
+if (shape != SHAPE_CLOD && shape != SHAPE_CHIP) return;
+float least = 1.1 * distance(frame.eye.xyz, positionSize.xyz) / frame.viewport.w;
+vWorld = positionSize.xyz + (right * sx + up * sy) * max(size, least);
+gl_Position = clipOf(vWorld);
+}
+#endif
 void main() {
 int c = gl_VertexID % 6;
 float sx = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
@@ -765,6 +941,12 @@ vColour = colour;
 vLocal = vec2(sx, sy);
 vShape = shape;
 vSeed = seed;
+#ifdef LOOKS
+vSun = vec3(dot(frame.sun.xyz, right), dot(frame.sun.xyz, up), dot(frame.sun.xyz, toEye));
+vGround = groundPicture(p);
+if (shape == SHAPE_JET) vSeed = colour.b;
+lookCorner(sx, sy, right, up);
+#endif
 }
 `;
 
