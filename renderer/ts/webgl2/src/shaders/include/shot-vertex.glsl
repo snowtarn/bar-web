@@ -8,6 +8,7 @@ out vec4 vColour;
 out vec2 vLocal; // across (-1..1) and along (0..1) the quad
 flat out uint vClass;
 flat out uint vRound;
+out vec3 vPlace; // a shell's trail and grain (glow.frag shellColour)
 
 const uint ROUND = 1u;
 const uint SHAPED = 2u;
@@ -19,6 +20,8 @@ const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint WAKE = 15u;
 const uint LIGHTNING = 11u;
+const uint SHELL = 13u;
+const uint SHELL_GLOW = 14u;
 
 float visibleWidth(float width, vec3 p, float minPixels) {
   return max(width, minPixels * length(frame.eye.xyz - p) / frame.viewport.w);
@@ -82,6 +85,28 @@ vec3 facingCorner(vec3 p, float size, vec2 corner) {
   right = normalize(right);
   vec3 up = cross(toEye, right);
   return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+
+// Corner c (0..5) of a shell's quad (webgpu's shellCorner).
+const float SHELL_AHEAD = 0.55;
+const float SHELL_BEHIND = 1.0;
+void shellCorner(vec3 at, vec3 forward, float radius, float longer, float trail, int c) {
+  vec3 toEye = normalize(frame.eye.xyz - at);
+  vec3 across = cross(toEye, forward);
+  float seen = length(across);
+  vec3 right = seen > 1e-3 ? across / seen : normalize(cross(toEye, vec3(0.6, 0.0, 0.8)));
+  vec3 ahead = cross(right, toEye);
+  float halfLength = radius * length(vec2(longer * seen, sqrt(max(1.0 - seen * seen, 0.0))));
+  float trailLength = trail * seen / halfLength;
+  vec2 corner = squareCorner(c);
+  float along = corner.y > 0.0 ? SHELL_AHEAD : -max(SHELL_BEHIND, trailLength);
+  gl_Position = clipOf(at + right * corner.x * radius + ahead * along * halfLength);
+  vLocal = vec2(corner.x, along);
+  vPlace = vec3(trailLength, 0.0, 0.0);
+}
+
+float shellGrain(float radius, vec3 at) {
+  return smoothstep(2.0, 14.0, radius * frame.viewport.w / length(frame.eye.xyz - at));
 }
 
 // Corner c (0..5) of a tongue of fire around p (webgpu's tongueCorner).

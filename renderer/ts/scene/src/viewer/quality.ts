@@ -24,6 +24,9 @@ export const Effect = {
 /** The looks (Quality.look) that make units of one type differ: include/unit-variety.wgsl. */
 export const VARIETY_LOOKS = 65536 | 131072 | 262144 | 524288;
 
+/** The looks that draw what the ground is made of: include/ground-matter.wgsl. */
+export const MATTER_LOOKS = 2097152 | 4194304;
+
 export type EffectName = keyof typeof Effect;
 
 /** The looks being tried out in battles and on the ground under units (Quality.look). */
@@ -158,6 +161,8 @@ export const ULTRA_LOOKS = {
   paint: 131072, // each unit its own shade of paint
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
+  matter: 2097152, // the ground as sand, gravel, grass, rock or snow close up, by the map's own picture
+  drifts: 4194304, // that ground in patches at normal height
   bounce: 16777216, // units lit by the ground's colour, with its sun, shade and haze
   dust: 33554432, // dust in the map's own colour, low on units
   contact: 67108864, // worn soil at the walls of buildings

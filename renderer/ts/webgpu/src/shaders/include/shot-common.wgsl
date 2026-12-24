@@ -12,7 +12,7 @@ struct Out {
   @location(1) local: vec2f, // across (-1..1) and along (0..1) the quad
   @location(2) @interpolate(flat) pixelClass: u32,
   @location(3) @interpolate(flat) round: u32,
-  @location(4) place: vec3f, // a piece of smoke's (LOOK_SMOKE)
+  @location(4) place: vec3f, // a piece of smoke's (LOOK_SMOKE); a shell's trail and grain (shellColour)
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
@@ -58,6 +58,32 @@ fn cometCorner(tail: vec3f, head: vec3f, w: f32, c: u32, out: ptr<function, Out>
   (*out).position = frame.viewProjection * vec4f(world, 1.0);
   (*out).local = vec2f(side, select(-tailLength, 1.0, along));
   (*out).colour.a = 1.0 / tailLength;
+}
+
+// Corner c (0..5) of a shell's quad: a round body of half width `half`, `longer` times as long, that
+// flies `forward`, with its trail (elmos). local: across and along in half widths and half lengths as
+// seen, 0 its middle, 1 ahead. place.x: the trail's length in half lengths.
+const SHELL_AHEAD = 0.55;
+const SHELL_BEHIND = 1.0;
+fn shellCorner(at: vec3f, forward: vec3f, half: f32, longer: f32, trail: f32, c: u32, out: ptr<function, Out>) {
+  let toEye = normalize(frame.eye.xyz - at);
+  let across = cross(toEye, forward);
+  let seen = length(across); // the sine of the angle it is seen under
+  let right = select(normalize(cross(toEye, vec3f(0.6, 0.0, 0.8))), across / max(seen, 1e-3), seen > 1e-3);
+  let ahead = cross(right, toEye);
+  let halfLength = half * length(vec2f(longer * seen, sqrt(max(1.0 - seen * seen, 0.0))));
+  let trailLength = trail * seen / halfLength;
+  let corner = squareCorner(c);
+  let along = select(-max(SHELL_BEHIND, trailLength), SHELL_AHEAD, corner.y > 0.0);
+  (*out).position = frame.viewProjection * vec4f(at + right * corner.x * half + ahead * along * halfLength, 1.0);
+  (*out).local = vec2f(corner.x, along);
+  (*out).place = vec3f(trailLength, 0.0, 0.0);
+}
+
+// How much of a shell's grain shows: from far it would only shimmer.
+fn shellGrain(half: f32, at: vec3f) -> f32 {
+  let pixels = half * frame.viewport.w / length(frame.eye.xyz - at);
+  return smoothstep(2.0, 14.0, pixels);
 }
 
 // Corner c (0..5) of a lightning's quad from a to b: local.y runs from its seed to one more,
@@ -161,6 +187,8 @@ const HALO = 8u;   // the glow around a muzzle
 const BLAZE = 9u;  // a tongue of a flame thrower's fire (blazeCorner)
 const COMET = 10u; // a shell, bullet or bolt in flight: a hot round head drawn out into a pointed tail (cometCorner)
 const STREAK = 12u; // the light around a shot and behind it (cometCorner)
+const SHELL = 13u; // a cannon's shell and its trail (shellCorner)
+const SHELL_GLOW = 14u; // the faint light around it
 const WAKE = 15u;  // the froth behind a torpedo
 const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
 
@@ -239,6 +267,34 @@ fn streakColour(d: f32, colour: vec3f) -> vec3f {
   return colour * near * near * (0.4 + 0.5 * near * near);
 }
 
+// A shell's plasma, as BAR's Plasma Cannon GL4 gadget has it: a boiling, ragged grain of its colour,
+// drawn out along its flight, yellow to white inside, blunt ahead and thinner behind.
+const SHELL_REACH = 1.11; // no grain reaches further
+fn shellColour(in: Out) -> vec4f {
+  let at = in.local;
+  let trail = shellTrail(at, in.place);
+  let away = length(vec2f(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
+  if (away > SHELL_REACH) { return trail; }
+  let seed = in.colour.a * 97.0;
+  let run = (frame.shots.x % 64.0) * 1.7; // a noise far from 0 is flat
+  let grain = 0.5 * noise(at * vec2f(9.0, 8.0) + vec2f(seed, run)) + 0.5 * noise(at * vec2f(23.0, 17.0) + vec2f(-seed, 2.3 * run));
+  let d = away + mix(0.3, 0.85, in.place.z) * (grain - 0.5);
+  let body = 1.0 - smoothstep(0.33, 0.68, d);
+  let core = 1.0 - smoothstep(0.1, 0.52, d);
+  let hot = min(in.colour.rgb + 0.4, vec3f(1.0)) * 2.0;
+  return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * body, trail.a));
+}
+
+// The streak behind an artillery shell (BAR's arty-* effects): yellow inside, orange around it and at its end.
+fn shellTrail(at: vec2f, place: vec3f) -> vec4f {
+  if (place.x <= 0.0) { return vec4f(0.0); }
+  let t = clamp(-at.y / place.x, 0.0, 1.0);
+  let across = max(1.0 - length(vec2f(at.x / (place.y * (1.0 - 0.8 * t)), 4.0 * max(at.y, 0.0))), 0.0);
+  let glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t);
+  let heat = smoothstep(0.1, 0.55, across * (1.0 - t));
+  return vec4f(mix(vec3f(1.1, 0.42, 0.1), vec3f(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
+}
+
 fn hashOf(x: f32) -> f32 {
   return fract(sin(x * 12.9898) * 43758.5453);
 }
@@ -310,13 +366,15 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   // across the quad the glow falls off; a round effect (a flash) by distance from its centre
   var d = abs(in.local.x);
-  let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE;
+  let disc = in.round == ROUND || in.round == SHAPED || in.round == GLOW || in.round == BUBBLE || in.round == HALO || in.round == BLAZE || in.round == SHELL_GLOW;
   if (disc) { d = length(vec2f(in.local.x, in.local.y * 2.0 - 1.0)); }
   let comet = in.round == COMET || in.round == STREAK;
   if (comet) { d = cometDistance(in.local, in.colour.a); }
-  if (d > 1.0) { discard; }
-  let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet);
-  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO || in.round == STREAK;
+  let shell = in.round == SHELL;
+  if (shell) { d = 1.4 * length(vec2f(in.local.x, in.local.y * select(1.0, 1.8, in.local.y > 0.0))); }
+  if (d > 1.0 && !shell) { discard; }
+  let glow = (1.0 - d * d) * select(in.colour.a, 1.0, comet || shell);
+  let trail = in.round == SMOKE || in.round == BUBBLE || in.round == GLOW || in.round == HALO || in.round == STREAK || in.round == SHELL_GLOW;
   if (frame.mode.x == 1u) {
     if (glow < 0.25 || trail) { discard; }
     return vec4f(f32(in.pixelClass) / 255.0, 0.0, 0.0, 1.0);
@@ -324,6 +382,8 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == LIGHTNING) { return vec4f(lightningColour(in.local, in.colour), 0.0); }
   if (in.round == STREAK) { return vec4f(streakColour(d, in.colour.rgb), 0.0); }
   if (in.round == COMET) { return cometColour(d, in.colour.rgb); }
+  if (shell) { return shellColour(in); }
+  if (in.round == SHELL_GLOW) { return vec4f(in.colour.rgb * (1.0 - d) * (1.0 - d), 0.0); }
   if (in.round == SMOKE && look(LOOK_SMOKE)) { return trailSmoke(in); }
   if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
   if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
