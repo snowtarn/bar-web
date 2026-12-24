@@ -45,14 +45,15 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
   cometCorner(head - motion * frames, head, width, corner);
 }
 
-// A flame thrower's fire (webgpu's blaze): two tongues a shot.
+// A flame thrower's fire (webgpu's blaze): a tongue a shot, two near the nozzle.
 const float BLAZE_WIDTH = 0.17;
 const float BLAZE_RISE = 0.09;
 const float BLAZE_HALF_STEP = 0.7;
 void blaze(float range, float k, float second, int corner) {
   float age = frame.shots.x - velocityBorn.w - second * BLAZE_HALF_STEP;
   float t = age * length(velocityBorn.xyz) / max(range, 1.0);
-  if (age < 0.0 || t >= 1.0) {
+  float left = 1.0 - second * smoothstep(0.2, 0.4, t);
+  if (age < 0.0 || t >= 1.0 || left < 0.4) {
     hide();
     return;
   }
@@ -61,7 +62,7 @@ void blaze(float range, float k, float second, int corner) {
   vec3 forward = normalize(velocityBorn.xyz + vec3(0.0, 1e-4, 0.0));
   vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
   float size = visibleWidth(range * mix(0.025, BLAZE_WIDTH * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
-  tongueCorner(at, way, size, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
+  tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
   vRound = BLAZE;
   vColour = vec4(t, seed, 0.0, 1.0);
 }
