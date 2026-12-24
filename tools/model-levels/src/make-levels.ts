@@ -19,30 +19,68 @@ export interface MadeLevel extends LevelMesh {
 export const LEVEL_ERRORS = [0.1, 0.2, 0.4, 0.75, 1.5, 3] as const;
 /** A level has at most this part of the triangles of the one before, or it is left out. */
 const WORTH_IT = 0.7;
-// What a wrong normal or texture coordinate counts for, in elmos the surface is off: a texture
-// coordinate by how far it moves the picture on the surface, a normal by its difference. On the fine
-// levels a flat plate must not be shaded as if it were round, on a coarse one it is a few pixels.
+// What a wrong normal counts for, in elmos the surface is off, by its difference. On the fine levels
+// a flat plate must not be shaded as if it were round, on a coarse one it is a few pixels.
 const normalWeight = (error: number) => Math.min(4, Math.max(1, 0.8 / error));
-const TEXTURE_WEIGHT = 0.3;
+
+/** How careful merging is with the paint. */
+interface Care {
+  /** What an elmo the texture is moved by on the surface counts for, in elmos the surface is off. */
+  texture: number;
+  /** Hard edges and texture seams may merge too, at the price of wrong normals and paint. */
+  acrossEdges: boolean;
+}
+
+// From the fewest triangles to the truest paint: a level is made with the first that looks right.
+const CARES: readonly Care[] = [
+  { texture: 0.3, acrossEdges: true },
+  { texture: 1, acrossEdges: true },
+  { texture: 3, acrossEdges: true },
+  { texture: 1, acrossEdges: false },
+];
+
+/** Whether a level looks like the full model at the distance its error is for (paint.ts). */
+export type LooksRight = (level: MadeLevel) => boolean;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
 
-/** The levels of `mesh`, finest first. The vertices `kept` (points.ts) are in each of them. */
+/**
+ * The levels of `mesh`, finest first. The vertices `kept` (points.ts) are in each of them. An
+ * error whose level cannot be made to look right has none.
+ */
 export function makeLevels(
   mesh: LevelMesh,
   errors: readonly number[] = LEVEL_ERRORS,
   kept: ReadonlySet<number> = new Set(),
+  looksRight: LooksRight = () => true,
 ): MadeLevel[] {
   const pieces = piecesOf(mesh).map((piece) => ({ piece, held: heldOf(piece, kept) }));
   const levels: MadeLevel[] = [];
-  let triangles = Number.POSITIVE_INFINITY;
+  const levelOf = (error: number, care: Care): MadeLevel => {
+    const left = pieces.map(({ piece, held }) => simplified(piece, held, error, care));
+    return { ...inOrderOfUse(mesh.vertices, joined(left)), error };
+  };
   for (const error of errors) {
-    const indices = joined(pieces.map(({ piece, held }) => simplified(piece, held, error)));
-    if (indices.length / 3 > triangles * WORTH_IT || indices.length === 0) continue;
-    triangles = indices.length / 3;
-    levels.push({ ...inOrderOfUse(mesh.vertices, indices), error });
+    const most = (levels.at(-1)?.indices.length ?? Number.POSITIVE_INFINITY) * WORTH_IT;
+    const level = firstRight(error, most, levelOf, looksRight);
+    if (level) levels.push(level);
   }
   return levels;
+}
+
+// The level with the least care that looks right, if it has at most `most` indices.
+function firstRight(
+  error: number,
+  most: number,
+  levelOf: (error: number, care: Care) => MadeLevel,
+  looksRight: LooksRight,
+): MadeLevel | null {
+  for (const care of CARES) {
+    const level = levelOf(error, care);
+    if (level.indices.length === 0 || level.indices.length > most) continue;
+    if (looksRight(level)) return level;
+  }
+  return null;
 }
 
 /** The part of a mesh that is one piece: its triangles by its own vertices. */
@@ -100,16 +138,14 @@ function columns(
   return out;
 }
 
-// The triangles left of a piece, by the mesh's vertices. Hard edges and texture seams may merge too
-// (Permissive), at the price of the wrong normals and texture coordinates that gives. Small parts
-// go once they are smaller than the error, but not the ones that make the piece as large as it is.
-function simplified(piece: Piece, held: Uint8Array, error: number): Uint32Array {
+// The triangles left of a piece, by the mesh's vertices. Small parts go once they are smaller than the error, but not the ones that make the piece as large as it is.
+function simplified(piece: Piece, held: Uint8Array, error: number, care: Care): Uint32Array {
   const { source, indices, positions } = piece;
   if (error === 0) return indices.map((i) => source[i] as number);
   const { marked, rest } = splitByMark(indices, positions, held);
   const left = joined([
-    mergedToHeld(piece, marked, held, error),
-    merged(piece, rest, held, error, ["Permissive", "Prune"]),
+    mergedToHeld(piece, marked, held, error, care),
+    merged(piece, rest, held, error, care, ["Prune"]),
   ]);
   return left.map((i) => source[i] as number);
 }
@@ -121,13 +157,14 @@ function mergedToHeld(
   indices: Uint32Array,
   held: Uint8Array,
   error: number,
+  care: Care,
 ): Uint32Array {
   for (const part of [1, 0.5, 0.25]) {
-    const left = merged(piece, indices, held, error * part, ["Permissive"]);
+    const left = merged(piece, indices, held, error * part, care);
     const used = new Set(left);
     if (held.every((mark, vertex) => mark === 0 || used.has(vertex))) return left;
   }
-  return merged(piece, indices, held, error, []);
+  return merged(piece, indices, held, error, { ...care, acrossEdges: false });
 }
 
 function merged(
@@ -135,12 +172,13 @@ function merged(
   indices: Uint32Array,
   held: Uint8Array,
   error: number,
-  flags: Flags[],
+  care: Care,
+  flags: Flags[] = [],
 ): Uint32Array {
   if (indices.length === 0) return indices;
   const scale = MeshoptSimplifier.getScale(piece.positions, 3); // what its errors are relative to
   const normal = normalWeight(error) / scale;
-  const texture = (TEXTURE_WEIGHT * elmosPerUv(piece)) / scale;
+  const texture = (care.texture * elmosPerUv(piece)) / scale;
   const [left] = MeshoptSimplifier.simplifyWithAttributes(
     indices,
     piece.positions,
@@ -151,7 +189,7 @@ function merged(
     held,
     0,
     error / scale,
-    flags,
+    care.acrossEdges ? [...flags, "Permissive"] : flags,
   );
   return left;
 }

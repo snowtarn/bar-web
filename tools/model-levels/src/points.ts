@@ -2,7 +2,7 @@
 import type { ModelMesh } from "../../../renderer/ts/scene/src/models/model-mesh.ts";
 import { MESH_VERTEX_FLOATS } from "../../../renderer/ts/scene/src/models/model-mesh.ts";
 
-type Point = readonly [number, number, number];
+export type Point = readonly [number, number, number];
 type Skeleton = Pick<ModelMesh, "vertices" | "indices" | "parents" | "offsets">;
 
 /** The vertex nearest to each such point, in the rest pose: a gun's mouth. */
@@ -26,8 +26,8 @@ const sum = (a: ArrayLike<number>, b: ArrayLike<number>): Point => [
   (a[2] as number) + (b[2] as number),
 ];
 
-// Each piece's place; parents come first.
-function placesOf({ parents, offsets }: Skeleton): Point[] {
+/** Each piece's place in the rest pose; parents come first. */
+export function placesOf({ parents, offsets }: Pick<Skeleton, "parents" | "offsets">): Point[] {
   const places: Point[] = [];
   parents.forEach((parent, piece) => {
     const offset = offsets.subarray(piece * 3, piece * 3 + 3);
