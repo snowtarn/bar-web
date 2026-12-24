@@ -141,9 +141,13 @@ const int TABLE_WIDTH = 1024;
 bool effect(uint bit) {
 return (frame.quality.x & bit) != 0u;
 }
+#ifdef LOOKS
 bool look(uint bit) {
 return (frame.quality.y & bit) != 0u;
 }
+#else
+#define look(bit) false
+#endif
 ${LOOKS_GLSL}
 bool outsideHas(uint bit) {
 return (frame.terrain.z & bit) != 0u;

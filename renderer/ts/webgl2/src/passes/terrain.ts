@@ -55,9 +55,9 @@ const TILE: readonly Attribute[] = [{ location: 0, size: 4, offset: 0, integer: 
 const WATER_SAMPLERS = ["heights", "waveTexture", "refraction"];
 
 export const TERRAIN_PROGRAMS = {
-  terrain: { sources: [TERRAIN_VERTEX, TERRAIN_FRAGMENT], samplers: TERRAIN_SAMPLERS },
+  terrain: { sources: [TERRAIN_VERTEX, TERRAIN_FRAGMENT], samplers: TERRAIN_SAMPLERS, looks: true },
   water: { sources: [WATER_VERTEX, WATER_FRAGMENT], samplers: WATER_SAMPLERS },
-  edge: { sources: [EDGE_VERTEX, EDGE_FRAGMENT], samplers: EDGE_SAMPLERS },
+  edge: { sources: [EDGE_VERTEX, EDGE_FRAGMENT], samplers: EDGE_SAMPLERS, looks: true },
   sky: { sources: [SKY_VERTEX, SKY_FRAGMENT] },
 } satisfies Record<string, ProgramSpec>;
 

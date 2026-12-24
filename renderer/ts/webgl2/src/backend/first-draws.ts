@@ -17,6 +17,7 @@ export const LONGEST_WAIT_MS = 1000;
 
 /** Whether to draw with `program` now; if not, it has its turn in one of the next frames. */
 export function mayDraw(program: Program): boolean {
+  if (!program.program) return false;
   if (program.turn === "none") program.turn = "asked";
   return program.turn === "had";
 }

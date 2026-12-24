@@ -13,8 +13,8 @@ import { SHAPE_SAMPLERS, shapeSources } from "../shaders/glsl.ts";
 const INSTANCE_BYTES = INSTANCE_FLOATS * 4;
 
 export const SHAPE_PROGRAMS = {
-  unitShapes: { sources: shapeSources(false), samplers: SHAPE_SAMPLERS },
-  featureShapes: { sources: shapeSources(true), samplers: SHAPE_SAMPLERS },
+  unitShapes: { sources: shapeSources(false), samplers: SHAPE_SAMPLERS, looks: true },
+  featureShapes: { sources: shapeSources(true), samplers: SHAPE_SAMPLERS, looks: true },
 } satisfies Record<string, ProgramSpec>;
 
 export class ShapesGl {

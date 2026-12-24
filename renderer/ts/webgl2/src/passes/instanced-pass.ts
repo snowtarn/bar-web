@@ -3,7 +3,7 @@
 // selection rings, shadow shapes, nano streams, shots, effects, minimap dots.
 import { mayDraw } from "../backend/first-draws.ts";
 import { type Attribute, InstanceBuffer, instanceArray } from "../backend/instances.ts";
-import type { Program } from "../backend/program.ts";
+import { type Program, uniformOf } from "../backend/program.ts";
 import { applyState, type DrawState } from "../backend/state.ts";
 
 export interface InstancedPassSpec {
@@ -83,8 +83,8 @@ export class InstancedPass {
     gl.bindVertexArray(null);
   }
 
-  /** A uniform's location in the pass's program. */
+  /** A uniform's location in the pass's program, for the next draw. */
   uniform(name: string): WebGLUniformLocation | null {
-    return this.gl.getUniformLocation(this.program.program, name);
+    return uniformOf(this.gl, this.program, name);
   }
 }

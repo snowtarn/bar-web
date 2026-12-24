@@ -24,7 +24,7 @@ import {
 } from "../../../scene/dist/index.js";
 import { mayDraw } from "../backend/first-draws.ts";
 import { pointAttributes, vec4Attributes } from "../backend/instances.ts";
-import { bindTexture, type Program, type ProgramSpec } from "../backend/program.ts";
+import { bindTexture, type Program, type ProgramSpec, uniformOf } from "../backend/program.ts";
 import { applyState, STATES } from "../backend/state.ts";
 import { type GlCaps, uploadTexture } from "../backend/textures.ts";
 import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
@@ -72,9 +72,9 @@ export interface ModelInputs {
 }
 
 export const MODEL_PROGRAMS = {
-  units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS },
-  features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS },
-  ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS },
+  units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS, looks: true },
+  features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS, looks: true },
+  ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS, looks: true },
   unitShadows: { sources: modelSources("unitShadows"), samplers: MODEL_SAMPLERS },
   featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
 } satisfies Record<ModelKind, ProgramSpec>;
@@ -96,7 +96,6 @@ export class ModelsGl implements ModelSink, LevelSink {
   private readonly textures = new Map<string, WebGLTexture>();
   private readonly textureSizes = new Map<string, number>(); // bytes, by key
   private readonly materials: GlMaterial[] = [];
-  private readonly surfaceAt: Record<ModelKind, WebGLUniformLocation | null>;
   private readonly materialIds = new Map<string, number>();
   private readonly missing: WebGLTexture[];
 
@@ -105,15 +104,6 @@ export class ModelsGl implements ModelSink, LevelSink {
     this.caps = caps;
     this.programs = programs;
     this.missing = MISSING.map((t) => uploadTexture(gl, caps, t));
-    const surface = (kind: ModelKind) =>
-      gl.getUniformLocation(this.programs[kind].program, "surface");
-    this.surfaceAt = {
-      units: surface("units"),
-      features: surface("features"),
-      ghosts: surface("ghosts"),
-      unitShadows: surface("unitShadows"),
-      featureShadows: surface("featureShadows"),
-    };
   }
 
   // A texture set again (the file after its preview) replaces the one before; materials
@@ -194,7 +184,7 @@ export class ModelsGl implements ModelSink, LevelSink {
       if (!model || model.indexCount === 0) continue;
       if (model.material !== material) {
         material = model.material;
-        this.bindMaterial(program, kind, material, inputs.sampler);
+        this.bindMaterial(program, material, inputs.sampler);
       }
       gl.bindVertexArray(model.vao);
       pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, ranges[r * 3 + 1]);
@@ -205,17 +195,12 @@ export class ModelsGl implements ModelSink, LevelSink {
     gl.bindVertexArray(null);
   }
 
-  private bindMaterial(
-    program: Program,
-    kind: ModelKind,
-    material: number,
-    sampler: WebGLSampler,
-  ): void {
+  private bindMaterial(program: Program, material: number, sampler: WebGLSampler): void {
     const { keys, surface } = this.materials[material] as GlMaterial;
     const [tex1, tex2, normals] = keys.map(
       (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
     );
-    this.gl.uniform4fv(this.surfaceAt[kind], SURFACES[surface] as Float32Array);
+    this.gl.uniform4fv(uniformOf(this.gl, program, "surface"), SURFACES[surface] as Float32Array);
     bindTexture(this.gl, program, "tex1", tex1 as WebGLTexture, sampler);
     bindTexture(this.gl, program, "tex2", tex2 as WebGLTexture, sampler);
     bindTexture(this.gl, program, "normalTex", normals as WebGLTexture, sampler);

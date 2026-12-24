@@ -6,7 +6,7 @@
 // full-screen triangle (shaders/fog-fold.frag) reading the other.
 
 import { type Frame, fogFieldSize } from "../../../scene/dist/index.js";
-import { bindTexture, type Program, type ProgramSpec } from "../backend/program.ts";
+import { bindTexture, type Program, type ProgramSpec, uniformOf } from "../backend/program.ts";
 import { byteTexture, writeBytes } from "../backend/textures.ts";
 import { FOLD_FRAGMENT, FULL_SCREEN_VERTEX } from "../shaders/glsl.ts";
 
@@ -43,7 +43,7 @@ export class FogGl {
     this.fields = [this.makeField(), this.makeField()];
     this.bytes = 2 * 4 * this.size[0] * this.size[1] + this.cells.width * this.cells.height;
     this.program = program;
-    this.carried = gl.getUniformLocation(this.program.program, "carried");
+    this.carried = uniformOf(gl, program, "carried");
   }
 
   /** The field to draw with. */

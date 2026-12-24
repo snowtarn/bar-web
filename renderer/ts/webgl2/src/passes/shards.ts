@@ -8,6 +8,7 @@ import { InstancedPass } from "./instanced-pass.ts";
 
 export const SHARD_PROGRAM: ProgramSpec = {
   sources: [SHARDS_VERTEX, SHARDS_FRAGMENT],
+  looks: true,
 };
 
 export class ShardsGl {
