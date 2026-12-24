@@ -2301,17 +2301,20 @@ sum += WIDE_STRENGTH[layer] * vec4f(turnedBy(wide.xy, vec2f(WIDE_TURN.x, -WIDE_T
 return sum;
 }
 const MEETING = 0.35;
+const LEAST = 0.1;
 fn matterAt(p: Place, uv: vec2f, footprint: f32) -> Matter {
 let second = textureSampleLevel(matterMap, mapSampler, uv, 1, 0.0);
 let l = largestShares(textureSampleLevel(matterMap, mapSampler, uv, 0, 0.0), second.x);
 let world = p.at.xz + BENT * (second.yz * 2.0 - 1.0);
 let level = MATTER_LEVELS + 0.25 * log2(max(dot(p.dx.xz, p.dx.xz) * dot(p.dy.xz, p.dy.xz), 1e-12));
 let close = select(0.0, 1.0 - smoothstep(CLOSE_FAR.x, CLOSE_FAR.y, footprint), look(LOOK_MATTER));
-let weights = pow(l.shares.xy - l.shares.z, vec2f(2.0));
+let ahead = l.shares.xy - l.shares.z;
+let weights = ahead * ahead;
+let least = LEAST * weights.x;
 var texel = matterSample(l.layers.x, world, level, close);
-if (weights.y > 0.02 * weights.x) {
+if (weights.y > least) {
 let other = matterSample(l.layers.y, world, level, close);
-let over = (weights.y - 0.02 * weights.x) * exp2((other.z - texel.z) / MEETING);
+let over = (weights.y - least) * exp2((other.z - texel.z) / MEETING);
 texel = mix(texel, other, over / (weights.x + over));
 }
 return Matter(texel.xy * MATTER_SLOPE * second.w, 0.4 * texel.w * second.w);
