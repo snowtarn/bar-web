@@ -15,7 +15,7 @@ out vec3 vSunward;
 
 const int GRID = 8;
 const float LIFT = 1.5;
-const float CROWDING = 0.5;
+const float CROWDING = 0.3;
 
 // The corner of the grid's cell that this vertex is on, in [-1, 1].
 vec2 gridCorner(int index) {

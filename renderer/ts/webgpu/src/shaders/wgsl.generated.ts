@@ -973,7 +973,7 @@ ${GROUND_AT_WGSL}
 const GRID = 8u;
 const LIFT = 1.5;
 const MODULATION = 1.6;
-const CROWDING = 0.5;
+const CROWDING = 0.3;
 struct Out {
 @builtin(position) position: vec4f,
 @location(0) uv: vec2f,
