@@ -66,9 +66,9 @@ test("shots light the ground in medium and high, not in low", () => {
 });
 
 test("ultra is high with the looks being tried out, which no other preset has", () => {
-  const { look, ...rest } = preset("ultra");
+  const { look, blasts, ...rest } = preset("ultra");
   assert.deepEqual(rest, preset("high"));
-  assert.ok(look);
-  for (const name of ["low", "medium", "high"] as const)
-    assert.equal(PRESETS[name].look, undefined);
+  assert.ok(look && blasts);
+  for (const { look, blasts } of [PRESETS.low, PRESETS.medium, PRESETS.high])
+    assert.deepEqual([look, blasts], [undefined, undefined]);
 });
