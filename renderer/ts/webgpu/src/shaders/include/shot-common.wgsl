@@ -254,7 +254,7 @@ fn lightningColour(local: vec2f, colour: vec4f) -> vec3f {
 
 // A flame thrower's fire by its heat: dark red, orange, yellow, near white.
 fn fireColour(heat: f32) -> vec3f {
-  return vec3f(1.5 * smoothstep(0.0, 0.4, heat), 1.1 * smoothstep(0.08, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
+  return vec3f(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
 }
 
 // A ragged tongue of it at (across, along) its quad (-1..1, along 1 at its tip), t (0..1) of its way
@@ -262,13 +262,13 @@ fn fireColour(heat: f32) -> vec3f {
 const SOOT = vec3f(0.045, 0.04, 0.038);
 fn blazeColour(at: vec2f, t: f32, seed: f32) -> vec4f {
   let run = vec2f(0.0, 5.0 * t);
-  let n = 0.6 * noise(at * vec2f(2.4, 1.5) - run + seed * 97.0) + 0.4 * noise(at * vec2f(6.0, 3.6) - 2.4 * run + seed * 31.0);
+  let n = 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
   let narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
   let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
   let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
-  let heat = (0.35 + 0.65 * thick) * mix(1.65, 0.25, t * (2.0 - t));
-  let smoky = smoothstep(0.5, 0.85, t + 0.5 * (0.5 - n));
-  let cover = thick * mix(0.75, 0.35, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+  let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
+  let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  let cover = thick * mix(0.75, 0.42, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
   return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 

@@ -1185,18 +1185,18 @@ float hottest = max(colour.r, max(colour.g, colour.b));
 return colour.rgb * body + 0.6 * hottest * core + colour.rgb * 0.35 * glow * glow * ends;
 }
 vec3 fireColour(float heat) {
-return vec3(1.5 * smoothstep(0.0, 0.4, heat), 1.1 * smoothstep(0.08, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
+return vec3(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
 }
 const vec3 SOOT = vec3(0.045, 0.04, 0.038);
 vec4 blazeColour(vec2 at, float t, float seed) {
 vec2 run = vec2(0.0, 5.0 * t);
-float n = 0.6 * noise(at * vec2(2.4, 1.5) - run + seed * 97.0) + 0.4 * noise(at * vec2(6.0, 3.6) - 2.4 * run + seed * 31.0);
+float n = 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
 float narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
 float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
 float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
-float heat = (0.35 + 0.65 * thick) * mix(1.65, 0.25, t * (2.0 - t));
-float smoky = smoothstep(0.5, 0.85, t + 0.5 * (0.5 - n));
-float cover = thick * mix(0.75, 0.35, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
+float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+float cover = thick * mix(0.75, 0.42, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
 return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 vec3 shapedGlow(float d, vec3 colour, float fade) {
