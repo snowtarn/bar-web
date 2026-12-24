@@ -636,10 +636,11 @@ ${GROUND_AT_WGSL}
 const GRID = 8u;
 const LIFT = 1.5;
 const MODULATION = 1.6;
+const CROWDING = 0.5;
 struct Out {
 @builtin(position) position: vec4f,
 @location(0) uv: vec2f,
-@location(1) @interpolate(flat) alphaHeat: vec2f,
+@location(1) @interpolate(flat) alphaHeat: vec3f,
 @location(2) @interpolate(flat) glowAdd: f32,
 @location(3) sunward: vec3f,
 }
@@ -660,17 +661,20 @@ let shape = craters[instance * 5u];
 let rect = craters[instance * 5u + 1u];
 let fade = craters[instance * 5u + 2u];
 let heat = craters[instance * 5u + 3u];
-let fadeIn = craters[instance * 5u + 4u].x;
+let more = craters[instance * 5u + 4u];
 let c = gridCorner(index);
 let turn = vec2f(cos(shape.w), sin(shape.w));
 let p = shape.xy + vec2f(c.x * turn.x - c.y * turn.y, c.x * turn.y + c.y * turn.x) * shape.z * 0.5;
 let life = frame.shots.x - fade.x;
-let alpha = clamp(min(1.0, life / fadeIn) * fade.y - life * fade.z, 0.0, fade.w);
+let strength = min(1.0, life / more.x) * fade.y - life * fade.z;
+let alpha = clamp(strength, 0.0, fade.w);
+let crowd = mix(more.y, more.z, saturate((frame.shots.x - more.w) / more.x));
+let thinned = clamp(strength * (1.0 + crowd), 0.0, fade.w) / (1.0 + CROWDING * crowd);
 let hot = heat.x * exp(-0.033 * max(life - heat.z, 0.0) * heat.y);
 var out: Out;
 out.position = frame.viewProjection * vec4f(p.x, groundAt(p.x, p.y) + LIFT, p.y, 1.0);
 out.uv = mix(rect.xz, rect.yw, c * 0.5 + 0.5);
-out.alphaHeat = select(vec2f(alpha, hot), vec2f(0.0), life < 0.0);
+out.alphaHeat = select(vec3f(thinned, hot, alpha), vec3f(0.0), life < 0.0);
 out.glowAdd = heat.w;
 let vertex = vec2i(round(p / frame.terrainScale.x));
 out.sunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
@@ -700,7 +704,7 @@ let scar = textureSample(normals, atlasSampler, in.uv);
 let brightness = dot(tex.rgb, vec3f(0.299, 0.587, 0.114)) * relief(scar.rgb, in.sunward);
 let glowChannel = scar.a * tex.a;
 let hot = temperature(in.alphaHeat.y * glowChannel);
-let glow = hot * glowChannel * 12.0 * in.alphaHeat.x + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.x;
+let glow = hot * glowChannel * 12.0 * in.alphaHeat.z + in.glowAdd * dot(hot, vec3f(1.0)) * hot * in.alphaHeat.z;
 return vec4f(glow, 1.0 - a + a * MODULATION * brightness);
 }
 `;

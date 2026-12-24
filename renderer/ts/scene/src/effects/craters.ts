@@ -3,6 +3,11 @@
 // decal instances: the shaders (crater.wgsl, crater.vert/.frag) fade and cool
 // each by the simulation time drawn.
 //
+// Each mark scales the ground under it (crater.wgsl), so many on one spot would multiply to
+// black. So each knows its crowd, how many other marks lie on it, and the shaders draw it the
+// thinner the larger that is: together they darken the ground up to a limit, in whatever order
+// they came.
+//
 // As the engine tells the widget of an explosion, a mark is drawn if the shown team
 // saw the explosion or made it, also once it has lost sight of the place, and otherwise not at all.
 
@@ -25,7 +30,8 @@ import type { ShownSight } from "./sight-watch.ts";
 /**
  * Floats per crater: x, z, radius, rotation; the texture's rectangle in the
  * atlas (u0, u1, v0, v1); born, alpha start, alpha decay, max alpha; heat
- * start, heat decay, glow sustain, glow add; fade-in frames, three unused.
+ * start, heat decay, glow sustain, glow add; fade-in frames, its crowd:
+ * from, to, since (the frame it starts to change, over the fade-in).
  */
 export const CRATER_FLOATS = 20;
 
@@ -46,6 +52,19 @@ interface Kept {
   team: number; // whose explosion made it
   /** The views it was shown in: it stays in them. */
   seenBy: Set<number>;
+  crowd: Crowd;
+  /** It counts in the crowds of the view shown. */
+  counted: boolean;
+}
+
+/**
+ * The other marks shown on a mark, each as its alpha times the share of the mark it covers:
+ * from `from` to `to` over the mark's fade-in, starting in frame `since`.
+ */
+interface Crowd {
+  from: number;
+  to: number;
+  since: number;
 }
 
 export class Craters {
@@ -60,6 +79,7 @@ export class Craters {
   private rules: (CraterRule | null)[] = [];
   private atlas: ReadonlyMap<string, AtlasRect> = new Map();
   private kept: Kept[] = [];
+  private readonly drawn: Kept[] = []; // those in `data`, in its order
   private written = 0; // how many of `kept`, from the first on, `data` is up to date with
   private rewriting = false; // `data` is to be written from the start
   private view = NO_ALLY_TEAM; // whose craters are drawn
@@ -91,7 +111,10 @@ export class Craters {
    */
   lookAgain(sight: ShownSight): void {
     this.view = sight.allyTeam;
-    for (const k of this.kept) look(k, sight);
+    for (const k of this.kept) {
+      look(k, sight);
+      leaveAlone(k);
+    }
     this.writeAnew();
   }
 
@@ -124,12 +147,14 @@ export class Craters {
     for (const k of kept) if (isFaded(k, frame)) faded++;
     if (faded === 0 || (faded < CRATERS_DROPPED_AT_ONCE && faded < kept.length)) return;
     this.kept = kept.filter((k) => !isFaded(k, frame));
+    for (const k of kept) if (isFaded(k, frame)) this.uncount(k, frame);
     this.writeAnew();
   }
 
-  private dropOldest(): void {
+  private dropOldest(frame: number): void {
     if (this.kept.length <= MAX_CRATERS) return;
-    this.kept.splice(0, this.kept.length - MAX_CRATERS + CRATERS_DROPPED_AT_ONCE);
+    const over = this.kept.length - MAX_CRATERS + CRATERS_DROPPED_AT_ONCE;
+    for (const k of this.kept.splice(0, over)) this.uncount(k, frame);
     this.writeAnew();
   }
 
@@ -147,10 +172,11 @@ export class Craters {
     const crater = craterOf(rule, { x, y, z, ground, frame });
     if (!crater || this.has(crater)) return; // published again, or read again from another dump
     const team = (copy.words[at + EventWord.teamFlagsDuration] as number) & 0xff;
-    const kept: Kept = { crater, team, seenBy: new Set() };
+    const crowd = { from: 0, to: 0, since: 0 };
+    const kept: Kept = { crater, team, seenBy: new Set(), crowd, counted: false };
     look(kept, sight);
     this.kept.push(kept);
-    this.dropOldest();
+    this.dropOldest(frame);
   }
 
   private has(c: Crater): boolean {
@@ -161,18 +187,49 @@ export class Craters {
   private write(): void {
     const { kept } = this;
     if (this.rewriting) this.count = 0;
-    const first = this.count;
+    const before = this.count;
+    this.firstChanged = before;
     for (; this.written < kept.length; this.written++) this.append(kept[this.written] as Kept);
-    if (!this.rewriting && this.count === first) return; // none is shown
+    if (!this.rewriting && this.count === before) return; // none is shown
     this.rewriting = false;
-    this.firstChanged = first;
     this.builds++;
   }
 
-  private append({ crater, seenBy }: Kept): void {
-    const rect = this.atlas.get(crater.texture);
-    if (rect && seenBy.has(this.view))
-      writeCrater(this.data, this.count++ * CRATER_FLOATS, crater, rect);
+  private append(k: Kept): void {
+    const rect = this.atlas.get(k.crater.texture);
+    if (!rect || !k.seenBy.has(this.view)) return;
+    if (!k.counted) this.countIn(k);
+    const at = this.count * CRATER_FLOATS;
+    this.drawn[this.count++] = k;
+    writeCrater(this.data, at, k.crater, rect);
+    writeCrowd(this.data, at, k.crowd);
+  }
+
+  // Counts a new mark in the crowds of those it lies on, all in `data` before it, and them in its own.
+  private countIn(k: Kept): void {
+    const { crater } = k;
+    for (let slot = 0; slot < this.count; slot++) {
+      const at = slot * CRATER_FLOATS;
+      if (!reaches(this.data, at, crater)) continue;
+      const other = this.drawn[slot] as Kept;
+      const depth = overlapDepth(crater, other.crater);
+      k.crowd.to += weightOn(crater, other.crater, depth);
+      changeCrowd(other, weightOn(other.crater, crater, depth), crater.born);
+      writeCrowd(this.data, at, other.crowd);
+      this.firstChanged = Math.min(this.firstChanged, slot);
+    }
+    k.crowd.from = k.crowd.to;
+    k.counted = true;
+  }
+
+  // Takes a mark that goes out of the crowds of those that stay (`data` is written anew after it).
+  private uncount({ crater, counted }: Kept, frame: number): void {
+    if (!counted) return;
+    for (const other of this.kept) {
+      if (!other.counted) continue;
+      const depth = overlapDepth(crater, other.crater);
+      if (depth > 0) changeCrowd(other, -weightOn(other.crater, crater, depth), frame);
+    }
   }
 }
 
@@ -183,12 +240,60 @@ function look({ crater, team, seenBy }: Kept, sight: ShownSight): void {
   if (sight.owns(team) || sight.sees(crater.x, crater.z)) seenBy.add(sight.allyTeam);
 }
 
+function leaveAlone(k: Kept): void {
+  k.crowd.from = 0;
+  k.crowd.to = 0;
+  k.counted = false;
+}
+
+function changeCrowd({ crater, crowd }: Kept, by: number, frame: number): void {
+  crowd.from = crowdAt(crowd, crater.fadeIn, frame);
+  crowd.to = Math.max(crowd.to + by, 0);
+  crowd.since = frame;
+}
+
+// A mark's crowd in `frame`, as the shaders work it out.
+function crowdAt({ from, to, since }: Crowd, fadeIn: number, frame: number): number {
+  return from + (to - from) * Math.min(Math.max((frame - since) / fadeIn, 0), 1);
+}
+
+// Whether the mark at `at` in `data` may lie on `c`: a quick look before the marks themselves.
+function reaches(data: Float32Array, at: number, c: Crater): boolean {
+  const reach = ((data[at + 2] as number) + c.radius) / 2;
+  return (
+    Math.abs((data[at] as number) - c.x) < reach && Math.abs((data[at + 1] as number) - c.z) < reach
+  );
+}
+
+// How deep the smaller of two marks is in the larger: 0 beside it, 1 all in it. A crater's
+// radius is the side of its square, so twice that of the disc it marks.
+function overlapDepth(a: Crater, b: Crater): number {
+  const reach = (a.radius + b.radius) / 2;
+  const dx = a.x - b.x;
+  const dz = a.z - b.z;
+  const squared = dx * dx + dz * dz;
+  if (squared >= reach * reach) return 0;
+  return Math.min((reach - Math.sqrt(squared)) / Math.min(a.radius, b.radius), 1);
+}
+
+// What `other` counts in the crowd of `mark`: its alpha by about the share of the mark it covers.
+function weightOn(mark: Crater, other: Crater, depth: number): number {
+  const size = Math.min(other.radius / mark.radius, 1);
+  return Math.min(other.alphaStart, other.maxAlpha) * depth * size * size;
+}
+
 function writeCrater(out: Float32Array, at: number, c: Crater, rect: AtlasRect): void {
   put(out, at, c.x, c.z, c.radius, c.rotation);
   put(out, at + 4, rect[0], rect[1], rect[2], rect[3]);
   put(out, at + 8, c.born, c.alphaStart, c.alphaDecay, c.maxAlpha);
   put(out, at + 12, c.heatStart, c.heatDecay, c.glowSustain, c.glowAdd);
-  put(out, at + 16, c.fadeIn, 0, 0, 0);
+  out[at + 16] = c.fadeIn;
+}
+
+function writeCrowd(out: Float32Array, at: number, crowd: Crowd): void {
+  out[at + 17] = crowd.from;
+  out[at + 18] = crowd.to;
+  out[at + 19] = crowd.since;
 }
 
 /** The atlas files (colour; normals, whose alpha is where a scar glows) and the table of rectangles, in the game. */
