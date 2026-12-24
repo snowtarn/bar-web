@@ -42,7 +42,7 @@ const PLACED = 8; // x y z team, orientation
 
 /** Which model each weapon's projectiles are drawn as: distinct model names, by weapon. */
 export class WeaponModels {
-  /** Distinct model names; a model's index is its place here. */
+  /** Distinct model names; a model's index is its place here, kept when the table is read again. */
   names: string[] = [];
   /** By weapon id: its model's index, or -1. */
   modelOf = new Int32Array(0);
@@ -51,7 +51,7 @@ export class WeaponModels {
   private weapons: string[] = []; // by weapon id: its name
 
   set(defs: readonly WeaponDefInfo[]): void {
-    const index = new Map<string, number>();
+    const index = new Map(this.names.map((name, model) => [name, model]));
     this.modelOf = new Int32Array(defs.length).fill(NONE);
     this.forward = new Uint8Array(defs.length);
     this.weapons = defs.map((def) => def.name);
@@ -115,12 +115,15 @@ export class ProjectileModels implements Growable {
     this.placed = grown(this.placed, slots, PLACED);
   }
 
-  /** The weapon table was read: which model each weapon is drawn as (none loaded yet). */
+  /**
+   * The weapon table was read: which model each weapon is drawn as. It may be read again when
+   * models are loaded, which they stay: nobody loads them twice.
+   */
   setWeapons(defs: readonly WeaponDefInfo[]): void {
     this.weapons.set(defs);
     const count = Math.max(1, this.weapons.names.length);
-    this.radius = new Float32Array(count);
-    this.extent = new Float32Array(count);
+    this.radius = grown(this.radius, count);
+    this.extent = grown(this.extent, count);
     this.perModel = new Uint32Array(count);
     this.restBase = new Float32Array(count);
     this.ranges = new Uint32Array(count * 3);

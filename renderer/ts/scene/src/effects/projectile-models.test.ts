@@ -104,6 +104,15 @@ test("a unit's shot models are those of the weapons named after it, each once", 
   assert.deepEqual(models.weapons.modelsOf("corstorm"), [0]);
 });
 
+test("the weapon table read again keeps the models loaded, a weapon more or not", () => {
+  const m = models();
+  const added = weapon(0, ShotKind.Missile, "rocket.s3o");
+  m.setWeapons([added, ...WEAPONS.slice(1), weapon(4, ShotKind.Cannon, "")]);
+  assert.deepEqual(m.weapons.names, ["cormissile.s3o", "bomb.s3o", "rocket.s3o"]);
+  build(m, [{ weapon: 3, z: -10 }]);
+  assert.deepEqual(ranges(m), [KEY_BASE + 1, 0, 1]);
+});
+
 test("weapons that name the same model (any case) share it; a weapon without one has none", () => {
   const m = models();
   assert.deepEqual(m.weapons.names, ["cormissile.s3o", "bomb.s3o"]);
