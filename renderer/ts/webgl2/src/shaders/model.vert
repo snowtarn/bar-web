@@ -8,6 +8,10 @@
 #include "include/vertex.glsl"
 #include "include/unit-wear.glsl"
 
+#if defined(LOOKS) && !defined(FEATURES) && !defined(SHADOW)
+#define VARIETY
+#endif
+
 uniform sampler2D palette;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -27,6 +31,16 @@ out vec3 vModel;
 flat out float vBuilt;
 out vec3 vRest;
 flat out vec2 vWorn;
+#ifdef VARIETY
+flat out float vUnit; // its number (unit-variety.glsl)
+out vec3 vRestNormal; // the vertex's normal in its piece
+flat out vec4 vTurn;  // from its piece to the world
+
+// One rotation after another: `first`, then `then`.
+vec4 turnedBy(vec4 then, vec4 first) {
+  return vec4(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz), then.w * first.w - dot(then.xyz, first.xyz));
+}
+#endif
 
 #ifdef FEATURES
 // BAR's fixed feature surface (fragment shader); w is 1 where it applies.
@@ -65,6 +79,11 @@ void main() {
   vTeam = worn.team;
   vWorn = vec2(worn.wear, worn.pattern);
   vRest = position;
+#ifdef VARIETY
+  vUnit = worn.unit;
+  vRestNormal = normal;
+  vTurn = turnedBy(turn, q);
+#endif
   vFade = extra.x;
   vDrawHeight = extra.y;
   vBuilt = extra.w;

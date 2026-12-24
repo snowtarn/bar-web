@@ -7,6 +7,7 @@ precision highp int;
 precision highp sampler2D;
 precision highp sampler2DArray;
 precision highp usampler2D;
+precision highp sampler3D;
 `;
 
 /** include/frame.glsl */
@@ -1873,6 +1874,63 @@ return mix(1.0, min(mix(1.0, lit / 4.0, reached), sunOverHills(world)), shadows.
 }
 `;
 
+/** include/unit-ground.glsl */
+export const UNIT_GROUND_GLSL = `const uint LOOK_BOUNCE = 16777216u;
+const uint LOOK_DUST = 33554432u;
+const uint LOOK_CONTACT = 67108864u;
+const uint LOOK_GROUNDED = LOOK_BOUNCE | LOOK_DUST;
+#ifdef LOOKS
+uniform sampler2D groundPicture;
+#endif
+const float PICTURE_LEVEL = 2.0;
+const float BOUNCE = 1.15;
+const float MIRRORED = 0.9;
+const float TEAM_HELD = 0.9;
+struct Around { vec3 ground; vec3 light; float open; };
+vec3 groundUnder(vec3 world) {
+#ifdef LOOKS
+if (look(LOOK_GROUNDED)) return textureLod(groundPicture, world.xz / mapSize(), PICTURE_LEVEL).rgb;
+#endif
+return vec3(0.0);
+}
+Around around(vec3 ground, float mask, vec3 n, float sunlight) {
+float sun = mix(0.3, 1.0, sunlight);
+vec3 light = frame.modelAmbient.rgb * ambientTint() + frame.modelDiffuse.rgb * sunTint(sun) * frame.sun.y * sun;
+float held = mix(TEAM_HELD, 1.0, smoothstep(0.0, 0.5, n.y));
+return Around(ground, ground * light * BOUNCE, 1.0 - held * smoothstep(0.0, 0.5, mask));
+}
+vec3 groundedAmbient(vec3 plain, vec3 sky, vec3 n, Around near) {
+if (!look(LOOK_BOUNCE)) { return plain; }
+return mix(plain, mix(near.light, sky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)), near.open);
+}
+vec3 groundedReflection(vec3 plain, vec3 r, float roughness, Around near) {
+if (!look(LOOK_BOUNCE)) { return plain; }
+float share = mix(1.0 - smoothstep(-0.3, 0.1, r.y), 0.15, roughness);
+return mix(plain, near.light * MIRRORED, share * near.open);
+}
+vec3 groundedTint(vec3 partly, vec3 tint, Around near) {
+if (!look(LOOK_BOUNCE)) { return partly; }
+return mix(partly, tint, near.open);
+}
+const float VEIL = 0.03;
+const float HELD = 0.4;
+vec3 groundedRange(vec3 colour, Around near) {
+if (!look(LOOK_BOUNCE)) { return colour; }
+float peak = max(colour.r, max(colour.g, colour.b));
+float grey = min(colour.r, min(colour.g, colour.b)) / max(peak, 1e-3);
+float over = max(peak - 0.5, 0.0);
+vec3 held = colour * mix(1.0, (0.5 + 0.38 * over / (over + 0.38)) / max(peak, 1e-3), step(0.5, peak) * grey);
+return mix(colour, held + near.light * VEIL * (1.0 - clamp(peak, 0.0, 1.0)), near.open * HELD);
+}
+vec3 dustOf(vec3 ground) {
+return mix(vec3(dot(ground, LUMA)), ground, 1.1) * 0.46;
+}
+float footShade(float height) {
+if (!look(LOOK_CONTACT)) { return 1.0; }
+return 1.0 - 0.3 * exp(-max(height, 0.0) / 4.0);
+}
+`;
+
 /** include/unit-states.glsl */
 export const UNIT_STATES_GLSL = `float frameTime() { return frame.waterFresnel.z; }
 vec4 permute4(vec4 x) { return mod((x * 34.0 + 1.0) * x, 289.0); }
@@ -1958,6 +2016,181 @@ return vec4(mix(colour + 0.85 * lines * cloak, team * 3.0, rim * cloak), 1.0 - 0
 }
 `;
 
+/** include/unit-variety.glsl */
+export const UNIT_VARIETY_GLSL = `const uint LOOK_WEAR = 65536u;
+const uint LOOK_SHADE = 131072u;
+const uint LOOK_DETAIL = 262144u;
+const uint LOOK_DAMAGE = 524288u;
+const uint LOOK_VARIETY = LOOK_WEAR | LOOK_SHADE | LOOK_DETAIL | LOOK_DAMAGE;
+uniform sampler3D noiseVolume;
+const float TEAM_KEPT = 0.9;
+struct Plate { float dice; vec2 border; };
+struct Spot {
+vec3 at;
+vec3 normal;
+float height;
+float recess;
+float relief;
+float unit;
+float pixel;
+vec3 ground;
+float tall;
+vec4 dice;
+vec3 plane;
+Plate plate;
+};
+struct Paint {
+vec3 base;
+vec3 material;
+vec3 normal;
+};
+vec4 volumeNoise(vec3 p) {
+vec3 i = floor(p);
+vec3 f = p - i;
+return textureLod(noiseVolume, (i + f * f * (3.0 - 2.0 * f) + 0.5) / float(SCENE_NOISE_SIDE), 0.0);
+}
+float resolved(float size, float pixel) {
+return smoothstep(1.0, 2.0, size / max(pixel, 1e-4));
+}
+vec4 resolvedNoise(vec3 p, float size, float pixel) {
+float shown = resolved(0.5 * size, pixel);
+if (shown <= 0.0) { return vec4(0.5); }
+return mix(vec4(0.5), volumeNoise(p / size), shown);
+}
+vec4 unitDice(float unit) {
+return vec4(spaceCell(vec3(unit, 3.0, 7.0)), spaceCell(vec3(unit, 19.0, 2.0)), spaceCell(vec3(5.0, unit, 31.0)), spaceCell(vec3(11.0, 23.0, unit)));
+}
+vec3 plane(vec3 p, vec3 n) {
+vec3 a = abs(n);
+if (a.y >= a.x && a.y >= a.z) { return vec3(p.xz, 1.0 + step(0.0, n.y)); }
+if (a.x >= a.z) { return vec3(p.zy, 3.0 + step(0.0, n.x)); }
+return vec3(p.xy, 5.0 + step(0.0, n.z));
+}
+const vec2 PLATE = vec2(9.0, 6.0);
+Plate plateAt(vec3 p, float unit) {
+float row = floor(p.y / PLATE.y + 0.37);
+float shift = spaceCell(vec3(row, p.z, 13.0));
+float width = PLATE.x * (0.7 + 0.8 * shift);
+float across = p.x / width + shift * 7.0;
+vec2 inside = vec2(fract(across), fract(p.y / PLATE.y + 0.37));
+vec2 border = (0.5 - abs(inside - 0.5)) * vec2(width, PLATE.y);
+return Plate(spaceCell(vec3(floor(across) + 0.5, row + 17.0 * p.z, unit)), border);
+}
+Paint shaded(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+vec4 dice = spot.dice;
+float plate = spot.plate.dice * 2.0 - 1.0;
+float odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
+float warmth = mix(-0.045, 0.12, dice.y);
+vec3 tint = vec3(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
+float luma = dot(paint.base, LUMA);
+float light = smoothstep(0.25, 0.7, luma);
+float darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
+float lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
+vec3 own = max(paint.base * darker + lighter, vec3(0.0)) * tint;
+made.base = mix(paint.base, own, bare);
+made.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
+return made;
+}
+const float SCRATCH_CELL = 7.0;
+float scratches(vec3 p, float pixel) {
+float shown = resolved(0.35, pixel);
+if (shown <= 0.0) { return 0.0; }
+vec2 cell = floor(p.xy / SCRATCH_CELL);
+vec2 place = (fract(p.xy / SCRATCH_CELL) - 0.5) * SCRATCH_CELL;
+float turn = spaceCell(vec3(cell, p.z)) * 6.2832;
+vec2 along = vec2(cos(turn), sin(turn));
+float reach = 1.0 - smoothstep(1.5, 3.3, abs(dot(place, along)));
+float off = abs(dot(place, vec2(-along.y, along.x)) + 0.25 * sin(dot(place, along)));
+float some = step(0.55, spaceCell(vec3(cell + 0.5, p.z + 9.0)));
+return shown * some * reach * (1.0 - smoothstep(0.06, 0.06 + max(pixel, 0.08), off));
+}
+const vec3 DUST = vec3(0.34, 0.29, 0.23);
+const vec3 BARE_METAL = vec3(0.62, 0.60, 0.57);
+Paint weathered(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+float age = 0.1 + 1.1 * spot.dice.w * spot.dice.w;
+vec3 p = spot.at + spot.unit * 3.7;
+float broad = volumeNoise(p * 0.12).x;
+float middle = resolvedNoise(p, 2.2, spot.pixel).x;
+float fine = resolvedNoise(p, 0.6, spot.pixel).x;
+float patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
+float low = exp(-max(spot.height, 0.0) / 9.0);
+float up = look(LOOK_DUST) ? 0.0 : max(spot.normal.y, 0.0);
+float seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
+float gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
+float dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
+float soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * volumeNoise(p * 0.17).y + 0.4 * middle) * bare;
+made.base = mix(made.base, made.base * 0.35, soot);
+vec3 dirt = look(LOOK_DUST) ? dustOf(spot.ground) : DUST;
+made.base = mix(made.base, dirt * (0.75 + 0.5 * patchy), dust);
+made.material = mix(made.material, vec3(made.material.x, 0.05, 0.9), max(dust, 0.7 * soot));
+float edge = smoothstep(0.02, 0.09, spot.relief) * smoothstep(0.38, 0.56, patchy);
+float worn = max(edge, scratches(plane(p, spot.normal), spot.pixel)) * age * bare * (1.0 - dust);
+made.base = mix(made.base, BARE_METAL, 0.7 * worn);
+made.material = mix(made.material, vec3(made.material.x, 0.85, 0.35), 0.7 * worn);
+return made;
+}
+const float UNKNOWN_HEIGHT = 30.0;
+const vec2 DUSTY = vec2(8.0, 36.0);
+Paint dusted(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+vec3 p = spot.at + spot.unit * 2.9;
+float patchy = 0.65 * volumeNoise(p * 0.21).z + 0.35 * resolvedNoise(p, 1.2, spot.pixel).z;
+float share = max(spot.height, 0.0) / spot.tall;
+float foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
+float film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
+float much = 0.7 + 0.6 * spot.dice.y;
+float dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
+made.base = mix(made.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
+made.material = mix(made.material, vec3(made.material.x, 0.02, 0.95), dust);
+return made;
+}
+Paint grained(Paint paint, Spot spot, float much, float bumpy) {
+Paint made = paint;
+vec3 p = spot.plane;
+float grain = volumeNoise(vec3(p.x * 0.8, p.y * 5.0, p.z * 9.0)).x + volumeNoise(vec3(p.xy * 3.1, p.z * 5.0)).y - 1.0;
+made.base *= 1.0 + 0.28 * much * grain;
+made.material.z = clamp(made.material.z + 0.3 * much * grain, 0.0, 1.0);
+made.normal = normalize(paint.normal + 0.22 * bumpy * (volumeNoise(spot.at * 2.3).xyz - 0.5));
+return made;
+}
+Paint detailed(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+float line = min(spot.plate.border.x, spot.plate.border.y);
+float seam = (1.0 - smoothstep(0.08, 0.16 + spot.pixel, line)) * resolved(0.7, spot.pixel);
+float hold = mix(0.35, 1.0, bare);
+made.base *= 1.0 - hold * 0.5 * seam;
+made.material.z = clamp(made.material.z + hold * 0.3 * seam, 0.0, 1.0);
+float grainShown = resolved(0.35, spot.pixel);
+if (grainShown > 0.0) { return grained(made, spot, hold * grainShown, grainShown); }
+return made;
+}
+Paint scorched(Paint paint, Spot spot, float wear, float bare) {
+if (wear < 0.05) { return paint; }
+Paint made = paint;
+vec3 p = spot.at + spot.unit * 5.3;
+float ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0.12 * volumeNoise(p * 2.1).z;
+float depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
+float burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
+float rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
+made.base = mix(made.base, vec3(0.018, 0.016, 0.015), 0.88 * burn);
+made.base = mix(made.base, BARE_METAL, 0.55 * rim);
+made.material = mix(made.material, vec3(0.3 * made.material.x, 0.1, 0.95), burn);
+return made;
+}
+Paint varied(Paint paint, Spot spot, float wear, float mask) {
+Paint made = paint;
+float bare = (1.0 - TEAM_KEPT * smoothstep(0.0, 0.5, mask)) * (1.0 - 0.9 * paint.material.x);
+if (look(LOOK_SHADE)) { made = shaded(made, spot, bare); }
+if (look(LOOK_DETAIL)) { made = detailed(made, spot, bare); }
+if (look(LOOK_WEAR)) { made = weathered(made, spot, bare); }
+if (look(LOOK_DUST)) { made = dusted(made, spot, bare); }
+if (look(LOOK_DAMAGE)) { made = scorched(made, spot, wear, bare); }
+return made;
+}
+`;
+
 /** include/unit-wear.glsl */
 export const UNIT_WEAR_GLSL = `float spaceCell(vec3 i) {
 vec3 p = fract(i * 0.1031);
@@ -1978,10 +2211,11 @@ struct Worn {
 uint team;
 float wear;
 float pattern;
+float unit;
 };
 Worn wornTeam(float code) {
 uint bits = uint(code);
-return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0);
+return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0, float(bits / 65536u));
 }
 const float DENT = 2.5;
 const float DENT_SHARE = 0.12;
@@ -2333,7 +2567,9 @@ export const MODEL_SHADOW_FRAG = `${PRECISION_GLSL}
 uniform sampler2D tex2;
 in vec2 vUv;
 void main() {
+#ifndef WHOLE
 if (texture(tex2, vUv).a < 0.5) discard;
+#endif
 }
 `;
 
@@ -2343,13 +2579,20 @@ ${SUNLIGHT_GLSL}
 ${LIGHTS_AT_GLSL}
 ${UNIT_STATES_GLSL}
 ${UNIT_WEAR_GLSL}
+${UNIT_GROUND_GLSL}
 ${BUILD_GRID_GLSL}
+#if defined(LOOKS) && !defined(FEATURES)
+#define VARIETY
+${UNIT_VARIETY_GLSL}
+#endif
 const float MIN_ROUGHNESS = 0.04;
 const float ENV_AMBIENT = 0.23;
 #ifdef FEATURES
 const float BRIGHTNESS = 1.3;
+const bool UNITS = false;
 #else
 const float BRIGHTNESS = 1.5;
+const bool UNITS = true;
 #endif
 const float LIGHTS_ON_MODELS = 1.6;
 const vec3 ENV_ZENITH = vec3(0.70, 0.66, 0.58);
@@ -2369,7 +2612,37 @@ float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
 vec3 local = texel * 2.0 - 1.0;
 return normalize(t * scale * local.x + b * scale * local.y + n * local.z);
 }
+const vec3 BRIGHT_ZENITH = vec3(1.10, 1.14, 1.22);
+const vec3 BRIGHT_HORIZON = vec3(0.74, 0.72, 0.68);
+const vec3 BRIGHT_GROUND = vec3(0.16, 0.14, 0.12);
+vec3 brightEnvironment(vec3 r, float roughness) {
+vec3 sharp = r.y >= 0.0 ? mix(BRIGHT_HORIZON, BRIGHT_ZENITH, smoothstep(0.0, 0.7, r.y))
+: mix(BRIGHT_HORIZON, BRIGHT_GROUND, smoothstep(0.0, 0.3, -r.y));
+return mix(sharp, (BRIGHT_ZENITH + BRIGHT_HORIZON + BRIGHT_GROUND) / 3.0, roughness);
+}
+vec3 shoulder(vec3 c) {
+float peak = max(c.r, max(c.g, c.b));
+if (peak <= 0.7) return c;
+float over = peak - 0.7;
+return c * (0.7 + 0.3 * over / (over + 0.3)) / peak;
+}
+const float RIM = 0.35;
+const float TEAM_GLOW = 0.14;
+vec3 standingOut(vec3 colour, vec3 team, float mask, vec3 n, vec3 v) {
+if (!UNITS || !look(LOOK_UNITS)) return colour;
+float up = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+vec3 shaped = colour * mix(0.62, 1.22, up * up) + team * mask * mask * TEAM_GLOW;
+vec3 rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * up * RIM * vec3(0.80, 0.95, 1.15);
+return shoulder(shaped + rim);
+}
+vec3 hazedModel(vec3 colour, vec3 p) {
+return mix(mix(colour, toned(colour), 0.5), HAZE_COLOUR, hazeAt(p));
+}
+vec3 unitTint(vec3 tint) {
+return UNITS ? mix(vec3(1.0), tint, 0.5) : tint;
+}
 vec3 environment(vec3 r, float roughness) {
+if (UNITS && look(LOOK_UNITS)) return brightEnvironment(r, roughness);
 vec3 sharp = r.y >= 0.0 ? mix(ENV_HORIZON, ENV_ZENITH, smoothstep(0.0, 0.8, r.y))
 : mix(ENV_HORIZON, ENV_GROUND, smoothstep(0.0, 0.4, -r.y));
 return mix(sharp, (ENV_ZENITH + ENV_HORIZON + ENV_GROUND) / 3.0, roughness);
@@ -2383,7 +2656,7 @@ vec3 barTone(vec3 x) {
 vec3 c = max(x, vec3(0.0));
 return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * BRIGHTNESS;
 }
-vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight) {
+vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight, Around near) {
 float metal = clamp(other.g, 0.0, 1.0);
 float roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
 float r2 = roughness * roughness;
@@ -2408,14 +2681,16 @@ float d = (nDotH * r4 - nDotH) * nDotH + 1.0;
 float distribution = r4 / (d * d);
 vec3 diffuseSun = frame.modelDiffuse.rgb;
 vec3 specularSun = frame.modelSpecular.rgb;
-vec3 light = dot(diffuseSun, LUMA) >= dot(specularSun, LUMA) ? diffuseSun : specularSun;
+vec3 brighter = dot(diffuseSun, LUMA) >= dot(specularSun, LUMA) ? diffuseSun : specularSun;
+vec3 light = brighter * groundedTint(unitTint(sunTint(sunlight)), sunTint(sunlight), near);
 vec3 highlight = fresnel * visibility * distribution * light * nDotL * shadow * compensation;
 vec3 direct = light * ((1.0 - fresnel) * (1.0 - metal) * albedo) * nDotL * shadow + highlight;
 vec3 fresnelAmbient = f0 + (max(f90 - vec3(roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
 vec3 kD = (1.0 - fresnelAmbient) * (1.0 - metal);
-vec3 ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n);
+vec3 plain = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT);
+vec3 ambient = groundedAmbient(plain * skyLight(n) * unitTint(ambientTint()), plain * SKY_ABOVE * ambientTint(), n, near);
 vec3 rv = mix(reflect(-v, n), n, r4);
-vec3 reflection = environment(rv, roughness) * (1.0 - roughness);
+vec3 reflection = groundedReflection(environment(rv, roughness), rv, roughness, near) * (1.0 - roughness);
 float specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0, 1.0);
 vec3 environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * compensation;
 return barTone(kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo);
@@ -2452,6 +2727,19 @@ in vec3 vModel;
 flat in float vBuilt;
 in vec3 vRest;
 flat in vec2 vWorn;
+#ifdef VARIETY
+flat in float vUnit;
+in vec3 vRestNormal;
+flat in vec4 vTurn;
+Spot spotOf(float luma, vec3 ground) {
+float broad = dot(texture(tex1, vUv, 3.0).rgb, LUMA);
+vec3 normal = normalize(dot(vRestNormal, vRestNormal) > 0.0 ? vRestNormal : vec3(0.0, 1.0, 0.0));
+float pixel = length(fwidth(vRest)) * 0.6;
+float tall = vDrawHeight < 0.0 ? -vDrawHeight : UNKNOWN_HEIGHT;
+vec3 at = plane(vRest, normal);
+return Spot(vRest, normal, vModel.y, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
+}
+#endif
 vec3 treeLuma(vec3 c, float id) {
 float saturation = clamp(dot(abs(c - c.gbr), vec3(1.0)), 0.0, 1.0);
 return fract(id * vec3(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
@@ -2469,9 +2757,11 @@ void main() {
 vec4 c = texture(tex1, vUv);
 vec4 other = texture(tex2, vUv);
 bool building = vDrawHeight >= 0.0 && vDrawHeight < 1e8;
+#ifndef WHOLE
 float threshold = dither(pixel());
 bool shown = vFade > 1.0 ? threshold >= vFade - 1.0 : threshold < vFade;
 if (!shown || other.a < 0.5) discard;
+#endif
 #ifdef FEATURES
 uint kind = CLASS_FEATURE;
 #else
@@ -2494,43 +2784,60 @@ base = sooty(base, burn);
 mask *= teamThroughSoot(burn);
 material = burntSurface(material, burn);
 }
-vec3 albedo = mix(base, team, mask);
 vec3 facing = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
 vec3 n = shadingNormal(facing);
+vec3 ground = groundUnder(vWorld);
+#ifdef VARIETY
+if (look(LOOK_VARIETY)) {
+Spot spot = spotOf(dot(c.rgb, LUMA), ground);
+Paint paint = varied(Paint(base, material, spot.normal), spot, vWorn.x, mask);
+if (vBuilt >= 0.0) {
+base = paint.base;
+material = paint.material;
+n = normalize(n + rotateBy(vTurn, paint.normal - spot.normal));
+}
+}
+#endif
+vec3 albedo = mix(base, team, mask);
 vec3 perPixel = fwidth(vWorld);
 vec3 v = normalize(frame.eye.xyz - vWorld);
 float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
 float sunlight = sunlightAt(vWorld, facing);
-vec3 shaded = barShading(albedo, material, n, v, vAo, sunlight);
+Around near = around(ground, mask, n, sunlight);
+vec3 shade = barShading(albedo, material, n, v, vAo * footShade(vModel.y), sunlight, near);
+shade = groundedRange(standingOut(shade, team, mask, n, v), near);
 #ifndef FEATURES
-if (vBuilt < 0.0) shaded = shotShading(shaded, albedo, nDotL, sunlight);
+if (vBuilt < 0.0) shade = shotShading(shade, albedo, nDotL, sunlight);
 #endif
 #ifdef GHOST
 if (vBuilt > CLOAKED) {
-vec4 veiled = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
-fragColour = vec4(hazed(veiled.rgb, vWorld), veiled.a);
+vec4 veiled = cloaked(shade, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+fragColour = vec4(hazedModel(veiled.rgb, vWorld), veiled.a);
 return;
 }
 vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);
-fragColour = vec4(hazed(shaded, vWorld) * tint.rgb, tint.a);
+fragColour = vec4(hazedModel(shade, vWorld) * tint.rgb, tint.a);
 return;
 #endif
-shaded += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
+shade += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
 if (building) {
 float h = clamp(vModel.y / vDrawHeight, 0.0, 1.0);
 float line = gridLine(vWorld, perPixel);
-shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
+shade = nanoframe(shade, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
 }
 #ifndef FEATURES
-if (vBuilt > 1.0) shaded = paralysed(shaded, vModel, vBuilt - 1.0);
+if (vBuilt > 1.0) shade = paralysed(shade, vModel, vBuilt - 1.0);
 #endif
-fragColour = vec4(hazed(shaded, vWorld), 1.0);
+fragColour = vec4(hazedModel(shade, vWorld), 1.0);
 }
 `;
 
 /** model.vert */
 export const MODEL_VERT = `${VERTEX_GLSL}
 ${UNIT_WEAR_GLSL}
+#if defined(LOOKS) && !defined(FEATURES) && !defined(SHADOW)
+#define VARIETY
+#endif
 uniform sampler2D palette;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -2550,6 +2857,14 @@ out vec3 vModel;
 flat out float vBuilt;
 out vec3 vRest;
 flat out vec2 vWorn;
+#ifdef VARIETY
+flat out float vUnit;
+out vec3 vRestNormal;
+flat out vec4 vTurn;
+vec4 turnedBy(vec4 then, vec4 first) {
+return vec4(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz), then.w * first.w - dot(then.xyz, first.xyz));
+}
+#endif
 #ifdef FEATURES
 uniform vec4 surface;
 #endif
@@ -2582,6 +2897,11 @@ vUv = vec2(uv.x, 1.0 - uv.y);
 vTeam = worn.team;
 vWorn = vec2(worn.wear, worn.pattern);
 vRest = position;
+#ifdef VARIETY
+vUnit = worn.unit;
+vRestNormal = normal;
+vTurn = turnedBy(turn, q);
+#endif
 vFade = extra.x;
 vDrawHeight = extra.y;
 vBuilt = extra.w;

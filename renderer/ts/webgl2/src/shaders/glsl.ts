@@ -60,19 +60,30 @@ export const MODEL_SAMPLERS = [
   "lightColours",
   "lightPlaces",
   "groundShade",
+  "groundPicture",
+  "noiseVolume",
 ] as const;
 
 /**
  * What a model program draws: units, features, or ghosts (buildings being placed, translucent);
- * units and features into the shadow map.
+ * units and features into the shadow map. The whole ones are units without holes that are wholly shown.
  */
-export type ModelKind = "units" | "features" | "ghosts" | "unitShadows" | "featureShadows";
+export type ModelKind =
+  | "units"
+  | "wholeUnits"
+  | "features"
+  | "ghosts"
+  | "unitShadows"
+  | "wholeUnitShadows"
+  | "featureShadows";
 
 const MODEL_DEFINES: Record<ModelKind, string[]> = {
   units: [],
+  wholeUnits: ["WHOLE"],
   features: ["FEATURES"],
   ghosts: ["GHOST"],
   unitShadows: ["SHADOW"],
+  wholeUnitShadows: ["SHADOW", "WHOLE"],
   featureShadows: ["FEATURES", "SHADOW"],
 };
 

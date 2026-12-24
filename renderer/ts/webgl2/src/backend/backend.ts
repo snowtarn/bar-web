@@ -623,13 +623,15 @@ export class GlBackend implements Backend {
   }
 
   private modelInputs(instances: InstanceBuffer): ModelInputs {
-    const { palette, teams, samplers, shadowMap, lightMap, hills } = this;
+    const { palette, teams, samplers, shadowMap, lightMap, hills, terrain } = this;
     return {
       palette: palette.texture,
       teams: teams.texture,
       shadowMap: shadowMap.texture,
       lightMap,
       hills,
+      mapPicture: terrain.mapTexture,
+      mapSampler: samplers.map,
       sampler: samplers.model,
       instances: instances.buffer,
     };
@@ -640,6 +642,8 @@ export class GlBackend implements Backend {
     inputs.palette = this.palette.texture;
     inputs.teams = this.teams.texture;
     inputs.shadowMap = this.shadowMap.texture;
+    inputs.mapPicture = this.terrain.mapTexture;
+    inputs.mapSampler = this.samplers.map;
     inputs.sampler = this.samplers.model;
     return inputs;
   }

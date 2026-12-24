@@ -14,8 +14,14 @@ const INPUTS = { lightMap: unbound, hills: unbound } as unknown as ModelInputs;
 // Definition DEF with a model of 100 triangles and a level 2 of 10.
 function withLevel() {
   const { gl, calls } = fakeGl();
-  const program = { program: {}, units: {}, turn: "had" };
-  const programs = Object.fromEntries(Object.keys(MODEL_PROGRAMS).map((kind) => [kind, program]));
+  const program = (kind: string) => ({
+    program: kind,
+    units: {},
+    uniforms: new Map(),
+    turn: "had",
+  });
+  const kinds = Object.keys(MODEL_PROGRAMS);
+  const programs = Object.fromEntries(kinds.map((kind) => [kind, program(kind)]));
   const caps = { s3tc: false, astc: false, etc2: false, anisotropy: 1 };
   const models = new ModelsGl(gl, caps, programs as never);
   models.setModel(DEF, triangles(100) as never, models.material(null, null));
@@ -48,4 +54,27 @@ test("a dropped level gives its memory back and is drawn no more", () => {
   assert.equal(modelBytes - world.models.stats.modelBytes, 9 * 4 + 30 * 2);
   assert.equal(argsOf(world.calls, "deleteBuffer").length, 2);
   assert.deepEqual(drawnAt(world, [0, 2]), [100]);
+});
+
+test("whole models without holes have a program of their own, partly shown ones have not", () => {
+  const { models, calls } = withLevel();
+  const ranges = Uint32Array.of(DEF, 0, 1, DEF, 1, 1);
+  models.draw("units", INPUTS, { ranges, rangeCount: 2, partly: Uint8Array.of(1, 0) });
+  assert.deepEqual(argsOf(calls, "useProgram"), [["units"], ["wholeUnits"]]);
+});
+
+test("a texture with holes keeps its models from the program for whole ones", () => {
+  const { models, calls } = withLevel();
+  const seeThrough = {
+    width: 1,
+    height: 1,
+    data: new Uint8Array(4),
+    bytesPerRow: 4,
+    rowsPerImage: 1,
+  };
+  models.setTexture("holed", { format: "rgba8unorm", levels: [seeThrough] });
+  models.setLevel(DEF, 1, triangles(1), models.material(null, "holed"));
+  const at = { ranges: Uint32Array.of(DEF, 0, 1), rangeCount: 1, levels: Uint8Array.of(1) };
+  models.draw("units", INPUTS, { ...at, partly: Uint8Array.of(0) });
+  assert.deepEqual(argsOf(calls, "useProgram"), [["units"]]);
 });
