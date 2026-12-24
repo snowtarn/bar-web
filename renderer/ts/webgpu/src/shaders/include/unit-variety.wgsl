@@ -121,7 +121,7 @@ fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   out.material = mix(out.material, vec3f(out.material.x, 0.05, 0.9), max(dust, 0.7 * soot));
 
   let edge = smoothstep(0.02, 0.09, spot.relief) * smoothstep(0.38, 0.56, patchy);
-  let worn = max(edge, scratches(spot.plane, spot.pixel)) * age * bare * (1.0 - dust);
+  let worn = max(edge, scratches(plane(p, spot.normal), spot.pixel)) * age * bare * (1.0 - dust);
   out.base = mix(out.base, BARE_METAL, 0.7 * worn);
   out.material = mix(out.material, vec3f(out.material.x, 0.85, 0.35), 0.7 * worn);
   return out;

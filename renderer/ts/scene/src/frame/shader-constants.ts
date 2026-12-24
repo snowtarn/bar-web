@@ -23,6 +23,7 @@ import { OCEAN_RADIUS, PLANE_FULL, PLANE_NONE } from "../terrain/map-surrounding
 import { TILE_CELLS } from "../terrain/terrain.ts";
 import { STREAM_PARTICLES } from "../units/build-streams.ts";
 import { ATLAS_CELLS, CELL } from "../units/icon-atlas.ts";
+import { NOISE_SIDE } from "../units/noise-volume.ts";
 import { SKY } from "./palette.ts";
 import { LOWEST_SUN } from "./shadow-view.ts";
 
@@ -49,6 +50,7 @@ export const SHADER_CONSTANTS: Readonly<Record<string, number>> = {
   RING_LIFT: RING.lift,
   SEAM_OVERLAP,
   LOWEST_SUN,
+  NOISE_SIDE,
   PLATE_CELLS,
   SMALL_GROUND_CELLS,
   SMALL_ON_GROUND,

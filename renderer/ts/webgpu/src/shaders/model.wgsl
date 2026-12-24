@@ -283,7 +283,10 @@ fn turnedBy(then: vec4f, first: vec4f) -> vec4f {
 fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
   let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
   let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground, select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0));
+  let pixel = length(fwidth(in.rest)) * 0.6;
+  let tall = select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0);
+  let at = plane(in.rest, normal);
+  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
