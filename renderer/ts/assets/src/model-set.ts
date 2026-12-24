@@ -1,8 +1,8 @@
-// Models finer than the game's own (tools/model-levels), published in the content store beside the
-// recordings' files: one list of what there is, in the asset lists' form.
+// Models finer than the game's own (tools/model-levels), kept like a content store in a folder
+// of their own: one list of what there is, in the asset lists' form.
 import type { PreviewSource } from "./previews.ts";
 
-/** Where the list is in the content store. */
+/** Where the list is in that folder. */
 export const MODEL_SET = "model-sets/ultra.json";
 
 /** The path of a level's file in the list. */

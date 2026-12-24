@@ -1,27 +1,28 @@
-// Models finer than the game's own, for the Ultra quality: read from the content store once Ultra
-// is on, level by level as units are seen near enough (renderer/ts/scene level-loader.ts). Nothing
-// is asked for before, and without them (not published, or the list cannot be read) every unit is
-// drawn as the game's own model.
+// Models finer than the game's own, for the Ultra quality: read from the page's own address once
+// Ultra is on, level by level as units are seen near enough (renderer/ts/scene level-loader.ts).
+// Nothing is asked for before. A site that has none answers with a 404 or a page (a login's, say):
+// then every unit is drawn as the game's own model. The site's build never holds them.
 
 import { levelPath, MODEL_SET, readLevel } from "../../../renderer/ts/assets/dist/index.js";
-import { fallbackFetch } from "../../shared/data-sources.mjs";
 import { assetReader, previewReader } from "../watch/assets.mjs";
 
-// content: {base, fallbacks}
-async function readSet(content, fetchFn) {
-  const get = fallbackFetch(content.base, content.fallbacks, fetchFn);
-  const response = await get(`${content.base.replace(/\/$/, "")}/${MODEL_SET}`);
-  return response.ok ? response.json() : null;
+/** Where a site has them: a folder like a content store's (tools/model-levels model-set.ts). */
+export const FINER_MODELS = "/finer-models";
+
+// The list of what there is; null where there is none.
+async function readSet(base, fetchFn) {
+  const response = await fetchFn(`${base}/${MODEL_SET}`).catch(() => null); // a login elsewhere fails
+  if (!response?.ok || /html/i.test(response.headers.get("content-type") ?? "")) return null;
+  return response.json().catch(() => null);
 }
 
-export function finerModels(content, fetchFn = fetch) {
-  const { base, fallbacks } = content;
+export function finerModels(fetchFn = fetch, base = FINER_MODELS) {
   let set = null;
   let asked = null;
   const load = async (viewer) => {
-    const list = await readSet(content, fetchFn);
-    if (!list) return;
-    const options = { groups: ["models"], fetchFn, fallbacks };
+    const list = await readSet(base, fetchFn);
+    if (!list?.models || !list.files) return;
+    const options = { groups: ["models"], fetchFn };
     set = {
       files: assetReader(list, base, options),
       previews: previewReader(list, base, options),
@@ -39,7 +40,7 @@ export function finerModels(content, fetchFn = fetch) {
     /** The quality in use, whenever it is set. */
     async qualityIs(name, viewer) {
       if (name !== "ultra") return;
-      asked ??= load(viewer).catch((e) => console.warn(`[models] no finer models: ${e}`));
+      asked ??= load(viewer);
       await asked;
     },
   };

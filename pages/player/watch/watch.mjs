@@ -335,7 +335,7 @@ export async function watch(page, params, measures = pageMeasures) {
   const rendererChoice = rendererStart(params);
   const gpu = draw ? startRendering(page.canvas, rendererSetting(rendererChoice)) : null;
   const gate = new LinkGate(fetch);
-  const finer = finerModels(content, gate.at("model"));
+  const finer = finerModels(gate.at("model"));
   const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
   minimap?.catch(() => {});
   loading.step("recording");

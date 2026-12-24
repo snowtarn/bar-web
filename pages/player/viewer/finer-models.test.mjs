@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 import { finerModels, withFinerModels } from "./finer-models.mjs";
 
-const CONTENT = { base: "http://x/content", fallbacks: [] };
+const BASE = "http://x/finer-models";
 const LIST = {
   models: { "objects3d/units/tank.s3o": { textures: ["t_color.dds", "t_other.dds"], levels: [] } },
   files: [
@@ -12,10 +12,10 @@ const LIST = {
   ],
 };
 const FILES = {
-  "http://x/content/model-sets/ultra.json": JSON.stringify(LIST),
-  "http://x/content/sha256/aa.gz": gzipSync("level"),
-  "http://x/content/sha256/bb.gz": gzipSync("colour"),
-  "http://x/content/preview/512/sha256/bb.gz": gzipSync("small colour"),
+  "http://x/finer-models/model-sets/ultra.json": JSON.stringify(LIST),
+  "http://x/finer-models/sha256/aa.gz": gzipSync("level"),
+  "http://x/finer-models/sha256/bb.gz": gzipSync("colour"),
+  "http://x/finer-models/preview/512/sha256/bb.gz": gzipSync("small colour"),
 };
 
 function setUp(files = FILES) {
@@ -29,7 +29,7 @@ function setUp(files = FILES) {
       run.levels = levels;
     },
   };
-  return { ...run, run, viewer, finer: finerModels(CONTENT, fetchFn) };
+  return { ...run, run, viewer, finer: finerModels(fetchFn, BASE) };
 }
 
 const text = (bytes) => bytes && new TextDecoder().decode(bytes);
@@ -41,7 +41,7 @@ test("nothing is asked for until the quality is ultra, and the list then once", 
   assert.deepEqual(run.asked, []);
   await finer.qualityIs("ultra", viewer);
   await finer.qualityIs("ultra", viewer);
-  assert.deepEqual(run.asked, ["http://x/content/model-sets/ultra.json"]);
+  assert.deepEqual(run.asked, ["http://x/finer-models/model-sets/ultra.json"]);
 });
 
 test("the viewer reads levels from the store", async () => {
@@ -51,10 +51,19 @@ test("the viewer reads levels from the store", async () => {
   assert.equal(text(await run.levels.fetch({ file: "tank.0.level" })), "level");
 });
 
-test("without a published list the game's own models stay", async () => {
-  const { run, viewer, finer } = setUp({});
-  await finer.qualityIs("ultra", viewer);
-  assert.equal(run.levels, null);
+async function levelsWhen(answer) {
+  let levels = null;
+  const finer = finerModels(answer, BASE);
+  await finer.qualityIs("ultra", { enableLevels: (given) => (levels = given) });
+  return levels;
+}
+
+test("a site without a set draws the game's own models, quietly", async () => {
+  const html = { headers: { "content-type": "text/html" } };
+  assert.equal(await levelsWhen(async () => new Response(null, { status: 404 })), null);
+  assert.equal(await levelsWhen(async () => new Response("<p>Log in", html)), null);
+  assert.equal(await levelsWhen(async () => new Response("<p>Log in")), null);
+  assert.equal(await levelsWhen(() => Promise.reject(new TypeError("Failed to fetch"))), null);
 });
 
 test("their textures and previews come first, every other file is the game's", async () => {

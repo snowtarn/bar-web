@@ -15,7 +15,7 @@
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
 //                            with try=levels1 (off by a pixel at most)
-//   finer=BASE               finer models from a content store's published set (tools/model-levels
+//   finer=BASE               finer models from a folder with a published set (tools/model-levels
 //                            model-set.ts), read as the watch page does at quality ultra
 //   previews=1               the overlay's textures as previews until something needs them whole
 //   bench=N                  frames drawn back to back after each picture (default 0)
@@ -273,7 +273,7 @@ async function layEarlierTrails(viewer, urls) {
 // The finer models published in a content store at `base` (null: none), before the game's files.
 async function withPublished(base, viewer, assets) {
   if (base === null) return assets;
-  const finer = finerModels({ base, fallbacks: [] });
+  const finer = finerModels(fetch, base);
   await finer.qualityIs("ultra", viewer);
   return withFinerModels(assets, finer);
 }

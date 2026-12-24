@@ -2,7 +2,8 @@
 //   node tools/model-levels/src/model-set.ts OVERLAY ROOT
 // Reads OVERLAY/levels (model-levels.ts) and OVERLAY/unittextures. Writes the files by their hash and
 // the textures' previews to ROOT/content, as a recording's files are, and what the page asks for
-// first to ROOT/content/MODEL_SET: the models' levels and the list of the files.
+// first to ROOT/content/MODEL_SET: the models' levels and the list of the files. A site serves
+// ROOT/content as /finer-models/ (pages/player/viewer/finer-models.mjs).
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MODEL_SET, type ModelSet } from "../../../renderer/ts/assets/src/model-set.ts";
