@@ -40,7 +40,9 @@ function comfortable(camera) {
   return { ...camera, distance: Math.max(camera.distance, RESUME_DISTANCE) };
 }
 
-export function startFrom(params, store = new ResumeStore()) {
+// `moment`: where the page itself reloaded, to go on as if nothing had happened (moment.mjs).
+export function startFrom(params, { store = new ResumeStore(), moment = null } = {}) {
+  if (moment) return { ...moment, via: "auto" };
   const key = replayKey(params);
   return startPoint(readLink(params), key ? store.load(key) : null, navigationType());
 }
@@ -53,7 +55,7 @@ export function keepPlace(store, key, place, view) {
 
 export function wireResume(
   place,
-  { params = new URLSearchParams(location.search), store = new ResumeStore() } = {},
+  { params = new URLSearchParams(location.search), store = new ResumeStore(), moment = null } = {},
 ) {
   const key = replayKey(params);
   let hook = null;
@@ -68,7 +70,7 @@ export function wireResume(
   return {
     save,
     start() {
-      const start = startFrom(params, store);
+      const start = startFrom(params, { store, moment });
       if (hook && start.view) hook.restore(start.view);
       else pendingView = start.view;
       return start;

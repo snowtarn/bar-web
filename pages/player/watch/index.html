@@ -45,7 +45,7 @@
     window.result = await watch(page, params);
   } catch (error) {
     page.usage.failed(error);
-    showFailure(error, status, page.loading);
+    showFailure(error, status, page);
     window.result = { error: `${error?.stack ?? error}` };
   }
 </script>

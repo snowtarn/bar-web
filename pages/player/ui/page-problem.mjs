@@ -73,6 +73,7 @@ const KINDS = {
   browserLacks: { say: () => PROBLEMS.browserLacks(), actions: ["home"] },
   damaged: { say: () => PROBLEMS.damaged(), actions: ["retry", "home"] },
   gpuLost: { say: () => PROBLEMS.gpuLost(), actions: ["reload", "leave"] },
+  graphicsLost: { say: () => PROBLEMS.graphicsLost(), actions: ["reload", "home"] },
   hostGpuLost: { say: () => PROBLEMS.hostGpuLost(), actions: ["leave"] },
   gameStopped: { say: (p) => PROBLEMS.gameStopped(firstLine(p.cause)), actions: ["play", "home"] },
   outOfMemory: { say: () => PROBLEMS.outOfMemory(), actions: ["play", "home"] },
@@ -154,10 +155,13 @@ export function showFirst(root, problem) {
   return first ?? showCard(root, problem);
 }
 
-export async function showPageProblem(problem, { env = globalThis, leave = null } = {}) {
+// `reload`: the page's own way to load again.
+export async function showPageProblem(
+  problem,
+  { env = globalThis, leave = null, reload = () => env.location.reload() } = {},
+) {
   const site = await readSite(env.location.href);
   const home = homeAddress(site, env.location.href);
-  const reload = () => env.location.reload();
   const reloadSite = () => (env.parent ?? env).location.reload(); // a framed game's whole page
   const play = env.location.pathname; // the engine pages' own address: the skirmish's is Play
   const anyway = anywayAddress(env.location.href);

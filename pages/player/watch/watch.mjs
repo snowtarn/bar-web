@@ -83,6 +83,7 @@ import { assetReader, previewReader } from "./assets.mjs";
 import { openedAddresses } from "./conversion-wait.mjs";
 import { profileAndScale } from "./device.mjs";
 import { takeEarly } from "./early-files.mjs";
+import { GraphicsRecovery } from "./graphics-recovery.mjs";
 import { groundChoice, groundInputs, stepUpLater } from "./ground-level.mjs";
 import { pageReplayId } from "./link-addresses.mjs";
 import { LinkGate, recordingTransfers } from "./link-gate.mjs";
@@ -206,10 +207,10 @@ function followVisibility(player) {
   tell();
 }
 
-// A start elsewhere than the first frame is told as a seek (via "link" or "resume").
-function seekToStart(player, params) {
+// A start elsewhere than the first frame is told as a seek (via "link", "resume" or "auto").
+function seekToStart(player, start) {
   const { first, last, perSecond } = player.manifest.frames;
-  const { frame, via } = startFrom(params);
+  const { frame, via } = start;
   const target = frame === null ? first : Math.min(last, Math.max(first, frame));
   const seek = () => player.seek(target, performance.now());
   if (via === null) return seek();
@@ -307,9 +308,23 @@ async function findNext(current) {
   return next;
 }
 
+// The replay's own moment for a page that lost its graphics; what goes on without a picture rests.
+function followMoment(recovery, ui, transport) {
+  recovery.follow({
+    capture: ui.moment,
+    rest: () => transport.setPlayback(transport.speed(), true),
+  });
+}
+
+function openLoading(recovery) {
+  const note = recovery.moment ? PROBLEMS.graphicsReturning().text : "";
+  return watchLoading(mountLoadScreen(document.body, {}, { note }));
+}
+
 // A PageProblem gets its card (the console has the details), anything else the status line.
-export function showFailure(error, status, loading = null) {
+export function showFailure(error, status, { loading = null, recovery = null } = {}) {
   loading?.done();
+  if (recovery?.explains(error)) return recovery.lost();
   if (error instanceof PageProblem) {
     status.textContent = "";
     showPageProblem(error);
@@ -319,8 +334,13 @@ export function showFailure(error, status, loading = null) {
 export async function watch(page, params, measures = pageMeasures) {
   const opened = performance.now();
   const longTasks = watchLongTasks();
+  const recovery = new GraphicsRecovery(params, {
+    start: (moment) => startFrom(params, { moment }),
+  });
+  page.recovery = recovery;
+  const start = startFrom(params, { moment: recovery.moment });
   const { addresses, loading, waited } = await openedAddresses(page.canvas, () => {
-    page.loading = watchLoading(mountLoadScreen(document.body));
+    page.loading = openLoading(recovery);
     return page.loading;
   });
   const started = waited ? performance.now() : opened;
@@ -358,7 +378,7 @@ export async function watch(page, params, measures = pageMeasures) {
   gate.follow(player);
   const assetsReady = assetList(player, rec, content, options, gate);
   assetsReady.catch(() => {});
-  const firstFrame = seekToStart(player, params);
+  const firstFrame = seekToStart(player, start);
   if (!draw) {
     await firstFrame;
     loading.done();
@@ -384,7 +404,7 @@ export async function watch(page, params, measures = pageMeasures) {
     skip: params.get("skip"), // WebGL2 passes to leave out, to measure them (webgl2's passes/pass-list.ts)
     onLost: (lost) => {
       console.warn(lostMessage(lost));
-      showPageProblem(new PageProblem("gpuLost"));
+      recovery.lost();
     },
   }).catch((e) => {
     loading.fail("renderer", e);
@@ -405,8 +425,7 @@ export async function watch(page, params, measures = pageMeasures) {
   });
   textures.size = params.get("texsize") ?? profile.current().textureSize;
   if (params.has("minimaphz")) viewer.setMinimapRate(Number(params.get("minimaphz")));
-  const { camera } = startFrom(params); // before the first picture, or it jumps after it
-  if (camera) moveCamera(viewer, camera);
+  if (start.camera) moveCamera(viewer, start.camera); // before the first picture, or it jumps after it
   const driving = drive(player);
   loading.step("map");
   const map = await mapColours(viewer, minimap, assetsReady, options).catch((e) => ({
@@ -420,6 +439,7 @@ export async function watch(page, params, measures = pageMeasures) {
   loading.step("picture");
   const drawn = viewer.framesDrawn;
   await until(() => viewer.framesDrawn > drawn, 30_000);
+  recovery.pictured();
   performance.mark("first-picture"); // the first-picture budget's end
   player.reportTransfers(recordingTransfers(rec, transferOfEntry));
   player.firstPictureDrawn();
@@ -483,6 +503,7 @@ export async function watch(page, params, measures = pageMeasures) {
     sound,
     {
       toasts,
+      moment: recovery.moment,
       resolution: scale,
       quality,
       specular,
@@ -504,6 +525,7 @@ export async function watch(page, params, measures = pageMeasures) {
     },
     gate,
   );
+  followMoment(recovery, ui, playerTransport(player, viewer));
   // read by the phone checks (tests/browser/phone) and the hosted checks
   globalThis.ui = { player, viewer, hud, ui, sound, profile: profile.get, renderer };
   trackUiReady();

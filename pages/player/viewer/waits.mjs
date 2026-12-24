@@ -6,6 +6,19 @@ export async function frames(n) {
   for (let i = 0; i < n; i++) await nextFrame();
 }
 
+// A tab in the background starts nothing.
+export function untilShown(doc = document) {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (doc.visibilityState === "hidden") return;
+      doc.removeEventListener("visibilitychange", check);
+      resolve();
+    };
+    doc.addEventListener("visibilitychange", check);
+    check();
+  });
+}
+
 export function seconds(s) {
   return new Promise((resolve) => setTimeout(resolve, s * 1000));
 }
