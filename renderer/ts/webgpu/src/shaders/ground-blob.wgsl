@@ -20,7 +20,7 @@ struct Out {
 
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
   let blob = blobs[instance];
-  let corner = plateCorner(index);
+  let corner = plateCorner(index, u32(SCENE_PLATE_CELLS));
   var out: Out;
   out.position = plateAt(blob.place.xyz, blob.sides, corner);
   out.at = corner * blob.sides.zw;

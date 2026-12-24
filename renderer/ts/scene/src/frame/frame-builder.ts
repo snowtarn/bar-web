@@ -75,6 +75,7 @@ import { type TableWatches, tableWatches } from "../reader/table-watch.ts";
 import { ViewCopy } from "../reader/view-copy.ts";
 import { EdgeView } from "../terrain/edge-view.ts";
 import { heightAt } from "../terrain/heights.ts";
+import { LevelledGround } from "../terrain/levelled-ground.ts";
 import { surroundings } from "../terrain/map-surroundings.ts";
 import { bc1Brightness, luma, mapTone } from "../terrain/map-tone.ts";
 import type { TerrainCopy, TerrainRect } from "../terrain/terrain-copy.ts";
@@ -162,6 +163,7 @@ export class FrameBuilder {
   /** The terrain's tiles: their bounds and errors, kept current with the heights. */
   private readonly terrainTiles: TerrainTiles;
   private readonly unseenTerrain: UnseenTerrain;
+  private readonly levelledGround: LevelledGround;
   /** The tiles drawn and their levels, chosen for each frame's camera. */
   private readonly terrainLod: TerrainLod;
   private readonly edgeView: EdgeView;
@@ -287,6 +289,7 @@ export class FrameBuilder {
       height: reader.heightmapHeight,
       squareSize: reader.squareSize,
     };
+    this.levelledGround = new LevelledGround(this.terrain, this.heightmap);
     this.debrisTrails = new DebrisTrails(this.heightmap);
     this.uniforms = new FrameUniforms(this.heightmap);
     this.casters = new Casters(this.heightmap);
@@ -565,7 +568,8 @@ export class FrameBuilder {
     const { shadowShapes, groundPlates, unitContacts, rings } = this.frame;
     const drawn = [this.units, shadowShapes, groundPlates, unitContacts, rings, this.minimap];
     for (const perUnit of drawn) perUnit.reserve(slots);
-    for (const perId of [this.mirror, this.poses, this.selection, this.view]) perId.reserve(ids);
+    const { mirror, poses, selection, view, levelledGround } = this;
+    for (const perId of [mirror, poses, selection, view, levelledGround]) perId.reserve(ids);
     this.units.reserveIds(ids);
   }
 
@@ -612,6 +616,7 @@ export class FrameBuilder {
     this.frame.tracks.restart(); // and tracks
     this.felledTrees.restart(); // the trees that fall or burn
     this.wreckFires.restart(); // and the wrecks that do
+    this.reader.copyTerrain(this.terrain, this.levelledGround.restart());
     this.groundKnown = true;
     this.frame.fires.restart();
     this.sightWatch.restart(this.view);
@@ -870,9 +875,11 @@ export class FrameBuilder {
   // (A read the engine side's writing broke off is made again, the ground as well known as before.)
   private readTerrain(): void {
     const { reader, terrain } = this;
+    const before = terrain.revision;
     reader.readTerrain(terrain, this.shownTerrain);
     const seen = this.unseenTerrain.seen(this.groundSight);
     if (seen.length > 0) reader.copyTerrain(terrain, seen);
+    this.levelledGround.update(this.mirror, this.groundSight, terrain.since(before));
     if (terrain.read === reader.terrainWritten) this.groundKnown = this.sightWatch.awaitsGrid;
     this.terrainTiles.update(terrain);
   }
@@ -1006,6 +1013,7 @@ export class FrameBuilder {
       this.unitDefs = defs;
       tables.setUnitDefs(defs);
       this.setFootprints(defs);
+      this.levelledGround.setDefs(defs);
       this.frame.groundPlates.setDefs(defs);
       this.frame.unitContacts.setDefs(defs);
       this.frame.jets.setDefs(defs);

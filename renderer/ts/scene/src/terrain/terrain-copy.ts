@@ -16,6 +16,8 @@ export interface TerrainRect {
 /** Changes the copy remembers for consumers that fell behind. */
 export const TERRAIN_HISTORY = 4096;
 
+const NOTHING: readonly TerrainRect[] = [];
+
 export class TerrainCopy {
   readonly heights: Float32Array;
   readonly width: number;
@@ -45,8 +47,9 @@ export class TerrainCopy {
   }
 
   /** The rectangles changed after `revision`, oldest first; null: more than the copy remembers. */
-  since(revision: number): TerrainRect[] | null {
+  since(revision: number): readonly TerrainRect[] | null {
     const missed = this.revision - revision;
+    if (missed === 0) return NOTHING;
     if (missed > this.history.length) return null;
     return this.history.slice(this.history.length - missed);
   }

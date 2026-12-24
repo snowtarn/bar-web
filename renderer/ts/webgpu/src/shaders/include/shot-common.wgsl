@@ -100,14 +100,14 @@ fn lightningCorner(a: vec3f, b: vec3f, seed: u32, colour: vec3f, c: u32, out: pt
 }
 
 // Corner c (0..5) of a tongue of fire around p, `size` wide: as long as it is wide times `stretch`,
-// along `way` as seen from the eye.
+// along `way` as seen from the eye. Its outermost is empty and not drawn: the quad ends at 0.88 (blazeColour).
 fn tongueCorner(p: vec3f, way: vec3f, size: f32, stretch: f32, c: u32, out: ptr<function, Out>) {
   let toEye = normalize(frame.eye.xyz - p);
   var right = cross(way, toEye);
   if (dot(right, right) < 1e-6) { right = cross(vec3f(0.6, 0.0, 0.8), toEye); }
   right = normalize(right);
   let corner = squareCorner(c);
-  let world = p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.5;
+  let world = p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.44;
   (*out).position = frame.viewProjection * vec4f(world, 1.0);
   (*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
@@ -312,18 +312,25 @@ fn fireColour(heat: f32) -> vec3f {
   return vec3f(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
 }
 
+// The threads of a fire, which run along it; without FX_FINE_FIRE (the low preset) one noise, not two.
+fn threads(at: vec2f, run: vec2f, seed: f32) -> f32 {
+  if (!effect(FX_FINE_FIRE)) { return 0.15 + 0.7 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
+  return 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
+}
+
 // A ragged tongue of it at (across, along) its quad (-1..1, along 1 at its tip), t (0..1) of its way
 // flown: it cools from its edges inwards while its pattern runs to the tip, and ends as dark smoke.
+const LOW_BLAZE_END = 0.88; // in low its smoke ends sooner (projectile.wgsl blaze)
 const SOOT = vec3f(0.045, 0.04, 0.038);
 fn blazeColour(at: vec2f, t: f32, seed: f32) -> vec4f {
-  let run = vec2f(0.0, 5.0 * t);
-  let n = 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
+  let n = threads(at, vec2f(0.0, 5.0 * t), seed);
   let narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
   let away = length(vec2f(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
-  let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.7, 1.0, length(at)));
+  let thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
   let heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
   let smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
-  let cover = thick * mix(0.75, 0.42, smoky) * (1.0 - smoothstep(0.75, 1.0, t));
+  let end = select(LOW_BLAZE_END, 1.0, effect(FX_FINE_FIRE));
+  let cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
   return vec4f(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 
@@ -373,6 +380,6 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
   if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
   if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
-  if (in.round == BLAZE) { return blazeColour(in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0), in.colour.x, in.colour.y); }
+  if (in.round == BLAZE) { return blazeColour(0.88 * (in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0)), in.colour.x, in.colour.y); }
   return vec4f(in.colour.rgb * glow, 0.0);
 }
