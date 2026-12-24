@@ -16,6 +16,7 @@ import type {
   LevelledModel,
 } from "../../../renderer/ts/scene/src/models/level-index.ts";
 import { bakeMesh } from "../../../renderer/ts/scene/src/models/model-mesh.ts";
+import { withoutDoubles } from "./doubles.ts";
 import { LEVEL_ERRORS, type MadeLevel, makeLevels, pieceOf, ready } from "./make-levels.ts";
 import { type PaintDifference, paintCheck, paintedRight, readPaint } from "./paint.ts";
 import { placesOf, verticesAtPoints } from "./points.ts";
@@ -48,12 +49,16 @@ const paintLine = (error: number, { team, colour, spots }: PaintDifference) =>
 function levelsOf(folder: string, path: string, out: string): LevelledModel {
   const model = readS3o(readFileSync(join(folder, path)));
   const started = performance.now();
-  const mesh = bakeMesh(model);
+  const baked = bakeMesh(model);
+  const mesh = { ...baked, indices: withoutDoubles(baked) };
+  const doubled = (baked.indices.length - mesh.indices.length) / 3;
   const elmos = elmosPerUv(pieceOf(mesh.vertices, mesh.indices));
   const texture = readFileSync(join(folder, "unittextures", model.textures[0] as string));
   const check = paintCheck(mesh, placesOf(mesh), readPaint(texture, elmos));
   const levels = makeLevels(mesh, LEVEL_ERRORS, verticesAtPoints(mesh), paintedRight(check));
-  console.log(`${path}: ${Math.round(performance.now() - started)} ms`);
+  console.log(
+    `${path}: ${Math.round(performance.now() - started)} ms, ${doubled} doubled triangles`,
+  );
   for (const level of levels) console.log(`  ${paintLine(level.error, check(level))}`);
   return {
     textures: model.textures,

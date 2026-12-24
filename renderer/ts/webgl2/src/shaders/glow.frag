@@ -1,5 +1,6 @@
 // The glow of shots, effects and nano streams (webgpu's include/shot-common.wgsl fs).
 #include "include/fragment.glsl"
+#include "include/noise.glsl"
 
 in vec4 vColour;
 in vec2 vLocal;
@@ -11,18 +12,18 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
-const uint BOLT = 7u;
+const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint LIGHTNING = 11u;
 
 // BAR's thruster flame and glow, a piece of smoke, a bubble (webgpu's include/shot-common.wgsl
-// flameGlow, thrusterGlow, smokeColour, bubbleColour, boltColour).
+// flameGlow, thrusterGlow, smokeColour, bubbleColour).
 const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
 const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
 vec3 flameGlow(vec2 local) {
   float t = 1.0 - local.y;
-  float d = abs(local.x) / mix(1.0, 0.25, t);
-  if (lookOn(LOOK_SHOT_SHAPES)) d /= sqrt(min(t * 6.0, 1.0)) + 1e-3;
+  float round = sqrt(min(t * 6.0, 1.0)) + 1e-3;
+  float d = abs(local.x) / (mix(1.0, 0.25, t) * round);
   if (d > 1.0) return vec3(0.0);
   vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
   float blob = (1.0 - d * d) * pow(1.0 - t, 1.5);
@@ -44,12 +45,6 @@ vec4 bubbleColour(float d, float alpha) {
   float rim = smoothstep(0.65, 0.9, d) * (1.0 - smoothstep(0.9, 1.0, d));
   float a = alpha * (0.25 * rim + 0.08);
   return vec4(vec3(0.8, 0.9, 1.0) * a * 1.2, a);
-}
-
-vec3 boltColour(float d, vec3 colour) {
-  float edge = 1.0 - d * d;
-  float core = 1.0 - smoothstep(0.1, 0.4, d);
-  return (colour + core) * edge * edge;
 }
 
 // A shot in flight, a lightning (webgpu's cometDistance, cometColour, jagged, lightningColour).
@@ -74,14 +69,39 @@ float jagged(float y) {
 
 vec3 lightningColour(vec2 local, vec4 colour) {
   float along = fract(local.y);
-  float place = floor(local.y) * 31.0 + mod(floor(frame.shots.x * 0.5) * 17.0, 997.0);
-  float bend = 0.4 * jagged(place + along * 11.0) + 0.14 * jagged(place + 400.0 + along * 29.0);
-  float away = abs(local.x - bend * min(8.0 * min(along, 1.0 - along), 1.0));
+  float place = floor(local.y) * 61.0;
+  float ends = min(8.0 * min(along, 1.0 - along), 1.0);
+  float bend = 0.4 * jagged(place + along * 13.0) + 0.2 * jagged(place + 5000.0 + along * 37.0);
+  float away = abs(local.x - bend * ends);
   float body = 1.0 - smoothstep(0.3 * colour.a, 1.6 * colour.a, away);
   float glow = max(1.0 - 2.6 * away, 0.0);
   float core = 1.0 - smoothstep(0.0, 0.9 * colour.a, away);
   float hottest = max(colour.r, max(colour.g, colour.b));
-  return colour.rgb * body + 0.6 * hottest * core + colour.rgb * 0.35 * glow * glow;
+  return colour.rgb * body + 0.6 * hottest * core + colour.rgb * 0.35 * glow * glow * ends;
+}
+
+// A flame thrower's fire (webgpu's fireColour, threads, blazeColour).
+vec3 fireColour(float heat) {
+  return vec3(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
+}
+
+float threads(vec2 at, vec2 run, float seed) {
+  if (!effect(FX_FINE_FIRE)) return 0.15 + 0.7 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
+  return 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
+}
+
+const float LOW_BLAZE_END = 0.88; // as projectile.vert has it
+const vec3 SOOT = vec3(0.045, 0.04, 0.038);
+vec4 blazeColour(vec2 at, float t, float seed) {
+  float n = threads(at, vec2(0.0, 5.0 * t), seed);
+  float narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
+  float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
+  float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
+  float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
+  float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  float end = effect(FX_FINE_FIRE) ? 1.0 : LOW_BLAZE_END;
+  float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
+  return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);
 }
 
 vec3 shapedGlow(float d, vec3 colour, float fade) {
@@ -93,7 +113,7 @@ vec3 shapedGlow(float d, vec3 colour, float fade) {
 
 void main() {
   float d = abs(vLocal.x);
-  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE;
+  bool disc = vRound == 1u || vRound == SHAPED || vRound == GLOW || vRound == BUBBLE || vRound == BLAZE;
   if (disc) d = length(vec2(vLocal.x, vLocal.y * 2.0 - 1.0));
   if (vRound == COMET) d = cometDistance(vLocal, vColour.a);
   if (d > 1.0) discard;
@@ -124,8 +144,8 @@ void main() {
     fragColour = vec4(thrusterGlow(d), 0.0);
     return;
   }
-  if (vRound == BOLT) {
-    fragColour = vec4(boltColour(d, vColour.rgb), 0.0);
+  if (vRound == BLAZE) {
+    fragColour = blazeColour(0.88 * (vLocal * vec2(1.0, 2.0) - vec2(0.0, 1.0)), vColour.x, vColour.y);
     return;
   }
   // premultiplied, alpha 0: added to what is behind (blended one, one-minus-src-alpha)

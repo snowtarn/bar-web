@@ -8,6 +8,7 @@ const LIST = {
   models: { "objects3d/units/tank.s3o": { textures: ["t_color.dds", "t_other.dds"], levels: [] } },
   files: [
     { path: "levels/tank.0.level", url: "sha256/aa.gz", bytes: 10, group: "models" },
+    { path: "unittextures/t_color.dds.1024", url: "sha256/cc.gz", bytes: 5e5, group: "models" },
     { path: "unittextures/t_color.dds", url: "sha256/bb.gz", bytes: 1e6, group: "models" },
   ],
 };
@@ -15,6 +16,7 @@ const FILES = {
   "http://x/finer-models/model-sets/ultra.json": JSON.stringify(LIST),
   "http://x/finer-models/sha256/aa.gz": gzipSync("level"),
   "http://x/finer-models/sha256/bb.gz": gzipSync("colour"),
+  "http://x/finer-models/sha256/cc.gz": gzipSync("half the colour"),
   "http://x/finer-models/preview/512/sha256/bb.gz": gzipSync("small colour"),
 };
 
@@ -73,6 +75,8 @@ test("their textures and previews come first, every other file is the game's", a
   const assets = withFinerModels(game, finer);
   assert.equal(text(await assets.fetch("unittextures/T_color.dds")), "colour");
   assert.equal(text(await assets.preview("unittextures/T_color.dds")), "small colour");
+  assert.equal(text(await assets.half("unittextures/T_color.dds")), "half the colour");
+  assert.equal(await assets.half("unittextures/a.dds"), null);
   assert.equal(await assets.fetch("objects3d/a.s3o"), "game's objects3d/a.s3o");
   assert.equal(await assets.preview("unittextures/a.dds"), null);
   assert.equal(assets.parseModel, 1);

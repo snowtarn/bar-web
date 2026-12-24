@@ -15,7 +15,7 @@ const uint FLAME = 3u;
 const uint GLOW = 4u;
 const uint SMOKE = 5u;
 const uint BUBBLE = 6u;
-const uint BOLT = 7u;
+const uint BLAZE = 9u;
 const uint COMET = 10u;
 const uint LIGHTNING = 11u;
 
@@ -66,7 +66,7 @@ void lightningCorner(vec3 a, vec3 b, int seed, vec3 colour, int c) {
   segmentCorner(a + inset, b - inset, reach, c);
   vLocal.y = float(seed % 64) + 0.001 + 0.998 * vLocal.y;
   vRound = LIGHTNING;
-  vColour = vec4(colour, visibleWidth(1.8, a, 2.0) / reach);
+  vColour = vec4(colour, visibleWidth(1.0, a, 1.5) / reach);
 }
 
 // Corner c (0..5) of a square of side size around p, facing the camera.
@@ -81,6 +81,17 @@ vec3 facingCorner(vec3 p, float size, vec2 corner) {
   right = normalize(right);
   vec3 up = cross(toEye, right);
   return p + (right * corner.x + up * corner.y) * size * 0.5;
+}
+
+// Corner c (0..5) of a tongue of fire around p (webgpu's tongueCorner).
+void tongueCorner(vec3 p, vec3 way, float size, float stretch, int c) {
+  vec3 toEye = normalize(frame.eye.xyz - p);
+  vec3 right = cross(way, toEye);
+  if (dot(right, right) < 1e-6) right = cross(vec3(0.6, 0.0, 0.8), toEye);
+  right = normalize(right);
+  vec2 corner = squareCorner(c);
+  gl_Position = clipOf(p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.44);
+  vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 
 void discCorner(vec3 p, float size, int c) {

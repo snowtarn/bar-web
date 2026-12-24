@@ -1,6 +1,6 @@
 // Effects (webgpu's effect.wgsl).
 //
-// Explosions as flashes growing to their damage radius, beams as lines that fade, muzzle flashes.
+// Explosions as flashes growing to their damage radius, lightning as jagged bolts that fade, muzzle flashes.
 #include "include/vertex.glsl"
 #include "include/shot-vertex.glsl"
 #include "include/view-grid.glsl"
@@ -17,7 +17,7 @@ const uint BEAM = 3u;
 
 float lifetime(uint type_, float radius) {
   if (type_ == EXPLOSION) return clamp(8.0 + radius / 12.0, 8.0, 30.0);
-  if (type_ == BEAM) return duration + 6.0;
+  if (type_ == BEAM) return duration + 3.0;
   return 3.0;
 }
 
@@ -44,14 +44,8 @@ void main() {
     return;
   }
   float fade = 1.0 - age / life;
-  if (type_ == BEAM && lookOn(LOOK_SHOT_SHAPES)) {
-    lightningCorner(p, endRadius.xyz, gl_InstanceID, weaponColour(weapon, kind) * fade, gl_VertexID);
-    return;
-  }
   if (type_ == BEAM) {
-    float width = visibleWidth(clamp(radius, 1.0, 8.0) * 2.0, p, 1.5);
-    segmentCorner(p, endRadius.xyz, width, gl_VertexID);
-    vColour = vec4(weaponColour(weapon, kind), fade);
+    lightningCorner(p, endRadius.xyz, gl_InstanceID, weaponColour(weapon, kind) * fade * fade, gl_VertexID);
     return;
   }
   float size = 6.0;

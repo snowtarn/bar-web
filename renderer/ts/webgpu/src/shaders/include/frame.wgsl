@@ -47,6 +47,7 @@ const FX_GROUND_SPECULAR = 32u;
 const FX_NORMAL_MAPS = 64u;
 const FX_GROUND_NORMALS = 128u;
 const FX_UNIT_STATE_NOISE = 1024u;
+const FX_FINE_FIRE = 2048u;
 // What is beyond the map (frame-uniforms.ts Outside), bits of frame.terrain.z.
 const OUTSIDE_ENDLESS_OCEAN = 1u;
 const OUTSIDE_VOID_WATER = 2u;
@@ -66,7 +67,6 @@ const LOOK_BLASTS = 4096u;
 const LOOK_SHOTS = 8192u;
 const LOOK_GLOW = 16384u;
 const LOOK_SMOKE = 32768u;
-const LOOK_SHOT_SHAPES = 1048576u; // shots round, pointed and hot inside
 fn look(bit: u32) -> bool {
   return (frame.quality.y & bit) != 0u;
 }

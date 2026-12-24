@@ -2,8 +2,8 @@
 // plates (scene overlays/ground-plates.ts) as instances.
 
 import {
+  BUILDING_PLATE_CELLS,
   type Discs,
-  PLATE_CELLS,
   PLATE_FLOATS,
   type TextureData,
 } from "../../../scene/dist/index.js";
@@ -50,7 +50,7 @@ export class GroundPlateGpu {
     this.atlas = atlas;
     this.pass = new InstancedPass(this.device, this.pipeline, {
       floats: PLATE_FLOATS,
-      vertices: PLATE_CELLS ** 2 * 6,
+      vertices: BUILDING_PLATE_CELLS ** 2 * 6,
       resources: (plates) => [uniforms, heights, plates, atlas.createView(), sampler],
     });
   }

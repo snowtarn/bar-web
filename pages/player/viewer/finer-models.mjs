@@ -3,7 +3,12 @@
 // Nothing is asked for before. A site that has none answers with a 404 or a page (a login's, say):
 // then every unit is drawn as the game's own model. The site's build never holds them.
 
-import { levelPath, MODEL_SET, readLevel } from "../../../renderer/ts/assets/dist/index.js";
+import {
+  halfPath,
+  levelPath,
+  MODEL_SET,
+  readLevel,
+} from "../../../renderer/ts/assets/dist/index.js";
 import { assetReader, previewReader } from "../watch/assets.mjs";
 
 /** Where a site has them: a folder like a content store's (tools/model-levels model-set.ts). */
@@ -36,6 +41,8 @@ export function finerModels(fetchFn = fetch, base = FINER_MODELS) {
   return {
     /** A file of theirs, or null (it is the game's). */
     read: async (path) => set?.files.read(path) ?? null,
+    /** The step between a texture's preview and the whole file, or null without one. */
+    half: async (path) => set?.files.read(halfPath(path)) ?? null,
     preview: async (path) => set?.previews.read(path) ?? null,
     /** The quality in use, whenever it is set. */
     async qualityIs(name, viewer) {
@@ -54,5 +61,6 @@ export function withFinerModels(assets, finer) {
     ...assets,
     fetch: first(finer.read, assets.fetch),
     preview: first(finer.preview, assets.preview),
+    half: finer.half,
   };
 }

@@ -22,7 +22,10 @@ export type Trail = (typeof Trail)[keyof typeof Trail];
 
 export interface WeaponLook {
   trail: Trail;
-  /** The flame behind the nozzle: length and half width (elmos; 0: no flame). A shell has a half width alone. */
+  /**
+   * The flame behind the nozzle: length and half width (elmos; 0: no flame). A shell has a half
+   * width alone, a flame thrower the length its fire reaches.
+   */
   flameLength: number;
   flameWidth: number;
   /** The glow around the flame: its half size (elmos; 0: none). */
@@ -69,6 +72,7 @@ export function weaponLook(def: WeaponDefInfo): WeaponLook {
   if (def.kind === ShotKind.Missile) return missileLook(def.size);
   if (def.kind === ShotKind.Starburst) return starburstLook(def.size, def.nuclear);
   if (isShell(def)) return { ...NONE, flameWidth: shellWidth(def) };
+  if (def.kind === ShotKind.Flame) return { ...NONE, flameLength: def.range };
   if (def.kind === ShotKind.Torpedo) return { ...NONE, trail: Trail.bubbles };
   return NONE;
 }

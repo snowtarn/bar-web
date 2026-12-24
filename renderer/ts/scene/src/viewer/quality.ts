@@ -18,6 +18,7 @@ export const Effect = {
   waterWaves: 256, // the water's surface rippled by moving waves (the engine's bump-mapped water)
   waterRefraction: 512, // what is under water seen through the waves, displaced (a copy of the picture before the water)
   unitStateNoise: 1024, // the lightning over paralysed units and the lines over cloaked ones (else a plain tint)
+  fineFire: 2048, // a flame thrower's fire with fine threads (else its large ones alone)
 } as const;
 
 /** The looks (Quality.look) that make units of one type differ: include/unit-variety.wgsl. */
@@ -34,7 +35,6 @@ export const Look = {
   shots: 8192,
   glow: 16384,
   smoke: 32768,
-  shotShapes: 1048576,
   dust: 33554432,
   contact: 67108864,
   tracks: 134217728,
@@ -119,6 +119,7 @@ const NO_EFFECTS: Record<EffectName, boolean> = {
   waterWaves: false,
   waterRefraction: false,
   unitStateNoise: false,
+  fineFire: false,
 };
 
 // The water's sky term: in every preset (0.01 to 0.04 ms; without it the
@@ -138,9 +139,10 @@ const MEDIUM_EFFECTS: Record<EffectName, boolean> = {
   // at 2,880 x 1,800 on an M4 Pro (0.85 ms when they were noise in the shader)
   waterWaves: true,
   unitStateNoise: true, // costs only the pixels of units in these states
+  fineFire: true, // costs only the pixels of the fire, but those are drawn many times over
 };
 
-/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them, but for shotShapes. */
+/** The looks ultra adds to high, as bits of Quality.look; only WebGPU's shaders draw them. */
 export const ULTRA_LOOKS = {
   relief: 2, // the ground's own picture read as height
   variety: 4, // larger and softer patches on the ground
@@ -152,14 +154,13 @@ export const ULTRA_LOOKS = {
   beyond: 256, // the land beyond the map calm and dim
   water: 1024, // depth colour, foam at the shore, livelier light
   blasts: 4096, // explosions as fire, smoke and sparks
-  shots: 8192, // shots that glow, larger muzzle flashes, flames
+  shots: 8192, // light around shots, larger muzzle flashes
   glow: 16384, // shots and explosions light more around them
   smoke: 32768, // trails and smoke with body, lit by the sun
   wear: 65536, // units of one type differ: dust, soot, worn edges
   paint: 131072, // each unit its own shade of paint
   detail: 262144, // seams and grain close up
   damage: 524288, // burnt patches by the health lost
-  shotShapes: 1048576, // shots round, pointed and hot inside, shells as wide as BAR's (WebGL2 too)
   matter: 2097152, // the ground as sand, gravel, grass, rock or snow close up, by the map's own picture
   drifts: 4194304, // that ground in patches at normal height
   bounce: 16777216, // units lit by the ground's colour, with its sun, shade and haze

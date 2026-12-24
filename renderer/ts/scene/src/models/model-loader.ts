@@ -30,6 +30,11 @@ export interface ModelAssets {
    * it has none (then nothing is asked for). Absent: no texture has one.
    */
   preview?(path: string): Promise<Uint8Array | null>;
+  /**
+   * The step between a texture's preview and the file, for the textures of levels of detail; null
+   * or absent: it has none, the file itself is next.
+   */
+  half?(path: string): Promise<Uint8Array | null>;
   /** Throws on a file it cannot read. */
   parseModel(bytes: Uint8Array): ParsedModel;
   /** Throws on a file it cannot read. */
@@ -122,6 +127,12 @@ const NOW = 1;
 const LATER = 2;
 type Task = () => Promise<void>;
 
+// What is left to load of textures drawn as their previews, until someone needs it.
+interface Held {
+  half: Task[];
+  whole: Task[];
+}
+
 interface Shown {
   def: number;
   mesh: ModelMesh;
@@ -155,6 +166,7 @@ export class ModelLoader {
   private readonly asked = new Set<number>();
   // by key: whether it can be drawn, once it was read or failed
   private readonly texturesAsked = new Map<string, Promise<boolean>>();
+  private readonly whole = new Set<string>(); // keys of the textures loaded whole
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
   private readonly tasks: [Task[], Task[], Task[]] = [[], [], []]; // IN_VIEW, NOW, LATER
   private workers = 0;
@@ -261,7 +273,7 @@ export class ModelLoader {
   // The key of a texture on the GPU, its loading asked for (once); null without one. Until it
   // is loaded, materials that name it draw with the stand-in.
   // `held`: see `later`.
-  private texture(def: number, name: string, priority: number, held?: Task[]): string | null {
+  private texture(def: number, name: string, priority: number, held?: Held): string | null {
     const key = name.toLowerCase();
     if (key === "") return null;
     if (!this.texturesAsked.has(key)) {
@@ -276,10 +288,10 @@ export class ModelLoader {
   /**
    * These textures (of a model's levels of detail, level-loader.ts) once they can be drawn, if only
    * by their previews; null when one of them cannot be read. The files of those with a preview
-   * are loaded when asked to sharpen them.
+   * are loaded when asked to sharpen them, in two steps if there is one between.
    */
   async dressed(def: number, textures: readonly [string, string]): Promise<Dressed | null> {
-    const held: Task[] = [];
+    const held: Held = { half: [], whole: [] };
     const keys = textures.map((name) => this.texture(def, name, NOW, held));
     const ready = await Promise.all(keys.map((key) => key && this.texturesAsked.get(key)));
     if (!ready.every(Boolean)) return null;
@@ -287,18 +299,33 @@ export class ModelLoader {
     const [tex1, tex2] = keys as [string, string];
     return {
       material: this.sink.material(tex1, tex2, normals, Surface.textured),
-      sharpen: () => {
-        for (const task of held.splice(0)) this.push(LATER, task);
+      sharpen: (whole) => {
+        const half = held.half.splice(0); // not needed any more when the files are
+        for (const task of whole ? held.whole.splice(0) : half) this.push(LATER, task);
       },
     };
   }
 
   // Loads a texture's file, whose preview is drawn, after everything else, or when the holder of
   // `held` says so.
-  private later(def: number, name: string, key: string, held?: Task[]): void {
-    const task = async () => void (await this.loadWhole(def, name, key));
-    if (held) held.push(task);
-    else this.push(LATER, task);
+  private later(def: number, name: string, key: string, held?: Held): void {
+    const task = async () => {
+      if (!this.whole.has(key)) await this.loadWhole(def, name, key);
+    };
+    if (!held) {
+      this.push(LATER, task);
+      return;
+    }
+    held.whole.push(task);
+    held.half.push(async () => {
+      if (!(await this.loadHalf(name, key))) await task();
+    });
+  }
+
+  // A texture's middle step; whether it has one that can be drawn.
+  private async loadHalf(name: string, key: string): Promise<boolean> {
+    const half = await this.findSmaller(texturePaths(name), this.assets.half);
+    return half !== null && (await this.upload(key, half).catch(() => false));
   }
 
   // Its preview now and the file later; without one the file, but no large file goes before a
@@ -309,7 +336,7 @@ export class ModelLoader {
     key: string,
     priority: number,
     drawable: (yes: boolean) => void,
-    held?: Task[],
+    held?: Held,
   ): Promise<void> {
     const preview = await this.findPreview(texturePaths(name));
     if (preview && (await this.upload(key, preview).catch(() => false))) {
@@ -327,7 +354,7 @@ export class ModelLoader {
     try {
       const found = await this.find(texturePaths(name));
       if (!found) throw new Error("not found");
-      await this.upload(key, found);
+      await this.upload(key, found, true);
       this.stats.textures++;
       return true;
     } catch (error) {
@@ -336,9 +363,16 @@ export class ModelLoader {
     }
   }
 
-  private async upload(key: string, found: { path: string; bytes: Uint8Array }): Promise<true> {
+  // `whole`: the texture's file. A smaller copy that comes after it is not drawn.
+  private async upload(
+    key: string,
+    found: { path: string; bytes: Uint8Array },
+    whole = false,
+  ): Promise<true> {
     const started = now();
-    this.sink.setTexture(key, await this.assets.parseTexture(found.bytes, found.path));
+    const texture = await this.assets.parseTexture(found.bytes, found.path);
+    if (whole) this.whole.add(key);
+    if (whole || !this.whole.has(key)) this.sink.setTexture(key, texture);
     this.stats.parseMs += now() - started;
     return true;
   }
@@ -349,7 +383,7 @@ export class ModelLoader {
     if (found) this.show(shown, found);
   }
 
-  private normalsFor(tex1: string, held?: Task[]): Promise<string | null> {
+  private normalsFor(tex1: string, held?: Held): Promise<string | null> {
     const key = tex1.toLowerCase();
     const normals = this.normalsOf.get(key) ?? this.normalMap(tex1, held);
     this.normalsOf.set(key, normals);
@@ -359,13 +393,13 @@ export class ModelLoader {
   // The key of the normal map that goes with this colour texture, or
   // null if there is none (not a failure: the model is drawn without).
   // Drawn as its preview until sharpened only for a holder of `held`.
-  private async normalMap(tex1: string, held?: Task[]): Promise<string | null> {
+  private async normalMap(tex1: string, held?: Held): Promise<string | null> {
     for (const name of normalTextureNames(tex1)) {
       if (held && (await this.normalPreview(name, held))) return name.toLowerCase();
       const found = await this.find(texturePaths(name));
       if (!found) continue;
       const key = name.toLowerCase();
-      return this.upload(key, found).then(
+      return this.upload(key, found, true).then(
         () => {
           this.stats.textures++;
           return key;
@@ -379,7 +413,7 @@ export class ModelLoader {
     return null;
   }
 
-  private async normalPreview(name: string, held: Task[]): Promise<boolean> {
+  private async normalPreview(name: string, held: Held): Promise<boolean> {
     const key = name.toLowerCase();
     const preview = await this.findPreview(texturePaths(name));
     if (!preview || !(await this.upload(key, preview).catch(() => false))) return false;
@@ -389,11 +423,18 @@ export class ModelLoader {
   }
 
   // The preview of the first of the paths that has one.
-  private async findPreview(paths: string[]): Promise<{ path: string; bytes: Uint8Array } | null> {
-    const preview = this.assets.preview?.bind(this.assets);
-    if (!preview) return null;
+  private findPreview(paths: string[]): Promise<{ path: string; bytes: Uint8Array } | null> {
+    return this.findSmaller(paths, this.assets.preview);
+  }
+
+  // The first of the paths of which `read` (ModelAssets.preview or half) has a smaller copy.
+  private async findSmaller(
+    paths: string[],
+    read: ModelAssets["preview"],
+  ): Promise<{ path: string; bytes: Uint8Array } | null> {
+    if (!read) return null;
     for (const path of paths) {
-      const found = await this.fetched(path, preview, false);
+      const found = await this.fetched(path, read.bind(this.assets), false);
       if (found) return found;
     }
     return null;
