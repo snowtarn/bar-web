@@ -3,16 +3,19 @@
 
 import { element } from "../ui/dom.mjs";
 import { icon } from "../ui/icons.mjs";
+import { tagLabel } from "./filter.mjs";
 
 // The rest are found by typing.
 const MAX_OFFERED = 40;
 
-// Names starting with `text` come first.
+// A tag is found by its name and by its label. Those starting with `text` come first.
 export function offeredTags(choices, picked, text, limit = MAX_OFFERED) {
   const needle = text.trim().toLowerCase();
-  const rest = choices.filter((tag) => !picked.includes(tag) && tag.includes(needle));
-  const starts = rest.filter((tag) => tag.startsWith(needle));
-  return [...starts, ...rest.filter((tag) => !tag.startsWith(needle))].slice(0, limit);
+  const names = (tag) => [tag, tagLabel(tag)];
+  const holds = (tag) => names(tag).some((name) => name.includes(needle));
+  const starts = (tag) => names(tag).some((name) => name.startsWith(needle));
+  const rest = choices.filter((tag) => !picked.includes(tag) && holds(tag));
+  return [...rest.filter(starts), ...rest.filter((tag) => !starts(tag))].slice(0, limit);
 }
 
 // In px, down to the holder's bottom: the dialog clips the list, which covers its buttons.
@@ -71,9 +74,9 @@ export function mountTagCombo(root, changed) {
           type: "button",
           className: "tag active",
           title: "Stop filtering by this tag",
-          "aria-label": `Tag ${tag}: stop filtering by it`,
+          "aria-label": `Tag ${tagLabel(tag)}: stop filtering by it`,
         },
-        [tag, icon("close", 12)],
+        [tagLabel(tag), icon("close", 12)],
       ),
     );
     button.addEventListener("click", () => {
@@ -110,7 +113,7 @@ export function mountTagCombo(root, changed) {
       element(
         "div",
         { role: "option", id: `tag-offer-${offers().indexOf(tag)}`, className: "tag pick" },
-        [tag],
+        [tagLabel(tag)],
       ),
     );
     option.setAttribute("aria-selected", String(isLit));

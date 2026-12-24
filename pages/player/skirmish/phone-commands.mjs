@@ -56,4 +56,8 @@ export function barModel({ selected, commands, groups }) {
   return { kind: "quick", quick: QUICK, groups: groupsHeld(groups) };
 }
 
+// Whether a scrolling element has more below what it shows.
+export const moreBelow = ({ scrollHeight, scrollTop, clientHeight }) =>
+  scrollHeight - scrollTop - clientHeight > 4;
+
 export const modelKey = (model) => JSON.stringify(model);

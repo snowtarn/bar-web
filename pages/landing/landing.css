@@ -623,7 +623,16 @@ select option {
 }
 .damage {
   display: flex;
-  width: 70%; /* thin bars */
+  align-items: flex-end;
+  gap: 8px;
+  color: var(--ui-dim);
+  font-size: 0.7rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.damage .bars {
+  display: flex;
+  flex: 1;
   align-items: flex-end;
   gap: 1px;
   height: 18px;
@@ -1001,13 +1010,6 @@ select:hover,
 #looked,
 #more-failed {
   text-align: center;
-}
-#request-list {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-#request-list li {
-  min-height: 28px;
 }
 
 /* the site's header spans the page, over the body's padding */

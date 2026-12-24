@@ -19,6 +19,7 @@ import {
   sizeOf,
   tagChoices,
   tagHref,
+  tagLabel,
   tagList,
   toggleTag,
   writeFilters,
@@ -268,10 +269,11 @@ test("each chosen filter is a chip leading to the list without it", () => {
   ]);
 });
 
-test("the chip of the tier 3 tag says what it means", () => {
+test("the tier 3 tag says what it means, other tags show as they are", () => {
   const here = "http://site/replays?tag=t3";
   const [chip] = filterChips(readFilters(new URL(here).searchParams), here);
-  assert.equal(chip.text + chip.note, "t3, a tier 3 unit was built");
+  assert.equal(chip.text, "tier 3 units");
+  assert.equal(tagLabel("finals"), "finals");
 });
 
 test("no filter chosen has no chip", () => {

@@ -9,7 +9,7 @@ import { element } from "../ui/dom.mjs";
 import { icon } from "../ui/icons.mjs";
 import { shareLink } from "../ui/share.mjs";
 import { ago, duration, sidesOf } from "./addresses.mjs";
-import { readFilters, searchHref, tagHref, tagList, toggleTag } from "./filter.mjs";
+import { readFilters, searchHref, tagHref, tagLabel, tagList, toggleTag } from "./filter.mjs";
 import { openedAs } from "./opened.mjs";
 import { viewsLabel } from "./views.mjs";
 
@@ -37,7 +37,12 @@ function damageStrip({ activity = [] }) {
   const bars = activity.map((level) =>
     element("i", { style: `height: ${Math.max(1, (level / LEVELS) * 100)}%` }),
   );
-  return [element("div", { className: "damage", title: "Damage over the game" }, bars)];
+  return [
+    element("div", { className: "damage" }, [
+      element("div", { className: "bars", "aria-hidden": "true" }, bars),
+      element("span", {}, ["Damage over time"]),
+    ]),
+  ];
 }
 
 function playerLink(name, here) {
@@ -121,10 +126,10 @@ function tagChips(tags, here) {
       {
         className: active ? "tag active" : "tag",
         href,
-        title: active ? `Stop filtering by ${tag}` : `Replays tagged ${tag}`,
+        title: active ? `Stop filtering by ${tagLabel(tag)}` : `Replays tagged ${tagLabel(tag)}`,
         dataset: { event: "link", eventItem: "tag" },
       },
-      [tag],
+      [tagLabel(tag)],
     ),
   );
   return element("div", { className: "tags" }, chips);

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eventText, intensity, linearHeights, markers, nextFight, totalDamage } from "./model.mjs";
+import {
+  eventText,
+  intensity,
+  linearHeights,
+  markers,
+  nextFight,
+  totalDamage,
+  writtenCounts,
+} from "./model.mjs";
 
 // Statistics of a small game: two ally teams of one team each, bins of 30 frames.
 function stats({ damage = [[], []], units = [[], []], events = [] } = {}) {
@@ -90,6 +98,13 @@ test("markers of one kind close together are one marker with a count", () => {
       [90, 1, "Nuclear launch"],
     ],
   );
+});
+
+test("of counts that would print over each other the last one is written", () => {
+  const mark = (at, count) => ({ at, count });
+  const marks = [mark(0.1, 6), mark(0.5, 2), mark(0.505, 12), mark(0.51, 1), mark(0.9, 3)];
+  const written = [...writtenCounts(marks, 0.01)].map((m) => m.count);
+  assert.deepEqual(written, [3, 12, 6]);
 });
 
 test("a series shorter than the game fills only its part of the line (graphs filled as simulated)", () => {

@@ -2,7 +2,8 @@
 // holds Shift for the orders that follow, Deselect stands in for Escape.
 
 import { element } from "../../ui/dom.mjs";
-import { barModel, modelKey } from "./phone-commands.mjs";
+import { icon } from "../../ui/icons.mjs";
+import { barModel, modelKey, moreBelow } from "./phone-commands.mjs";
 
 const POLL_MS = 400;
 
@@ -78,6 +79,7 @@ export function mountPhoneOrders(body, { root, source, selected, pad, press, cho
       ...buttons.map((b) => cell(b)),
       button("Group +", () => picker.open()),
     ]),
+    element("div", { className: "phone-more" }, [icon("down", 16)]),
     element("div", { className: "phone-foot" }, [
       queueButton(),
       button("De\u00adselect", () => quick("select none")), // soft hyphen: two lines fit 52 px
@@ -123,6 +125,8 @@ export function mountPhoneOrders(body, { root, source, selected, pad, press, cho
   const refresh = () => {
     for (const e of body.querySelectorAll("[data-command]"))
       e.classList.toggle("on", e.dataset.command === String(chosen()));
+    const more = body.querySelector(".phone-more");
+    more?.classList.toggle("on", moreBelow(body.querySelector(".phone-grid")));
   };
   let kind = "";
   let asking = false;

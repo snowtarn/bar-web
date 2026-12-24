@@ -17,28 +17,20 @@ test("a replay the index has is watched enhanced, on any device", () => {
 
 const MIRRORED = { id: ID, playable: true };
 
-test("a mirrored replay runs with the engine where the browser can, and can be requested", () => {
-  assert.deepEqual(linkAction(ID, [], LAPTOP, { mirrored: MIRRORED }).offer, ["engine", "request"]);
-  assert.deepEqual(linkAction(ID, [], PHONE, { mirrored: MIRRORED }).offer, ["engine", "request"]);
+test("a mirrored replay runs with the engine, saying what the browser lacks", () => {
+  assert.deepEqual(linkAction(ID, [], LAPTOP, { mirrored: MIRRORED }).offer, ["engine"]);
   const old = linkAction(ID, [], { ...PHONE, memory64: false }, { mirrored: MIRRORED });
-  assert.deepEqual(old.offer, ["engine", "request"]);
+  assert.deepEqual(old.offer, ["engine"]);
   assert.equal(old.missing, ENGINE_NEEDS.memory64);
 });
 
 test("a replay the site does not mirror, or whose game files are not there yet, is absent", () => {
-  assert.deepEqual(linkAction(ID, [], LAPTOP).offer, ["absent", "request"]);
+  assert.deepEqual(linkAction(ID, [], LAPTOP).offer, ["absent"]);
   const unplayable = { ...MIRRORED, playable: false };
-  assert.deepEqual(linkAction(ID, [], LAPTOP, { mirrored: unplayable }).offer, [
-    "absent",
-    "request",
-  ]);
+  assert.deepEqual(linkAction(ID, [], LAPTOP, { mirrored: unplayable }).offer, ["absent"]);
 });
 
-test("a site without engine replays offers only the request", () => {
-  assert.deepEqual(linkAction(ID, [], LAPTOP, { engine: false }).offer, ["request"]);
-});
-
-test("a site that converts replays offers that in place of the request", () => {
+test("a site that converts replays offers that too", () => {
   assert.deepEqual(linkAction(ID, [], LAPTOP, { ask: "convert" }).offer, ["absent", "convert"]);
   const converting = { mirrored: MIRRORED, ask: "converting" };
   assert.deepEqual(linkAction(ID, [], LAPTOP, converting).offer, ["engine", "converting"]);

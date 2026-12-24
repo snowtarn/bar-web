@@ -263,21 +263,11 @@ export async function linkBoxChecks(page: Page, known: string, unknown: string) 
   };
   const inIndex = await answer(`https://bar-rts.com/replays/${known}`);
   const notInIndex = await answer(unknown);
-  let requested = null;
-  if (notInIndex.buttons.includes("Request enhancement")) {
-    await page.click("#link-answer button");
-    await wait(100);
-    requested = await page.evaluate(() => ({
-      stored: localStorage.getItem("bar-web.enhance-requests"),
-      shownInList: !(document.getElementById("requests") as HTMLElement).hidden,
-      answer: (document.getElementById("link-answer") as HTMLElement).textContent,
-    }));
-  }
   const listKept = (await shownIds(page)).join() === before.join();
   const notALink = await answer("not a link");
   await page.fill("#q", "");
   await wait(100);
-  return { listKept, inIndex, notInIndex, requested, notALink };
+  return { listKept, inIndex, notInIndex, notALink };
 }
 
 // "Send feedback" at the bottom of the page opens the feedback form.
