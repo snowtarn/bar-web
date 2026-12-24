@@ -90,7 +90,7 @@ void tongueCorner(vec3 p, vec3 way, float size, float stretch, int c) {
   if (dot(right, right) < 1e-6) right = cross(vec3(0.6, 0.0, 0.8), toEye);
   right = normalize(right);
   vec2 corner = squareCorner(c);
-  gl_Position = clipOf(p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.5);
+  gl_Position = clipOf(p + (right * corner.x + cross(toEye, right) * corner.y * stretch) * size * 0.44);
   vLocal = vec2(corner.x, (corner.y + 1.0) * 0.5);
 }
 
