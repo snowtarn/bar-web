@@ -40,6 +40,11 @@ export const Look = {
 export interface Quality {
   /** Looks being tried out (ULTRA_LOOKS), as bits the shaders read with look() (none: 0). */
   look?: number;
+  /**
+   * Units whose models have levels of detail are drawn at the coarsest that is off by at most this
+   * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
+   */
+  levelErrorPixels?: number;
   /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
   blasts?: BlastStyleName;
   effects: Record<EffectName, boolean>;
@@ -220,10 +225,10 @@ const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
   },
 };
 
-/** Ultra is high with the looks being tried out; nothing chooses it by itself. */
+/** Ultra is high with the looks being tried out and the detailed models; nothing chooses it by itself. */
 export const PRESETS: Record<PresetName, Quality> = {
   ...LADDER,
-  ultra: { ...LADDER.high, look: ULTRA_BITS },
+  ultra: { ...LADDER.high, look: ULTRA_BITS, blasts: "together", levelErrorPixels: 1 },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";

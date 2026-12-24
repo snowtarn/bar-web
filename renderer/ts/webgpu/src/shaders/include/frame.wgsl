@@ -20,7 +20,7 @@ struct Frame {
   shots: vec4f,        // shots: the simulation time drawn, in frames (x)
   view: vec4f,         // one ally team's view: shown (x 1), grid width, height, cell size (elmos)
   quality: vec4u,      // effect bits (quality.ts Effect), the looks tried out (Quality.look)
-  haze: vec4f,         // haze: distance it starts at, 1 / distance to its most, its most, how warm the map's ground is (w) (map-tone.ts)
+  haze: vec4f,         // haze: distance it starts at, 1 / distance to its most, its most, the share of its light the map's ground gets (w) (map-tone.ts)
   fog: vec4f,          // the fog's blend from the grid shown to the newest (x), the coverage view on (y)
   waterAbsorb: vec4f,  // the sea floor's colour lost per elmo (rgb), surface alpha
   waterBase: vec4f,    // the sea floor's colour at the surface (rgb), ambient factor

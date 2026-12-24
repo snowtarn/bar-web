@@ -1,0 +1,204 @@
+// The levels of detail of a model: its triangles merged as far as each error allows, piece by piece
+// (pieces move against each other), into meshes of their own.
+import { MeshoptEncoder } from "meshoptimizer/encoder";
+import { type Flags, MeshoptSimplifier } from "meshoptimizer/simplifier";
+import type { LevelMesh } from "../../../renderer/ts/assets/src/level-file.ts";
+import { LEVEL_VERTEX_WORDS } from "../../../renderer/ts/assets/src/level-file.ts";
+import { splitByMark } from "./parts.ts";
+import { elmosPerUv } from "./surface.ts";
+
+export interface MadeLevel extends LevelMesh {
+  /** How far it is off the full model at most, elmos. */
+  error: number;
+}
+
+/**
+ * The errors tried, elmos: each level has about 0.6 of the triangles of the one before. The first is
+ * under a pixel up to 10 pixels per elmo, about as near as one looks, so the full model is none.
+ */
+export const LEVEL_ERRORS = [0.1, 0.2, 0.4, 0.75, 1.5, 3] as const;
+/** A level has at most this part of the triangles of the one before, or it is left out. */
+const WORTH_IT = 0.7;
+// What a wrong normal or texture coordinate counts for, in elmos the surface is off: a texture
+// coordinate by how far it moves the picture on the surface, a normal by its difference. On the fine
+// levels a flat plate must not be shaded as if it were round, on a coarse one it is a few pixels.
+const normalWeight = (error: number) => Math.min(4, Math.max(1, 0.8 / error));
+const TEXTURE_WEIGHT = 0.3;
+
+export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
+
+/** The levels of `mesh`, finest first. The vertices `kept` (points.ts) are in each of them. */
+export function makeLevels(
+  mesh: LevelMesh,
+  errors: readonly number[] = LEVEL_ERRORS,
+  kept: ReadonlySet<number> = new Set(),
+): MadeLevel[] {
+  const pieces = piecesOf(mesh).map((piece) => ({ piece, held: heldOf(piece, kept) }));
+  const levels: MadeLevel[] = [];
+  let triangles = Number.POSITIVE_INFINITY;
+  for (const error of errors) {
+    const indices = joined(pieces.map(({ piece, held }) => simplified(piece, held, error)));
+    if (indices.length / 3 > triangles * WORTH_IT || indices.length === 0) continue;
+    triangles = indices.length / 3;
+    levels.push({ ...inOrderOfUse(mesh.vertices, indices), error });
+  }
+  return levels;
+}
+
+/** The part of a mesh that is one piece: its triangles by its own vertices. */
+export interface Piece {
+  /** The mesh's vertex each of its vertices is. */
+  source: Uint32Array;
+  indices: Uint32Array;
+  positions: Float32Array;
+  /** Normal and texture coordinates, five values a vertex. */
+  attributes: Float32Array;
+}
+
+export function piecesOf({ vertices, indices }: LevelMesh): Piece[] {
+  const pieceAt = new Uint32Array(vertices.buffer, vertices.byteOffset, vertices.length);
+  const byPiece = new Map<number, number[]>();
+  for (let i = 0; i < indices.length; i++) {
+    const vertex = indices[i] as number;
+    const piece = pieceAt[vertex * LEVEL_VERTEX_WORDS + 8] as number;
+    const list = byPiece.get(piece) ?? [];
+    byPiece.set(piece, list);
+    list.push(vertex);
+  }
+  return [...byPiece.values()].map((list) => pieceOf(vertices, list));
+}
+
+/** The triangles `used` as a mesh of their own vertices. */
+export function pieceOf(vertices: Float32Array, used: ArrayLike<number>): Piece {
+  const own = new Map<number, number>();
+  const indices = Uint32Array.from(used, (vertex: number) => {
+    const known = own.get(vertex) ?? own.size;
+    own.set(vertex, known);
+    return known;
+  });
+  const source = Uint32Array.from(own.keys());
+  return {
+    source,
+    indices,
+    positions: columns(vertices, source, 0, 3),
+    attributes: columns(vertices, source, 3, 5),
+  };
+}
+
+// Words [first, first + count) of these vertices.
+function columns(
+  vertices: Float32Array,
+  of: Uint32Array,
+  first: number,
+  count: number,
+): Float32Array {
+  const out = new Float32Array(of.length * count);
+  of.forEach((vertex, i) => {
+    const at = vertex * LEVEL_VERTEX_WORDS + first;
+    out.set(vertices.subarray(at, at + count), i * count);
+  });
+  return out;
+}
+
+// The triangles left of a piece, by the mesh's vertices. Hard edges and texture seams may merge too
+// (Permissive), at the price of the wrong normals and texture coordinates that gives. Small parts
+// go once they are smaller than the error, but not the ones that make the piece as large as it is.
+function simplified(piece: Piece, held: Uint8Array, error: number): Uint32Array {
+  const { source, indices, positions } = piece;
+  if (error === 0) return indices.map((i) => source[i] as number);
+  const { marked, rest } = splitByMark(indices, positions, held);
+  const left = joined([
+    mergedToHeld(piece, marked, held, error),
+    merged(piece, rest, held, error, ["Permissive", "Prune"]),
+  ]);
+  return left.map((i) => source[i] as number);
+}
+
+// The parts with the held vertices. Merging across edges can fold all triangles at one away: then
+// with less error, and at last without merging across edges.
+function mergedToHeld(
+  piece: Piece,
+  indices: Uint32Array,
+  held: Uint8Array,
+  error: number,
+): Uint32Array {
+  for (const part of [1, 0.5, 0.25]) {
+    const left = merged(piece, indices, held, error * part, ["Permissive"]);
+    const used = new Set(left);
+    if (held.every((mark, vertex) => mark === 0 || used.has(vertex))) return left;
+  }
+  return merged(piece, indices, held, error, []);
+}
+
+function merged(
+  piece: Piece,
+  indices: Uint32Array,
+  held: Uint8Array,
+  error: number,
+  flags: Flags[],
+): Uint32Array {
+  if (indices.length === 0) return indices;
+  const scale = MeshoptSimplifier.getScale(piece.positions, 3); // what its errors are relative to
+  const normal = normalWeight(error) / scale;
+  const texture = (TEXTURE_WEIGHT * elmosPerUv(piece)) / scale;
+  const [left] = MeshoptSimplifier.simplifyWithAttributes(
+    indices,
+    piece.positions,
+    3,
+    piece.attributes,
+    5,
+    [normal, normal, normal, texture, texture],
+    held,
+    0,
+    error / scale,
+    flags,
+  );
+  return left;
+}
+
+// The vertices of a piece that stay in every level.
+function heldOf({ positions, source }: Piece, kept: ReadonlySet<number>): Uint8Array {
+  const outer = outermost(positions);
+  return outer.map((mark, i) => mark | Number(kept.has(source[i] as number)));
+}
+
+/**
+ * Marks a vertex on each of the six sides of the box around these positions. They stay in every
+ * level: no piece vanishes, and a barrel reaches as far as the point its shots leave from.
+ */
+export function outermost(positions: Float32Array): Uint8Array {
+  const marks = new Uint8Array(positions.length / 3);
+  for (let axis = 0; axis < 3; axis++)
+    for (const side of [-1, 1]) marks[farthest(positions, axis, side)] = 1;
+  return marks;
+}
+
+function farthest(positions: Float32Array, axis: number, side: number): number {
+  let best = 0;
+  for (let i = 1; i < positions.length / 3; i++)
+    if (side * (positions[i * 3 + axis] as number) > side * (positions[best * 3 + axis] as number))
+      best = i;
+  return best;
+}
+
+function joined(parts: readonly Uint32Array[]): Uint32Array {
+  const all = new Uint32Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return all;
+}
+
+// The triangles in an order the GPU draws fast and that compresses well, and only the vertices they use, in the order of use.
+function inOrderOfUse(vertices: Float32Array, indices: Uint32Array): LevelMesh {
+  const [places, count] = MeshoptEncoder.reorderMesh(indices, true, true);
+  const out = new Float32Array(count * LEVEL_VERTEX_WORDS);
+  places.forEach((to, from) => {
+    if (to === 0xffffffff) return; // not used
+    const at = from * LEVEL_VERTEX_WORDS;
+    out.set(vertices.subarray(at, at + LEVEL_VERTEX_WORDS), to * LEVEL_VERTEX_WORDS);
+  });
+  return { vertices: out, indices };
+}

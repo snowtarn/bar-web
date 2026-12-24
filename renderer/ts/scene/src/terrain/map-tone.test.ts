@@ -51,3 +51,13 @@ test("the warmth is that of the blocks' mean colour", () => {
   assert.equal(bc1Brightness(level([RED, RED]), 1, everywhere).warm, 1);
   assert.equal(bc1Brightness(level([RED, GREEN]), 1, everywhere).warm, 0);
 });
+
+test("a dark red map is lifted less than a dark grey one", () => {
+  assert.ok(mapTone(0.2, EVEN, 1).lift < mapTone(0.2, EVEN, 0).lift);
+});
+
+test("a bright red map gets less light, a bright grey or white one and a dark red one do not", () => {
+  assert.ok(mapTone(0.6, EVEN, 1).exposure < 0.7);
+  assert.equal(mapTone(0.6, EVEN, 0).exposure, 1);
+  assert.equal(mapTone(0.2, EVEN, 1).exposure, 1);
+});

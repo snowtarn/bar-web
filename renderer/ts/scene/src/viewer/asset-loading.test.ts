@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { gunzipSync } from "node:zlib";
 import { OrbitCamera } from "../camera/orbit-camera.ts";
 import { FrameBuilder } from "../frame/frame-builder.ts";
+import type { LevelAssets } from "../models/level-loader.ts";
 import type { ModelAssets } from "../models/model-loader.ts";
 import { InterfaceReader } from "../reader/interface-reader.ts";
 import { AssetLoading, type AssetSinks } from "./asset-loading.ts";
@@ -47,4 +48,28 @@ test("the models of the units in view are asked for before the others", async ()
   const asked = [...new Set(fetched.filter((path) => path.startsWith("objects3d/")))];
   assert.ok(inView.size > 0 && inView.size < asked.length);
   assert.deepEqual(new Set(asked.slice(0, inView.size)), inView);
+});
+
+// Every model is a triangle without textures.
+const trianglesOnly = {
+  fetch: async (path: string) => (path.endsWith(".s3o") ? new Uint8Array(1) : null),
+  parseModel: () => ({
+    pieces: [{ parent: -1, offset: [0, 0, 0], firstVertex: 0, vertexCount: 3 }],
+    vertices: new Float32Array(24),
+    indices: Uint32Array.of(0, 1, 2),
+    textures: ["", ""],
+  }),
+} as unknown as ModelAssets;
+
+test("levels of detail enabled once the models are drawn are looked up for each of them", async () => {
+  const builder = closeUp();
+  const models = { material: () => 0, setModel: () => {} };
+  const loading = new AssetLoading(builder, { models, levels: {} } as unknown as AssetSinks);
+  loading.enableModels(trianglesOnly, false, { bytesPerFrame: 0 });
+  await loading.modelsSettled();
+  const lookedUp: string[] = [];
+  const known = new Proxy({}, { get: (_, path) => void lookedUp.push(String(path)) });
+  loading.enableLevels({ index: { models: known } } as unknown as LevelAssets);
+  const seen = builder.unitDefs[builder.units.otherDef(0)]?.model.toLowerCase();
+  assert.ok(lookedUp.includes(`objects3d/${seen}`));
 });
