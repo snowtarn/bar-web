@@ -15,6 +15,8 @@
 //   shot=...                 the cameras (shots.mjs), repeatable
 //   overlay's levels/        levels of detail of models (tools/model-levels), drawn at quality ultra or
 //                            with try=levels1 (off by a pixel at most)
+//   finer=BASE               finer models from a content store's published set (tools/model-levels
+//                            model-set.ts), read as the watch page does at quality ultra
 //   previews=1               the overlay's textures as previews until something needs them whole
 //   bench=N                  frames drawn back to back after each picture (default 0)
 //   pieces=0, shots=0, features=0, bars=0, icons=0, builds=0   as on the viewer page
@@ -67,6 +69,7 @@
 
 import { fetchGunzipped } from "../../../../pages/player/data/gzip.mjs";
 import { createViewer } from "../../../../pages/player/viewer/create-viewer.mjs";
+import { finerModels, withFinerModels } from "../../../../pages/player/viewer/finer-models.mjs";
 import { mountHud } from "../../../../pages/player/viewer/hud.mjs";
 import { JET_TABLE } from "../../../../pages/player/viewer/jet-table.mjs";
 import { minimapTexture } from "../../../../pages/player/viewer/minimap.mjs";
@@ -251,6 +254,14 @@ async function layEarlierTrails(viewer, urls) {
   await frames(2);
 }
 
+// The finer models published in a content store at `base` (null: none), before the game's files.
+async function withPublished(base, viewer, assets) {
+  if (base === null) return assets;
+  const finer = finerModels({ base, fallbacks: [] });
+  await finer.qualityIs("ultra", viewer);
+  return withFinerModels(assets, finer);
+}
+
 export async function runDumpView(canvas, params) {
   canvas.style.width = `${Number(params.get("width") ?? 1200)}px`;
   canvas.style.height = `${Number(params.get("height") ?? 640)}px`;
@@ -299,7 +310,14 @@ export async function runDumpView(canvas, params) {
   const normals = params.get("normals") === "1" || viewer.quality.effects.normalMaps;
   if (params.get("models") !== "0")
     viewer.enableModels(
-      { ...modelAssets(read, { bc: viewer.supportsBc, preview }), levels },
+      {
+        ...(await withPublished(
+          params.get("finer"),
+          viewer,
+          modelAssets(read, { bc: viewer.supportsBc, preview }),
+        )),
+        levels,
+      },
       { normals },
     );
   if (viewer.showIcons) viewer.enableIcons(iconAssets(read));
