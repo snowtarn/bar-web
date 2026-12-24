@@ -2,15 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PixelClass, SHADER_CONSTANTS } from "../../../scene/dist/index.js";
 import {
+  UNIT_GROUND_WGSL,
+  UNIT_VARIETY_WGSL,
+} from "../../../webgpu/dist/shaders/wgsl.generated.js";
+import {
   CLOUD_SHADER,
   EDGE_SHADER,
   EFFECT_SHADER,
   FRAME_UNIFORMS,
   MINIMAP_SHADER,
+  MODEL_SHADER,
   SNOW_SHADER,
   TERRAIN_SHADER,
 } from "../../../webgpu/dist/shaders/wgsl.js";
-import { MODEL_FRAG, SNOW_VERT } from "./glsl.generated.ts";
+import { MODEL_FRAG, SNOW_VERT, UNIT_GROUND_GLSL, UNIT_VARIETY_GLSL } from "./glsl.generated.ts";
 import {
   BAR_FRAGMENT,
   blockMembers,
@@ -85,6 +90,16 @@ test("the looks have WGSL's bits, and light and tone its numbers", () => {
   const wgsl = numbers(FRAME_UNIFORMS, all);
   assert.equal(Object.keys(wgsl).length, 18);
   assert.deepEqual(numbers(TERRAIN_FRAGMENT, all), wgsl);
+});
+
+test("units differ and take on the ground's light by WGSL's numbers", () => {
+  const all = /./;
+  assert.ok(Object.keys(numbers(UNIT_VARIETY_WGSL, all)).length > 10);
+  assert.deepEqual(numbers(UNIT_VARIETY_GLSL, all), numbers(UNIT_VARIETY_WGSL, all));
+  assert.deepEqual(numbers(UNIT_GROUND_GLSL, all), numbers(UNIT_GROUND_WGSL, all));
+  const standing = /^(BRIGHT_|RIM|TEAM_GLOW)/;
+  assert.equal(Object.keys(numbers(MODEL_SHADER, standing)).length, 5);
+  assert.deepEqual(numbers(MODEL_FRAG, standing), numbers(MODEL_SHADER, standing));
 });
 
 test("water and the land beyond the map have WGSL's numbers", () => {
