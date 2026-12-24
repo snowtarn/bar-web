@@ -18,7 +18,7 @@ const model = (name: string) => ({
 // Two definitions with levels, and what was fetched and put on (or taken off) the GPU, in order.
 function loading({ broken = "", dressed = true } = {}) {
   const log: string[] = [];
-  const state = { sharpened: 0 };
+  const state = { sharpened: new Set<string>() };
   const choice = new LevelChoice(4);
   choice.reserveIds(4);
   const loader = new LevelLoader(
@@ -36,7 +36,10 @@ function loading({ broken = "", dressed = true } = {}) {
       dropLevel: (def, level) => log.push(`drop ${def} ${level}`),
     },
     choice,
-    async () => (dressed ? { material: 0, sharpen: () => state.sharpened++ } : null),
+    async () =>
+      dressed
+        ? { material: 0, sharpen: (whole) => state.sharpened.add(whole ? "whole" : "half") }
+        : null,
   );
   loader.add(NEAR, "Near");
   loader.add(FAR, "far");
@@ -89,10 +92,12 @@ test("a model whose textures cannot be read stays as its own file has it", async
   assert.deepEqual(log, []);
 });
 
-test("the textures are loaded whole once a unit is so near that it shows", async () => {
+test("the textures get sharper in two steps as a unit comes near", async () => {
   const { state, draw } = loading();
   await draw({ [NEAR]: 1.9 });
-  assert.equal(state.sharpened, 0);
+  assert.deepEqual([...state.sharpened], []);
   await draw({ [NEAR]: 2.1 });
-  assert.ok(state.sharpened > 0);
+  assert.deepEqual([...state.sharpened], ["half"]);
+  await draw({ [NEAR]: 4.1 });
+  assert.deepEqual([...state.sharpened], ["half", "whole"]);
 });
