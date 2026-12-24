@@ -652,6 +652,11 @@ const SHAPE_RING = 7u;
 const SHAPE_SPARK = 8u;
 const SHAPE_BILLOW = 9u;
 const SHAPE_DUST = 10u;
+const SHAPE_EARTH = 11u;
+const SHAPE_JET = 12u;
+const SHAPE_CLOD = 13u;
+const SHAPE_CHIP = 14u;
+const SHAPE_WAVE = 15u;
 const SHAPE_FLAT = 0x100u;
 fn groundPicture(p: vec3f) -> vec3f {
 return textureSampleLevel(mapTexture, mapSampler, clamp(p.xz / mapSize(), vec2f(0.0), vec2f(1.0)), 2.0).rgb;
@@ -663,6 +668,16 @@ let across = cross(streak, toEye);
 let half = max(min(p.size, 1.4), 0.8 * length(toEye) / frame.viewport.w);
 let side = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-6);
 return p.position - streak * (0.5 - 0.5 * sy) + side * sx * half;
+}
+fn jetCorner(p: Particle, sx: f32, sy: f32) -> vec3f {
+let way = vec3f(p.seed, p.streak) + vec3f(0.0, 0.1, 0.0);
+let across = cross(way, frame.eye.xyz - p.position);
+let side = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-6);
+let end = p.position + normalize(way) * p.size * 0.6;
+return end - (way + normalize(way) * p.size) * (0.5 - 0.5 * sy) + side * sx * p.size;
+}
+fn lumpSize(p: Particle) -> f32 {
+return max(p.size, 1.1 * distance(frame.eye.xyz, p.position) / frame.viewport.w);
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let p = particles[instance];
@@ -680,6 +695,12 @@ out.ground = groundPicture(p.position);
 if (p.shape == SHAPE_SPARK) {
 out.world = sparkCorner(p, sx, sy);
 out.position = clipNearer(out.world, p.size);
+} else if (p.shape == SHAPE_JET) {
+out.world = jetCorner(p, sx, sy);
+out.position = clipNearer(out.world, p.size);
+} else if (p.shape == SHAPE_CLOD || p.shape == SHAPE_CHIP) {
+out.world = p.position + (right * sx + up * sy) * lumpSize(p);
+out.position = frame.viewProjection * vec4f(out.world, 1.0);
 } else if ((p.shape & SHAPE_FLAT) != 0u) {
 out.world = p.position + vec3f(sx, 0.0, sy) * p.size;
 out.position = frame.viewProjection * vec4f(out.world, 1.0);
@@ -690,7 +711,7 @@ out.position = clipNearer(out.world, clearOfGround(sy, p.size, above, toEye.y));
 out.colour = p.colour;
 out.local = vec2f(sx, sy);
 out.shape = p.shape;
-out.seed = p.seed;
+out.seed = select(p.seed, p.colour.b, p.shape == SHAPE_JET);
 return out;
 }
 const GROUND_CELLS = u32(SCENE_GROUND_CELLS);
@@ -759,6 +780,52 @@ let round = vec3f(at * 0.9 + slope * 1.6, sqrt(max(1.0 - dot(at, at), 0.0)) * 0.
 let facing = dot(normalize(round), sun) * 0.65 + 0.35;
 return frame.modelAmbient.rgb + frame.modelDiffuse.rgb * max(facing, 0.0) * 1.25;
 }
+const SOIL = vec3f(1.2, 0.97, 0.74);
+fn earthTone(in: Out) -> vec3f {
+let brightness = dot(in.ground, vec3f(0.3, 0.5, 0.2));
+let soil = mix(in.ground, brightness * SOIL, 0.65);
+return mix(soil, vec3f(brightness * 0.5 + 0.3), in.colour.g) * in.colour.r;
+}
+fn earthColour(in: Out) -> vec4f {
+let thick = lump(in.local, in.seed);
+let a = in.colour.a * thick;
+return vec4f(earthTone(in) * lumpLight(in.local, thick, in.seed, in.sun) * a, a);
+}
+fn jetColour(in: Out) -> vec4f {
+let along = in.local.y * 0.5 + 0.5;
+let clumps = noise(vec2f(in.local.x * 2.2, along * 6.0) + in.seed * 97.0);
+let grains = noise(vec2f(in.local.x * 7.0, along * 26.0) + in.seed * 41.0 + clumps);
+let width = mix(0.22, 1.0, along) * (1.0 - smoothstep(0.6, 1.0, along));
+let inside = width + 0.9 * (clumps - 0.5) + 0.9 * (grains - 0.5) * (0.4 + along) - abs(in.local.x);
+let edges = smoothstep(0.0, 0.12, along) * smoothstep(1.0, 0.85, abs(in.local.x));
+let a = in.colour.a * smoothstep(0.0, 0.2, inside) * edges * (0.65 + 0.35 * clumps);
+let facing = clamp(0.5 + 0.5 * in.local.x * in.sun.x + 1.3 * (grains - 0.5), 0.0, 1.4);
+let light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+return vec4f(earthTone(in) * light * a, a);
+}
+fn tumbling(in: Out, shape: u32) -> vec4f {
+let turn = (in.seed + in.colour.g * (2.0 + 3.0 * in.seed)) * 6.283;
+let c = cos(turn);
+let s = sin(turn);
+let at = vec2f(c * in.local.x - s * in.local.y, s * in.local.x + c * in.local.y);
+let slim = select(1.2, 2.0, shape == SHAPE_CHIP);
+if (abs(at.x + 0.35 * at.y) + abs(at.y) * slim + 0.4 * max(at.x, 0.0) > 0.95) { discard; }
+let facing = 0.5 + 0.5 * sin(turn * 3.0 + in.seed * 40.0);
+let light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * facing;
+if (shape == SHAPE_CLOD) { return vec4f(in.ground * SOIL * in.colour.r * light, 1.0); }
+let steel = vec3f(0.17, 0.175, 0.19) * light + frame.modelDiffuse.rgb * pow(facing, 24.0) * 0.4;
+return vec4f(mix(steel, vec3f(2.2, 1.0, 0.25), in.colour.r), 1.0);
+}
+fn waveColour(in: Out) -> vec4f {
+let r = length(in.local);
+let way = in.local / max(r, 0.01);
+let torn = noise(way * 3.5 + in.seed * 97.0) * 0.6 + noise(way * 11.0 + in.seed * 41.0) * 0.4;
+let front = 0.88 + 0.2 * (torn - 0.5);
+let ring = smoothstep(front - 0.2, front - 0.02, r) * (1.0 - smoothstep(front, front + 0.04, r));
+let a = in.colour.a * ring * smoothstep(0.2, 0.75, torn);
+let light = frame.modelAmbient.rgb + frame.modelDiffuse.rgb * 0.9;
+return vec4f(earthTone(in) * light, 1.0) * min(a, 1.0);
+}
 fn sparkGlow(local: vec2f, colour: vec3f) -> vec4f {
 let across = 1.0 - abs(local.x);
 return vec4f(colour * across * (0.5 + 0.5 * local.y), 0.0);
@@ -783,9 +850,19 @@ if (in.shape == SHAPE_SPARK) {
 if (frame.mode.x == 1u) { discard; }
 return sparkGlow(in.local, in.colour.rgb);
 }
+let shape = in.shape & 0xffu;
+if (shape == SHAPE_JET || shape == SHAPE_CLOD || shape == SHAPE_CHIP) {
+if (frame.mode.x == 1u) { discard; }
+if (shape == SHAPE_JET) { return jetColour(in); }
+return tumbling(in, shape);
+}
 let r = length(in.local);
 if (r >= 1.0) { discard; }
-let shape = in.shape & 0xffu;
+if (shape == SHAPE_EARTH || shape == SHAPE_WAVE) {
+if (frame.mode.x == 1u) { discard; }
+if (shape == SHAPE_WAVE) { return waveColour(in); }
+return earthColour(in);
+}
 if (shape == SHAPE_BILLOW || shape == SHAPE_DUST) {
 if (frame.mode.x == 1u) { discard; }
 return lumpColour(in, shape);

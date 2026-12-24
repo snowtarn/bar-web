@@ -27,6 +27,11 @@ export const Shape = {
   spark: 8, // a hot streak along its motion
   billow: 9, // lumpy smoke lit by the sun, its colour the fire in it
   dust: 10, // the same in the ground's own colour
+  earth: 11, // dust as bright against the ground as r, as grey as g
+  jet: 12, // dirt thrown up: a ragged plume from its source to where it is
+  clod: 13, // a tumbling lump of earth
+  chip: 14, // a tumbling piece of metal, glowing by r
+  wave: 15, // a shock wave's ring of dust on the ground
 } as const;
 export type Shape = (typeof Shape)[keyof typeof Shape];
 
@@ -81,6 +86,8 @@ export interface ParticleSystem extends ParticleMotion {
    * ground flashes with (source alpha, one), not premultiplied.
    */
   adds?: boolean;
+  /** In the colour of its weapon. */
+  tinted?: boolean;
   /** Drawn only in sight, also of a blast that all players see (BAR's alwaysvisible is off). */
   onlyInSight?: boolean;
 }
@@ -142,6 +149,8 @@ export interface Emitter {
   scale: number;
   seed: number;
   age: number;
+  /** The colour of its weapon, for the systems in it (none: white). */
+  tint?: ArrayLike<number>;
 }
 
 /** How many frames at most a particle of `system` shows after its source. */
@@ -203,10 +212,26 @@ export function placeParticle(
   at: number,
 ): boolean {
   if (!moveParticle(system, emitter, seed, out, at)) return false;
+  if (system.tinted && emitter.tint) tintBy(emitter.tint, out, at + ParticleFloat.colour);
   if (system.adds) addOnly(out, at + ParticleFloat.colour);
   writeShape(system.shape | (system.flat ? FLAT : 0), out, at);
   if (system.shape === Shape.spark) writeStreak(system.motion, emitter, out, at);
+  if (system.shape === Shape.jet) writePlume(emitter, out, at);
   return true;
+}
+
+function tintBy(tint: ArrayLike<number>, out: Float32Array, at: number): void {
+  for (let c = 0; c < 3; c++) out[at + c] = (out[at + c] as number) * (tint[c] as number);
+}
+
+// Where the plume of the particle placed last comes from: the way from there to it (x, y, z, in place of
+// its random number, which goes where its blue would be).
+function writePlume({ x, y, z }: Emitter, out: Float32Array, at: number): void {
+  const to = at + ParticleFloat.shape + 1;
+  out[at + ParticleFloat.colour + 2] = randoms[8] as number;
+  out[to] = (out[at] as number) - x;
+  out[to + 1] = (out[at + 1] as number) - y;
+  out[to + 2] = (out[at + 2] as number) - z;
 }
 
 /** Writes the latest particle's shape word and its own random number (for the shape's noise). */
