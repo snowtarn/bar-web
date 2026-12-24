@@ -43,12 +43,16 @@ export function presetFor(name, params) {
     : preset(name);
 }
 
-export function viewerQuality(viewer, params, profileQuality) {
+// onQuality(name): told each time a quality is set.
+export function viewerQuality(viewer, params, profileQuality, onQuality = () => {}) {
   return qualitySetting({
     params,
     presets: qualityNames(viewer.caps.name),
     profileQuality,
-    apply: (name) => viewer.setQuality(presetFor(name, params)),
+    apply: (name) => {
+      viewer.setQuality(presetFor(name, params));
+      onQuality(name);
+    },
   });
 }
 

@@ -3,7 +3,7 @@
 // frame's array, and group 0 (uniforms, instances, team colours, the piece palette, the shadow map, the light map,
 // the hills' shade),
 // made again when one of them is replaced.
-import { INSTANCE_FLOATS, slotsOf } from "../../../scene/dist/index.js";
+import { INSTANCE_FLOATS, type InstanceRanges, slotsOf } from "../../../scene/dist/index.js";
 import { bindGroup } from "../backend/bind-groups.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import type { GroundShadeGpu } from "./ground-shade.ts";
@@ -78,42 +78,31 @@ export class ModelInstances {
     this.instances.write(models, count * INSTANCE_FLOATS);
   }
 
-  /** Draws the instances by model, from `ranges` (def, first, count). */
-  draw(pass: GPURenderPassEncoder, models: UnitModels, ranges: Uint32Array, rangeCount: number) {
-    this.drawWith(this.seen, pass, models, ranges, rangeCount);
+  /** Draws the instances by model, from `ranges`. */
+  draw(pass: GPURenderPassEncoder, models: UnitModels, ranges: InstanceRanges) {
+    this.drawWith(this.seen, pass, models, ranges);
   }
 
   /** Draws those that are see-through, over what is there. */
-  drawBlended(
-    pass: GPURenderPassEncoder,
-    models: UnitModels,
-    ranges: Uint32Array,
-    rangeCount: number,
-  ) {
-    if (this.blending) this.drawWith(this.blending, pass, models, ranges, rangeCount);
+  drawBlended(pass: GPURenderPassEncoder, models: UnitModels, ranges: InstanceRanges) {
+    if (this.blending) this.drawWith(this.blending, pass, models, ranges);
   }
 
   /** Draws them into the shadow map. */
-  drawShadows(
-    pass: GPURenderPassEncoder,
-    models: UnitModels,
-    ranges: Uint32Array,
-    rangeCount: number,
-  ) {
-    if (this.casting) this.drawWith(this.casting, pass, models, ranges, rangeCount);
+  drawShadows(pass: GPURenderPassEncoder, models: UnitModels, ranges: InstanceRanges) {
+    if (this.casting) this.drawWith(this.casting, pass, models, ranges);
   }
 
   private drawWith(
     { pipeline, group }: Drawn,
     pass: GPURenderPassEncoder,
     models: UnitModels,
-    ranges: Uint32Array,
-    rangeCount: number,
+    ranges: InstanceRanges,
   ): void {
-    if (rangeCount === 0) return;
+    if (ranges.rangeCount === 0) return;
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
-    models.draw(pass, ranges, rangeCount);
+    models.draw(pass, ranges);
   }
 
   // The shadow map is not bound while it is drawn.

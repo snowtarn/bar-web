@@ -2963,7 +2963,8 @@ let colour = textureSample(tex1, modelSampler, in.uv);
 let other = textureSample(tex2, modelSampler, in.uv);
 let threshold = dither(in.position.xy);
 let building = in.drawHeight < 1e8;
-if (threshold >= in.fade || other.a < 0.5) { discard; }
+let shown = select((threshold < in.fade), (threshold >= in.fade - 1.0), (in.fade > 1.0));
+if (!shown || other.a < 0.5) { discard; }
 if (frame.mode.x == 1u) {
 let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
 return vec4f(f32(kind) / 255.0, f32(in.team) / 255.0, select(colour.a, 0.0, building), 1.0);

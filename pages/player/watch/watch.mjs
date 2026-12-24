@@ -65,6 +65,7 @@ import {
 } from "../ui/settings.mjs";
 import { watchSnapshot } from "../viewer/about-snapshot.mjs";
 import { createViewer, startRendering } from "../viewer/create-viewer.mjs";
+import { finerModels, withFinerModels } from "../viewer/finer-models.mjs";
 import { failedGround, retryWhileFailing } from "../viewer/ground-retry.mjs";
 import { loadGround } from "../viewer/ground-textures.mjs";
 import { mountHud } from "../viewer/hud.mjs";
@@ -266,13 +267,14 @@ function watchSound(player, viewer, list, content, params, profile, gate) {
   return sound;
 }
 
-function watchProfileAndScale(page, viewer, gpuInfo, params) {
+function watchProfileAndScale(page, viewer, gpuInfo, params, finer) {
   let quality = null;
   const { profile, scale } = profileAndScale(viewer, gpuInfo, params, {
     onQuality: () => quality?.reapply(),
     log: (entry) => page.debug?.note?.(entry),
   });
-  quality = viewerQuality(viewer, params, () => profile.current().quality);
+  const onQuality = (name) => void finer.qualityIs(name, viewer);
+  quality = viewerQuality(viewer, params, () => profile.current().quality, onQuality);
   return { profile, scale, quality };
 }
 
@@ -333,6 +335,7 @@ export async function watch(page, params, measures = pageMeasures) {
   const rendererChoice = rendererStart(params);
   const gpu = draw ? startRendering(page.canvas, rendererSetting(rendererChoice)) : null;
   const gate = new LinkGate(fetch);
+  const finer = finerModels(gate.at("model"));
   const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
   minimap?.catch(() => {});
   loading.step("recording");
@@ -389,7 +392,7 @@ export async function watch(page, params, measures = pageMeasures) {
   });
   viewer.followUnitsBefore(() => player.takeUnitsBefore());
   page.debug?.attachViewer(viewer, { adapter, choice, gpu: gpuInfo });
-  const { profile, scale, quality } = watchProfileAndScale(page, viewer, gpuInfo, params);
+  const { profile, scale, quality } = watchProfileAndScale(page, viewer, gpuInfo, params, finer);
   page.usage?.attachProfile(() => profile.current().name);
   const specular = specularSetting({
     params,
@@ -454,7 +457,8 @@ export async function watch(page, params, measures = pageMeasures) {
   const previews = contentPreviews(listed.list, content, modelFetch);
   const readModelFile = (path) => (/\.s3o$/i.test(path) ? models : assets).read(path);
   const bc = options.bc && viewer.supportsBc;
-  viewer.enableModels(modelAssets(readModelFile, { bc, preview: previews.read }), {
+  const assetsOfModels = modelAssets(readModelFile, { bc, preview: previews.read });
+  viewer.enableModels(withFinerModels(assetsOfModels, finer), {
     ...(params.has("loadbytes") ? { loadBytesPerFrame: Number(params.get("loadbytes")) } : {}),
     concurrency: MODEL_FILES_AT_ONCE,
   });

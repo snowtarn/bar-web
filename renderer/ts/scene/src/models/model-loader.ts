@@ -15,6 +15,7 @@
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { LoadBudget } from "../viewer/load-budget.ts";
 import { Surface } from "./feature-surface.ts";
+import type { Dressed, LevelAssets } from "./level-loader.ts";
 import { bakeMesh, type ModelMesh, type ModelSource } from "./model-mesh.ts";
 
 export interface ParsedModel extends ModelSource {
@@ -33,6 +34,8 @@ export interface ModelAssets {
   parseModel(bytes: Uint8Array): ParsedModel;
   /** Throws on a file it cannot read. */
   parseTexture(bytes: Uint8Array, path: string): Promise<TextureData>;
+  /** The levels of detail of the models that have some (absent: none has). */
+  levels?: LevelAssets;
 }
 
 /** What a backend holds of the models (counts and bytes uploaded). */
@@ -42,6 +45,8 @@ export interface ModelStats {
   materials: number;
   modelBytes: number; // vertex and index buffers
   textureBytes: number;
+  /** Drawn so far, in all passes (absent: not counted). */
+  triangles?: number;
 }
 
 /** The GPU side (UnitModels; the WebGL2 backend's ModelsGl). */
@@ -148,7 +153,8 @@ export class ModelLoader {
   private readonly budget: LoadBudget | null;
   private readonly concurrency: number;
   private readonly asked = new Set<number>();
-  private readonly texturesAsked = new Set<string>(); // by key
+  // by key: whether it can be drawn, once it was read or failed
+  private readonly texturesAsked = new Map<string, Promise<boolean>>();
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
   private readonly tasks: [Task[], Task[], Task[]] = [[], [], []]; // IN_VIEW, NOW, LATER
   private workers = 0;
@@ -254,42 +260,79 @@ export class ModelLoader {
 
   // The key of a texture on the GPU, its loading asked for (once); null without one. Until it
   // is loaded, materials that name it draw with the stand-in.
-  private texture(def: number, name: string, priority: number): string | null {
+  // `held`: see `later`.
+  private texture(def: number, name: string, priority: number, held?: Task[]): string | null {
     const key = name.toLowerCase();
     if (key === "") return null;
     if (!this.texturesAsked.has(key)) {
-      this.texturesAsked.add(key);
-      this.push(priority, () => this.loadTexture(def, name, key, priority));
+      const drawable = new Promise<boolean>((resolve) =>
+        this.push(priority, () => this.loadTexture(def, name, key, priority, resolve, held)),
+      );
+      this.texturesAsked.set(key, drawable);
     }
     return key;
   }
 
+  /**
+   * These textures (of a model's levels of detail, level-loader.ts) once they can be drawn, if only
+   * by their previews; null when one of them cannot be read. The files of those with a preview
+   * are loaded when asked to sharpen them.
+   */
+  async dressed(def: number, textures: readonly [string, string]): Promise<Dressed | null> {
+    const held: Task[] = [];
+    const keys = textures.map((name) => this.texture(def, name, NOW, held));
+    const ready = await Promise.all(keys.map((key) => key && this.texturesAsked.get(key)));
+    if (!ready.every(Boolean)) return null;
+    const normals = await this.normalsFor(textures[0], held);
+    const [tex1, tex2] = keys as [string, string];
+    return {
+      material: this.sink.material(tex1, tex2, normals, Surface.textured),
+      sharpen: () => {
+        for (const task of held.splice(0)) this.push(LATER, task);
+      },
+    };
+  }
+
+  // Loads a texture's file, whose preview is drawn, after everything else, or when the holder of
+  // `held` says so.
+  private later(def: number, name: string, key: string, held?: Task[]): void {
+    const task = async () => void (await this.loadWhole(def, name, key));
+    if (held) held.push(task);
+    else this.push(LATER, task);
+  }
+
   // Its preview now and the file later; without one the file, but no large file goes before a
-  // model.
+  // model. `drawable`: told whether it can be drawn, once that is known.
   private async loadTexture(
     def: number,
     name: string,
     key: string,
     priority: number,
+    drawable: (yes: boolean) => void,
+    held?: Task[],
   ): Promise<void> {
     const preview = await this.findPreview(texturePaths(name));
     if (preview && (await this.upload(key, preview).catch(() => false))) {
       this.stats.previews++;
-      this.push(LATER, () => this.loadWhole(def, name, key));
+      drawable(true);
+      this.later(def, name, key, held);
       return;
     }
-    if (priority === IN_VIEW) this.push(NOW, () => this.loadWhole(def, name, key));
-    else await this.loadWhole(def, name, key);
+    const whole = () => this.loadWhole(def, name, key).then(drawable);
+    if (priority === IN_VIEW) this.push(NOW, whole);
+    else await whole();
   }
 
-  private async loadWhole(def: number, name: string, key: string): Promise<void> {
+  private async loadWhole(def: number, name: string, key: string): Promise<boolean> {
     try {
       const found = await this.find(texturePaths(name));
       if (!found) throw new Error("not found");
       await this.upload(key, found);
       this.stats.textures++;
+      return true;
     } catch (error) {
       this.stats.textureFailures.push({ def, file: name, reason: String(error) });
+      return false;
     }
   }
 
@@ -302,20 +345,23 @@ export class ModelLoader {
 
   // The model drawn with its normal map too, once that is loaded (none: as it is).
   private async withNormals(shown: Shown, tex1: string): Promise<void> {
-    const key = tex1.toLowerCase();
-    let normals = this.normalsOf.get(key);
-    if (!normals) {
-      normals = this.normalMap(tex1);
-      this.normalsOf.set(key, normals);
-    }
-    const found = await normals;
+    const found = await this.normalsFor(tex1);
     if (found) this.show(shown, found);
+  }
+
+  private normalsFor(tex1: string, held?: Task[]): Promise<string | null> {
+    const key = tex1.toLowerCase();
+    const normals = this.normalsOf.get(key) ?? this.normalMap(tex1, held);
+    this.normalsOf.set(key, normals);
+    return normals;
   }
 
   // The key of the normal map that goes with this colour texture, or
   // null if there is none (not a failure: the model is drawn without).
-  private async normalMap(tex1: string): Promise<string | null> {
+  // Drawn as its preview until sharpened only for a holder of `held`.
+  private async normalMap(tex1: string, held?: Task[]): Promise<string | null> {
     for (const name of normalTextureNames(tex1)) {
+      if (held && (await this.normalPreview(name, held))) return name.toLowerCase();
       const found = await this.find(texturePaths(name));
       if (!found) continue;
       const key = name.toLowerCase();
@@ -331,6 +377,15 @@ export class ModelLoader {
       );
     }
     return null;
+  }
+
+  private async normalPreview(name: string, held: Task[]): Promise<boolean> {
+    const key = name.toLowerCase();
+    const preview = await this.findPreview(texturePaths(name));
+    if (!preview || !(await this.upload(key, preview).catch(() => false))) return false;
+    this.stats.previews++;
+    this.later(-1, name, key, held);
+    return true;
   }
 
   // The preview of the first of the paths that has one.
