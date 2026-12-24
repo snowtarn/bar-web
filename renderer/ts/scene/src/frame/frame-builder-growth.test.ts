@@ -67,7 +67,7 @@ test("growth is the only allocation: the first build allocates the room, the res
   const b = dumpBuilder(16);
   const camera = mapCamera(b);
   const growth = allocatedBy(() => b.build(NOW, camera, SIZE));
-  const steady = bytesPerCall(() => b.build(NOW + 16, camera, SIZE), FRAME_CALLS);
+  const steady = bytesPerCall(() => b.build(NOW + 16, camera, SIZE), FRAME_CALLS, 200);
   assert.ok(growth > 100_000, `${growth} bytes for the first build`);
   assert.ok(steady < 200, `${steady} bytes per build afterwards`);
 });

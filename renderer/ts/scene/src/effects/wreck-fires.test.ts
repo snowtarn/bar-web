@@ -108,14 +108,18 @@ test("laying a battle's wrecks allocates nothing per particle", () => {
   for (let i = 0; i < 30; i++) read.feature(DIED, i, Created, Def.wreck, [300 + i, 10, 400]);
   const fires = wrecksAfter(read);
   let time = DIED;
-  const bytes = bytesPerCall(() => {
-    time += 0.5;
-    if (time > DIED + 400) {
-      fires.restart();
-      time = DIED;
-    }
-    fires.update(time);
-  }, 50_000);
+  const bytes = bytesPerCall(
+    () => {
+      time += 0.5;
+      if (time > DIED + 400) {
+        fires.restart();
+        time = DIED;
+      }
+      fires.update(time);
+    },
+    50_000,
+    BUDGET,
+  );
   assert.ok(bytes < BUDGET, `${bytes} bytes per update`);
 });
 

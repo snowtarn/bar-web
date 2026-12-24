@@ -33,10 +33,14 @@ function builder(): { b: FrameBuilder; camera: OrbitCamera } {
 test("a drawn frame allocates no more than its budget", () => {
   const { b, camera } = builder();
   let now = 1000;
-  const bytes = bytesPerCall(() => {
-    now += 16;
-    b.build(now, camera, SIZE);
-  }, FRAME_CALLS);
+  const bytes = bytesPerCall(
+    () => {
+      now += 16;
+      b.build(now, camera, SIZE);
+    },
+    FRAME_CALLS,
+    BUDGET,
+  );
   assert.ok(bytes < BUDGET, `${bytes} bytes per frame, budget ${BUDGET}`);
 });
 
@@ -62,10 +66,14 @@ test("the bars and marks a page reports make no garbage per unit", () => {
   const { b, camera } = builder();
   reported({ b, camera });
   let now = 1000;
-  const bytes = bytesPerCall(() => {
-    now += 16;
-    b.build(now, camera, LARGE);
-  }, FRAME_CALLS);
+  const bytes = bytesPerCall(
+    () => {
+      now += 16;
+      b.build(now, camera, LARGE);
+    },
+    FRAME_CALLS,
+    REPORTED_BUDGET,
+  );
   assert.ok(b.frame.marks.count > 5 && b.units.barCount > 40);
   assert.ok(bytes < REPORTED_BUDGET, `${bytes} bytes per frame, budget ${REPORTED_BUDGET}`);
 });

@@ -39,10 +39,14 @@ test("with its projectiles drawn as models, a drawn frame allocates no more than
   });
   b.projectileModels.minPixels = 0;
   let now = 1000;
-  const bytes = bytesPerCall(() => {
-    now += 16;
-    b.build(now, camera, SIZE);
-  }, FRAME_CALLS);
+  const bytes = bytesPerCall(
+    () => {
+      now += 16;
+      b.build(now, camera, SIZE);
+    },
+    FRAME_CALLS,
+    BUDGET,
+  );
   assert.ok(b.projectileModels.modelCount > 0, "no projectile drawn as a model");
   assert.ok(bytes < BUDGET, `${bytes} bytes per frame, budget ${BUDGET}`);
 });

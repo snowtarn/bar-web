@@ -98,11 +98,15 @@ test("with several selected units' orders drawn, a drawn frame allocates no more
     now += 16;
     b.build(now, camera, SIZE);
   }
-  const allocated = bytesPerCall(() => {
-    respond();
-    now += 16;
-    b.build(now, camera, SIZE);
-  }, FRAME_CALLS);
+  const allocated = bytesPerCall(
+    () => {
+      respond();
+      now += 16;
+      b.build(now, camera, SIZE);
+    },
+    FRAME_CALLS,
+    BUDGET,
+  );
   assert.ok(b.frame.orders.count > 0, "no order drawn");
   assert.ok(b.frame.orders.pictures.count > 0, "no picture drawn");
   assert.ok(allocated < BUDGET, `${allocated} bytes per frame, budget ${BUDGET}`);
