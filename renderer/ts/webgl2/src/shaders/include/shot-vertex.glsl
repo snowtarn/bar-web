@@ -1,9 +1,10 @@
 // Shots, effects and nano streams (webgpu's include/shot-common.wgsl): camera-facing
 // quads that glow (added to what is behind). Projectiles and effects are the frame
 // builder's decoded instances (shot-instances.ts) as vertex attributes; the weapons'
-// looks (tables.ts weaponData, four texels each) a data texture.
+// looks (tables.ts weaponData) a data texture.
 uniform sampler2D weapons;
-uniform int weaponCount; // WGSL's arrayLength(&weapons) / 4
+uniform int weaponCount; // WGSL's arrayLength(&weapons) / WEAPON_TEXELS
+const int WEAPON_TEXELS = 7; // tables.ts WEAPON_FLOATS / 4
 out vec4 vColour;
 out vec2 vLocal; // across (-1..1) and along (0..1) the quad
 flat out uint vClass;
@@ -105,6 +106,22 @@ void shellCorner(vec3 at, vec3 forward, float radius, float longer, float trail,
   vPlace = vec3(trailLength, 0.0, 0.0);
 }
 
+// Corner c (0..5) of a torpedo's wake (webgpu's wakeCorner).
+const float WAKE_FRAMES = 5.5;
+const float WAKE_DEPTH = 90.0;
+void wakeCorner(vec3 tail, vec3 head, vec2 ages, float radius, float seed, int c) {
+  bool newer = c == 1 || c == 2 || c == 4;
+  float side = c == 2 || c == 4 || c == 5 ? 1.0 : -1.0;
+  vec3 end = newer ? head : tail;
+  vec3 across = cross(head - tail, frame.eye.xyz - end);
+  across = dot(across, across) > 1e-8 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+  float reach = 0.5 * visibleWidth(2.0 * radius, end, 2.5);
+  gl_Position = clipOf(end + across * side * reach);
+  vLocal = vec2(side, 1.0 - (newer ? ages.y : ages.x) / WAKE_FRAMES);
+  vRound = WAKE;
+  vColour = vec4(seed * 7.3 + mod(frame.shots.x, 512.0) * 0.7, exp(min(end.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+
 float shellGrain(float radius, vec3 at) {
   return smoothstep(2.0, 14.0, radius * frame.viewport.w / length(frame.eye.xyz - at));
 }
@@ -127,7 +144,7 @@ void discCorner(vec3 p, float size, int c) {
 }
 
 vec4 weaponTexel(uint weapon, int k) {
-  return tableTexel(weapons, int(weapon) * 4 + k);
+  return tableTexel(weapons, int(weapon) * WEAPON_TEXELS + k);
 }
 
 // The weapon's flame (length, half width, glow size, how far behind it begins) and smoke
@@ -138,6 +155,11 @@ vec4 weaponFlame(uint weapon) {
 
 vec4 weaponSmoke(uint weapon) {
   return int(weapon) < weaponCount ? weaponTexel(weapon, 3) : vec4(0.0);
+}
+
+// The flame's colours (webgpu's weaponFlameColour): 0 at its root, 1 at its tail, 2 of its light.
+vec3 weaponFlameColour(uint weapon, int which) {
+  return int(weapon) < weaponCount ? weaponTexel(weapon, 4 + which).rgb : vec3(0.0);
 }
 
 bool weaponHarmless(uint weapon) {

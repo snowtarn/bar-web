@@ -22,12 +22,10 @@ const uint SHELL_GLOW = 14u;
 
 // BAR's thruster flame and glow, a piece of smoke, a bubble (webgpu's include/shot-common.wgsl
 // flameGlow, thrusterGlow, smokeColour, bubbleColour).
-const vec3 FLAME_ROOT = vec3(1.0, 0.7, 0.4);
-const vec3 FLAME_TAIL = vec3(1.0, 0.4, 0.1);
-vec3 flameGlow(vec2 local) {
+vec3 flameGlow(vec2 local, vec3 root, vec3 tail) {
   float t = 1.0 - local.y;
   float d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
-  vec3 colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
+  vec3 colour = mix(root, tail, smoothstep(0.0, 0.7, t));
   float blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
   return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
 }
@@ -43,10 +41,9 @@ vec3 wakeGlow(vec2 local, float seed) {
   return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
 
-const vec3 GLOW_COLOUR = vec3(0.1, 0.06, 0.012) * 1.1 * 0.3;
-vec3 thrusterGlow(float d) {
+vec3 thrusterGlow(float d, vec3 light) {
   float g = 1.0 - d;
-  return GLOW_COLOUR * g * g;
+  return light * 1.1 * 0.3 * g * g;
 }
 
 vec4 smokeColour(vec2 local, vec4 colour) {
@@ -189,7 +186,7 @@ void main() {
     return;
   }
   if (vRound == GLOW) {
-    fragColour = vec4(thrusterGlow(d), 0.0);
+    fragColour = vec4(thrusterGlow(d, vColour.rgb), 0.0);
     return;
   }
   if (vRound == BLAZE) {
@@ -206,7 +203,7 @@ void main() {
     return;
   }
   if (vRound == FLAME) {
-    fragColour = vec4(flameGlow(vLocal), 0.0);
+    fragColour = vec4(flameGlow(vLocal, vColour.rgb, vPlace), 0.0);
     return;
   }
   fragColour = vec4(vColour.rgb * glow, 0.0);
