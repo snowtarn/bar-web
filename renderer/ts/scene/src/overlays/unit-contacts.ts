@@ -51,44 +51,39 @@ export class UnitContacts extends Discs {
     const { plates, data } = this;
     plates.write(batches);
     this.count = plates.count;
-    for (let i = 0; i < this.count; i++) {
-      const plate = plates.data.subarray(i * PLATE_FLOATS, (i + 1) * PLATE_FLOATS);
-      data.set(plate, i * CONTACT_FLOATS);
-      data.fill(NONE, i * CONTACT_FLOATS + PLATE_FLOATS, (i + 1) * CONTACT_FLOATS);
-    }
+    data.fill(NONE, 0, this.count * CONTACT_FLOATS);
+    for (let i = 0; i < this.count; i++)
+      for (let k = 0; k < PLATE_FLOATS; k++)
+        data[i * CONTACT_FLOATS + k] = plates.data[i * PLATE_FLOATS + k] as number;
     this.nameNeighbours();
   }
 
   // From west to east, each with those that begin before it ends.
   private nameNeighbours(): void {
-    const order = Uint32Array.from({ length: this.count }, (_, i) => i);
-    order.sort((a, b) => this.west(a) - this.west(b));
-    for (let k = 0; k < order.length; k++) {
-      const a = order[k] as number;
-      const east = this.at(a, 0) + this.reachOf(a);
-      for (let next = k + 1; next < order.length; next++) {
+    const { data, count } = this;
+    const reach = new Float64Array(count);
+    const west = new Float64Array(count);
+    for (let i = 0, at = 0; i < count; i++, at += CONTACT_FLOATS) {
+      reach[i] = Math.hypot(data[at + 6] as number, data[at + 7] as number);
+      west[i] = (data[at] as number) - (reach[i] as number);
+    }
+    const order = Array.from(west.keys()).sort((a, b) => (west[a] as number) - (west[b] as number));
+    for (const [k, a] of order.entries()) {
+      const east = (west[a] as number) + 2 * (reach[a] as number);
+      for (let next = k + 1; next < count; next++) {
         const b = order[next] as number;
-        if (this.west(b) > east) break;
-        if (this.meet(a, b)) this.name(a, b);
+        if ((west[b] as number) > east) break;
+        if (this.apart(a, b) < (reach[a] as number) + (reach[b] as number)) this.name(a, b);
       }
     }
   }
 
-  private at(i: number, float: number): number {
-    return this.data[i * CONTACT_FLOATS + float] as number;
-  }
-
-  private reachOf(i: number): number {
-    return Math.hypot(this.at(i, 6), this.at(i, 7));
-  }
-
-  private west(i: number): number {
-    return this.at(i, 0) - this.reachOf(i);
-  }
-
-  private meet(a: number, b: number): boolean {
-    const apart = Math.hypot(this.at(a, 0) - this.at(b, 0), this.at(a, 2) - this.at(b, 2));
-    return apart < this.reachOf(a) + this.reachOf(b);
+  private apart(a: number, b: number): number {
+    const { data } = this;
+    const [atA, atB] = [a * CONTACT_FLOATS, b * CONTACT_FLOATS];
+    const x = (data[atA] as number) - (data[atB] as number);
+    const z = (data[atA + 2] as number) - (data[atB + 2] as number);
+    return Math.sqrt(x * x + z * z);
   }
 
   // Each to the other, or neither: with one alone, the other's soil would come on top.
@@ -101,7 +96,7 @@ export class UnitContacts extends Discs {
 
   private free(i: number): number {
     const from = i * CONTACT_FLOATS + PLATE_FLOATS;
-    const slot = this.data.subarray(from, from + NEIGHBOURS).indexOf(NONE);
-    return slot < 0 ? NONE : from + slot;
+    for (let at = from; at < from + NEIGHBOURS; at++) if (this.data[at] === NONE) return at;
+    return NONE;
   }
 }
