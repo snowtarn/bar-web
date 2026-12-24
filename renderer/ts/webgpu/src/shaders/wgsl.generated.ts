@@ -543,11 +543,12 @@ fn streakColour(d: f32, colour: vec3f) -> vec3f {
 let near = 1.0 - d;
 return colour * near * near * (0.4 + 0.5 * near * near);
 }
+const SHELL_REACH = 1.11;
 fn shellColour(in: Out) -> vec4f {
 let at = in.local;
 let trail = shellTrail(at, in.place);
-if (at.y < -SHELL_BEHIND) { return trail; }
 let away = length(vec2f(at.x * (1.0 + 0.3 * max(-at.y, 0.0)), at.y * (1.0 + 2.0 * max(at.y, 0.0))));
+if (away > SHELL_REACH) { return trail; }
 let seed = in.colour.a * 97.0;
 let run = (frame.shots.x % 64.0) * 1.7;
 let grain = 0.5 * noise(at * vec2f(9.0, 8.0) + vec2f(seed, run)) + 0.5 * noise(at * vec2f(23.0, 17.0) + vec2f(-seed, 2.3 * run));
@@ -560,8 +561,8 @@ return vec4f(mix(in.colour.rgb * 1.3, hot, core) * body + trail.rgb, max(0.85 * 
 fn shellTrail(at: vec2f, place: vec3f) -> vec4f {
 if (place.x <= 0.0) { return vec4f(0.0); }
 let t = clamp(-at.y / place.x, 0.0, 1.0);
-let across = clamp(1.0 - abs(at.x) / (place.y * (1.0 - 0.8 * t)), 0.0, 1.0);
-let glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t) * (1.0 - smoothstep(0.0, 0.25, at.y));
+let across = max(1.0 - length(vec2f(at.x / (place.y * (1.0 - 0.8 * t)), 4.0 * max(at.y, 0.0))), 0.0);
+let glow = smoothstep(0.0, 0.5, across) * (1.0 - t * t);
 let heat = smoothstep(0.1, 0.55, across * (1.0 - t));
 return vec4f(mix(vec3f(1.1, 0.42, 0.1), vec3f(1.8, 1.45, 0.7), heat) * glow, 0.85 * glow);
 }
@@ -3500,7 +3501,7 @@ shellCorner(head, forward, half, longer, trail, corner, out);
 }
 fn shellGlow(weapon: u32, head: vec3f, corner: u32, out: ptr<function, Out>) {
 let size = weaponFlame(weapon).y;
-discCorner(head, 7.0 * size, corner, out);
+discCorner(head, 5.5 * size, corner, out);
 let strength = 0.08 * min(size / 5.0, 1.0) * select(1.0, 3.0, look(LOOK_SHOTS));
 (*out).round = SHELL_GLOW;
 (*out).colour = vec4f(weaponColour(weapon, CANNON) * strength, 1.0);
