@@ -7,14 +7,15 @@
 //
 // The recorder writes the checksums itself, sets the speed and quits 300 frames after the
 // game's end (engine/recoil/recorder/RecorderHook.cpp; a replay's last recorded checksum is 100 to 150
-// frames after it), so LuaUI (BAR's widgets) is off: it would double a recording's time.
+// frames after it; on a busy machine the engine may quit before them, see againstDemo), so LuaUI
+// (BAR's widgets) is off: it would double a recording's time.
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import { sha256Hex } from "../common/hash.ts";
 import { checkRawFile } from "../encode/raw.ts";
-import { againstDemo, expectedOf, readChecksums } from "./checksums.ts";
+import { againstDemo, expectedOf, gameEnd, readChecksums } from "./checksums.ts";
 import { engineVersion, type RecordingEngine, requireSoundNode } from "./engine.ts";
 import { problems } from "./precheck.ts";
 import { checkMemory, runEngine } from "./run-engine.ts";
@@ -82,9 +83,11 @@ async function play(r: Recording, sink: string): Promise<void> {
 }
 
 function verify(r: Recording): void {
+  const run = join(r.work, "engine");
   const verdict = againstDemo(
-    readChecksums(join(r.work, "engine", "checksums.txt.gz")),
+    readChecksums(join(run, "checksums.txt.gz")),
     expectedOf(r.replay),
+    gameEnd(run),
   );
   writeFileSync(join(r.work, "verify.txt"), `${verdict.lines.join("\n")}\n`);
   for (const line of verdict.lines) process.stderr.write(`${line}\n`);
