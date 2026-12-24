@@ -45,17 +45,19 @@ void comet(uint weapon, uint kind, vec3 head, float k, int corner) {
   cometCorner(head - motion * frames, head, width, corner);
 }
 
-// A flame thrower's fire (webgpu's blaze): a tongue a shot, two near the nozzle.
+// A flame thrower's fire (webgpu's blaze): a tongue a shot, two where they are small.
 const float BLAZE_WIDTH = 0.17;
 const float LOW_BLAZE_WIDTH = 0.145;
 const float LOW_BLAZE_END = 0.88;
 const float BLAZE_RISE = 0.09;
-const float BLAZE_HALF_STEP = 0.7;
+const float BLAZE_HALF_STEP = 0.8;
 void blaze(float range, float k, float second, int corner) {
   float age = frame.shots.x - velocityBorn.w - second * BLAZE_HALF_STEP;
-  float t = age * length(velocityBorn.xyz) / max(range, 1.0);
-  float left = 1.0 - second * smoothstep(0.2, 0.4, t);
+  float speed = length(velocityBorn.xyz);
+  float t = age * speed / max(range, 1.0);
   bool fine = effect(FX_FINE_FIRE);
+  float width = range * mix(0.025, fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH, sqrt(max(t, 0.0)));
+  float left = 1.0 - second * smoothstep(1.0, 1.8, width / max(2.0 * speed, 1e-3));
   if (age < 0.0 || t >= (fine ? 1.0 : LOW_BLAZE_END) || left < 0.4) {
     hide();
     return;
@@ -63,8 +65,8 @@ void blaze(float range, float k, float second, int corner) {
   float seed = fract(float(gl_InstanceID) * 0.618 + 0.37 * second);
   vec3 at = predicted(k - second * BLAZE_HALF_STEP) + vec3(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
   vec3 forward = normalize(velocityBorn.xyz + vec3(0.0, 1e-4, 0.0));
-  vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-  float size = visibleWidth(range * mix(0.025, (fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+  vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), (fine ? 0.7 : 0.45) * smoothstep(0.15, 0.7, t));
+  float size = visibleWidth(width * (0.75 + 0.5 * fract(seed * 7.0)), at, 3.0);
   tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
   vRound = BLAZE;
   vColour = vec4(t, seed, 0.0, 1.0);

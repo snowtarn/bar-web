@@ -543,7 +543,7 @@ fn fireColour(heat: f32) -> vec3f {
 return vec3f(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
 }
 fn threads(at: vec2f, run: vec2f, seed: f32) -> f32 {
-if (!effect(FX_FINE_FIRE)) { return 0.15 + 0.7 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
+if (!effect(FX_FINE_FIRE)) { return 0.25 + 0.5 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
 return 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
 const LOW_BLAZE_END = 0.88;
@@ -3451,20 +3451,22 @@ const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 const BLAZE_WIDTH = 0.17;
 const LOW_BLAZE_WIDTH = 0.145;
 const BLAZE_RISE = 0.09;
-const BLAZE_HALF_STEP = 0.7;
+const BLAZE_HALF_STEP = 0.8;
 fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Out>) {
 let second = f32(index / 6u);
 let k = frame.shots.x - p.frame - second * BLAZE_HALF_STEP;
 let age = frame.shots.x - p.born - second * BLAZE_HALF_STEP;
-let t = age * length(p.velocity) / max(range, 1.0);
-let left = 1.0 - second * smoothstep(0.2, 0.4, t);
+let speed = length(p.velocity);
+let t = age * speed / max(range, 1.0);
 let fine = effect(FX_FINE_FIRE);
+let width = range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine), sqrt(max(t, 0.0)));
+let left = 1.0 - second * smoothstep(1.0, 1.8, width / max(2.0 * speed, 1e-3));
 if (age < 0.0 || t >= select(LOW_BLAZE_END, 1.0, fine) || left < 0.4) { return; }
 let seed = fract(f32(slot) * 0.618 + 0.37 * second);
 let at = predicted(p, k) + vec3f(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
 let forward = normalize(p.velocity + vec3f(0.0, 1e-4, 0.0));
-let way = mix(forward, vec3f(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-let size = visibleWidth(range * mix(0.025, select(LOW_BLAZE_WIDTH, BLAZE_WIDTH, fine) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+let way = mix(forward, vec3f(0.0, 1.0, 0.0), select(0.45, 0.7, fine) * smoothstep(0.15, 0.7, t));
+let size = visibleWidth(width * (0.75 + 0.5 * fract(seed * 7.0)), at, 3.0);
 tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index % 6u, out);
 (*out).round = BLAZE;
 (*out).colour = vec4f(t, seed, 0.0, 1.0);

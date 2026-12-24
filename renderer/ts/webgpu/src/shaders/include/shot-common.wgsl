@@ -259,7 +259,7 @@ fn fireColour(heat: f32) -> vec3f {
 
 // The threads of a fire, which run along it; without FX_FINE_FIRE (the low preset) one noise, not two.
 fn threads(at: vec2f, run: vec2f, seed: f32) -> f32 {
-  if (!effect(FX_FINE_FIRE)) { return 0.15 + 0.7 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
+  if (!effect(FX_FINE_FIRE)) { return 0.25 + 0.5 * noise(at * vec2f(4.6, 2.7) - 1.4 * run + seed * 97.0); }
   return 0.6 * noise(at * vec2f(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2f(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
 

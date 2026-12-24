@@ -86,7 +86,7 @@ vec3 fireColour(float heat) {
 }
 
 float threads(vec2 at, vec2 run, float seed) {
-  if (!effect(FX_FINE_FIRE)) return 0.15 + 0.7 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
+  if (!effect(FX_FINE_FIRE)) return 0.25 + 0.5 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
   return 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
 
