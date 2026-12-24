@@ -189,9 +189,9 @@ export class FrameUniforms {
   }
 
   // Where the haze starts (distance from the camera), over what
-  // distance it reaches its most, and its most (0..1).
+  // distance it reaches its most, and its most (0..1). The fourth is setMapTone's.
   setHaze(start: number, range: number, most: number): void {
-    this.data.set([start, 1 / Math.max(range, 1), most, 0], U.haze);
+    this.data.set([start, 1 / Math.max(range, 1), most], U.haze);
   }
 
   // How far the pieces are from their previous towards their current pose (0..1).
@@ -200,8 +200,9 @@ export class FrameUniforms {
   }
 
   /** The map's tone, for the looks being tried out (map-tone.ts). */
-  setMapTone({ lift, middle, contrast }: MapTone): void {
+  setMapTone({ lift, middle, contrast, warmth }: MapTone): void {
     this.data.set([lift, middle, contrast], U.pieces + 1);
+    this.data[U.haze + 3] = warmth;
   }
 
   // The simulation time drawn (in frames, fractional), for the shots.

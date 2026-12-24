@@ -437,8 +437,9 @@ export class FrameBuilder {
       heightAt(heightmap, u * (side[0] as number), v * (side[1] as number)) > 0;
     const { ambient, diffuse } = this.groundLight;
     const light = luma(...ambient) + luma(...diffuse) * (uniforms.data[U.sun + 1] as number);
-    const { mean, spread } = bc1Brightness(level.data, 16, land);
-    if (mean > 0) uniforms.setMapTone(mapTone(mean * light * GROUND_INTENSITY, spread / mean));
+    const { mean, spread, warm } = bc1Brightness(level.data, 16, land);
+    if (mean > 0)
+      uniforms.setMapTone(mapTone(mean * light * GROUND_INTENSITY, spread / mean, warm));
   }
 
   /** The quality settings' parts that are frame data: shader effects, shadows, trails. */

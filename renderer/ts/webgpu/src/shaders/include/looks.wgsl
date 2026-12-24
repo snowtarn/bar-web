@@ -6,6 +6,7 @@ const LOOK_UNITS = 64u; // units stand out
 const LOOK_SHADOWS = 128u; // sharper shadows, softer away from what throws them, and shade where things stand
 
 const WARM = vec3f(1.13, 1.01, 0.80);
+const WHITE = vec3f(1.03, 1.0, 0.96); // on a ground that is red or yellow itself
 const COOL = vec3f(0.72, 0.98, 1.48);
 const SUN_GAIN = 1.07;
 const SHEEN = 0.055;
@@ -20,7 +21,7 @@ fn skyTint() -> vec3f {
 // The tint of the sun's light where `sunlight` of it arrives: what is left in a shadow is the sky's.
 fn sunTint(sunlight: f32) -> vec3f {
   if (!look(LOOK_LIGHT)) { return vec3f(1.0); }
-  return mix(skyTint(), WARM * SUN_GAIN, sunlight);
+  return mix(skyTint(), mix(WARM, WHITE, frame.haze.w) * SUN_GAIN, sunlight);
 }
 
 fn ambientTint() -> vec3f {
@@ -57,5 +58,5 @@ fn groundTone(colour: vec3f) -> vec3f {
   let calm = mix(vec3f(dot(colour, LUMA)), colour, 1.2 - 0.38 * smoothstep(0.3, 0.95, saturation));
   let middle = 1.0 - pow(1.0 - frame.pieces.z, 1.0 / max(frame.pieces.y, 1.0)); // before the lift
   let bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
-  return calm * mix(DARKER, BRIGHTER, bright);
+  return calm * mix(DARKER, mix(BRIGHTER, vec3f(1.0), frame.haze.w), bright);
 }

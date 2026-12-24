@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bc1Brightness, mapTone } from "./map-tone.ts";
+import { bc1Brightness, mapTone, warmth } from "./map-tone.ts";
 
 const EVEN = 0.1;
 const everywhere = () => true;
@@ -16,12 +16,12 @@ function level(...pairs: [number, number][]): Uint8Array {
 }
 
 test("a dark map is lifted, a bright one stays", () => {
-  assert.ok(mapTone(0.2, EVEN).lift > 1.3);
-  assert.equal(mapTone(0.7, EVEN).lift, 1);
+  assert.ok(mapTone(0.2, EVEN, 0).lift > 1.3);
+  assert.equal(mapTone(0.7, EVEN, 0).lift, 1);
 });
 
 test("an even map gets more contrast than a varied one", () => {
-  assert.ok(mapTone(0.3, 0.1).contrast > mapTone(0.3, 0.45).contrast);
+  assert.ok(mapTone(0.3, 0.1, 0).contrast > mapTone(0.3, 0.45, 0).contrast);
 });
 
 test("the brightness is the mean of the blocks that count", () => {
@@ -35,6 +35,19 @@ test("the brightness is the mean of the blocks that count", () => {
 test("a map with nothing that counts has no brightness", () => {
   assert.deepEqual(
     bc1Brightness(level([0xffff, 0]), 1, () => false),
-    { mean: 0, spread: 0 },
+    { mean: 0, spread: 0, warm: 0 },
   );
+});
+
+test("red desert is warm, grey rock and grass are not", () => {
+  assert.equal(warmth(0.6, 0.2), 1);
+  assert.equal(warmth(0.4, 0.38), 0);
+  assert.equal(warmth(0.3, 0.25), 0);
+});
+
+test("the warmth is that of the blocks' mean colour", () => {
+  const RED = 0xf800;
+  const BLUE = 0x001f;
+  assert.equal(bc1Brightness(level([RED, RED]), 1, everywhere).warm, 1);
+  assert.equal(bc1Brightness(level([RED, BLUE]), 1, everywhere).warm, 0);
 });

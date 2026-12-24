@@ -7,6 +7,7 @@ const LOOK_TONE = 32u;
 const LOOK_UNITS = 64u;
 const LOOK_SHADOWS = 128u;
 const WARM = vec3f(1.13, 1.01, 0.80);
+const WHITE = vec3f(1.03, 1.0, 0.96);
 const COOL = vec3f(0.72, 0.98, 1.48);
 const SUN_GAIN = 1.07;
 const SHEEN = 0.055;
@@ -17,7 +18,7 @@ return mix(COOL, clamp(own, vec3f(0.6), vec3f(1.6)), 0.3 * frame.sky.w);
 }
 fn sunTint(sunlight: f32) -> vec3f {
 if (!look(LOOK_LIGHT)) { return vec3f(1.0); }
-return mix(skyTint(), WARM * SUN_GAIN, sunlight);
+return mix(skyTint(), mix(WARM, WHITE, frame.haze.w) * SUN_GAIN, sunlight);
 }
 fn ambientTint() -> vec3f {
 if (!look(LOOK_LIGHT)) { return vec3f(1.0); }
@@ -45,7 +46,7 @@ let saturation = (top - min(colour.r, min(colour.g, colour.b))) / max(top, 1e-3)
 let calm = mix(vec3f(dot(colour, LUMA)), colour, 1.2 - 0.38 * smoothstep(0.3, 0.95, saturation));
 let middle = 1.0 - pow(1.0 - frame.pieces.z, 1.0 / max(frame.pieces.y, 1.0));
 let bright = smoothstep(middle * 0.6, middle * 1.4, dot(colour, LUMA));
-return calm * mix(DARKER, BRIGHTER, bright);
+return calm * mix(DARKER, mix(BRIGHTER, vec3f(1.0), frame.haze.w), bright);
 }
 `;
 
