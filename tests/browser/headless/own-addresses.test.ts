@@ -105,11 +105,11 @@ const cardLinks = (page: Page) =>
 const pwned = (page: Page) => page.evaluate(() => (globalThis as { pwned?: boolean }).pwned);
 // The page's links, the footer's contact address (a mail link the page itself holds) left out.
 const CONTACT = "mailto:hello@snowtarn.dev";
-const hrefs = async (page: Page) =>
+const hrefs = async (page: Page, links = "a[href]") =>
   (
     await page
-      .locator("a[href]")
-      .evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).href))
+      .locator(links)
+      .evaluateAll((found) => found.map((a) => (a as HTMLAnchorElement).href))
   ).filter((href) => href !== CONTACT);
 
 test("the landing page refuses watch=javascript: and puts no script link anywhere", async () => {
@@ -128,7 +128,7 @@ test("the landing page shows the good entry and leaves out the hostile and malfo
       .locator(".card")
       .evaluateAll((cards) => cards.map((c) => (c as HTMLElement).dataset.id));
     assert.deepEqual(shown, ["good"]);
-    const links = await hrefs(page);
+    const links = await hrefs(page, "a:not(#credits a)"); // the credits link out on purpose
     assert.ok(
       links.every((h) => h.startsWith("http://localhost:")),
       links.join(" "),
