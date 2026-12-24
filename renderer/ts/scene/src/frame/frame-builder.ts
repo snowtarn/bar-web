@@ -661,6 +661,7 @@ export class FrameBuilder {
     const mapped = this.shadows === "map";
     const sun = this.uniforms.shadowSun;
     this.frame.shadowMapSize = mapped ? this.shadowMapSize : 0;
+    this.frame.softShadows = mapped && this.betterShadows;
     this.casters.follow(mapped ? sun : null);
     if (mapped) {
       const ground = camera.target[1] as number;

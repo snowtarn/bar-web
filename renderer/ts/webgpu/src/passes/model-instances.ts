@@ -12,12 +12,14 @@ import type { ModelPipelines, UnitModels } from "./models.ts";
 import type { Noise } from "./noise.ts";
 import type { PiecePalette } from "./palette.ts";
 import type { ShadowMap } from "./shadow-map.ts";
+import type { ShadowRange } from "./shadow-range.ts";
 
 export interface ModelInputs {
   uniforms: GPUBuffer;
   teams: GPUBuffer;
   palette: PiecePalette;
   shadows: ShadowMap;
+  shadowRange: ShadowRange;
   lights: LightMap;
   hills: GroundShadeGpu;
   /** The map's picture from above. */
@@ -109,7 +111,8 @@ export class ModelInstances {
 
   // The shadow map is not bound while it is drawn.
   private group({ any }: ModelPipelines, readsShadows: boolean): GPUBindGroup {
-    const { uniforms, teams, palette, shadows, lights, hills, mapPicture, noise } = this.inputs;
+    const { uniforms, teams, palette, shadows, lights, hills, mapPicture, noise, shadowRange } =
+      this.inputs;
     return bindGroup(this.device, any, [
       uniforms,
       this.instances.buffer,
@@ -124,6 +127,7 @@ export class ModelInstances {
             mapPicture(),
             noise.view,
             noise.sampler,
+            shadowRange.view,
           ]
         : []),
     ]);

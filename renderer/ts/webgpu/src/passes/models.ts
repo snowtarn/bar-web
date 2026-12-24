@@ -105,6 +105,7 @@ function shadowMapEntries(): GPUBindGroupLayoutEntry[] {
   return [
     { binding: 4, visibility, texture: { sampleType: "depth" } },
     { binding: 5, visibility, sampler: { type: "comparison" } },
+    { binding: 13, visibility, texture: { sampleType: "unfilterable-float" } },
   ];
 }
 

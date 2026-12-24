@@ -2229,16 +2229,24 @@ const SUN_WIDTH = 0.02;
 const WIDEST = 6.0;
 const SEARCHED = 16;
 const TAPS = 12;
+const SEARCHABLE = f32(SCENE_SHADOW_TILE * SCENE_SHADOW_TILES_AROUND);
 fn softEdge(uv: vec2f, depth: f32) -> f32 {
 let elmo = 0.5 * length(vec3f(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x));
 let deep = length(vec3f(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z));
 let texel = frame.shadowLook.w;
-let away = casterDistance(uv, depth, max(WIDEST * elmo, 2.0 * texel)) / deep;
+let range = depthsAround(uv);
+if (depth <= range.x) { return 1.0; }
+if (depth > range.y) { return 0.0; }
+let away = casterDistance(uv, depth, clamp(WIDEST * elmo, 2.0 * texel, SEARCHABLE * texel)) / deep;
 if (away < 0.0) { return 1.0; }
 let wide = max(min(away * SUN_WIDTH, WIDEST) * elmo, texel * 0.8);
 var lit = 0.0;
 for (var i = 0; i < TAPS; i++) { lit += shadowRead(uv + spiral(i, TAPS) * wide, depth); }
 return lit / f32(TAPS);
+}
+fn depthsAround(uv: vec2f) -> vec2f {
+let at = clamp(uv, vec2f(0.0), vec2f(0.99999)) * vec2f(textureDimensions(shadowRange));
+return textureLoad(shadowRange, vec2i(at), 0).xy;
 }
 fn casterDistance(uv: vec2f, depth: f32, reach: f32) -> f32 {
 let size = 1.0 / frame.shadowLook.w;
@@ -2965,6 +2973,7 @@ const CLOAKED = 3.0;
 @group(0) @binding(10) var groundPicture: texture_2d<f32>;
 @group(0) @binding(11) var noiseVolume: texture_3d<f32>;
 @group(0) @binding(12) var noiseSampler: sampler;
+@group(0) @binding(13) var shadowRange: texture_2d<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}
@@ -3624,6 +3633,42 @@ return in.colour;
 }
 `;
 
+/** shadow-range.wgsl */
+export const SHADOW_RANGE_WGSL = `@group(0) @binding(0) var shadowMap: texture_depth_2d;
+@group(0) @binding(1) var nearest: sampler;
+@group(0) @binding(2) var tiles: texture_2d<f32>;
+const TILE = i32(SCENE_SHADOW_TILE);
+const AROUND = i32(SCENE_SHADOW_TILES_AROUND);
+@vertex fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+return vec4f(f32(index & 1u) * 4.0 - 1.0, f32(index >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn fsTile(@builtin(position) at: vec4f) -> @location(0) vec2f {
+let size = vec2f(textureDimensions(shadowMap));
+let first = floor(at.xy) * f32(TILE) + 1.0;
+var range = vec2f(1.0, 0.0);
+for (var y = 0; y < TILE; y += 2) {
+for (var x = 0; x < TILE; x += 2) {
+let four = textureGather(shadowMap, nearest, (first + vec2f(f32(x), f32(y))) / size);
+let low = min(four.xy, four.zw);
+let high = max(four.xy, four.zw);
+range = vec2f(min(range.x, min(low.x, low.y)), max(range.y, max(high.x, high.y)));
+}
+}
+return range;
+}
+@fragment fn fsAround(@builtin(position) at: vec4f) -> @location(0) vec2f {
+let last = vec2i(textureDimensions(tiles)) - 1;
+var range = vec2f(1.0, 0.0);
+for (var y = -AROUND; y <= AROUND; y++) {
+for (var x = -AROUND; x <= AROUND; x++) {
+let tile = textureLoad(tiles, clamp(vec2i(at.xy) + vec2i(x, y), vec2i(0), last), 0).xy;
+range = vec2f(min(range.x, tile.x), max(range.y, tile.y));
+}
+}
+return range;
+}
+`;
+
 /** shadow-shape.wgsl */
 export const SHADOW_SHAPE_WGSL = `${FRAME_WGSL}
 ${HEIGHTS_WGSL}
@@ -3941,6 +3986,7 @@ specularTex: vec4u,
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>;
+@group(0) @binding(23) var shadowRange: texture_2d<f32>;
 ${LIGHT_FALLOFF_WGSL}
 ${LIGHTS_AT_WGSL}
 ${SUNLIGHT_WGSL}

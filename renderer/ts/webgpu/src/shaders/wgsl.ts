@@ -27,6 +27,7 @@ export const EFFECT_SHADER = shader(wgsl.EFFECT_WGSL);
 export const BUILD_SHADER = shader(wgsl.BUILD_WGSL);
 export const SELECTION_SHADER = shader(wgsl.SELECTION_WGSL);
 export const RANGE_RING_SHADER = shader(wgsl.RANGE_RING_WGSL);
+export const SHADOW_RANGE_SHADER = shader(wgsl.SHADOW_RANGE_WGSL);
 export const SHADOW_SHAPE_SHADER = shader(wgsl.SHADOW_SHAPE_WGSL);
 export const CRATER_SHADER = shader(wgsl.CRATER_WGSL);
 export const GROUND_PLATE_SHADER = shader(wgsl.GROUND_PLATE_WGSL);

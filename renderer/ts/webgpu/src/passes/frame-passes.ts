@@ -60,6 +60,7 @@ import { rangeRingsPass } from "./range-rings.ts";
 import { RefractionCopy } from "./refraction.ts";
 import { selectionPass } from "./selection.ts";
 import { ShadowMap } from "./shadow-map.ts";
+import { ShadowRange } from "./shadow-range.ts";
 import { shadowShapePass } from "./shadow-shapes.ts";
 import { shardPass } from "./shards.ts";
 import { Shots } from "./shots.ts";
@@ -118,6 +119,7 @@ export class FramePasses {
   private readonly ranges: InstancedPass;
   private readonly shadowShapes: InstancedPass;
   private readonly shadowMap: ShadowMap;
+  private readonly shadowRange: ShadowRange;
   private readonly lightMap: LightMap;
   private readonly hills: GroundShadeGpu;
   private readonly form: GPUTextureView; // ground-form.ts
@@ -245,6 +247,7 @@ export class FramePasses {
     this.waves = uploadTexture(device, waveTexture());
     this.waveSampler = linearSampler(device, "repeat", 1);
     this.shadowMap = new ShadowMap(device);
+    this.shadowRange = new ShadowRange(device, render);
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
@@ -258,6 +261,7 @@ export class FramePasses {
       teams: this.teamBuffer,
       palette: this.palette,
       shadows: this.shadowMap,
+      shadowRange: this.shadowRange,
       lights: this.lightMap,
       hills: this.hills,
       mapPicture: () => this.mapTexture.createView(),
@@ -337,7 +341,8 @@ export class FramePasses {
     this.uploadTables(frame.tables);
     const relit = this.lightMap.upload(frame);
     const reshaded = this.hills.upload(frame);
-    const remapped = this.shadowMap.fit(frame.shadowMapSize) || relit || reshaded;
+    const reranged = this.shadowRange.fit(frame.softShadows ? frame.shadowMapSize : 0);
+    const remapped = this.shadowMap.fit(frame.shadowMapSize) || reranged || relit || reshaded;
     if (remapped) this.terrainBindGroups = this.makeTerrainBindGroups();
     const replaced = this.palette.upload();
     if (replaced || remapped) this.rebindModels();
@@ -411,6 +416,7 @@ export class FramePasses {
       this.wreckBeams,
       this.shots,
       this.lightMap,
+      this.shadowRange,
       this.hills,
     ];
     return (
@@ -452,6 +458,11 @@ export class FramePasses {
     const { casting } = frame.units;
     this.modelInstances.drawShadows(pass, this.models, casting);
     this.features?.drawShadows(pass, frame.features, this.models);
+  }
+
+  /** What is read of the shadow map beside itself, once it is drawn. */
+  rangeShadows(encoder: GPUCommandEncoder, frame: Frame): void {
+    if (frame.softShadows) this.shadowRange.draw(encoder, this.shadowMap.view);
   }
 
   /** Draws the frame's lights into the light map. */
@@ -578,6 +589,7 @@ export class FramePasses {
         ...this.lightMap.resources,
         this.hills.view,
         this.form,
+        this.shadowRange.view,
       ]);
     return [group(this.fog.buffers[0]), group(this.fog.buffers[1])];
   }

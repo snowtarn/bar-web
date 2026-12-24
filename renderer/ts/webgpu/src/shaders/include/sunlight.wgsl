@@ -28,21 +28,32 @@ fn fourReads(uv: vec2f, depth: f32, near: f32) -> f32 {
 }
 
 // The edge as wide as what throws the shadow is far, sharp where it stands: its distance is
-// looked for around the point (SEARCHED places), then the edge is read in TAPS places of a disc.
+// looked for around the point (SEARCHED places), then the edge is read in TAPS places of a disc. Most
+// points are far from any edge: the depths around them (shadow-range.wgsl) say so in one read.
 const SUN_WIDTH = 0.02;  // the edge's half width over the distance (the real sun's is 0.005)
 const WIDEST = 6.0;      // elmos
 const SEARCHED = 16;
 const TAPS = 12;
+const SEARCHABLE = f32(SCENE_SHADOW_TILE * SCENE_SHADOW_TILES_AROUND); // texels
 fn softEdge(uv: vec2f, depth: f32) -> f32 {
   let elmo = 0.5 * length(vec3f(frame.shadow[0].x, frame.shadow[1].x, frame.shadow[2].x)); // in uv
   let deep = length(vec3f(frame.shadow[0].z, frame.shadow[1].z, frame.shadow[2].z)); // an elmo in depth
   let texel = frame.shadowLook.w;
-  let away = casterDistance(uv, depth, max(WIDEST * elmo, 2.0 * texel)) / deep;
+  let range = depthsAround(uv);
+  if (depth <= range.x) { return 1.0; }
+  if (depth > range.y) { return 0.0; }
+  let away = casterDistance(uv, depth, clamp(WIDEST * elmo, 2.0 * texel, SEARCHABLE * texel)) / deep;
   if (away < 0.0) { return 1.0; }
   let wide = max(min(away * SUN_WIDTH, WIDEST) * elmo, texel * 0.8);
   var lit = 0.0;
   for (var i = 0; i < TAPS; i++) { lit += shadowRead(uv + spiral(i, TAPS) * wide, depth); }
   return lit / f32(TAPS);
+}
+
+// The least and the greatest depth of the shadow map around a point.
+fn depthsAround(uv: vec2f) -> vec2f {
+  let at = clamp(uv, vec2f(0.0), vec2f(0.99999)) * vec2f(textureDimensions(shadowRange));
+  return textureLoad(shadowRange, vec2i(at), 0).xy;
 }
 
 // How far, in depth, what shades the point is on average within `reach`; below 0: nothing does.

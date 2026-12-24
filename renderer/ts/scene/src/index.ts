@@ -71,6 +71,7 @@ export type { Colour, Frame } from "./frame/frame.ts";
 export { type Heightmap, Mode, U, UNIFORM_FLOATS } from "./frame/frame-uniforms.ts";
 export { grownSlots, MIN_SLOTS, slotsOf } from "./frame/growth.ts";
 export { SHADER_CONSTANTS } from "./frame/shader-constants.ts";
+export { SHADOW_TILE } from "./frame/shadow-view.ts";
 export { type DrawTables, MAX_TEAMS, TableVersions, WEAPON_FLOATS } from "./frame/tables.ts";
 export { MATTE_SURFACE, Surface } from "./models/feature-surface.ts";
 export type { LevelIndex } from "./models/level-index.ts";

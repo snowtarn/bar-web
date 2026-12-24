@@ -21,6 +21,10 @@ const MARGIN = 1.12;
 const STEP = 1.15;
 /** How far along the light from the ground's middle the view reaches, besides its sides (elmos). */
 const DEPTH = 2000;
+/** The shadow map in tiles of so many texels a side, whose least and greatest depths are kept (webgpu's shadow-range.ts). */
+export const SHADOW_TILE = 16;
+/** Those of a place are of its tile and so many tiles around it: a soft edge reaches no further. */
+export const SHADOW_TILES_AROUND = 2;
 /** The sun that shadows fall from is never lower than this: no shadow is endless. */
 export const LOWEST_SUN = 0.2;
 

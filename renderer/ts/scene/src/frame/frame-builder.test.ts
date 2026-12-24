@@ -9,7 +9,7 @@ import { OrbitCamera } from "../camera/orbit-camera.ts";
 import { PROJECTILE_FLOATS, ProjectileFloat } from "../effects/shot-instances.ts";
 import type { ModelMesh } from "../models/model-mesh.ts";
 import { InterfaceReader } from "../reader/interface-reader.ts";
-import { preset, type ShadowKind } from "../viewer/quality.ts";
+import { type PresetName, preset, type ShadowKind } from "../viewer/quality.ts";
 import { FrameBuilder, type ViewSize } from "./frame-builder.ts";
 import { U } from "./frame-uniforms.ts";
 
@@ -152,9 +152,9 @@ function closeCamera(b: FrameBuilder, id: number): OrbitCamera {
 }
 
 // A frame with a unit's model in view, drawn with these shadows.
-function frameWith(shadows: ShadowKind) {
+function frameWith(shadows: ShadowKind, quality: PresetName = "medium") {
   const b = builder();
-  b.setQuality({ ...preset("medium"), shadows });
+  b.setQuality({ ...preset(quality), shadows });
   b.build(NOW, mapCamera(b), SIZE);
   const id = b.mirror.ids[0] as number;
   b.addModel(b.mirror.def[id] as number, oneModel());
@@ -167,6 +167,12 @@ test("with a shadow map no shadow shapes are written", () => {
   const frame = frameWith("map");
   assert.equal(frame.shadowMapSize, preset("medium").shadowMapSize);
   assert.equal(frame.shadowShapes.count, 0);
+});
+
+test("shadows are soft with distance only in the look that has it", () => {
+  assert.equal(frameWith("map").softShadows, false);
+  assert.equal(frameWith("map", "ultra").softShadows, true);
+  assert.equal(frameWith("none", "ultra").softShadows, false);
 });
 
 test("with shadow shapes each unit drawn as its model has a shadow shape", () => {

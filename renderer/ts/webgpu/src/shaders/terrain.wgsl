@@ -51,6 +51,7 @@ struct Ground {
 @group(0) @binding(20) var lightSampler: sampler;
 @group(0) @binding(21) var groundShade: texture_2d<f32>;
 @group(0) @binding(22) var groundForm: texture_2d<f32>; // ground-form.ts
+@group(0) @binding(23) var shadowRange: texture_2d<f32>; // shadow-range.wgsl
 #include "include/light-falloff.wgsl"
 #include "include/lights-at.wgsl"
 #include "include/sunlight.wgsl"

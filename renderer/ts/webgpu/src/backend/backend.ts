@@ -230,6 +230,7 @@ export class WebGpuBackend implements Backend {
     const pass = encoder.beginRenderPass(descriptor);
     this.passes.drawShadows(pass, frame);
     pass.end();
+    this.passes.rangeShadows(encoder, frame);
   }
 
   // The frame in one pass.

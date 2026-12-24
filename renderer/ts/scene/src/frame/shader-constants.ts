@@ -25,7 +25,7 @@ import { STREAM_PARTICLES } from "../units/build-streams.ts";
 import { ATLAS_CELLS, CELL } from "../units/icon-atlas.ts";
 import { NOISE_SIDE } from "../units/noise-volume.ts";
 import { SKY } from "./palette.ts";
-import { LOWEST_SUN } from "./shadow-view.ts";
+import { LOWEST_SUN, SHADOW_TILE, SHADOW_TILES_AROUND } from "./shadow-view.ts";
 
 export const SHADER_CONSTANTS: Readonly<Record<string, number>> = {
   ATLAS_CELLS,
@@ -56,6 +56,8 @@ export const SHADER_CONSTANTS: Readonly<Record<string, number>> = {
   SMALL_ON_GROUND,
   SNOW_FLAKES,
   SHADOW_SHAPE_CELLS,
+  SHADOW_TILE,
+  SHADOW_TILES_AROUND,
   SKY_R: SKY[0],
   SKY_G: SKY[1],
   SKY_B: SKY[2],
