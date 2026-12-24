@@ -688,7 +688,7 @@ flat out float vGlowAdd;
 out vec3 vSunward;
 const int GRID = 8;
 const float LIFT = 1.5;
-const float CROWDING = 0.5;
+const float CROWDING = 0.3;
 vec2 gridCorner(int index) {
 const ivec2 corners[6] = ivec2[6](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 0), ivec2(1, 1), ivec2(0, 1));
 int cell = index / 6;

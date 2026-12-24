@@ -245,7 +245,7 @@ function alphaAt(c: Craters, x: number): number {
   for (let slot = 0; slot < c.count; slot++) {
     const [cx = 0, , radius = 0] = c.data.subarray(slot * CRATER_FLOATS);
     const [start = 0, , max = 0] = c.data.subarray(slot * CRATER_FLOATS + 9);
-    if (Math.abs(cx - x) < radius / 2) sum += Math.min(start, max) / (1 + 0.5 * crowdOf(c, slot));
+    if (Math.abs(cx - x) < radius / 2) sum += Math.min(start, max) / (1 + 0.3 * crowdOf(c, slot));
   }
   return sum;
 }
@@ -261,14 +261,14 @@ test("craters on one spot darken it more the more they are, up to a limit", () =
     sums,
     sums.toSorted((a, b) => a - b),
   );
-  assert.ok((sums[3] as number) < 2.5, `${sums}`);
+  assert.ok((sums[3] as number) < 4, `${sums}`);
 });
 
 test("a dense line of craters is as dark at its start and middle as at its end", () => {
   const c = pile(200, 2);
   for (const x of [64, 264, 462]) {
     const sum = alphaAt(c, x);
-    assert.ok(sum > 1 && sum < 2.5, `${sum} at ${x}`);
+    assert.ok(sum > 1 && sum < 4, `${sum} at ${x}`);
   }
 });
 

@@ -31,7 +31,7 @@
 const GRID = 8u;
 const LIFT = 1.5; // elmos above the ground
 const MODULATION = 1.6;
-const CROWDING = 0.5;
+const CROWDING = 0.3;
 
 struct Out {
   @builtin(position) position: vec4f,
