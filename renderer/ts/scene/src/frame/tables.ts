@@ -2,6 +2,7 @@
 // interface's tables (definitions, teams, weapons). Each carries a version
 // that changes when it is replaced, so a backend uploads it only then.
 
+import type { WeaponTable } from "../effects/weapon-effects.ts";
 import { isTreeFire, weaponLook } from "../effects/weapon-looks.ts";
 import type { FeatureDefInfo, UnitDefInfo, WeaponDefInfo } from "../reader/records.ts";
 import { shapeSizes } from "../units/feature-batches.ts";
@@ -11,7 +12,7 @@ import { TEAM_COLOURS } from "./palette.ts";
 export const MAX_TEAMS = 256;
 
 /** Floats per weapon definition (weaponData). */
-export const WEAPON_FLOATS = 16;
+export const WEAPON_FLOATS = 28;
 const DEFAULT_BOX = [16, 24, 16]; // half width, height, half length (world units) of an unknown definition
 
 // Half width, height, half length per definition id (4 floats each).
@@ -35,13 +36,14 @@ export function unitSizes(defs: readonly UnitDefInfo[]): Float32Array {
 // kind, and 1 for a harmless weapon, whose events draw no effect, or a burning tree's (tree-fires.ts draws it); then its look
 // (weapon-looks.ts): flame length, flame half width, glow size, how far
 // behind the shot the flame begins; smoke
-// time, smoke growth, smoke tone, smoke opacity.
-export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
+// time, smoke growth, smoke tone, smoke opacity; the flame's colour at its root, at its tail and of the
+// light around it (rgb and one unused each).
+export function weaponData(defs: readonly WeaponDefInfo[], table?: WeaponTable): Float32Array {
   const count = defs.reduce((n, def) => Math.max(n, def.id + 1), 1);
   const data = new Float32Array(count * WEAPON_FLOATS);
   for (const def of defs) {
     if (!def.present) continue;
-    const look = weaponLook(def);
+    const look = weaponLook(def, table);
     data.set(
       [
         ...def.colour,
@@ -58,6 +60,11 @@ export function weaponData(defs: readonly WeaponDefInfo[]): Float32Array {
         look.smokeSize,
         look.smokeTone,
         look.smokeOpacity,
+        ...look.flameRoot,
+        0,
+        ...look.flameTail,
+        0,
+        ...look.flameLight,
       ],
       def.id * WEAPON_FLOATS,
     );
@@ -112,8 +119,8 @@ export class DrawTables {
     this.featureSizes.set(shapeSizes(defs));
   }
 
-  setWeaponDefs(defs: readonly WeaponDefInfo[]): void {
-    this.weapons.set(weaponData(defs));
+  setWeaponDefs(defs: readonly WeaponDefInfo[], table: WeaponTable): void {
+    this.weapons.set(weaponData(defs, table));
   }
 }
 

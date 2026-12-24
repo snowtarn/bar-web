@@ -36,6 +36,7 @@ import { Splashes } from "../effects/splashes.ts";
 import { Tracks } from "../effects/tracks.ts";
 import { TreeFires } from "../effects/tree-fires.ts";
 import { pieceSpots, Wakes, type WakeTable } from "../effects/wakes.ts";
+import type { WeaponTable } from "../effects/weapon-effects.ts";
 import { WreckFires } from "../effects/wreck-fires.ts";
 import { FogBlend } from "../fog/fog-blend.ts";
 import { clipW, project } from "../math/mat4.ts";
@@ -178,6 +179,7 @@ export class FrameBuilder {
   private readTeams: TeamInfo[] = []; // as the source tells them (teams: as drawn)
   private allyColours = false; // one colour per ally team (setOneColourPerAllyTeam)
   weaponDefs: WeaponDefInfo[] = [];
+  private weaponTable: WeaponTable = {};
   featureDefs: FeatureDefInfo[] = [];
   readonly mirror: UnitMirror;
   readonly poses: UnitPoses;
@@ -1032,9 +1034,8 @@ export class FrameBuilder {
     const weapons = this.tables.weaponDefs.poll();
     if (weapons) {
       this.weaponDefs = weapons;
-      tables.setWeaponDefs(weapons);
+      this.setShotLooks();
       this.projectileModels.setWeapons(weapons);
-      this.frame.trails.setWeapons(weapons);
       this.frame.beams.setWeapons(weapons);
       this.frame.sparks.setWeapons(weapons);
       this.frame.lights.setWeapons(weapons);
@@ -1135,6 +1136,17 @@ export class FrameBuilder {
   /** Where units were before each jump in time (past-wakes.ts), if the source of the frames knows. */
   setUnitsBefore(source: () => readonly UnitsAt[]): void {
     this.pastWakes.source = () => (this.map.hasWater || this.frame.tracks.on ? source() : []);
+  }
+
+  /** Which effects weapons have in flight; their shots look as the rules guess before (weapon-looks.ts). */
+  setWeaponTable(table: WeaponTable): void {
+    this.weaponTable = table;
+    this.setShotLooks();
+  }
+
+  private setShotLooks(): void {
+    this.frame.tables.setWeaponDefs(this.weaponDefs, this.weaponTable);
+    this.frame.trails.setWeapons(this.weaponDefs, this.weaponTable);
   }
 
   /** Which aircraft have which jet flames; none is drawn before. */

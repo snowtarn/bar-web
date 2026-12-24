@@ -18,6 +18,7 @@ import type { OrbTable } from "../effects/orbs.ts";
 import type { UnitsAt } from "../effects/past-wakes.ts";
 import { effectCensus, type ShotStats } from "../effects/shot-instances.ts";
 import type { WakeTable } from "../effects/wakes.ts";
+import type { WeaponTable } from "../effects/weapon-effects.ts";
 import type { Backend, BackendFactory, Lost } from "../frame/backend.ts";
 import { type Colour, type Frame, SKY_COLOUR } from "../frame/frame.ts";
 import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
@@ -623,6 +624,11 @@ export class Viewer {
   /** Asks `source` after each jump in time where units were before it: the foam behind them is laid from that. */
   followUnitsBefore(source: () => readonly UnitsAt[]): void {
     this.builder.setUnitsBefore(source);
+  }
+
+  /** Draws each weapon's shots with the effect BAR gives it (weapon-looks.ts). */
+  enableWeaponEffects(table: WeaponTable): void {
+    this.builder.setWeaponTable(table);
   }
 
   /** Draws the jet flames of aircraft (jets.ts). */

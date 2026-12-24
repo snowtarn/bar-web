@@ -359,6 +359,7 @@ return mix(a, b, u.y);
 export const SHOT_COMMON_WGSL = `${FRAME_WGSL}
 ${NOISE_WGSL}
 @group(0) @binding(1) var<storage, read> weapons: array<vec4f>;
+const WEAPON_TEXELS = 7u;
 struct Out {
 @builtin(position) position: vec4f,
 @location(0) colour: vec4f,
@@ -418,6 +419,20 @@ let along = select(-max(SHELL_BEHIND, trailLength), SHELL_AHEAD, corner.y > 0.0)
 (*out).local = vec2f(corner.x, along);
 (*out).place = vec3f(trailLength, 0.0, 0.0);
 }
+const WAKE_FRAMES = 5.5;
+const WAKE_DEPTH = 90.0;
+fn wakeCorner(tail: vec3f, head: vec3f, ages: vec2f, half: f32, seed: f32, c: u32, out: ptr<function, Out>) {
+let newer = c == 1u || c == 2u || c == 4u;
+let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+let end = select(tail, head, newer);
+var across = cross(head - tail, frame.eye.xyz - end);
+across = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-8);
+let reach = 0.5 * visibleWidth(2.0 * half, end, 2.5);
+(*out).position = frame.viewProjection * vec4f(end + across * side * reach, 1.0);
+(*out).local = vec2f(side, 1.0 - select(ages.x, ages.y, newer) / WAKE_FRAMES);
+(*out).round = WAKE;
+(*out).colour = vec4f(seed * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(end.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
 fn shellGrain(half: f32, at: vec3f) -> f32 {
 let pixels = half * frame.viewport.w / length(frame.eye.xyz - at);
 return smoothstep(2.0, 14.0, pixels);
@@ -459,11 +474,11 @@ let corner = squareCorner(c);
 (*out).local = vec2f(corner.x, (corner.y + 1.0) * 0.5);
 }
 fn weaponHarmless(weapon: u32) -> bool {
-return weapon < arrayLength(&weapons) / 4u && weapons[weapon * 4u + 1u].w > 0.5;
+return weapon < arrayLength(&weapons) / WEAPON_TEXELS && weapons[weapon * WEAPON_TEXELS + 1u].w > 0.5;
 }
 fn weaponColour(weapon: u32, kind: u32) -> vec3f {
-if (weapon < arrayLength(&weapons) / 4u) {
-let c = weapons[weapon * 4u].rgb;
+if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) {
+let c = weapons[weapon * WEAPON_TEXELS].rgb;
 if (dot(c, c) > 0.01) { return c; }
 }
 return kindColour(kind);
@@ -479,15 +494,19 @@ default: { return vec3f(0.7, 0.6, 0.5); }
 }
 }
 fn weaponFlame(weapon: u32) -> vec4f {
-if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 2u]; }
+if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 2u]; }
 return vec4f(0.0);
 }
 fn weaponSmoke(weapon: u32) -> vec4f {
-if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 3u]; }
+if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 3u]; }
 return vec4f(0.0);
 }
+fn weaponFlameColour(weapon: u32, which: u32) -> vec3f {
+if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 4u + which].rgb; }
+return vec3f(0.0);
+}
 fn weaponSize(weapon: u32) -> vec4f {
-if (weapon < arrayLength(&weapons) / 4u) { return vec4f(weapons[weapon * 4u].w, weapons[weapon * 4u + 1u].xyz); }
+if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return vec4f(weapons[weapon * WEAPON_TEXELS].w, weapons[weapon * WEAPON_TEXELS + 1u].xyz); }
 return vec4f(2.0, 1.0, 8.0, 0.0);
 }
 const ROUND = 1u;
@@ -504,12 +523,10 @@ const SHELL = 13u;
 const SHELL_GLOW = 14u;
 const WAKE = 15u;
 const LIGHTNING = 11u;
-const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
-const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
-fn flameGlow(local: vec2f) -> vec3f {
+fn flameGlow(local: vec2f, root: vec3f, tail: vec3f) -> vec3f {
 let t = 1.0 - local.y;
 let d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
-let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
+let colour = mix(root, tail, smoothstep(0.0, 0.7, t));
 let blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
 return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
 }
@@ -522,10 +539,9 @@ let d = min(abs(local.x + 0.5 * uneven) / mix(0.9, 0.35, t), 1.0);
 let blob = (1.0 - d * d) * (1.0 - d * d) * (1.0 + uneven);
 return mix(WAKE_ROOT, WAKE_TAIL, smoothstep(0.0, 0.8, t)) * blob * (1.0 - smoothstep(0.35, 1.0, t)) * smoothstep(0.0, 0.08, t);
 }
-const GLOW_COLOUR = vec3f(0.1, 0.06, 0.012) * 1.1 * 0.3;
-fn thrusterGlow(d: f32) -> vec3f {
+fn thrusterGlow(d: f32, light: vec3f) -> vec3f {
 let g = 1.0 - d;
-return GLOW_COLOUR * g * g;
+return light * 1.1 * 0.3 * g * g;
 }
 fn smokeColour(local: vec2f, colour: vec4f) -> vec4f {
 let d = abs(local.x);
@@ -652,8 +668,8 @@ if (in.round == SMOKE) { return smokeColour(in.local, in.colour); }
 if (in.round == BUBBLE) { return bubbleColour(d, in.colour.a); }
 if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
 if (in.round == WAKE) { return vec4f(wakeGlow(in.local, in.colour.x) * in.colour.y, 0.0); }
-if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
-if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+if (in.round == FLAME) { return vec4f(flameGlow(in.local, in.colour.rgb, in.place), 0.0); }
+if (in.round == GLOW) { return vec4f(thrusterGlow(d, in.colour.rgb), 0.0); }
 if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
 if (in.round == BLAZE) { return blazeColour(0.88 * (in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0)), in.colour.x, in.colour.y); }
 return vec4f(in.colour.rgb * glow, 0.0);
@@ -3786,15 +3802,10 @@ tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), index
 (*out).round = BLAZE;
 (*out).colour = vec4f(t, seed, 0.0, 1.0);
 }
-const WAKE_FRAMES = 5.5;
-const WAKE_WIDTH = 3.4;
-const WAKE_DEPTH = 90.0;
-fn torpedoWake(slot: u32, p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
-let motion = p.velocity + (k + 0.5) * p.acceleration;
-let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
-segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
-(*out).round = WAKE;
-(*out).colour = vec4f(f32(slot % 64u) * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+fn torpedoWake(slot: u32, p: Projectile, half: f32, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+let since = min(fract(frame.shots.x), frame.shots.x - p.born);
+if (since <= 0.0 || half <= 0.0 || head.y > 0.0) { return; }
+wakeCorner(predicted(p, k - since), head, vec2f(since, 0.0), half, f32(slot % 64u), corner, out);
 }
 fn flicker(slot: u32) -> f32 {
 return 1.0 + 0.3 * hashOf(f32(slot % 512u) + 0.37 * floor(frame.shots.x % 1024.0));
@@ -3822,12 +3833,14 @@ if (index >= 6u) {
 if (flame.z <= 0.0) { return out; }
 discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
 out.round = GLOW;
+out.colour = vec4f(weaponFlameColour(weapon, 2u), 1.0);
 return out;
 }
 let width = visibleWidth(flame.y * 2.0, head, 2.0);
 segmentCorner(root - along * flame.x * flicker(slot), root, width, corner, &out);
 out.round = FLAME;
-out.colour = vec4f(1.0);
+out.colour = vec4f(weaponFlameColour(weapon, 0u), 1.0);
+out.place = weaponFlameColour(weapon, 1u);
 return out;
 }
 if (kind == FLAMES) {
@@ -3835,7 +3848,7 @@ blaze(slot, p, weaponFlame(weapon).x, index, &out);
 return out;
 }
 if (kind == TORPEDO) {
-if (index < 6u) { torpedoWake(slot, p, k, head, corner, &out); }
+if (index < 6u) { torpedoWake(slot, p, weaponFlame(weapon).y, k, head, corner, &out); }
 return out;
 }
 if (kind == CANNON && weaponHarmless(weapon)) { return out; }
@@ -4459,6 +4472,7 @@ word: u32,
 ${VIEW_GRID_WGSL}
 const FIRST_PIECE = 1u;
 const BUBBLE_PIECE = 2u;
+const WAKE_PIECE = 4u;
 fn smokeFade(t: f32, e: vec3f, dir: vec3f) -> f32 {
 return clamp((1.0 - t) * (0.7 + abs(dot(e, dir))), 0.0, 1.0);
 }
@@ -4494,6 +4508,12 @@ if (!newer && (p.word & FIRST_PIECE) != 0u) { fade = 0.0; }
 (*out).colour = vec4f(vec3f(smoke.z), fade);
 (*out).round = SMOKE;
 }
+fn wakePiece(p: Piece, weapon: u32, age: f32, c: u32, out: ptr<function, Out>) {
+if (age >= WAKE_FRAMES || !inSight(p.head)) { return; }
+let slot = f32((p.word >> 8u) & 63u);
+(*out).pixelClass = CLASS_SHOT;
+wakeCorner(p.tail, p.head, vec2f(age + 1.0, age), weaponFlame(weapon).y, slot, c, out);
+}
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 let p = pieces[instance];
 let weapon = p.word >> 16u;
@@ -4504,6 +4524,7 @@ out.round = 0u;
 out.position = HIDDEN;
 if (age < 0.0) { return out; }
 if ((p.word & BUBBLE_PIECE) != 0u) { bubbleCorner(p, age, index, &out); }
+else if ((p.word & WAKE_PIECE) != 0u) { wakePiece(p, weapon, age, index, &out); }
 else { smokeCorner(p, weapon, age, index, &out); }
 return out;
 }

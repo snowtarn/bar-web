@@ -4,8 +4,8 @@
 // time drawn passes each simulation frame: for every projectile whose weapon
 // leaves a trail (weapon-looks.ts), a piece of smoke from where it was a
 // frame before to where it is (the engine's CSmokeTrailProjectile, a frame
-// long), or under water a bubble or none (CTorpedoProjectile's bubbles,
-// about two in three frames). Pieces outlive their projectile and fade by
+// long), or under water a piece of its wake and a bubble or none (CTorpedoProjectile's
+// bubbles, about two in three frames). Pieces outlive their projectile and fade by
 // their own age in the shader, as the engine's do.
 //
 // The pieces go into a ring of `capacity` (the oldest, most faded, are
@@ -21,6 +21,7 @@ import { projectileMotion } from "../reader/projectile-motion.ts";
 import type { WeaponDefInfo } from "../reader/records.ts";
 import { hash, unit } from "./random-hash.ts";
 import { PROJECTILE_FLOATS, ProjectileFloat, type ProjectileInstances } from "./shot-instances.ts";
+import type { WeaponTable } from "./weapon-effects.ts";
 import { BUBBLE_TIME, Trail, weaponLook } from "./weapon-looks.ts";
 
 /** Pieces of trail kept on the GPU. */
@@ -38,7 +39,10 @@ export const TrailFloat = { from: 0, frame: 3, to: 4, word: 7 } as const;
 export const TrailFlag = {
   first: 1, // the first piece behind the launcher: its old end fades in
   bubble: 2,
+  wake: 4, // a frame of a torpedo's wake; its slot's lowest six bits are at WAKE_SLOT
 } as const;
+
+const WAKE_SLOT = 8;
 
 /** A torpedo leaves bubbles below this height (the engine's -2). */
 export const BUBBLE_DEPTH = -2;
@@ -60,6 +64,7 @@ export class TrailInstances implements Growable {
   // By weapon: what it leaves and for how long (frames).
   private trailOf = new Uint8Array(0);
   private lifeOf = new Float32Array(0);
+  private wakeOf: boolean[] = [];
   // By projectile slot: the frame of its last point (NONE: none yet), the
   // frame it was made (a new projectile in the slot starts afresh), the point.
   private lastFrame: Int32Array;
@@ -82,11 +87,13 @@ export class TrailInstances implements Growable {
     return Math.min(this.written, this.capacity);
   }
 
-  setWeapons(defs: readonly WeaponDefInfo[]): void {
+  setWeapons(defs: readonly WeaponDefInfo[], table?: WeaponTable): void {
     this.trailOf = new Uint8Array(defs.length);
     this.lifeOf = new Float32Array(defs.length);
+    this.wakeOf = [];
     defs.forEach((def, id) => {
-      const look = weaponLook(def);
+      const look = weaponLook(def, table);
+      this.wakeOf[id] = look.trail === Trail.bubbles && look.flameWidth > 0;
       this.trailOf[id] = look.trail;
       this.lifeOf[id] = look.trail === Trail.bubbles ? BUBBLE_TIME : look.smokeTime;
     });
@@ -147,7 +154,7 @@ export class TrailInstances implements Growable {
     for (let f = from + 1; f <= target; f++) {
       this.place(projectiles.data, at, f, -1);
       if (trail === Trail.smoke) this.addSmoke(slot, f, weapon, first && f === from + 1);
-      else this.addBubble(slot, f, weapon, born);
+      else this.addFroth(slot, f, weapon, born);
       this.keep(slot);
     }
     this.lastFrame[slot] = Math.max(from, target);
@@ -169,7 +176,19 @@ export class TrailInstances implements Growable {
   }
 
   private addSmoke(slot: number, frame: number, weapon: number, first: boolean): void {
-    const to = this.next(frame, weapon, first ? TrailFlag.first : 0);
+    this.addPiece(slot, frame, weapon, first ? TrailFlag.first : 0);
+  }
+
+  // Under water a torpedo leaves its wake, a piece a frame, and bubbles.
+  private addFroth(slot: number, frame: number, weapon: number, born: number): void {
+    if (this.wakeOf[weapon] && (this.point[1] as number) <= 0)
+      this.addPiece(slot, frame, weapon, TrailFlag.wake | ((slot & 63) << WAKE_SLOT));
+    this.addBubble(slot, frame, weapon, born);
+  }
+
+  // A piece from the slot's last point to this one.
+  private addPiece(slot: number, frame: number, weapon: number, flags: number): void {
+    const to = this.next(frame, weapon, flags);
     for (let c = 0; c < 3; c++) {
       this.data[to + TrailFloat.from + c] = this.last[slot * 3 + c] as number;
       this.data[to + TrailFloat.to + c] = this.point[c] as number;

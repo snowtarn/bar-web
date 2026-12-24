@@ -22,6 +22,7 @@ import { JET_TABLE } from "./jet-table.mjs";
 import { ORB_TABLE } from "./orb-table.mjs";
 import { PLATE_TABLE } from "./plate-table.mjs";
 import { WAKE_TABLE } from "./wake-table.mjs";
+import { WEAPON_TABLE } from "./weapon-table.mjs";
 import { WRECK_TABLE } from "./wreck-table.mjs";
 
 export const MAX_DECODED_SIZE = 1024;
@@ -84,6 +85,7 @@ export function enableDecals(viewer, fetch, { bc }) {
   viewer.enableJets(JET_TABLE);
   viewer.enableOrbs(ORB_TABLE);
   viewer.enableWakes(WAKE_TABLE);
+  viewer.enableWeaponEffects(WEAPON_TABLE);
   viewer.enableWreckPlates(WRECK_TABLE);
   const assets = decalAssets(fetch, { bc: bc && viewer.supportsBc });
   return Promise.all([

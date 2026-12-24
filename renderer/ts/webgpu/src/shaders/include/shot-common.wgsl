@@ -5,6 +5,7 @@
 #include "noise.wgsl"
 
 @group(0) @binding(1) var<storage, read> weapons: array<vec4f>;
+const WEAPON_TEXELS = 7u; // tables.ts WEAPON_FLOATS / 4
 
 struct Out {
   @builtin(position) position: vec4f,
@@ -80,6 +81,23 @@ fn shellCorner(at: vec3f, forward: vec3f, half: f32, longer: f32, trail: f32, c:
   (*out).place = vec3f(trailLength, 0.0, 0.0);
 }
 
+// Corner c (0..5) of a torpedo's wake from `tail` to `head`, that many frames old; pieces of it meet
+// end to end. BAR's is the froth of the last frames, dimmer under more water. seed: the torpedo's own.
+const WAKE_FRAMES = 5.5;
+const WAKE_DEPTH = 90.0; // elmos of water that leave a third of its light
+fn wakeCorner(tail: vec3f, head: vec3f, ages: vec2f, half: f32, seed: f32, c: u32, out: ptr<function, Out>) {
+  let newer = c == 1u || c == 2u || c == 4u;
+  let side = select(-1.0, 1.0, c == 2u || c == 4u || c == 5u);
+  let end = select(tail, head, newer);
+  var across = cross(head - tail, frame.eye.xyz - end);
+  across = select(vec3f(1.0, 0.0, 0.0), normalize(across), dot(across, across) > 1e-8);
+  let reach = 0.5 * visibleWidth(2.0 * half, end, 2.5);
+  (*out).position = frame.viewProjection * vec4f(end + across * side * reach, 1.0);
+  (*out).local = vec2f(side, 1.0 - select(ages.x, ages.y, newer) / WAKE_FRAMES);
+  (*out).round = WAKE;
+  (*out).colour = vec4f(seed * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(end.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+
 // How much of a shell's grain shows: from far it would only shimmer.
 fn shellGrain(half: f32, at: vec3f) -> f32 {
   let pixels = half * frame.viewport.w / length(frame.eye.xyz - at);
@@ -137,12 +155,12 @@ fn discCorner(p: vec3f, size: f32, c: u32, out: ptr<function, Out>) {
 // A harmless weapon (damages nothing): its events are effects such as a
 // walker's footsteps, which the game draws as dust, not as fireballs.
 fn weaponHarmless(weapon: u32) -> bool {
-  return weapon < arrayLength(&weapons) / 4u && weapons[weapon * 4u + 1u].w > 0.5;
+  return weapon < arrayLength(&weapons) / WEAPON_TEXELS && weapons[weapon * WEAPON_TEXELS + 1u].w > 0.5;
 }
 
 fn weaponColour(weapon: u32, kind: u32) -> vec3f {
-  if (weapon < arrayLength(&weapons) / 4u) {
-    let c = weapons[weapon * 4u].rgb;
+  if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) {
+    let c = weapons[weapon * WEAPON_TEXELS].rgb;
     if (dot(c, c) > 0.01) { return c; }
   }
   return kindColour(kind);
@@ -162,18 +180,24 @@ fn kindColour(kind: u32) -> vec3f {
 
 // The weapon's flame: length, half width, glow size, how far behind it begins (weapon-looks.ts).
 fn weaponFlame(weapon: u32) -> vec4f {
-  if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 2u]; }
+  if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 2u]; }
   return vec4f(0.0);
 }
 
 // The weapon's smoke: lifetime (frames), growth, tone, opacity.
 fn weaponSmoke(weapon: u32) -> vec4f {
-  if (weapon < arrayLength(&weapons) / 4u) { return weapons[weapon * 4u + 3u]; }
+  if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 3u]; }
   return vec4f(0.0);
 }
 
+// The weapon's flame's colours: 0 at its root, 1 at its tail, 2 of the light around it (flame-looks.ts).
+fn weaponFlameColour(weapon: u32, which: u32) -> vec3f {
+  if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return weapons[weapon * WEAPON_TEXELS + 4u + which].rgb; }
+  return vec3f(0.0);
+}
+
 fn weaponSize(weapon: u32) -> vec4f {
-  if (weapon < arrayLength(&weapons) / 4u) { return vec4f(weapons[weapon * 4u].w, weapons[weapon * 4u + 1u].xyz); }
+  if (weapon < arrayLength(&weapons) / WEAPON_TEXELS) { return vec4f(weapons[weapon * WEAPON_TEXELS].w, weapons[weapon * WEAPON_TEXELS + 1u].xyz); }
   return vec4f(2.0, 1.0, 8.0, 0.0);
 }
 
@@ -197,12 +221,10 @@ const LIGHTNING = 11u; // a jagged bolt (lightningCorner)
 // last 40 %, and it is drawn twice as bright as its texture, whose core is
 // near white. At (across, along) the quad, along 1 at the nozzle; the texture's
 // shape: a spindle, widest and brightest at a fifth of its length, pointed at the tail.
-const FLAME_ROOT = vec3f(1.0, 0.7, 0.4);
-const FLAME_TAIL = vec3f(1.0, 0.4, 0.1);
-fn flameGlow(local: vec2f) -> vec3f {
+fn flameGlow(local: vec2f, root: vec3f, tail: vec3f) -> vec3f {
   let t = 1.0 - local.y;
   let d = min(abs(local.x) / (mix(1.0, 0.35, smoothstep(0.15, 0.8, t)) * smoothstep(-0.15, 0.15, t)), 1.0);
-  let colour = mix(FLAME_ROOT, FLAME_TAIL, smoothstep(0.0, 0.7, t));
+  let colour = mix(root, tail, smoothstep(0.0, 0.7, t));
   let blob = (1.0 - d * d) * (1.0 - d * d) * smoothstep(-0.03, 0.15, t);
   return colour * 2.0 * blob * (1.0 - smoothstep(0.55, 1.0, t));
 }
@@ -221,10 +243,9 @@ fn wakeGlow(local: vec2f, seed: f32) -> vec3f {
 
 // BAR's thruster glow: a camera-facing billboard of its glow texture (grey,
 // about 0.3 at its middle, times its alpha), dim.
-const GLOW_COLOUR = vec3f(0.1, 0.06, 0.012) * 1.1 * 0.3;
-fn thrusterGlow(d: f32) -> vec3f {
+fn thrusterGlow(d: f32, light: vec3f) -> vec3f {
   let g = 1.0 - d;
-  return GLOW_COLOUR * g * g;
+  return light * 1.1 * 0.3 * g * g;
 }
 
 // A piece of smoke (BAR's smoke trail textures): dense along the middle,
@@ -390,8 +411,8 @@ fn shapedGlow(d: f32, colour: vec3f, fade: f32) -> vec3f {
   // premultiplied and alpha 0: added to what is behind (the pipeline blends one, one-minus-src-alpha)
   if (in.round == SHAPED) { return vec4f(shapedGlow(d, in.colour.rgb, in.colour.a), 0.0); }
   if (in.round == WAKE) { return vec4f(wakeGlow(in.local, in.colour.x) * in.colour.y, 0.0); }
-  if (in.round == FLAME) { return vec4f(flameGlow(in.local), 0.0); }
-  if (in.round == GLOW) { return vec4f(thrusterGlow(d), 0.0); }
+  if (in.round == FLAME) { return vec4f(flameGlow(in.local, in.colour.rgb, in.place), 0.0); }
+  if (in.round == GLOW) { return vec4f(thrusterGlow(d, in.colour.rgb), 0.0); }
   if (in.round == HALO) { return vec4f(in.colour.rgb * (in.colour.a * pow(1.0 - d, 2.2)), 0.0); }
   if (in.round == BLAZE) { return blazeColour(0.88 * (in.local * vec2f(1.0, 2.0) - vec2f(0.0, 1.0)), in.colour.x, in.colour.y); }
   return vec4f(in.colour.rgb * glow, 0.0);
