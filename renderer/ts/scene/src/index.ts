@@ -206,6 +206,7 @@ export {
   DEFAULT_PRESET,
   Effect,
   isPreset,
+  Look,
   PRESETS,
   preset,
   type Quality,
