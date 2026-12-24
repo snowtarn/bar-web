@@ -48,6 +48,12 @@ test("an anti-air missile has BAR's long thin flame and a short light trail", ()
   assert.ok(look.smokeTone > 0.5);
 });
 
+test("a rocket bot's flame begins behind its rocket, an anti-air missile's inside it", () => {
+  const rocket = weaponLook(weapon(ShotKind.Missile, 2.3925));
+  assert.deepEqual([rocket.flameLength, rocket.flameBack, rocket.smokeTime], [20, 3, 28]);
+  assert.equal(weaponLook(weapon(ShotKind.Missile, 2)).flameBack, -8);
+});
+
 test("a small rocket's flame is about BAR's tiny one", () => {
   assert.ok(weaponLook(weapon(ShotKind.Missile, 2.16)).flameLength < 20);
 });

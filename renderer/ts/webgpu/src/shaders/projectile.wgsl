@@ -94,7 +94,6 @@ const CANNON = 1u;
 const LASER = 3u;
 const DEBRIS = 12u; // drawn by shards.wgsl
 const TORPEDO = 7u;
-const TORPEDO_WAKE = vec3f(0.35, 0.65, 0.9);
 
 // A flame thrower's fire, a tongue of it a shot, and near the nozzle, where they are small and lie
 // apart, a second one: a narrow jet along its flight at the nozzle,
@@ -121,10 +120,21 @@ fn blaze(slot: u32, p: Projectile, range: f32, index: u32, out: ptr<function, Ou
   (*out).colour = vec4f(t, seed, 0.0, 1.0);
 }
 
-// BAR's torpedo trail: a thin pale blue wake behind it.
-fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
-  segmentCorner(predicted(p, k - 8.0), head, visibleWidth(1.5, head, 2.0), corner, out);
-  (*out).colour = vec4f(TORPEDO_WAKE, 1.0);
+// BAR's torpedo trail: the froth of its last frames, dimmer under more water.
+const WAKE_FRAMES = 5.5;
+const WAKE_WIDTH = 3.4;
+const WAKE_DEPTH = 90.0; // elmos of water that leave a third of its light
+fn torpedoWake(slot: u32, p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<function, Out>) {
+  let motion = p.velocity + (k + 0.5) * p.acceleration;
+  let frames = min(WAKE_FRAMES, frame.shots.x - p.born);
+  segmentCorner(head - motion * frames, head, visibleWidth(WAKE_WIDTH, head, 2.5), corner, out);
+  (*out).round = WAKE;
+  (*out).colour = vec4f(f32(slot % 64u) * 7.3 + (frame.shots.x % 512.0) * 0.7, exp(min(head.y, 0.0) / WAKE_DEPTH), 0.0, 1.0);
+}
+
+// How much longer than it is at least a rocket's flame is in this frame: BAR draws it up to 30 % longer.
+fn flicker(slot: u32) -> f32 {
+  return 1.0 + 0.3 * hashOf(f32(slot % 512u) + 0.37 * floor(frame.shots.x % 1024.0));
 }
 
 // Six vertices per slot draw a shot, a rocket's flame or a tongue of fire, six more a rocket's or a
@@ -147,14 +157,15 @@ fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<functio
     let flame = weaponFlame(weapon);
     let motion = p.velocity + (k + 0.5) * p.acceleration;
     let along = select(vec3f(0.0, 1.0, 0.0), normalize(motion), dot(motion, motion) > 1e-8);
+    let root = head - along * flame.w;
     if (index >= 6u) {
       if (flame.z <= 0.0) { return out; }
-      discCorner(head - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
+      discCorner(root - along * flame.x * 0.4, flame.z * 2.2, corner, &out);
       out.round = GLOW;
       return out;
     }
     let width = visibleWidth(flame.y * 2.0, head, 2.0);
-    segmentCorner(head - along * flame.x, head, width, corner, &out);
+    segmentCorner(root - along * flame.x * flicker(slot), root, width, corner, &out);
     out.round = FLAME;
     out.colour = vec4f(1.0);
     return out;
@@ -164,7 +175,7 @@ fn torpedoWake(p: Projectile, k: f32, head: vec3f, corner: u32, out: ptr<functio
     return out;
   }
   if (kind == TORPEDO) {
-    if (index < 6u) { torpedoWake(p, k, head, corner, &out); }
+    if (index < 6u) { torpedoWake(slot, p, k, head, corner, &out); }
     return out;
   }
   if (kind == CANNON && weaponHarmless(weapon)) { return out; }

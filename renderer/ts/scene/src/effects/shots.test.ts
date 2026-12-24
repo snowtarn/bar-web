@@ -13,7 +13,7 @@ import {
 import { parseWeaponDefs } from "../reader/records.ts";
 import { livePositions, ProjectileCopy } from "../reader/shot-copies.ts";
 import { ringRuns } from "./shot-instances.ts";
-import { Trail, weaponLook } from "./weapon-looks.ts";
+import { weaponLook } from "./weapon-looks.ts";
 
 function copyWith(changed: number[], live: number[], slotsInUse: number): ProjectileCopy {
   const copy = new ProjectileCopy(8);
@@ -153,7 +153,13 @@ test("weapon data holds a missile's look after its sizes", () => {
     model: "",
   };
   const look = weaponLook(missile);
-  const expected = [look.flameLength, look.flameWidth, look.glowSize, Trail.smoke, look.smokeTime];
+  const expected = [
+    look.flameLength,
+    look.flameWidth,
+    look.glowSize,
+    look.flameBack,
+    look.smokeTime,
+  ];
   const data = weaponData([missile]);
   assert.deepEqual([...data.subarray(8, 13)], [...Float32Array.from(expected)]);
 });

@@ -97,10 +97,10 @@ export type PresetName = "low" | "medium" | "high" | "ultra";
 
 /**
  * From how many pixels across a projectile is drawn as its weapon's model:
- * 2 normally; 6 in the low preset (the low profile's), so that zoomed out a
+ * 2 normally; 3 in the low preset, so that zoomed out a
  * phone draws the streaks alone.
  */
-export const PROJECTILE_MODEL_PIXELS = { standard: 2, low: 6 } as const;
+export const PROJECTILE_MODEL_PIXELS = { standard: 2, low: 3 } as const;
 
 /** BAR's own is 2,265 at its medium shadow quality on a 1,920 x 1,080 screen. */
 const SHADOW_MAP_SIZE = 2048;

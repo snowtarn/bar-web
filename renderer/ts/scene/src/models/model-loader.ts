@@ -121,10 +121,11 @@ export function normalTextureNames(tex1: string): string[] {
 const now = () => performance.now();
 
 // The loader's work: first the models in view and what draws them, then the other models and
-// what draws those, then the rest.
+// what draws those, then those that may be needed soon, then the rest.
 const IN_VIEW = 0;
 const NOW = 1;
-const LATER = 2;
+const SOON = 2;
+const LATER = 3;
 type Task = () => Promise<void>;
 
 // What is left to load of textures drawn as their previews, until someone needs it.
@@ -164,11 +165,12 @@ export class ModelLoader {
   private readonly budget: LoadBudget | null;
   private readonly concurrency: number;
   private readonly asked = new Set<number>();
+  private readonly expected = new Set<number>(); // asked for ahead, not wanted yet
   // by key: whether it can be drawn, once it was read or failed
   private readonly texturesAsked = new Map<string, Promise<boolean>>();
   private readonly whole = new Set<string>(); // keys of the textures loaded whole
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
-  private readonly tasks: [Task[], Task[], Task[]] = [[], [], []]; // IN_VIEW, NOW, LATER
+  private readonly tasks: [Task[], Task[], Task[], Task[]] = [[], [], [], []]; // IN_VIEW .. LATER
   private workers = 0;
   private busySince = 0;
   private waiting: (() => void)[] = [];
@@ -197,12 +199,30 @@ export class ModelLoader {
     this.asked.add(def);
     this.stats.wanted++;
     this.stats.firstWantedAt ??= now();
+    this.expected.delete(def);
     const priority = inView ? IN_VIEW : NOW;
     this.push(priority, () =>
       this.loadModel(def, modelName, surface, priority).catch((error: unknown) => {
         this.stats.failed.push({ def, file: modelName, reason: String(error) });
       }),
     );
+  }
+
+  /**
+   * Loads a definition's model before it is wanted, after those that are. One that is not there
+   * is no failure: it is looked for again when it is wanted.
+   */
+  expect(def: number, modelName: string): void {
+    if (this.asked.has(def) || this.expected.has(def)) return;
+    this.expected.add(def);
+    this.push(SOON, async () => {
+      if (!this.expected.delete(def)) return; // wanted by now
+      this.asked.add(def);
+      await this.loadModel(def, modelName, Surface.textured, SOON).then(
+        () => this.stats.wanted++,
+        () => this.asked.delete(def),
+      );
+    });
   }
 
   get idle(): boolean {

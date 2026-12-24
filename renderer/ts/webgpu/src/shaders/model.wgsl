@@ -197,6 +197,13 @@ fn barShading(albedo: vec3f, other: vec3f, n: vec3f, v: vec3f, ao: f32, sunlight
   return barTone(colour);
 }
 
+// The engine lights what flies by its plain shader, not as BAR's metal: brighter, so that a rocket's
+// body stands out from the ground.
+const SHOT_BRIGHTNESS = 0.8;
+fn shotShading(lit: vec3f, albedo: vec3f, nDotL: f32, sunlight: f32) -> vec3f {
+  return max(lit, albedo * (frame.modelAmbient.rgb + frame.modelDiffuse.rgb * nDotL * sunlight) * SHOT_BRIGHTNESS);
+}
+
 struct In {
   @location(0) position: vec3f,
   @location(1) normal: vec3f,
@@ -214,7 +221,7 @@ struct Out {
   @location(5) ao: f32,
   @location(6) @interpolate(flat) drawHeight: f32, // UNCUT: built; below 0: built, and how high the model is
   @location(7) model: vec3f, // the vertex's place in the model (posed)
-  @location(8) @interpolate(flat) built: f32, // unit-batches.ts unitLook
+  @location(8) @interpolate(flat) built: f32, // unit-batches.ts unitLook; below 0: a shot
   @location(9) rest: vec3f, // the vertex's place in the model at rest
   @location(10) @interpolate(flat) worn: vec2f, // its wear and pattern
   @location(11) @interpolate(flat) unit: f32, // its number (unit-variety)
@@ -371,9 +378,11 @@ struct ShadowOut {
   if (!FEATURES && look(LOOK_VARIETY)) {
     let spot = spotOf(in, dot(colour.rgb, LUMA), ground);
     let paint = varied(Paint(base, material, spot.normal), spot, in.worn.x, mask);
-    base = paint.base;
-    material = paint.material;
-    n = normalize(n + rotateBy(in.turn, paint.normal - spot.normal));
+    if (in.built >= 0.0) { // a shot is new: no rust, no dust
+      base = paint.base;
+      material = paint.material;
+      n = normalize(n + rotateBy(in.turn, paint.normal - spot.normal));
+    }
   }
   let albedo = mix(base, teams[in.team].rgb, mask);
   let perPixel = fwidth(in.world); // here, not where it is used: only some units are being built
@@ -383,6 +392,7 @@ struct ShadowOut {
   let near = around(ground, mask, n, sunlight);
   var lit = barShading(albedo, material, n, v, in.ao * footShade(in.model.y), sunlight, near);
   lit = groundedRange(standingOut(lit, teams[in.team].rgb, mask, n, v), near);
+  if (!FEATURES && in.built < 0.0) { lit = shotShading(lit, albedo, nDotL, sunlight); }
   if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }
   if (GHOST && in.built > CLOAKED) {
     let look = cloaked(lit, teams[in.team].rgb, in.model, clamp(dot(n, v), 0.0, 1.0), in.built - CLOAKED);

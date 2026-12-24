@@ -34,6 +34,9 @@ export const MISSILE_FORWARD = 0.9;
 /** Whether the shown team sees world point (x, z) (always, without a team view). */
 export type Sight = (x: number, z: number) => boolean;
 
+/** In the place of a unit's state (unitLook, from 0 being built to 1 and up): a shot, lit as the engine lights one. */
+const SHOT_LOOK = -1;
+
 const NONE = -1;
 const PLACED = 8; // x y z team, orientation
 
@@ -45,11 +48,13 @@ export class WeaponModels {
   modelOf = new Int32Array(0);
   /** By weapon id: 1 if its model is moved forward (missiles). */
   forward = new Uint8Array(0);
+  private weapons: string[] = []; // by weapon id: its name
 
   set(defs: readonly WeaponDefInfo[]): void {
     const index = new Map<string, number>();
     this.modelOf = new Int32Array(defs.length).fill(NONE);
     this.forward = new Uint8Array(defs.length);
+    this.weapons = defs.map((def) => def.name);
     defs.forEach((def, id) => {
       if (!def.present || def.model === "") return;
       const name = def.model.toLowerCase();
@@ -58,6 +63,15 @@ export class WeaponModels {
       this.forward[id] = def.kind === ShotKind.Missile ? 1 : 0;
     });
     this.names = [...index.keys()];
+  }
+
+  /** The model indices of the weapons of the unit named `unit`: BAR names a weapon after its unit. */
+  modelsOf(unit: string): number[] {
+    const models = new Set<number>();
+    this.modelOf.forEach((model, id) => {
+      if (model >= 0 && this.weapons[id]?.startsWith(`${unit}_`)) models.add(model);
+    });
+    return [...models];
   }
 
   /** The model index of a weapon id, or -1. */
@@ -207,7 +221,7 @@ export class ProjectileModels implements Growable {
       this.models[at + 8] = 1; // fade: the model, whole
       this.models[at + 9] = UNCUT;
       this.models[at + 10] = this.restBase[model] as number;
-      this.models[at + 11] = 1;
+      this.models[at + 11] = SHOT_LOOK;
     }
   }
 }

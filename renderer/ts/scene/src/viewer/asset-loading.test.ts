@@ -73,3 +73,21 @@ test("levels of detail enabled once the models are drawn are looked up for each 
   const seen = builder.unitDefs[builder.units.otherDef(0)]?.model.toLowerCase();
   assert.ok(lookedUp.includes(`objects3d/${seen}`));
 });
+
+test("what a unit seen may fire is loaded after the units, before anything was fired", async () => {
+  const builder = closeUp();
+  const def = builder.units.otherDef(0);
+  const { weapons } = builder.projectileModels;
+  const last = weapons.names.length - 1; // none in flight
+  weapons.modelsOf = (unit) => (unit === builder.unitDefs[def]?.name ? [last] : []);
+  const fetched: string[] = [];
+  const models = { material: () => 0, setModel: () => {} };
+  const loading = new AssetLoading(builder, { models, levels: {} } as unknown as AssetSinks);
+  const fetch = (path: string) => {
+    fetched.push(path);
+    return trianglesOnly.fetch(path);
+  };
+  loading.enableModels({ ...trianglesOnly, fetch }, false, { bytesPerFrame: 0 });
+  await loading.modelsSettled();
+  assert.equal(fetched.at(-1), `objects3d/${weapons.names[last]}`);
+});
