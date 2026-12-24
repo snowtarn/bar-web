@@ -283,7 +283,7 @@ export class ModelLoader {
     const keys = textures.map((name) => this.texture(def, name, NOW, held));
     const ready = await Promise.all(keys.map((key) => key && this.texturesAsked.get(key)));
     if (!ready.every(Boolean)) return null;
-    const normals = this.normals ? await this.normalsFor(textures[0], held) : null;
+    const normals = await this.normalsFor(textures[0], held);
     const [tex1, tex2] = keys as [string, string];
     return {
       material: this.sink.material(tex1, tex2, normals, Surface.textured),

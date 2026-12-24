@@ -30,12 +30,16 @@ export const rendererLabel = (choice, adapter) =>
 export const qualityNames = (renderer) =>
   Object.keys(PRESETS).filter((name) => name !== "ultra" || renderer === "webgpu");
 
-export function viewerQuality(viewer, params, profileQuality) {
+// onQuality(name): told each time a quality is set.
+export function viewerQuality(viewer, params, profileQuality, onQuality = () => {}) {
   return qualitySetting({
     params,
     presets: qualityNames(viewer.caps.name),
     profileQuality,
-    apply: (name) => viewer.setQuality(preset(name)),
+    apply: (name) => {
+      viewer.setQuality(preset(name));
+      onQuality(name);
+    },
   });
 }
 

@@ -321,7 +321,6 @@ test("a level's textures are previews, its normal map too, until sharpened", asy
   const files = { ...COR, "unittextures/cor_normal.dds": "cor normal" };
   const previews = { ...PREVIEWS, "unittextures/cor_normal.dds": "small cor normal" };
   const run = load(files, [], { previews });
-  run.loader.normals = true;
   const dressed = await run.loader.dressed(5, ["cor_color.dds", "cor_other.dds"]);
   await run.loader.settled();
   assert.deepEqual(

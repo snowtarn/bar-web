@@ -8,7 +8,12 @@ import { atlasRects, DECAL_ATLAS, DECAL_ATLAS_TABLE, DECAL_NORMALS } from "../ef
 import { PROJECTILE_FLOATS, ProjectileFloat } from "../effects/shot-instances.ts";
 import type { FrameBuilder, FrameListener } from "../frame/frame-builder.ts";
 import { featureSurface, Surface } from "../models/feature-surface.ts";
-import { LevelLoader, type LevelSink, type LevelStats } from "../models/level-loader.ts";
+import {
+  type LevelAssets,
+  LevelLoader,
+  type LevelSink,
+  type LevelStats,
+} from "../models/level-loader.ts";
 import {
   type LoaderStats,
   type ModelAssets,
@@ -94,6 +99,8 @@ export class AssetLoading implements FrameListener {
   private disposed = false;
   private loader: ModelLoader | null = null;
   private levels: LevelLoader | null = null;
+  private levelAssets: LevelAssets | null = null;
+  private readonly defsLoaded: number[] = []; // unit definitions whose own model is drawn
   private budget: LoadBudget | null = null;
   private readonly defsSeen: Uint8Array;
   private readonly featureDefsSeen: Uint8Array;
@@ -134,29 +141,45 @@ export class AssetLoading implements FrameListener {
       this.sinks.models,
       (key, mesh) => {
         this.builder.addModel(key, mesh);
-        this.addLevels(key);
+        this.modelLoaded(key);
       },
       this.budget,
       { concurrency },
     );
     this.loader.normals = normals;
-    this.levels ??= this.levelLoader(assets, this.loader);
+    if (assets.levels) this.enableLevels(assets.levels);
+    else this.startLevels();
     this.askForModels(); // the units already seen (a dumped frame has no next one)
     this.askForProjectileModels(true);
     this.askForLiveFeatureModels();
   }
 
-  private levelLoader(assets: ModelAssets, loader: ModelLoader): LevelLoader | null {
-    const { levels: sink } = this.sinks;
-    if (!assets.levels || !sink) return null;
-    const dress = loader.dressed.bind(loader);
-    return new LevelLoader(assets.levels, sink, this.builder.units.detail, dress);
+  /** From now on, draws units at the levels of detail their models have in `assets`. */
+  enableLevels(assets: LevelAssets): void {
+    this.levelAssets ??= assets;
+    this.startLevels();
   }
 
-  // A unit definition whose own model was loaded is drawn at its levels of detail, if it has some.
-  private addLevels(key: number): void {
-    const def = this.builder.unitDefs[key]; // features and projectiles have keys beyond them
-    if (def) this.levels?.add(key, modelPaths(def.model)[0] as string);
+  // Once both the models and their levels can be read, in whichever order that comes.
+  private startLevels(): void {
+    const { levelAssets: assets, loader } = this;
+    const { levels: sink } = this.sinks;
+    if (this.levels || !assets || !loader || !sink) return;
+    const dress = loader.dressed.bind(loader);
+    this.levels = new LevelLoader(assets, sink, this.builder.units.detail, dress);
+    for (const def of this.defsLoaded) this.addLevels(def);
+  }
+
+  // Features and projectiles have keys beyond the unit definitions'.
+  private modelLoaded(key: number): void {
+    if (!this.builder.unitDefs[key]) return;
+    this.defsLoaded.push(key);
+    this.addLevels(key);
+  }
+
+  private addLevels(def: number): void {
+    const { model } = this.builder.unitDefs[def] as { model: string };
+    this.levels?.add(def, modelPaths(model)[0] as string);
   }
 
   // Loads the icon of each unit definition drawn, through `assets`.

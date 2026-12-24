@@ -22,7 +22,7 @@ import type { Backend, BackendFactory, Lost } from "../frame/backend.ts";
 import { type Colour, type Frame, SKY_COLOUR } from "../frame/frame.ts";
 import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
 import { type Lighting, Mode } from "../frame/frame-uniforms.ts";
-import type { LevelStats } from "../models/level-loader.ts";
+import type { LevelAssets, LevelStats } from "../models/level-loader.ts";
 import type { LoaderStats, ModelAssets, ModelStats } from "../models/model-loader.ts";
 import type { Ghost } from "../overlays/ghosts.ts";
 import type { PlateTable } from "../overlays/ground-plates.ts";
@@ -571,6 +571,11 @@ export class Viewer {
     }: { normals?: boolean; loadBytesPerFrame?: number; concurrency?: number } = {},
   ): void {
     this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, concurrency });
+  }
+
+  /** Draws units at the levels of detail their models have in `assets`, before or after enableModels. */
+  enableLevels(assets: LevelAssets): void {
+    this.loading.enableLevels(assets);
   }
 
   /** Resolves once a drawn frame lacks no level of detail of a model. */
