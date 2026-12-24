@@ -1,4 +1,4 @@
-// The shadow map's models (webgpu's model.wgsl fsShadow): their see-through texels left out.
+// The shadow map's models, and those whose depth is drawn before the picture (webgpu's model.wgsl fsShadow): their see-through texels left out.
 // WHOLE: models without holes, whose depth alone is drawn.
 #include "include/precision.glsl"
 

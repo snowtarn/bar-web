@@ -48,6 +48,8 @@ export const STATES = {
   sky: { blend: null, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: false },
   /** Models: back faces culled (modelPipeline). */
   models: { blend: null, depthFunc: GL.LESS, depthWrite: true, cullBack: true },
+  /** Models whose depth is there already (ModelsGl.drawDepths). */
+  modelsInFront: { blend: null, depthFunc: GL.LEQUAL, depthWrite: false, cullBack: true },
   /** Buildings being placed: models blended over the picture (GHOST_BLEND). */
   ghosts: { blend: DARKEN, depthFunc: GL.LESS, depthWrite: true, cullBack: true },
   /** Water (webgpu's passes/frame-passes.ts premultipliedPipeline). */

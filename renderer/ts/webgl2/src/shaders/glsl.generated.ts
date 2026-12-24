@@ -3532,6 +3532,9 @@ layout(location = 3) in uint piece;
 layout(location = 4) in vec4 place;
 layout(location = 5) in vec4 turn;
 layout(location = 6) in vec4 extra;
+#ifdef LOOKS
+invariant gl_Position;
+#endif
 out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
