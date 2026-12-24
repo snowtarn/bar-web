@@ -18,22 +18,27 @@ fn waterBody(ground: vec3f, depth: f32, sunlight: f32) -> vec3f {
   return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
 }
 
-// Foam at `shore` elmos from the shoreline: a line at the edge and two rolling in, torn by noise.
-fn foamAt(world: vec2f, shore: f32) -> f32 {
+// Foam at `shore` elmos from the shoreline: a thin line at the edge, here wider, there gone, and two
+// faint ones rolling in; thinner still from afar, where a pixel is `footprint` elmos.
+fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
   if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
   let t = frame.shots.x;
-  let bend = cloudNoise(world / 90.0) * 1.4 + cloudNoise(world / 23.0) * 0.5;
-  let phase = shore / 20.0 + t * 0.02 + bend;
-  let roll = pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * (1.0 - shore / FOAM_WIDTH);
-  let edge = 1.0 - smoothstep(3.0, 9.0, shore + 5.0 * bend - 4.0);
-  let torn = smoothstep(0.2, 0.7, cloudNoise(world / 11.0 + vec2f(t * 0.01, 0.0)));
-  return clamp(max(edge, roll) * mix(0.35, 1.0, torn), 0.0, 1.0);
+  let broad = cloudNoise(world / 85.0 + 7.0);
+  let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
+  let fine = cloudNoise(world / 8.0 - vec2f(0.0, t * 0.01));
+  let width = 1.5 + 13.0 * broad * broad;
+  let edge = 1.0 - smoothstep(0.0, width, shore + 5.0 * (middle - 0.4));
+  let phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
+  let out = 1.0 - shore / FOAM_WIDTH;
+  let roll = 0.45 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * out * out;
+  let torn = smoothstep(0.3, 0.68, 0.55 * middle + 0.45 * fine);
+  return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.5, smoothstep(1.0, 4.0, footprint));
 }
 
 // The ground's colour with the water's over it. `slope`: how fast the depth grows, elmos an elmo.
-fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32) -> vec3f {
+fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32, footprint: f32) -> vec3f {
   if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) { return ground; }
   let body = waterBody(ground, depth, sunlight);
-  let foam = foamAt(world, depth / max(slope, 0.02));
+  let foam = foamAt(world, depth / max(slope, 0.02), footprint);
   return mix(body, vec3f(0.80, 0.84, 0.86) * (0.6 + 0.4 * sunlight), 0.75 * foam);
 }

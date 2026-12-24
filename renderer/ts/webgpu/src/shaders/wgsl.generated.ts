@@ -216,6 +216,8 @@ const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 const LEAST_WIDTH = 0.0018;
 const GLOW_WIDTH = 8.0;
 const WIDE_GLOW = 13.0;
+const WIDER = 1.35;
+const COVERING = 0.75;
 const PULSE_WIDTH = 2.0;
 const FLARE = -1.0;
 const HIT = -2.0;
@@ -255,7 +257,7 @@ var least = max(LEAST_WIDTH * away, pixel);
 var across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
 var y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
 if (look(LOOK_SHOTS)) {
-least *= 1.35;
+least *= WIDER;
 across = max(width * WIDE_GLOW, max(width, least) * PULSE_WIDTH);
 y = select(-width * WIDE_GLOW, len + width * WIDE_GLOW, along > 0.0);
 }
@@ -309,7 +311,7 @@ let seconds = frame.shots.x / 30.0;
 let shimmer = sin(seconds * 40.0 + (in.light.w + share) * 6.28);
 let width = in.size.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
 let body = max(width, in.size.z);
-let coverage = width / body;
+let coverage = min(width * select(1.0, WIDER, look(LOOK_SHOTS)) / body, 1.0);
 let d = x / body;
 let inside = y >= 0.0 && y <= len;
 if (classes) {
@@ -317,10 +319,12 @@ if (!inside || d > 0.7 || in.light.x < 0.25) { discard; }
 return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
 }
 var light = vec3f(0.0);
+var cover = 0.0;
 if (inside) {
 let edge = max(1.0 - d * d, 0.0);
 let strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
 light = hot(in.colour, d, pixel / body) * strip * sqrt(coverage);
+cover = select(0.0, COVERING, look(LOOK_SHOTS)) * strip;
 let across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
 let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
 light += in.colour * pulse * 3.3 * coverage * in.light.x;
@@ -333,7 +337,7 @@ light += in.colour * pow(wide, 1.8) * 0.4 * in.light.z;
 let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
 light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
 }
-return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
+return vec4f(light, cover) * in.light.x * (1.0 - in.light.y * share);
 }
 `;
 
@@ -1089,20 +1093,24 @@ let deep = mix(waterHue(0.11), vec3f(0.02, 0.10, 0.20) * dot(airColour(), LUMA) 
 let body = mix(deep, shallow, exp(-depth / DEEP_WATER)) * (0.55 + 0.45 * sunlight);
 return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
 }
-fn foamAt(world: vec2f, shore: f32) -> f32 {
+fn foamAt(world: vec2f, shore: f32, footprint: f32) -> f32 {
 if (shore < 0.0 || shore > FOAM_WIDTH) { return 0.0; }
 let t = frame.shots.x;
-let bend = cloudNoise(world / 90.0) * 1.4 + cloudNoise(world / 23.0) * 0.5;
-let phase = shore / 20.0 + t * 0.02 + bend;
-let roll = pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * (1.0 - shore / FOAM_WIDTH);
-let edge = 1.0 - smoothstep(3.0, 9.0, shore + 5.0 * bend - 4.0);
-let torn = smoothstep(0.2, 0.7, cloudNoise(world / 11.0 + vec2f(t * 0.01, 0.0)));
-return clamp(max(edge, roll) * mix(0.35, 1.0, torn), 0.0, 1.0);
+let broad = cloudNoise(world / 85.0 + 7.0);
+let middle = cloudNoise(world / 23.0 + vec2f(t * 0.004, 0.0));
+let fine = cloudNoise(world / 8.0 - vec2f(0.0, t * 0.01));
+let width = 1.5 + 13.0 * broad * broad;
+let edge = 1.0 - smoothstep(0.0, width, shore + 5.0 * (middle - 0.4));
+let phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
+let out = 1.0 - shore / FOAM_WIDTH;
+let roll = 0.45 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * out * out;
+let torn = smoothstep(0.3, 0.68, 0.55 * middle + 0.45 * fine);
+return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.5, smoothstep(1.0, 4.0, footprint));
 }
-fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32) -> vec3f {
+fn inWater(ground: vec3f, world: vec2f, depth: f32, slope: f32, sunlight: f32, footprint: f32) -> vec3f {
 if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) { return ground; }
 let body = waterBody(ground, depth, sunlight);
-let foam = foamAt(world, depth / max(slope, 0.02));
+let foam = foamAt(world, depth / max(slope, 0.02), footprint);
 return mix(body, vec3f(0.80, 0.84, 0.86) * (0.6 + 0.4 * sunlight), 0.75 * foam);
 }
 `;
@@ -4093,7 +4101,7 @@ let spec = textureSample(specularTex, mapSampler, mapUv(in.uv, ground.specularTe
 if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
 let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
 let slope = length(surface.xz) / max(surface.y, 0.05);
-let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
+let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y)), footprint), in.world);
 let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
 return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }

@@ -32,7 +32,9 @@ struct Out {
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
 const LEAST_WIDTH = 0.0018; // of the distance to the camera
 const GLOW_WIDTH = 8.0;     // times the body's
-const WIDE_GLOW = 13.0;     // the look tried out
+const WIDE_GLOW = 13.0;     // the look tried out: a wider glow, thin beams wider without being dimmer,
+const WIDER = 1.35;
+const COVERING = 0.75;      // and the bright ground behind them held back, on which red would hardly show
 const PULSE_WIDTH = 2.0;
 const FLARE = -1.0; // the billboards, in place of a length
 const HIT = -2.0;
@@ -76,7 +78,7 @@ fn squareTo(x: vec3f, otherwise: vec3f) -> vec3f {
   var across = max(width * GLOW_WIDTH, max(width, least) * PULSE_WIDTH);
   var y = select(-width * GLOW_WIDTH, len + width * GLOW_WIDTH, along > 0.0);
   if (look(LOOK_SHOTS)) {
-    least *= 1.35;
+    least *= WIDER;
     across = max(width * WIDE_GLOW, max(width, least) * PULSE_WIDTH);
     y = select(-width * WIDE_GLOW, len + width * WIDE_GLOW, along > 0.0);
   }
@@ -139,7 +141,7 @@ fn pulsesAt(y: f32, len: f32, phase: f32, seconds: f32) -> f32 {
   let shimmer = sin(seconds * 40.0 + (in.light.w + share) * 6.28);
   let width = in.size.y * (1.0 - 0.3 * share) * (1.0 + 0.13 * shimmer);
   let body = max(width, in.size.z);
-  let coverage = width / body; // a beam thinner than the least is drawn as wide as that, dimmer
+  let coverage = min(width * select(1.0, WIDER, look(LOOK_SHOTS)) / body, 1.0); // a beam thinner than the least is drawn as wide as that, dimmer
   let d = x / body;
   let inside = y >= 0.0 && y <= len;
   if (classes) {
@@ -147,10 +149,12 @@ fn pulsesAt(y: f32, len: f32, phase: f32, seconds: f32) -> f32 {
     return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0);
   }
   var light = vec3f(0.0);
+  var cover = 0.0;
   if (inside) {
     let edge = max(1.0 - d * d, 0.0);
     let strip = 0.83 * edge * edge * edge * (1.0 - smoothstep(0.93, 1.0, share));
     light = hot(in.colour, d, pixel / body) * strip * sqrt(coverage);
+    cover = select(0.0, COVERING, look(LOOK_SHOTS)) * strip;
     let across = x / (body * mix(0.3, PULSE_WIDTH, coverage));
     let pulse = pulsesAt(y, len, in.light.w, seconds) * (1.0 - smoothstep(0.3, 1.0, across));
     light += in.colour * pulse * 3.3 * coverage * in.light.x;
@@ -163,5 +167,5 @@ fn pulsesAt(y: f32, len: f32, phase: f32, seconds: f32) -> f32 {
     let glow = max(1.0 - length(vec2f(x, past)) / (in.size.y * GLOW_WIDTH), 0.0);
     light += in.colour * pow(glow, 1.8) * 0.17 * in.light.z;
   }
-  return vec4f(light * in.light.x * (1.0 - in.light.y * share), 0.0);
+  return vec4f(light, cover) * in.light.x * (1.0 - in.light.y * share);
 }

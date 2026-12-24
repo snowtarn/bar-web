@@ -181,7 +181,7 @@ fn groundPixel(in: Out) -> vec4f {
   if (frame.mode.x == 1u) { return classColour(CLASS_TERRAIN, 0u); }
   let bare = groundColour(in, height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
   let slope = length(surface.xz) / max(surface.y, 0.05);
-  let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y))), in.world);
+  let colour = fogged(inWater(bare, in.world, -height, slope, cloudLight(vec3f(in.world.x, height, in.world.y)), footprint), in.world);
   let seen = hazed(select(groundTone(colour), colour, height < 0.0 && frame.water.w > 0.5), vec3f(in.world.x, height, in.world.y));
   return vec4f(underWater(seen, in, -height, cover, footprint), 1.0);
 }
