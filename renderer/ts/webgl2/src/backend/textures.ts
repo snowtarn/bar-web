@@ -11,7 +11,7 @@ import {
   tileShape,
 } from "../../../scene/dist/index.js";
 import { withoutBgra } from "./bgra.ts";
-import { type GlFormat, glFormat } from "./formats.ts";
+import { GL_RGBA8, type GlFormat, glFormat } from "./formats.ts";
 
 export interface GlCaps {
   s3tc: boolean;
@@ -21,6 +21,7 @@ export interface GlCaps {
   anisotropy: number; // the most the device offers (1: none)
 }
 
+const RGBA8: GlFormat = { internalFormat: GL_RGBA8, compressed: false };
 const TEXTURE_MAX_ANISOTROPY = 0x84fe; // EXT_texture_filter_anisotropic
 
 /** What this context can take: BC through s3tc, ASTC, ETC2, anisotropic filtering. */
@@ -83,6 +84,31 @@ export function uploadArrayTexture(
     });
   });
   return gpu;
+}
+
+/** An RGBA8 array texture of `layers` layers, `side` texels a side, with every mip level, repeated. */
+export function layeredTexture(
+  gl: WebGL2RenderingContext,
+  side: number,
+  layers: number,
+): WebGLTexture {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.RGBA8, side, side, layers);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  return texture;
+}
+
+/** Writes every level of one layer of a layeredTexture. */
+export function writeLayer(
+  gl: WebGL2RenderingContext,
+  texture: WebGLTexture,
+  layer: number,
+  { levels }: TextureData,
+): void {
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+  for (const [mip, level] of levels.entries())
+    writeLevel(gl, gl.TEXTURE_2D_ARRAY, RGBA8, mip, level, layer, [level.width, level.height]);
 }
 
 // The region a level fills in level `mip` of a texture of `size`: a compressed level's

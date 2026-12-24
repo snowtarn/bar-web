@@ -6,6 +6,7 @@
 // instance, so each instanced draw points the instance attributes at its first
 // instance instead.
 import {
+  hasHoles,
   INSTANCE_FLOATS,
   type InstanceRanges,
   type LevelMesh,
@@ -30,6 +31,7 @@ import { type GlCaps, uploadTexture } from "../backend/textures.ts";
 import { MODEL_SAMPLERS, type ModelKind, modelSources } from "../shaders/glsl.ts";
 import type { GroundShadeGl } from "./ground-shade.ts";
 import type { LightMapGl } from "./light-map.ts";
+import { noiseTexture } from "./noise.ts";
 import type { ShadowMapGl } from "./shadow-map.ts";
 
 // The engine's stand-ins for a texture that cannot be loaded, and a flat normal map (webgpu's passes/models.ts).
@@ -55,6 +57,12 @@ interface GlModel {
   material: number;
 }
 
+interface GlTexture {
+  texture: WebGLTexture;
+  bytes: number;
+  holes: boolean;
+}
+
 interface GlMaterial {
   keys: (string | null)[]; // tex1, tex2, normal map: looked up when bound
   surface: Surface;
@@ -68,17 +76,32 @@ export interface ModelInputs {
   shadowMap: ShadowMapGl | null;
   lightMap: LightMapGl;
   hills: GroundShadeGl;
+  /** The map's own, from above. */
+  mapPicture: WebGLTexture;
+  mapSampler: WebGLSampler;
   sampler: WebGLSampler;
   instances: WebGLBuffer;
 }
 
 export const MODEL_PROGRAMS = {
   units: { sources: modelSources("units"), samplers: MODEL_SAMPLERS, looks: true },
+  wholeUnits: { sources: modelSources("wholeUnits"), samplers: MODEL_SAMPLERS, looks: "only" },
   features: { sources: modelSources("features"), samplers: MODEL_SAMPLERS, looks: true },
   ghosts: { sources: modelSources("ghosts"), samplers: MODEL_SAMPLERS, looks: true },
   unitShadows: { sources: modelSources("unitShadows"), samplers: MODEL_SAMPLERS },
+  wholeUnitShadows: {
+    sources: modelSources("wholeUnitShadows"),
+    samplers: MODEL_SAMPLERS,
+    looks: "only",
+  },
   featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
 } satisfies Record<ModelKind, ProgramSpec>;
+
+/** What draws the whole models without holes of a kind, where there are the looks: much cheaper. */
+const WHOLE: Partial<Record<ModelKind, ModelKind>> = {
+  units: "wholeUnits",
+  unitShadows: "wholeUnitShadows",
+};
 
 export class ModelsGl implements ModelSink, LevelSink {
   readonly stats: ModelStats & { triangles: number } = {
@@ -94,11 +117,11 @@ export class ModelsGl implements ModelSink, LevelSink {
   private readonly programs: Record<ModelKind, Program>;
   private readonly byDef: (GlModel | undefined)[] = [];
   private readonly levels: (GlModel | undefined)[][] = []; // by definition and level (from 1)
-  private readonly textures = new Map<string, WebGLTexture>();
-  private readonly textureSizes = new Map<string, number>(); // bytes, by key
+  private readonly textures = new Map<string, GlTexture>();
   private readonly materials: GlMaterial[] = [];
   private readonly materialIds = new Map<string, number>();
   private readonly missing: WebGLTexture[];
+  private noise: WebGLTexture | null = null; // made for the first draw with looks
 
   constructor(gl: WebGL2RenderingContext, caps: GlCaps, programs: Record<ModelKind, Program>) {
     this.gl = gl;
@@ -112,10 +135,13 @@ export class ModelsGl implements ModelSink, LevelSink {
   setTexture(key: string, texture: TextureData): void {
     const old = this.textures.get(key);
     const bytes = textureBytes(texture);
-    this.stats.textureBytes += bytes - (this.textureSizes.get(key) ?? 0);
-    this.textures.set(key, uploadTexture(this.gl, this.caps, texture));
-    this.textureSizes.set(key, bytes);
-    if (old) this.gl.deleteTexture(old);
+    this.stats.textureBytes += bytes - (old?.bytes ?? 0);
+    this.textures.set(key, {
+      texture: uploadTexture(this.gl, this.caps, texture),
+      bytes,
+      holes: hasHoles(texture),
+    });
+    if (old) this.gl.deleteTexture(old.texture);
     else this.stats.textures++;
   }
 
@@ -168,38 +194,68 @@ export class ModelsGl implements ModelSink, LevelSink {
 
   /** Draws the instances of `drawn` as `kind`. */
   draw(kind: ModelKind, inputs: ModelInputs, drawn: InstanceRanges): void {
-    const { ranges, rangeCount, levels } = drawn;
-    const program = this.programs[kind];
-    if (rangeCount === 0 || !mayDraw(program)) return;
+    const { ranges, rangeCount, levels, partly } = drawn;
+    const any = this.programs[kind];
+    if (rangeCount === 0 || !mayDraw(any)) return;
+    const whole = this.wholeProgram(kind);
     const { gl } = this;
     applyState(gl, kind === "ghosts" ? STATES.ghosts : STATES.models);
-    gl.useProgram(program.program);
+    this.bindFrame(any, inputs);
+    let program: Program | null = null;
+    let material = -1;
+    for (let r = 0; r < rangeCount; r++) {
+      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
+      if (!model || model.indexCount === 0) continue;
+      const next = whole && partly?.[r] === 0 && !this.hasHoles(model.material) ? whole : any;
+      if (next !== program || model.material !== material) {
+        if (next !== program) gl.useProgram(next.program);
+        program = next;
+        material = model.material;
+        this.bindMaterial(program, material, inputs.sampler);
+      }
+      this.drawInstances(model, inputs, ranges[r * 3 + 1] as number, ranges[r * 3 + 2] as number);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  private drawInstances(model: GlModel, inputs: ModelInputs, first: number, count: number): void {
+    const { gl } = this;
+    gl.bindVertexArray(model.vao);
+    pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, first);
+    gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
+    this.stats.triangles += (count * model.indexCount) / 3;
+  }
+
+  // The program for the whole models of a kind, once it may be drawn with.
+  private wholeProgram(kind: ModelKind): Program | null {
+    const whole = WHOLE[kind];
+    return whole && mayDraw(this.programs[whole]) ? this.programs[whole] : null;
+  }
+
+  // What a frame's draws share; every model program has its samplers at the same units.
+  private bindFrame(program: Program, inputs: ModelInputs): void {
+    const { gl } = this;
     bindTexture(gl, program, "palette", inputs.palette);
     bindTexture(gl, program, "teams", inputs.teams);
     inputs.shadowMap?.bind(program);
     inputs.lightMap.bind(program);
     inputs.hills.bind(program);
-    let material = -1;
-    for (let r = 0; r < rangeCount; r++) {
-      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
-      if (!model || model.indexCount === 0) continue;
-      if (model.material !== material) {
-        material = model.material;
-        this.bindMaterial(program, material, inputs.sampler);
-      }
-      gl.bindVertexArray(model.vao);
-      pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, ranges[r * 3 + 1]);
-      const count = ranges[r * 3 + 2] as number;
-      gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);
-      this.stats.triangles += (count * model.indexCount) / 3;
-    }
-    gl.bindVertexArray(null);
+    if (!program.looks) return;
+    this.noise ??= noiseTexture(gl);
+    bindTexture(gl, program, "groundPicture", inputs.mapPicture, inputs.mapSampler);
+    bindTexture(gl, program, "noiseVolume", this.noise, null, gl.TEXTURE_3D);
+  }
+
+  // Whether the second texture of a material has holes; the stand-in has none.
+  private hasHoles(material: number): boolean {
+    const [, tex2] = (this.materials[material] as GlMaterial).keys;
+    return this.textures.get(tex2 ?? "")?.holes ?? false;
   }
 
   private bindMaterial(program: Program, material: number, sampler: WebGLSampler): void {
     const { keys, surface } = this.materials[material] as GlMaterial;
     const [tex1, tex2, normals] = keys.map(
-      (k, i) => this.textures.get(k ?? "") ?? (this.missing[i] as WebGLTexture),
+      (k, i) => this.textures.get(k ?? "")?.texture ?? (this.missing[i] as WebGLTexture),
     );
     this.gl.uniform4fv(uniformOf(this.gl, program, "surface"), SURFACES[surface] as Float32Array);
     bindTexture(this.gl, program, "tex1", tex1 as WebGLTexture, sampler);

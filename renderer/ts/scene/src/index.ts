@@ -161,6 +161,7 @@ export { groundLevelSetting, steppedDown } from "./terrain/ground-level.ts";
 export { MATTER_SIZE, MATTERS, type Matter, matterTexture } from "./terrain/ground-matter.ts";
 export { groundNormals, groundNormalsIn } from "./terrain/ground-normals.ts";
 export { GroundShade } from "./terrain/ground-shade.ts";
+export { matterMapSize, matterPart, type Part as MatterPart } from "./terrain/matter-parts.ts";
 export { type TerrainPatches, TILE_LEVELS, TILE_WORDS, terrainPatches } from "./terrain/terrain.ts";
 export { boundsOf, grownRect, TerrainCopy, type TerrainRect } from "./terrain/terrain-copy.ts";
 export { TerrainLod } from "./terrain/terrain-lod.ts";

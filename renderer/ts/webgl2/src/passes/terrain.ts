@@ -11,6 +11,8 @@ import {
   groundNormalsIn,
   grownRect,
   type Heightmap,
+  MATTER_LOOKS,
+  type Quality,
   type TerrainCopy,
   type TerrainLod,
   type TerrainPatches,
@@ -46,6 +48,8 @@ import {
   WATER_VERTEX,
 } from "../shaders/glsl.ts";
 import type { GroundGl } from "./ground.ts";
+import { GroundMatterGl } from "./ground-matter.ts";
+import { type GROUND_MATTER_MAP_PROGRAM, GroundMatterMapGl } from "./ground-matter-map.ts";
 import type { GroundShadeGl } from "./ground-shade.ts";
 import type { LightMapGl } from "./light-map.ts";
 import type { ShadowMapGl } from "./shadow-map.ts";
@@ -57,7 +61,7 @@ const WATER_SAMPLERS = ["heights", "waveTexture", "refraction"];
 
 export const TERRAIN_PROGRAMS = {
   terrain: { sources: [TERRAIN_VERTEX, TERRAIN_FRAGMENT], samplers: TERRAIN_SAMPLERS, looks: true },
-  water: { sources: [WATER_VERTEX, WATER_FRAGMENT], samplers: WATER_SAMPLERS },
+  water: { sources: [WATER_VERTEX, WATER_FRAGMENT], samplers: WATER_SAMPLERS, looks: true },
   edge: { sources: [EDGE_VERTEX, EDGE_FRAGMENT], samplers: EDGE_SAMPLERS, looks: true },
   sky: { sources: [SKY_VERTEX, SKY_FRAGMENT] },
 } satisfies Record<string, ProgramSpec>;
@@ -80,12 +84,14 @@ export class TerrainGl {
   private readonly patches: TerrainPatches;
   private readonly tiles: InstanceBuffer; // the tiles drawn
   private readonly map: Heightmap;
+  private readonly matter: GroundMatterGl;
+  private readonly matterMap: GroundMatterMapGl;
   private revision: number; // the terrain's revision uploaded
 
   constructor(
     gl: WebGL2RenderingContext,
     caps: GlCaps,
-    programs: Made<typeof TERRAIN_PROGRAMS>,
+    programs: Made<typeof TERRAIN_PROGRAMS & { groundMatterMap: typeof GROUND_MATTER_MAP_PROGRAM }>,
     frame: Frame,
   ) {
     const map = frame.heightmap;
@@ -100,6 +106,8 @@ export class TerrainGl {
     this.edge = programs.edge;
     this.sky = programs.sky;
     this.map = map;
+    this.matter = new GroundMatterGl(gl);
+    this.matterMap = new GroundMatterMapGl(gl, programs.groundMatterMap, map);
     this.revision = frame.terrain.revision;
     this.heights = dataTexture(gl, 1, map.width, map.height, map.heights.slice());
     this.normals = signedPairTexture(gl, map.width, map.height, groundNormalsIn(map, this.whole()));
@@ -127,6 +135,7 @@ export class TerrainGl {
     const rects = terrain.since(this.revision) ?? [this.whole()];
     this.revision = terrain.revision;
     for (const r of rects) this.write(r);
+    this.matterMap.reshape(rects);
   }
 
   private whole(): TerrainRect {
@@ -176,6 +185,36 @@ export class TerrainGl {
   setMapTexture(caps: GlCaps, texture: TextureData): void {
     this.gl.deleteTexture(this.mapTexture);
     this.mapTexture = uploadTexture(this.gl, caps, texture);
+    this.matterMap.outdate();
+  }
+
+  /** The textures that the looks of `quality` read. */
+  setQuality({ look = 0 }: Quality): void {
+    const matters = (look & MATTER_LOOKS) !== 0;
+    this.matter.want(look !== 0, matters);
+    this.matterMap.want(matters);
+  }
+
+  /** The ground's textures were replaced. */
+  groundReplaced(): void {
+    this.matterMap.outdate();
+  }
+
+  /** Draws where the ground's matters lie, if that is wanted and not current. */
+  drawMatters(ground: GroundGl, samplers: GlSamplers): void {
+    const { gl } = this;
+    this.matterMap.update((p) => {
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, GROUND_BINDING, ground.uniforms);
+      bindTexture(gl, p, "mapTexture", this.mapTexture, samplers.map);
+      bindTexture(gl, p, "distribution", ground.distribution, samplers.map);
+      bindTexture(gl, p, "splatNormals", ground.splatNormals, samplers.map, gl.TEXTURE_2D_ARRAY);
+      bindTexture(gl, p, "groundNormals", this.normals);
+    });
+  }
+
+  /** Bytes the matters and their picture take. */
+  get matterBytes(): number {
+    return this.matter.bytes + this.matterMap.bytes;
   }
 
   draw(
@@ -187,7 +226,7 @@ export class TerrainGl {
     lightMap: LightMapGl,
     hills: GroundShadeGl,
   ): void {
-    const { gl, program: p } = this;
+    const { gl, program: p, matter, matterMap } = this;
     applyState(gl, STATES.opaque);
     gl.useProgram(p.program);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, GROUND_BINDING, ground.uniforms);
@@ -202,6 +241,8 @@ export class TerrainGl {
     bindTexture(gl, p, "fogField", fogField);
     bindTexture(gl, p, "waveTexture", this.waves, samplers.repeat);
     shadowMap.bind(p);
+    bindTexture(gl, p, "matterTexture", matter.texture, samplers.repeat, gl.TEXTURE_2D_ARRAY);
+    bindTexture(gl, p, "matterMap", matterMap.texture, null, gl.TEXTURE_2D_ARRAY);
     lightMap.bind(p);
     hills.bind(p);
     gl.bindVertexArray(this.vao);

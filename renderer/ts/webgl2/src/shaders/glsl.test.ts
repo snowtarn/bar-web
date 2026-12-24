@@ -2,17 +2,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PixelClass, SHADER_CONSTANTS } from "../../../scene/dist/index.js";
 import {
+  UNIT_GROUND_WGSL,
+  UNIT_VARIETY_WGSL,
+} from "../../../webgpu/dist/shaders/wgsl.generated.js";
+import {
   BEAM_SHADER,
   CLOUD_SHADER,
+  EDGE_SHADER,
   EFFECT_SHADER,
   FRAME_UNIFORMS,
   MINIMAP_SHADER,
+  MODEL_SHADER,
   PROJECTILE_SHADER,
   SHADOW_SHAPE_SHADER,
   SNOW_SHADER,
   TERRAIN_SHADER,
 } from "../../../webgpu/dist/shaders/wgsl.js";
-import { MODEL_FRAG, SNOW_VERT } from "./glsl.generated.ts";
+import { MODEL_FRAG, SNOW_VERT, UNIT_GROUND_GLSL, UNIT_VARIETY_GLSL } from "./glsl.generated.ts";
 import {
   BAR_FRAGMENT,
   BEAM_FRAGMENT,
@@ -21,6 +27,7 @@ import {
   CLOUD_FRAGMENT,
   CLOUD_GROUND_VERTEX,
   CLOUD_VERTEX,
+  EDGE_FRAGMENT,
   EFFECT_VERTEX,
   FOLD_FRAGMENT,
   FRAME_BLOCK,
@@ -63,7 +70,7 @@ test("the ground and minimap blocks have WGSL's members in their order", () => {
 // The shader's own numbers by name: `const float A = 1.0;`, `const A = vec2f(1.0, 2.0);`
 function numbers(source: string, prefix: RegExp): Record<string, string> {
   const declared = source.matchAll(
-    /^const (?:float |vec2 |uint |vec3 |int )?(\w+) = (?:vec[23]f?)?([^;]*);/gm,
+    /^const (?:float |vec2 |uint |vec3 |int )?(\w+)(?:\[\d\])? = (?:vec[23]f?|array|float\[\d\])?([^;]*);/gm,
   );
   return Object.fromEntries(
     [...declared].map((m) => [m[1], m[2]]).filter(([name]) => prefix.test(name as string)),
@@ -111,10 +118,45 @@ test("Ultra's shapes have WGSL's words", () => {
 
 test("the looks have WGSL's bits, and light and tone its numbers", () => {
   const all =
-    /^(LOOK_(?!AIR|CLOUDS|MATTER|DRIFTS)|WARM|COOL|SUN_GAIN|SHEEN|DARKER|BRIGHTER|GLEAM_)/;
+    /^(LOOK_(?!AIR|CLOUDS|RELIEF|VARIETY|CLIFFS|MATTER|DRIFTS)|WARM|COOL|SUN_GAIN|SHEEN|DARKER|BRIGHTER|GLEAM_)/;
   const wgsl = numbers(FRAME_UNIFORMS, all);
   assert.equal(Object.keys(wgsl).length, 18);
   assert.deepEqual(numbers(TERRAIN_FRAGMENT, all), wgsl);
+});
+
+test("units differ and take on the ground's light by WGSL's numbers", () => {
+  const all = /./;
+  assert.ok(Object.keys(numbers(UNIT_VARIETY_WGSL, all)).length > 10);
+  assert.deepEqual(numbers(UNIT_VARIETY_GLSL, all), numbers(UNIT_VARIETY_WGSL, all));
+  assert.deepEqual(numbers(UNIT_GROUND_GLSL, all), numbers(UNIT_GROUND_WGSL, all));
+  const standing = /^(BRIGHT_|RIM|TEAM_GLOW)/;
+  assert.equal(Object.keys(numbers(MODEL_SHADER, standing)).length, 5);
+  assert.deepEqual(numbers(MODEL_FRAG, standing), numbers(MODEL_SHADER, standing));
+});
+
+test("water and the land beyond the map have WGSL's numbers", () => {
+  const own = /^(SHALLOW|DEEP|FOAM|WAVE)_(?!LAYER)/;
+  const water = numbers(TERRAIN_SHADER, own);
+  assert.equal(Object.keys(water).length, 7);
+  assert.deepEqual(numbers(TERRAIN_FRAGMENT, own), water);
+  const beyond = numbers(EDGE_SHADER, /^BEYOND_/);
+  assert.equal(Object.keys(beyond).length, 4);
+  assert.deepEqual(numbers(EDGE_FRAGMENT, /^BEYOND_/), beyond);
+});
+
+test("the richer ground has WGSL's looks and numbers", () => {
+  const own =
+    /^(LOOK_(RELIEF|VARIETY|CLIFFS|MATTER|DRIFTS)|CLIFF|SLABS|MATTER_|CLOSE|WIDE(?!ST)|MEETING|LEAST|BENT|SAND|GRAVEL|GRASS|ROCK|SNOW|EARTH)/;
+  const wgsl = numbers(TERRAIN_SHADER, own);
+  assert.equal(Object.keys(wgsl).length, 26);
+  assert.deepEqual(numbers(TERRAIN_FRAGMENT, own), wgsl);
+});
+
+// Textures a fragment shader reads with the looks: WebGL2 is certain to have 16.
+test("the ground reads no more textures than every device has", () => {
+  const samplers = [...TERRAIN_FRAGMENT.matchAll(/^uniform (?:highp )?u?sampler\w+ (\w+);/gm)];
+  const names = new Set(samplers.map((m) => m[1]).filter((name) => name !== "waveTexture"));
+  assert.ok(names.size <= 16, [...names].join(" "));
 });
 
 test("a shader starts with its version, the scene's constants, then its defines", () => {

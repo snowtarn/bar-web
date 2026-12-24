@@ -60,7 +60,7 @@ capture() {
 @test "conformance draws the fixture with its map's files" {
   page conformance --host --heap
   [ "$status" -eq 0 ]
-  [ "$(opened)" = "tests/browser/pages/conformance/index.html?content=/content&dump=cbb8&mapfiles=/content/mapfiles" ]
+  [ "$(opened)" = "tests/browser/pages/conformance/index.html?content=/content&dump=cbb8&mapfiles=/content/mapfiles&ratio=2" ]
   [ "$(readlink "$OUT/site/content/mapfiles")" = "$BAR_WEB_ROOT/cache/maps/isidis_crack_1.1.sd7" ]
   [[ $(cat "$CALLS") == "--heap --dir "*"--timeout 300 "* ]]
 }

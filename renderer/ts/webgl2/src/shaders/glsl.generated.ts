@@ -7,6 +7,7 @@ precision highp int;
 precision highp sampler2D;
 precision highp sampler2DArray;
 precision highp usampler2D;
+precision highp sampler3D;
 `;
 
 /** include/frame.glsl */
@@ -162,6 +163,10 @@ return frame.mode.x == 1u;
 vec3 skyLight(vec3 n) {
 if (!effect(FX_SKY_LIGHT)) return vec3(1.0);
 return mix(GROUND_BELOW, SKY_ABOVE, clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+}
+vec3 airColour() {
+vec3 sky = mix(HAZE_COLOUR, frame.sky.rgb, frame.sky.w);
+return sky * clamp(0.55 / max(dot(sky, LUMA), 0.05), 0.6, 1.6);
 }
 float hazeAt(vec3 p) {
 if (!effect(FX_HAZE)) return 0.0;
@@ -1042,11 +1047,27 @@ vSunward = sunward(normalize(gridNormal(vertex.x, vertex.y, 1)), turn);
 }
 `;
 
+/** include/water-body.glsl */
+export const WATER_BODY_GLSL = `const float SHALLOW_WATER = 22.0;
+const float DEEP_WATER = 45.0;
+vec3 waterHue(float light) {
+vec3 base = frame.waterBase.rgb + 0.05;
+return base * light / max(dot(base, LUMA), 0.05);
+}
+vec3 waterBody(vec3 ground, float depth, float sunlight) {
+vec3 shallow = waterHue(0.38);
+vec3 deep = mix(waterHue(0.11), vec3(0.02, 0.10, 0.20) * dot(airColour(), LUMA) * 1.8, 0.55);
+vec3 body = mix(deep, shallow, exp(-depth / DEEP_WATER)) * (0.55 + 0.45 * sunlight);
+return mix(ground, body, 0.72 * (1.0 - exp(-depth / SHALLOW_WATER)));
+}
+`;
+
 /** edge.frag */
 export const EDGE_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
 ${TERRAIN_AT_GLSL}
 ${EDGE_AT_GLSL}
+${WATER_BODY_GLSL}
 uniform sampler2D mapTexture;
 uniform sampler2D groundNormals;
 in vec2 vWorld;
@@ -1059,17 +1080,42 @@ vec2 flip = mix(vec2(1.0), vec2(-1.0), greaterThan(outsideMap(world), vec2(0.0))
 vec2 n = xz * flip;
 return vec3(n.x, sqrt(max(1.0 - dot(n, n), 0.0)), n.y);
 }
+const float BEYOND_FADE = 1500.0;
+const float BEYOND_BORDER = 40.0;
+const float BEYOND_DARK = 0.55;
+const float BEYOND_AIR = 0.34;
+vec3 underSea(vec3 ground, float depth, float light) {
+if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) return ground;
+return waterBody(ground, depth, light);
+}
+vec3 beyond(vec3 minimap, vec3 soft, vec3 normal, vec3 around) {
+float off = length(outsideMap(vWorld));
+float far = 1.0 - exp(-off / BEYOND_FADE);
+vec3 ground = mix(minimap, soft, smoothstep(0.0, 0.5, far));
+vec3 grey = mix(vec3(dot(ground, LUMA)), ground, 0.75 - 0.35 * far);
+float light = clamp(dot(normal, frame.sun.xyz), 0.0, 1.0);
+vec3 lit = grey * (0.35 + 0.65 * light);
+float border = mix(1.0, BEYOND_DARK, smoothstep(0.0, BEYOND_BORDER, off));
+vec3 end = mix(airColour() * BEYOND_AIR, around, frame.outside.w);
+return hazed(mix(underSea(lit * border, -vHeight, light), end, far), vec3(vWorld.x, vHeight, vWorld.y));
+}
 void main() {
-vec3 minimap = texture(mapTexture, mirroredOnMap(vWorld) / mapSize()).rgb;
+vec2 uv = mirroredOnMap(vWorld) / mapSize();
+vec3 minimap = texture(mapTexture, uv).rgb;
+vec3 soft = texture(mapTexture, uv, 4.0).rgb;
 vec3 normal = edgeNormal(vWorld);
 float alpha = edgeAlpha(vWorld);
 if (classMode() || alpha <= 0.0) discard;
+vec3 p = vec3(vWorld.x, vHeight, vWorld.y);
+vec3 around = skyAt(normalize(p - frame.eye.xyz));
+if (look(LOOK_BEYOND)) {
+fragColour = vec4(mix(around, beyond(minimap, soft, normal, around), alpha), 1.0);
+return;
+}
 float luma = dot(minimap, LUMA);
 vec3 dimmed = minimap - (luma - min(1.0, luma * float(SCENE_EDGE_BRIGHTNESS)));
 vec3 lit = clamp(dimmed * (dot(normal, frame.sun.xyz) * 0.5 + 1.0), vec3(0.0), vec3(1.0));
-vec3 p = vec3(vWorld.x, vHeight, vWorld.y);
-vec3 seen = hazed(lit, p);
-fragColour = vec4(mix(skyAt(normalize(p - frame.eye.xyz)), seen, alpha), 1.0);
+fragColour = vec4(mix(around, hazed(groundTone(lit), p), alpha), 1.0);
 }
 `;
 
@@ -1677,6 +1723,120 @@ vShape = vec4(shape.xyz, place.w * (1.0 - smoothstep(height * 0.4, height * 0.8,
 }
 `;
 
+/** include/ground-block.glsl */
+export const GROUND_BLOCK_GLSL = `layout(std140) uniform Ground {
+uvec4 flags;
+uvec4 flips;
+vec4 pages;
+vec4 splatScales;
+vec4 splatMults;
+vec4 ambient;
+vec4 diffuse;
+vec4 specular;
+uvec4 specularTex;
+} ground;
+`;
+
+/** include/soft-noise.glsl */
+export const SOFT_NOISE_GLSL = `float hash(vec2 p) {
+uvec2 q = uvec2(ivec2(p) + 32768);
+uint h = q.x * 374761393u + q.y * 668265263u;
+h = (h ^ (h >> 13u)) * 1274126177u;
+return float((h ^ (h >> 16u)) & 0xffffu) / 65535.0;
+}
+float softNoise(vec2 p) {
+vec2 i = floor(p);
+vec2 f = fract(p);
+vec2 u = f * f * (3.0 - 2.0 * f);
+return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y) * 2.0 - 1.0;
+}
+`;
+
+/** include/matters.glsl */
+export const MATTERS_GLSL = `const int SAND = 0;
+const int GRAVEL = 1;
+const int GRASS = 2;
+const int ROCK = 3;
+const int SNOW = 4;
+const int EARTH = 5;
+const float BENT = 110.0;
+`;
+
+/** ground-matter-map.frag */
+export const GROUND_MATTER_MAP_FRAG = `${SHARED_GLSL}
+${GROUND_BLOCK_GLSL}
+${SOFT_NOISE_GLSL}
+${MATTERS_GLSL}
+uniform sampler2D mapTexture;
+uniform sampler2D distribution;
+uniform sampler2DArray splatNormals;
+uniform sampler2D groundNormals;
+in vec2 vUv;
+layout(location = 0) out vec4 first;
+layout(location = 1) out vec4 second;
+float steepness(vec2 uv) {
+vec2 xz = textureLod(groundNormals, uv, 0.0).xy;
+return length(xz) / max(sqrt(max(1.0 - dot(xz, xz), 0.0)), 0.05);
+}
+const vec2 OWN = vec2(0.03, 0.11);
+const float LEFT = 0.5;
+const float LAST_LEVEL = 99.0;
+float besideOwn(vec2 uv) {
+if (ground.flags.y == 0u) return 1.0;
+vec2 place = ground.flips.x == 1u ? vec2(uv.x, 1.0 - uv.y) : uv;
+vec4 cofac = textureLod(distribution, place, 0.0) * ground.splatMults;
+float rough = 0.0;
+for (int i = 0; i < 4; i++) {
+vec3 mean = textureLod(splatNormals, vec3(0.0, 0.0, i), LAST_LEVEL).xyz * 2.0 - 1.0;
+rough += cofac[i] * max(1.0 - length(mean), 0.0);
+}
+return mix(1.0, LEFT, smoothstep(OWN.x, OWN.y, rough));
+}
+float[6] matterShares(vec2 uv, vec2 world, float slope) {
+vec3 c = textureLod(mapTexture, uv, 1.0).rgb;
+float top = max(max(c.r, max(c.g, c.b)), 0.02);
+float saturation = (top - min(c.r, min(c.g, c.b))) / top;
+float bright = dot(c, LUMA);
+float steep = smoothstep(0.3, 0.65, slope);
+float green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
+float pale = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
+float shaded = smoothstep(0.36, 0.5, bright) * (1.0 - smoothstep(0.05, 0.1, saturation));
+float white = max(pale, shaded);
+float warm = smoothstep(0.2, 0.32, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
+vec2 turned = vec2(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
+float patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
+float stony = 0.85 * smoothstep(0.12, 0.4, patches);
+float soft = min(green + white + warm, 1.0) * (1.0 - steep);
+float bare = max(1.0 - soft, 0.0);
+float rough = max(steep, 1.0 - smoothstep(-0.3, 0.0, patches));
+float shares[6];
+shares[SAND] = warm * (1.0 - steep) * (1.0 - stony);
+shares[GRASS] = green * (1.0 - steep) * (1.0 - 0.6 * stony);
+shares[SNOW] = white * (1.0 - steep) * (1.0 - 0.15 * stony);
+shares[ROCK] = bare * rough;
+shares[EARTH] = bare * (1.0 - rough) * (1.0 - stony);
+shares[GRAVEL] = max(1.0 - shares[SAND] - shares[GRASS] - shares[SNOW] - shares[ROCK] - shares[EARTH], 0.0);
+return shares;
+}
+void main() {
+vec2 world = vUv * mapSize();
+float shares[6] = matterShares(vUv, world, steepness(vUv));
+vec2 far = world / 520.0;
+vec2 moved = vec2(softNoise(far), softNoise(far.yx + 71.3)) * 0.5 + 0.5;
+first = vec4(shares[SAND], shares[GRAVEL], shares[GRASS], shares[ROCK]);
+second = vec4(shares[SNOW], moved, besideOwn(vUv));
+}
+`;
+
+/** ground-matter-map.vert */
+export const GROUND_MATTER_MAP_VERT = `${PRECISION_GLSL}
+out vec2 vUv;
+void main() {
+vUv = vec2(gl_VertexID == 1 ? 2.0 : 0.0, gl_VertexID == 2 ? 2.0 : 0.0);
+gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
 /** ground-plate.frag */
 export const GROUND_PLATE_FRAG = `${FRAGMENT_GLSL}
 uniform sampler2D atlas;
@@ -1881,6 +2041,22 @@ return mix(levels, vec4(noise), 0.05 * unfinished(built));
 }
 `;
 
+/** include/cloud-noise.glsl */
+export const CLOUD_NOISE_GLSL = `float cloudCell(vec2 i) {
+vec2 q = fract(i * vec2(0.1031, 0.1137));
+vec2 r = q + dot(q, q.yx + 33.33);
+return fract((r.x + r.y) * r.x * 7.13);
+}
+float cloudNoise(vec2 p) {
+vec2 i = floor(p);
+vec2 f = p - i;
+vec2 u = f * f * (3.0 - 2.0 * f);
+float a = mix(cloudCell(i), cloudCell(i + vec2(1.0, 0.0)), u.x);
+float b = mix(cloudCell(i + vec2(0.0, 1.0)), cloudCell(i + vec2(1.0, 1.0)), u.x);
+return mix(a, b, u.y);
+}
+`;
+
 /** include/foam.glsl */
 export const FOAM_GLSL = `const uint FOAM = 0u;
 const uint LACE = 1u;
@@ -1999,6 +2175,174 @@ vec3 fogged(vec3 colour, vec2 world) {
 if (frame.view.x == 0.0) return colour;
 if (frame.fog.y == 0.0) return colour * fogShade(world);
 return coverageShade(colour, fogLevels(world));
+}
+`;
+
+/** include/ground-look.glsl */
+export const GROUND_LOOK_GLSL = `${SOFT_NOISE_GLSL}
+const uint LOOK_RELIEF = 2u;
+const uint LOOK_VARIETY = 4u;
+const uint LOOK_CLIFFS = 8u;
+const vec2 CLIFF = vec2(0.5, 0.8);
+vec3 tileLevel(vec2 world, float lod) {
+vec2 p = world / ground.pages.z;
+vec2 page = clamp(floor(p), vec2(0.0), ground.pages.xy - 1.0);
+return textureLod(tiles, vec3(p - page, page.y * ground.pages.x + page.x), lod).rgb;
+}
+vec3 mapLevel(vec2 world, float lod) {
+return textureLod(mapTexture, world / mapSize(), lod).rgb;
+}
+vec2 slopeOf(vec4 h) {
+return (h.xz - h.yw) / (0.25 * dot(h, vec4(1.0)) + 0.04);
+}
+vec2 tileSlope(vec2 world, float reach, float lod) {
+vec2 x = vec2(reach, 0.0);
+return slopeOf(vec4(dot(tileLevel(world + x, lod), LUMA), dot(tileLevel(world - x, lod), LUMA),
+dot(tileLevel(world + x.yx, lod), LUMA), dot(tileLevel(world - x.yx, lod), LUMA)));
+}
+vec2 mapSlope(vec2 world, float reach, float lod) {
+vec2 x = vec2(reach, 0.0);
+return slopeOf(vec4(dot(mapLevel(world + x, lod), LUMA), dot(mapLevel(world - x, lod), LUMA),
+dot(mapLevel(world + x.yx, lod), LUMA), dot(mapLevel(world - x.yx, lod), LUMA)));
+}
+vec3 relief(vec3 normal, vec2 world, float footprint) {
+vec2 shown = 1.0 - smoothstep(vec2(1.5, 5.0), vec2(4.0, 12.0), vec2(footprint));
+vec2 slope = 0.9 * shown.x * tileSlope(world, 5.0, 2.0) + 1.35 * shown.y * tileSlope(world, 16.0, 3.0) + 0.6 * mapSlope(world, 48.0, 1.5);
+vec2 bounded = 0.75 * slope / (1.0 + length(slope));
+return normalize(normal - vec3(bounded.x, 0.0, bounded.y));
+}
+vec3 variety(vec2 world) {
+float near = dot(mapLevel(world, 1.0), LUMA);
+float around = dot(mapLevel(world, 5.0), LUMA);
+float own = pow(clamp((near + 0.04) / (around + 0.04), 0.6, 1.25), 0.6);
+vec2 turned = vec2(world.x * 0.8 - world.y * 0.6, world.x * 0.6 + world.y * 0.8);
+float large = softNoise(turned / 900.0) * 0.6 + softNoise(turned / 370.0) * 0.4;
+float small = softNoise(world / 140.0) * 0.6 + softNoise(turned / 55.0) * 0.4;
+float warm = softNoise(world / 620.0 + 40.0);
+vec3 gain = own * (1.0 + 0.16 * large + 0.12 * small) * (1.0 + 0.05 * warm * vec3(1.0, 0.1, -1.0));
+float room = 1.0 - smoothstep(0.3, 0.55, around);
+return min(gain, mix(vec3(1.0), gain, room));
+}
+struct Place {
+vec3 at;
+vec3 dx;
+vec3 dy;
+};
+float cliffAt(vec3 surface) {
+if (!look(LOOK_CLIFFS) || ground.flags.y == 0u) return 0.0;
+return 1.0 - smoothstep(CLIFF.x, CLIFF.y, surface.y);
+}
+vec2 sideShares(vec3 surface) {
+vec2 w = pow(abs(surface.xz), vec2(4.0));
+return w / max(w.x + w.y, 1e-6);
+}
+const float SLABS = 0.27;
+vec4 sideSplat(vec2 uv, vec2 dx, vec2 dy, vec4 cofac) {
+vec4 sum = vec4(0.0);
+for (int i = 0; i < 4; i++) {
+if (cofac[i] <= 0.02) continue;
+float k = ground.splatScales[i];
+float l = k * SLABS;
+vec4 small = textureGrad(splatNormals, vec3(uv * k, i), dx * k, dy * k) * 2.0 - 1.0;
+vec4 large = textureGrad(splatNormals, vec3(uv * l, i), dx * l, dy * l) * 2.0 - 1.0;
+sum += cofac[i] * (0.35 * small + 0.65 * large) * vec4(2.4, 2.4, 1.0, 1.0);
+}
+return sum;
+}
+vec4 cliffDetail(Place p, vec3 surface, vec4 cofac) {
+vec2 share = sideShares(surface);
+vec3 bend = vec3(0.0);
+float bright = 0.0;
+if (share.x > 0.03) {
+vec4 s = sideSplat(p.at.zy, p.dx.zy, p.dy.zy, cofac);
+bend += share.x * vec3(0.0, s.y, s.x) / max(s.z, 0.2);
+bright += share.x * s.w;
+}
+if (share.y > 0.03) {
+vec4 s = sideSplat(p.at.xy, p.dx.xy, p.dy.xy, cofac);
+bend += share.y * vec3(s.x, s.y, 0.0) / max(s.z, 0.2);
+bright += share.y * s.w;
+}
+return vec4(normalize(surface + bend * min(1.0, dot(cofac, vec4(1.0)))), clamp(bright, -1.0, 1.0));
+}
+float cliffSky(vec3 normal, vec3 surface, float cliff) {
+return mix(1.0, clamp((0.45 + normal.y) / (0.45 + surface.y), 0.45, 1.7), cliff);
+}
+`;
+
+/** include/ground-matter.glsl */
+export const GROUND_MATTER_GLSL = `${MATTERS_GLSL}
+uniform sampler2DArray matterMap;
+const uint LOOK_MATTER = 2097152u;
+const uint LOOK_DRIFTS = 4194304u;
+const float MATTER_SLOPE = 1.5;
+const float MATTER_LEVELS = 9.0;
+const float MATTER_DEPTH = -12.0;
+const vec2 MATTER_FAR = vec2(6.0, 11.0);
+const vec2 CLOSE_FAR = vec2(0.7, 1.1);
+const float CLOSE[6] = float[6](170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
+const float WIDE[6] = float[6](610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
+const float CLOSE_STRENGTH[6] = float[6](0.8, 0.8, 0.7, 0.7, 0.5, 0.6);
+const float WIDE_STRENGTH[6] = float[6](0.4, 0.55, 0.7, 0.35, 0.3, 0.35);
+const vec2 WIDE_TURN = vec2(0.83, 0.5577);
+struct Matter {
+vec2 bend;
+float shade;
+};
+float matterShown(float height, float cliff, float footprint) {
+if (!look(LOOK_MATTER | LOOK_DRIFTS)) return 0.0;
+return (1.0 - cliff) * smoothstep(MATTER_DEPTH, 0.0, height) * (1.0 - smoothstep(MATTER_FAR.x, MATTER_FAR.y, footprint));
+}
+struct Largest {
+ivec2 layers;
+vec3 shares;
+};
+Largest withShare(Largest l, int layer, float share) {
+if (share > l.shares.x) return Largest(ivec2(layer, l.layers.x), vec3(share, l.shares.xy));
+if (share > l.shares.y) return Largest(ivec2(l.layers.x, layer), vec3(l.shares.x, share, l.shares.y));
+return Largest(l.layers, vec3(l.shares.xy, max(l.shares.z, share)));
+}
+Largest largestShares(vec4 first, float snow) {
+Largest l = Largest(ivec2(SAND, GRAVEL), vec3(first.x, 0.0, 0.0));
+l = withShare(l, GRAVEL, first.y);
+l = withShare(l, GRASS, first.z);
+l = withShare(l, ROCK, first.w);
+l = withShare(l, SNOW, snow);
+return withShare(l, EARTH, 1.0 - dot(first, vec4(1.0)) - snow);
+}
+vec2 turnedBy(vec2 v, vec2 turn) {
+return vec2(v.x * turn.x - v.y * turn.y, v.x * turn.y + v.y * turn.x);
+}
+vec4 matterLayer(int layer, vec2 world, float size, float level) {
+return textureLod(matterTexture, vec3(world / size, layer), level - log2(size)) * 2.0 - 1.0;
+}
+vec4 matterSample(int layer, vec2 world, float level, float close) {
+vec4 sum = vec4(0.0);
+if (close > 0.0) sum += close * CLOSE_STRENGTH[layer] * matterLayer(layer, world, CLOSE[layer], level);
+if (look(LOOK_DRIFTS)) {
+vec4 wide = matterLayer(layer, turnedBy(world, WIDE_TURN), WIDE[layer], level);
+sum += WIDE_STRENGTH[layer] * vec4(turnedBy(wide.xy, vec2(WIDE_TURN.x, -WIDE_TURN.y)), wide.zw);
+}
+return sum;
+}
+const float MEETING = 0.35;
+const float LEAST = 0.1;
+Matter matterAt(Place p, vec2 uv, float footprint) {
+vec4 second = textureLod(matterMap, vec3(uv, 1.0), 0.0);
+Largest l = largestShares(textureLod(matterMap, vec3(uv, 0.0), 0.0), second.x);
+vec2 world = p.at.xz + BENT * (second.yz * 2.0 - 1.0);
+float level = MATTER_LEVELS + 0.25 * log2(max(dot(p.dx.xz, p.dx.xz) * dot(p.dy.xz, p.dy.xz), 1e-12));
+float close = look(LOOK_MATTER) ? 1.0 - smoothstep(CLOSE_FAR.x, CLOSE_FAR.y, footprint) : 0.0;
+vec2 ahead = l.shares.xy - l.shares.z;
+vec2 weights = ahead * ahead;
+float least = LEAST * weights.x;
+vec4 texel = matterSample(l.layers.x, world, level, close);
+if (weights.y > least) {
+vec4 other = matterSample(l.layers.y, world, level, close);
+float over = (weights.y - least) * exp2((other.z - texel.z) / MEETING);
+texel = mix(texel, other, over / (weights.x + over));
+}
+return Matter(texel.xy * MATTER_SLOPE * second.w, 0.4 * texel.w * second.w);
 }
 `;
 
@@ -2165,6 +2509,63 @@ return mix(1.0, min(mix(1.0, lit, reached), sunOverHills(world)), shadows.y);
 }
 `;
 
+/** include/unit-ground.glsl */
+export const UNIT_GROUND_GLSL = `const uint LOOK_BOUNCE = 16777216u;
+const uint LOOK_DUST = 33554432u;
+const uint LOOK_CONTACT = 67108864u;
+const uint LOOK_GROUNDED = LOOK_BOUNCE | LOOK_DUST;
+#ifdef LOOKS
+uniform sampler2D groundPicture;
+#endif
+const float PICTURE_LEVEL = 2.0;
+const float BOUNCE = 1.15;
+const float MIRRORED = 0.9;
+const float TEAM_HELD = 0.9;
+struct Around { vec3 ground; vec3 light; float open; };
+vec3 groundUnder(vec3 world) {
+#ifdef LOOKS
+if (look(LOOK_GROUNDED)) return textureLod(groundPicture, world.xz / mapSize(), PICTURE_LEVEL).rgb;
+#endif
+return vec3(0.0);
+}
+Around around(vec3 ground, float mask, vec3 n, float sunlight) {
+float sun = mix(0.3, 1.0, sunlight);
+vec3 light = frame.modelAmbient.rgb * ambientTint() + frame.modelDiffuse.rgb * sunTint(sun) * frame.sun.y * sun;
+float held = mix(TEAM_HELD, 1.0, smoothstep(0.0, 0.5, n.y));
+return Around(ground, ground * light * BOUNCE, 1.0 - held * smoothstep(0.0, 0.5, mask));
+}
+vec3 groundedAmbient(vec3 plain, vec3 sky, vec3 n, Around near) {
+if (!look(LOOK_BOUNCE)) { return plain; }
+return mix(plain, mix(near.light, sky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)), near.open);
+}
+vec3 groundedReflection(vec3 plain, vec3 r, float roughness, Around near) {
+if (!look(LOOK_BOUNCE)) { return plain; }
+float share = mix(1.0 - smoothstep(-0.3, 0.1, r.y), 0.15, roughness);
+return mix(plain, near.light * MIRRORED, share * near.open);
+}
+vec3 groundedTint(vec3 partly, vec3 tint, Around near) {
+if (!look(LOOK_BOUNCE)) { return partly; }
+return mix(partly, tint, near.open);
+}
+const float VEIL = 0.03;
+const float HELD = 0.4;
+vec3 groundedRange(vec3 colour, Around near) {
+if (!look(LOOK_BOUNCE)) { return colour; }
+float peak = max(colour.r, max(colour.g, colour.b));
+float grey = min(colour.r, min(colour.g, colour.b)) / max(peak, 1e-3);
+float over = max(peak - 0.5, 0.0);
+vec3 held = colour * mix(1.0, (0.5 + 0.38 * over / (over + 0.38)) / max(peak, 1e-3), step(0.5, peak) * grey);
+return mix(colour, held + near.light * VEIL * (1.0 - clamp(peak, 0.0, 1.0)), near.open * HELD);
+}
+vec3 dustOf(vec3 ground) {
+return mix(vec3(dot(ground, LUMA)), ground, 1.1) * 0.46;
+}
+float footShade(float height) {
+if (!look(LOOK_CONTACT)) { return 1.0; }
+return 1.0 - 0.3 * exp(-max(height, 0.0) / 4.0);
+}
+`;
+
 /** include/unit-states.glsl */
 export const UNIT_STATES_GLSL = `float frameTime() { return frame.waterFresnel.z; }
 vec4 permute4(vec4 x) { return mod((x * 34.0 + 1.0) * x, 289.0); }
@@ -2250,6 +2651,181 @@ return vec4(mix(colour + 0.85 * lines * cloak, team * 3.0, rim * cloak), 1.0 - 0
 }
 `;
 
+/** include/unit-variety.glsl */
+export const UNIT_VARIETY_GLSL = `const uint LOOK_WEAR = 65536u;
+const uint LOOK_SHADE = 131072u;
+const uint LOOK_DETAIL = 262144u;
+const uint LOOK_DAMAGE = 524288u;
+const uint LOOK_VARIETY = LOOK_WEAR | LOOK_SHADE | LOOK_DETAIL | LOOK_DAMAGE;
+uniform sampler3D noiseVolume;
+const float TEAM_KEPT = 0.9;
+struct Plate { float dice; vec2 border; };
+struct Spot {
+vec3 at;
+vec3 normal;
+float height;
+float recess;
+float relief;
+float unit;
+float pixel;
+vec3 ground;
+float tall;
+vec4 dice;
+vec3 plane;
+Plate plate;
+};
+struct Paint {
+vec3 base;
+vec3 material;
+vec3 normal;
+};
+vec4 volumeNoise(vec3 p) {
+vec3 i = floor(p);
+vec3 f = p - i;
+return textureLod(noiseVolume, (i + f * f * (3.0 - 2.0 * f) + 0.5) / float(SCENE_NOISE_SIDE), 0.0);
+}
+float resolved(float size, float pixel) {
+return smoothstep(1.0, 2.0, size / max(pixel, 1e-4));
+}
+vec4 resolvedNoise(vec3 p, float size, float pixel) {
+float shown = resolved(0.5 * size, pixel);
+if (shown <= 0.0) { return vec4(0.5); }
+return mix(vec4(0.5), volumeNoise(p / size), shown);
+}
+vec4 unitDice(float unit) {
+return vec4(spaceCell(vec3(unit, 3.0, 7.0)), spaceCell(vec3(unit, 19.0, 2.0)), spaceCell(vec3(5.0, unit, 31.0)), spaceCell(vec3(11.0, 23.0, unit)));
+}
+vec3 plane(vec3 p, vec3 n) {
+vec3 a = abs(n);
+if (a.y >= a.x && a.y >= a.z) { return vec3(p.xz, 1.0 + step(0.0, n.y)); }
+if (a.x >= a.z) { return vec3(p.zy, 3.0 + step(0.0, n.x)); }
+return vec3(p.xy, 5.0 + step(0.0, n.z));
+}
+const vec2 PLATE = vec2(9.0, 6.0);
+Plate plateAt(vec3 p, float unit) {
+float row = floor(p.y / PLATE.y + 0.37);
+float shift = spaceCell(vec3(row, p.z, 13.0));
+float width = PLATE.x * (0.7 + 0.8 * shift);
+float across = p.x / width + shift * 7.0;
+vec2 inside = vec2(fract(across), fract(p.y / PLATE.y + 0.37));
+vec2 border = (0.5 - abs(inside - 0.5)) * vec2(width, PLATE.y);
+return Plate(spaceCell(vec3(floor(across) + 0.5, row + 17.0 * p.z, unit)), border);
+}
+Paint shaded(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+vec4 dice = spot.dice;
+float plate = spot.plate.dice * 2.0 - 1.0;
+float odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
+float warmth = mix(-0.045, 0.12, dice.y);
+vec3 tint = vec3(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
+float luma = dot(paint.base, LUMA);
+float light = smoothstep(0.25, 0.7, luma);
+float darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
+float lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
+vec3 own = max(paint.base * darker + lighter, vec3(0.0)) * tint;
+made.base = mix(paint.base, own, bare);
+made.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
+return made;
+}
+const float SCRATCH_CELL = 7.0;
+float scratches(vec3 p, float pixel) {
+float shown = resolved(0.35, pixel);
+if (shown <= 0.0) { return 0.0; }
+vec2 cell = floor(p.xy / SCRATCH_CELL);
+vec2 place = (fract(p.xy / SCRATCH_CELL) - 0.5) * SCRATCH_CELL;
+float turn = spaceCell(vec3(cell, p.z)) * 6.2832;
+vec2 along = vec2(cos(turn), sin(turn));
+float reach = 1.0 - smoothstep(1.5, 3.3, abs(dot(place, along)));
+float off = abs(dot(place, vec2(-along.y, along.x)) + 0.25 * sin(dot(place, along)));
+float some = step(0.55, spaceCell(vec3(cell + 0.5, p.z + 9.0)));
+return shown * some * reach * (1.0 - smoothstep(0.06, 0.06 + max(pixel, 0.08), off));
+}
+const vec3 DUST = vec3(0.34, 0.29, 0.23);
+const vec3 BARE_METAL = vec3(0.62, 0.60, 0.57);
+Paint weathered(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+float age = 0.1 + 1.1 * spot.dice.w * spot.dice.w;
+vec3 p = spot.at + spot.unit * 3.7;
+float broad = volumeNoise(p * 0.12).x;
+float middle = resolvedNoise(p, 2.2, spot.pixel).x;
+float fine = resolvedNoise(p, 0.6, spot.pixel).x;
+float patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
+float low = exp(-max(spot.height, 0.0) / 9.0);
+float up = look(LOOK_DUST) ? 0.0 : max(spot.normal.y, 0.0);
+float seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
+float gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
+float dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
+float soot = 0.75 * age * smoothstep(0.44, 0.62, 0.6 * volumeNoise(p * 0.17).y + 0.4 * middle) * bare;
+made.base = mix(made.base, made.base * 0.35, soot);
+vec3 dirt = look(LOOK_DUST) ? dustOf(spot.ground) : DUST;
+made.base = mix(made.base, dirt * (0.75 + 0.5 * patchy), dust);
+made.material = mix(made.material, vec3(made.material.x, 0.05, 0.9), max(dust, 0.7 * soot));
+float edge = smoothstep(0.02, 0.09, spot.relief) * smoothstep(0.38, 0.56, patchy);
+float worn = max(edge, scratches(plane(p, spot.normal), spot.pixel)) * age * bare * (1.0 - dust);
+made.base = mix(made.base, BARE_METAL, 0.7 * worn);
+made.material = mix(made.material, vec3(made.material.x, 0.85, 0.35), 0.7 * worn);
+return made;
+}
+const float UNKNOWN_HEIGHT = 30.0;
+const vec2 DUSTY = vec2(8.0, 36.0);
+Paint dusted(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+vec3 p = spot.at + spot.unit * 2.9;
+float patchy = 0.65 * volumeNoise(p * 0.21).z + 0.35 * resolvedNoise(p, 1.2, spot.pixel).z;
+float share = max(spot.height, 0.0) / spot.tall;
+float foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
+float film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
+float much = 0.7 + 0.6 * spot.dice.y;
+float dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
+made.base = mix(made.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
+made.material = mix(made.material, vec3(made.material.x, 0.02, 0.95), dust);
+return made;
+}
+Paint grained(Paint paint, Spot spot, float much, float bumpy) {
+Paint made = paint;
+vec3 p = spot.plane;
+float grain = volumeNoise(vec3(p.x * 0.8, p.y * 5.0, p.z * 9.0)).x + volumeNoise(vec3(p.xy * 3.1, p.z * 5.0)).y - 1.0;
+made.base *= 1.0 + 0.28 * much * grain;
+made.material.z = clamp(made.material.z + 0.3 * much * grain, 0.0, 1.0);
+made.normal = normalize(paint.normal + 0.22 * bumpy * (volumeNoise(spot.at * 2.3).xyz - 0.5));
+return made;
+}
+Paint detailed(Paint paint, Spot spot, float bare) {
+Paint made = paint;
+float line = min(spot.plate.border.x, spot.plate.border.y);
+float seam = (1.0 - smoothstep(0.08, 0.16 + spot.pixel, line)) * resolved(0.7, spot.pixel);
+float hold = mix(0.35, 1.0, bare);
+made.base *= 1.0 - hold * 0.5 * seam;
+made.material.z = clamp(made.material.z + hold * 0.3 * seam, 0.0, 1.0);
+float grainShown = resolved(0.35, spot.pixel);
+if (grainShown > 0.0) { return grained(made, spot, hold * grainShown, grainShown); }
+return made;
+}
+Paint scorched(Paint paint, Spot spot, float wear, float bare) {
+if (wear < 0.05) { return paint; }
+Paint made = paint;
+vec3 p = spot.at + spot.unit * 5.3;
+float ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0.12 * volumeNoise(p * 2.1).z;
+float depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
+float burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
+float rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
+made.base = mix(made.base, vec3(0.018, 0.016, 0.015), 0.88 * burn);
+made.base = mix(made.base, BARE_METAL, 0.55 * rim);
+made.material = mix(made.material, vec3(0.3 * made.material.x, 0.1, 0.95), burn);
+return made;
+}
+Paint varied(Paint paint, Spot spot, float wear, float mask) {
+Paint made = paint;
+float bare = (1.0 - TEAM_KEPT * smoothstep(0.0, 0.5, mask)) * (1.0 - 0.9 * paint.material.x);
+if (look(LOOK_SHADE)) { made = shaded(made, spot, bare); }
+if (look(LOOK_DETAIL)) { made = detailed(made, spot, bare); }
+if (look(LOOK_WEAR)) { made = weathered(made, spot, bare); }
+if (look(LOOK_DUST)) { made = dusted(made, spot, bare); }
+if (look(LOOK_DAMAGE)) { made = scorched(made, spot, wear, bare); }
+return made;
+}
+`;
+
 /** include/unit-wear.glsl */
 export const UNIT_WEAR_GLSL = `float spaceCell(vec3 i) {
 vec3 p = fract(i * 0.1031);
@@ -2270,10 +2846,11 @@ struct Worn {
 uint team;
 float wear;
 float pattern;
+float unit;
 };
 Worn wornTeam(float code) {
 uint bits = uint(code);
-return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0);
+return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0, float(bits / 65536u));
 }
 const float DENT = 2.5;
 const float DENT_SHARE = 0.12;
@@ -2299,15 +2876,51 @@ return mix(other, vec3(0.0, 0.25, 0.83), burn) + vec3(0.0, 0.0, 0.5 * burn);
 }
 `;
 
+/** include/water-depth.glsl */
+export const WATER_DEPTH_GLSL = `${CLOUD_NOISE_GLSL}
+${WATER_BODY_GLSL}
+const float FOAM_WIDTH = 46.0;
+float foamAt(vec2 world, float shore, float footprint) {
+if (shore < 0.0 || shore > FOAM_WIDTH) return 0.0;
+float t = frame.waterFresnel.z;
+float broad = cloudNoise(world / 85.0 + 7.0);
+float middle = cloudNoise(world / 23.0 + vec2(t * 0.004, 0.0));
+vec2 turned = vec2(dot(world, vec2(0.8, 0.6)), dot(world, vec2(-0.6, 0.8)));
+float fine = cloudNoise(turned / 9.0 - vec2(0.0, t * 0.01));
+float finest = cloudNoise(turned.yx / 3.7 + vec2(t * 0.006, 0.0));
+float edge = 1.0 - smoothstep(0.0, 2.0 + 12.0 * broad, shore + 5.0 - 5.0 * (middle + finest));
+float phase = shore / 20.0 + t * 0.02 + broad * 1.4 + middle * 0.5;
+float off = 1.0 - shore / FOAM_WIDTH;
+float roll = 0.5 * pow(0.5 + 0.5 * cos(phase * 6.2832 * 0.8), 5.0) * off * off;
+float torn = smoothstep(0.36, 0.62, 0.4 * middle + 0.35 * fine + 0.25 * finest);
+return clamp(max(edge, roll) * torn, 0.0, 1.0) * mix(1.0, 0.7, smoothstep(1.0, 4.0, footprint));
+}
+vec3 inWater(vec3 ground, vec2 world, float depth, float slope, float footprint) {
+if (!look(LOOK_WATER) || frame.water.w < 0.5 || depth <= 0.0) return ground;
+float foam = foamAt(world, depth / max(slope, 0.02), footprint);
+return mix(waterBody(ground, depth, 1.0), vec3(0.80, 0.84, 0.86), 0.75 * foam);
+}
+`;
+
 /** include/water-over.glsl */
 export const WATER_OVER_GLSL = `const float SHORE_DEPTH = 3.0;
 const vec3 WATER_SKY = vec3(0.55, 0.66, 0.80);
+#ifdef WAVES_IN_MATTER
+const float WAVE_LAYER = 6.0;
+vec3 waveTexel(vec2 uv, float level) {
+return textureLod(matterTexture, vec3(uv * 0.5, WAVE_LAYER), level).rgb;
+}
+#else
 uniform sampler2D waveTexture;
+vec3 waveTexel(vec2 uv, float level) {
+return textureLod(waveTexture, uv, level).rgb;
+}
+#endif
 const float WAVE_SIZE = 256.0;
 const float WAVE_AMPLITUDE = 0.9;
 const float WAVE_DRIFT = 0.001;
 vec3 waveNormal(vec2 world, float footprint) {
-if (!effect(FX_WATER_WAVES)) return vec3(0.0, 1.0, 0.0);
+if (!effect(FX_WATER_WAVES) && !look(LOOK_WATER)) return vec3(0.0, 1.0, 0.0);
 float drift = frame.waterFresnel.z * WAVE_DRIFT;
 vec3 sum = vec3(0.0);
 float scale = 1.0 / 1024.0;
@@ -2315,7 +2928,7 @@ float strength = WAVE_AMPLITUDE;
 for (int i = 0; i < 4; i++) {
 vec2 uv = world * scale + vec2(i == 1 ? -drift : drift);
 float level = max(log2(footprint * scale * WAVE_SIZE), 0.0);
-sum += (textureLod(waveTexture, uv, level).rgb * 2.0 - 1.0) * strength;
+sum += (waveTexel(uv, level) * 2.0 - 1.0) * strength;
 scale *= 3.0;
 strength *= WAVE_AMPLITUDE;
 }
@@ -2327,6 +2940,15 @@ return clamp(depth / max(change, 1e-4) + 0.5, 0.0, 1.0);
 float shallowScale(float depth, vec3 v) {
 return clamp(depth / max(v.y, 0.05) / SHORE_DEPTH, 0.0, 1.0);
 }
+vec4 livelyWater(vec3 colour, float below, vec3 v, vec3 n, float fresnel, float shallow) {
+float facing = dot(n.xz, normalize(frame.sun.xz + 1e-4));
+float share = clamp(fresnel + shallow * (0.02 + 0.25 * max(facing, 0.0)), 0.0, 0.6);
+vec3 h = normalize(frame.sun.xyz + v);
+float glitter = pow(max(dot(n, h), 0.0), 60.0) * shallow;
+float lee = 1.0 - 0.6 * max(-facing, 0.0) * shallow;
+vec3 lit = mix(colour, airColour(), share) + frame.waterSpecular.rgb * glitter * 0.6;
+return vec4(lit, 1.0 - below * (1.0 - share) * lee);
+}
 vec4 waterOver(vec3 v, vec3 n, float shallow) {
 float cosine = max(dot(v, n), 0.0);
 float angle = 1.0 - cosine;
@@ -2336,6 +2958,7 @@ vec3 colour = (frame.water.rgb * 0.4 + vec3(ambient)) * share;
 float below = 1.0 - share;
 if (effect(FX_WATER_SKY)) {
 float fresnel = clamp((frame.waterSpecular.w + frame.waterFresnel.x * pow(angle, frame.waterFresnel.y)) * shallow, 0.0, 1.0);
+if (look(LOOK_WATER)) return livelyWater(colour, below, v, n, fresnel, shallow);
 colour = mix(colour, WATER_SKY, fresnel);
 below *= 1.0 - fresnel;
 vec3 mirrored = reflect(-frame.sun.xyz, n);
@@ -2344,10 +2967,15 @@ colour += frame.waterSpecular.rgb * highlight;
 }
 return vec4(colour, 1.0 - below);
 }
+vec4 tonedOver(vec4 c) {
+if (!look(LOOK_TONE)) return c;
+float a = max(c.a, 1e-3);
+return vec4(toned(c.rgb / a) * a, c.a);
+}
 vec4 waterWith(vec2 world, vec3 n, float depth, float cover) {
 vec3 p = vec3(world.x, 0.0, world.y);
 vec3 v = normalize(frame.eye.xyz - p);
-vec4 c = waterOver(v, n, shallowScale(depth, v)) * cover;
+vec4 c = tonedOver(waterOver(v, n, shallowScale(depth, v))) * cover;
 return vec4(mix(c.rgb, HAZE_COLOUR * c.a, hazeAt(p)), c.a);
 }
 vec4 waterAt(vec2 world, float depth, float cover, float footprint) {
@@ -2625,7 +3253,9 @@ export const MODEL_SHADOW_FRAG = `${PRECISION_GLSL}
 uniform sampler2D tex2;
 in vec2 vUv;
 void main() {
+#ifndef WHOLE
 if (texture(tex2, vUv).a < 0.5) discard;
+#endif
 }
 `;
 
@@ -2635,13 +3265,20 @@ ${SUNLIGHT_GLSL}
 ${LIGHTS_AT_GLSL}
 ${UNIT_STATES_GLSL}
 ${UNIT_WEAR_GLSL}
+${UNIT_GROUND_GLSL}
 ${BUILD_GRID_GLSL}
+#if defined(LOOKS) && !defined(FEATURES)
+#define VARIETY
+${UNIT_VARIETY_GLSL}
+#endif
 const float MIN_ROUGHNESS = 0.04;
 const float ENV_AMBIENT = 0.23;
 #ifdef FEATURES
 const float BRIGHTNESS = 1.3;
+const bool UNITS = false;
 #else
 const float BRIGHTNESS = 1.5;
+const bool UNITS = true;
 #endif
 const float LIGHTS_ON_MODELS = 1.6;
 const vec3 ENV_ZENITH = vec3(0.70, 0.66, 0.58);
@@ -2661,7 +3298,37 @@ float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
 vec3 local = texel * 2.0 - 1.0;
 return normalize(t * scale * local.x + b * scale * local.y + n * local.z);
 }
+const vec3 BRIGHT_ZENITH = vec3(1.10, 1.14, 1.22);
+const vec3 BRIGHT_HORIZON = vec3(0.74, 0.72, 0.68);
+const vec3 BRIGHT_GROUND = vec3(0.16, 0.14, 0.12);
+vec3 brightEnvironment(vec3 r, float roughness) {
+vec3 sharp = r.y >= 0.0 ? mix(BRIGHT_HORIZON, BRIGHT_ZENITH, smoothstep(0.0, 0.7, r.y))
+: mix(BRIGHT_HORIZON, BRIGHT_GROUND, smoothstep(0.0, 0.3, -r.y));
+return mix(sharp, (BRIGHT_ZENITH + BRIGHT_HORIZON + BRIGHT_GROUND) / 3.0, roughness);
+}
+vec3 shoulder(vec3 c) {
+float peak = max(c.r, max(c.g, c.b));
+if (peak <= 0.7) return c;
+float over = peak - 0.7;
+return c * (0.7 + 0.3 * over / (over + 0.3)) / peak;
+}
+const float RIM = 0.35;
+const float TEAM_GLOW = 0.14;
+vec3 standingOut(vec3 colour, vec3 team, float mask, vec3 n, vec3 v) {
+if (!UNITS || !look(LOOK_UNITS)) return colour;
+float up = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+vec3 shaped = colour * mix(0.62, 1.22, up * up) + team * mask * mask * TEAM_GLOW;
+vec3 rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * up * RIM * vec3(0.80, 0.95, 1.15);
+return shoulder(shaped + rim);
+}
+vec3 hazedModel(vec3 colour, vec3 p) {
+return mix(mix(colour, toned(colour), 0.5), HAZE_COLOUR, hazeAt(p));
+}
+vec3 unitTint(vec3 tint) {
+return UNITS ? mix(vec3(1.0), tint, 0.5) : tint;
+}
 vec3 environment(vec3 r, float roughness) {
+if (UNITS && look(LOOK_UNITS)) return brightEnvironment(r, roughness);
 vec3 sharp = r.y >= 0.0 ? mix(ENV_HORIZON, ENV_ZENITH, smoothstep(0.0, 0.8, r.y))
 : mix(ENV_HORIZON, ENV_GROUND, smoothstep(0.0, 0.4, -r.y));
 return mix(sharp, (ENV_ZENITH + ENV_HORIZON + ENV_GROUND) / 3.0, roughness);
@@ -2675,7 +3342,7 @@ vec3 barTone(vec3 x) {
 vec3 c = max(x, vec3(0.0));
 return (c * (4.85 * c + 0.85)) / (c * (3.5 * c + 0.85) + 1.0) * BRIGHTNESS;
 }
-vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight) {
+vec3 barShading(vec3 albedo, vec3 other, vec3 n, vec3 v, float ao, float sunlight, Around near) {
 float metal = clamp(other.g, 0.0, 1.0);
 float roughness = clamp(other.b, MIN_ROUGHNESS, 1.0);
 float r2 = roughness * roughness;
@@ -2700,14 +3367,16 @@ float d = (nDotH * r4 - nDotH) * nDotH + 1.0;
 float distribution = r4 / (d * d);
 vec3 diffuseSun = frame.modelDiffuse.rgb;
 vec3 specularSun = frame.modelSpecular.rgb;
-vec3 light = dot(diffuseSun, LUMA) >= dot(specularSun, LUMA) ? diffuseSun : specularSun;
+vec3 brighter = dot(diffuseSun, LUMA) >= dot(specularSun, LUMA) ? diffuseSun : specularSun;
+vec3 light = brighter * groundedTint(unitTint(sunTint(sunlight)), sunTint(sunlight), near);
 vec3 highlight = fresnel * visibility * distribution * light * nDotL * shadow * compensation;
 vec3 direct = light * ((1.0 - fresnel) * (1.0 - metal) * albedo) * nDotL * shadow + highlight;
 vec3 fresnelAmbient = f0 + (max(f90 - vec3(roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
 vec3 kD = (1.0 - fresnelAmbient) * (1.0 - metal);
-vec3 ambient = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT) * skyLight(n);
+vec3 plain = frame.modelAmbient.rgb * (1.0 - ENV_AMBIENT);
+vec3 ambient = groundedAmbient(plain * skyLight(n) * unitTint(ambientTint()), plain * SKY_ABOVE * ambientTint(), n, near);
 vec3 rv = mix(reflect(-v, n), n, r4);
-vec3 reflection = environment(rv, roughness) * (1.0 - roughness);
+vec3 reflection = groundedReflection(environment(rv, roughness), rv, roughness, near) * (1.0 - roughness);
 float specularAo = clamp(pow(nDotV + ao, exp2(-16.0 * r2 - 1.0)) - 1.0 + ao, 0.0, 1.0);
 vec3 environmentLight = reflection * (f0 * brdf.x + f90 * brdf.y) * specularAo * compensation;
 return barTone(kD * ambient * albedo * ao + environmentLight + direct + other.r * albedo);
@@ -2744,6 +3413,19 @@ in vec3 vModel;
 flat in float vBuilt;
 in vec3 vRest;
 flat in vec2 vWorn;
+#ifdef VARIETY
+flat in float vUnit;
+in vec3 vRestNormal;
+flat in vec4 vTurn;
+Spot spotOf(float luma, vec3 ground) {
+float broad = dot(texture(tex1, vUv, 3.0).rgb, LUMA);
+vec3 normal = normalize(dot(vRestNormal, vRestNormal) > 0.0 ? vRestNormal : vec3(0.0, 1.0, 0.0));
+float pixel = length(fwidth(vRest)) * 0.6;
+float tall = vDrawHeight < 0.0 ? -vDrawHeight : UNKNOWN_HEIGHT;
+vec3 at = plane(vRest, normal);
+return Spot(vRest, normal, vModel.y, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
+}
+#endif
 vec3 treeLuma(vec3 c, float id) {
 float saturation = clamp(dot(abs(c - c.gbr), vec3(1.0)), 0.0, 1.0);
 return fract(id * vec3(0.01, 0.013, 0.017) - 0.5) * saturation + 1.0;
@@ -2761,9 +3443,11 @@ void main() {
 vec4 c = texture(tex1, vUv);
 vec4 other = texture(tex2, vUv);
 bool building = vDrawHeight >= 0.0 && vDrawHeight < 1e8;
+#ifndef WHOLE
 float threshold = dither(pixel());
 bool shown = vFade > 1.0 ? threshold >= vFade - 1.0 : threshold < vFade;
 if (!shown || other.a < 0.5) discard;
+#endif
 #ifdef FEATURES
 uint kind = CLASS_FEATURE;
 #else
@@ -2786,43 +3470,60 @@ base = sooty(base, burn);
 mask *= teamThroughSoot(burn);
 material = burntSurface(material, burn);
 }
-vec3 albedo = mix(base, team, mask);
 vec3 facing = normalize(dot(vNormal, vNormal) > 0.0 ? vNormal : vec3(0.0, 1.0, 0.0));
 vec3 n = shadingNormal(facing);
+vec3 ground = groundUnder(vWorld);
+#ifdef VARIETY
+if (look(LOOK_VARIETY)) {
+Spot spot = spotOf(dot(c.rgb, LUMA), ground);
+Paint paint = varied(Paint(base, material, spot.normal), spot, vWorn.x, mask);
+if (vBuilt >= 0.0) {
+base = paint.base;
+material = paint.material;
+n = normalize(n + rotateBy(vTurn, paint.normal - spot.normal));
+}
+}
+#endif
+vec3 albedo = mix(base, team, mask);
 vec3 perPixel = fwidth(vWorld);
 vec3 v = normalize(frame.eye.xyz - vWorld);
 float nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
 float sunlight = sunlightAt(vWorld, facing);
-vec3 shaded = barShading(albedo, material, n, v, vAo, sunlight);
+Around near = around(ground, mask, n, sunlight);
+vec3 shade = barShading(albedo, material, n, v, vAo * footShade(vModel.y), sunlight, near);
+shade = groundedRange(standingOut(shade, team, mask, n, v), near);
 #ifndef FEATURES
-if (vBuilt < 0.0) shaded = shotShading(shaded, albedo, nDotL, sunlight);
+if (vBuilt < 0.0) shade = shotShading(shade, albedo, nDotL, sunlight);
 #endif
 #ifdef GHOST
 if (vBuilt > CLOAKED) {
-vec4 veiled = cloaked(shaded, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
-fragColour = vec4(hazed(veiled.rgb, vWorld), veiled.a);
+vec4 veiled = cloaked(shade, team, vModel, clamp(dot(n, v), 0.0, 1.0), vBuilt - CLOAKED);
+fragColour = vec4(hazedModel(veiled.rgb, vWorld), veiled.a);
 return;
 }
 vec4 tint = vBuilt > 1.5 ? GHOST_QUEUED : (vBuilt > 0.5 ? GHOST_BLOCKED : GHOST_FREE);
-fragColour = vec4(hazed(shaded, vWorld) * tint.rgb, tint.a);
+fragColour = vec4(hazedModel(shade, vWorld) * tint.rgb, tint.a);
 return;
 #endif
-shaded += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
+shade += lightsAt(vWorld, n, albedo) * LIGHTS_ON_MODELS;
 if (building) {
 float h = clamp(vModel.y / vDrawHeight, 0.0, 1.0);
 float line = gridLine(vWorld, perPixel);
-shaded = nanoframe(shaded, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
+shade = nanoframe(shade, team, h, clamp(vBuilt, 0.0, 1.0), nDotL, vModel, line);
 }
 #ifndef FEATURES
-if (vBuilt > 1.0) shaded = paralysed(shaded, vModel, vBuilt - 1.0);
+if (vBuilt > 1.0) shade = paralysed(shade, vModel, vBuilt - 1.0);
 #endif
-fragColour = vec4(hazed(shaded, vWorld), 1.0);
+fragColour = vec4(hazedModel(shade, vWorld), 1.0);
 }
 `;
 
 /** model.vert */
 export const MODEL_VERT = `${VERTEX_GLSL}
 ${UNIT_WEAR_GLSL}
+#if defined(LOOKS) && !defined(FEATURES) && !defined(SHADOW)
+#define VARIETY
+#endif
 uniform sampler2D palette;
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
@@ -2842,6 +3543,14 @@ out vec3 vModel;
 flat out float vBuilt;
 out vec3 vRest;
 flat out vec2 vWorn;
+#ifdef VARIETY
+flat out float vUnit;
+out vec3 vRestNormal;
+flat out vec4 vTurn;
+vec4 turnedBy(vec4 then, vec4 first) {
+return vec4(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz), then.w * first.w - dot(then.xyz, first.xyz));
+}
+#endif
 #ifdef FEATURES
 uniform vec4 surface;
 #endif
@@ -2874,6 +3583,11 @@ vUv = vec2(uv.x, 1.0 - uv.y);
 vTeam = worn.team;
 vWorn = vec2(worn.wear, worn.pattern);
 vRest = position;
+#ifdef VARIETY
+vUnit = worn.unit;
+vRestNormal = normal;
+vTurn = turnedBy(turn, q);
+#endif
 vFade = extra.x;
 vDrawHeight = extra.y;
 vBuilt = extra.w;
@@ -3673,19 +4387,14 @@ vLight = vec2(state.w * (1.0 - age * age) * flicker * width / drawn, lightning);
 export const TERRAIN_FRAG = `${FRAGMENT_GLSL}
 ${HEIGHTS_GLSL}
 ${TERRAIN_AT_GLSL}
+#ifdef LOOKS
+uniform sampler2DArray matterTexture;
+#define WAVES_IN_MATTER
+#endif
 ${WATER_OVER_GLSL}
 ${SEA_FLOOR_GLSL}
-layout(std140) uniform Ground {
-uvec4 flags;
-uvec4 flips;
-vec4 pages;
-vec4 splatScales;
-vec4 splatMults;
-vec4 ambient;
-vec4 diffuse;
-vec4 specular;
-uvec4 specularTex;
-} ground;
+${WATER_DEPTH_GLSL}
+${GROUND_BLOCK_GLSL}
 ${FOG_SHADE_GLSL}
 ${SUNLIGHT_GLSL}
 ${LIGHTS_AT_GLSL}
@@ -3696,6 +4405,10 @@ uniform sampler2DArray splatNormals;
 uniform sampler2D blendNormals;
 uniform sampler2D groundNormals;
 uniform sampler2D specularTex;
+#ifdef LOOKS
+${GROUND_LOOK_GLSL}
+${GROUND_MATTER_GLSL}
+#endif
 in float vHeight;
 in vec2 vUv;
 in vec2 vWorld;
@@ -3743,23 +4456,50 @@ vec3 place = vec3(vWorld.x, height, vWorld.y);
 float sunlight = sunlightAt(place, surface);
 if (ground.flags.x == 0u) {
 float d = max(dot(surface, frame.sun.xyz), 0.0) * sunlight;
-return minimap * seaFloor(vec3(0.6 + 0.4 * d), d, height) + lightsAt(place, surface, minimap);
+return minimap * seaFloor(0.6 * ambientTint() + 0.4 * d * sunTint(sunlight), d, height) + skySheen(max(d, float(height < 0.0))) + lightsAt(place, surface, minimap);
 }
 float near = 1.0 - smoothstep(TILE_FADE.x, TILE_FADE.y, log2(max(footprint, 1e-6)));
 vec3 diffuse = mix(minimap, tile, near);
+#ifdef LOOKS
+float cliff = cliffAt(surface);
+Place at = Place(place, vec3(dFdx(vWorld.x), dFdx(height), dFdx(vWorld.y)), vec3(dFdy(vWorld.x), dFdy(height), dFdy(vWorld.y)));
+if (cliff > 0.0) diffuse = mix(diffuse, mix(minimap, tileLevel(vWorld, 3.0), near), cliff);
+if (look(LOOK_VARIETY)) diffuse *= variety(vWorld);
+#endif
 vec3 normal = surface;
 if (ground.flags.z == 1u) normal = normalize(mix(normal, stn(surface, blend.xyz * 2.0 - 1.0), blend.a));
 float detail = 0.0;
+float sky = 1.0;
 if (ground.flags.y == 1u) {
 float strength = min(1.0, dot(cofac, vec4(1.0)));
 vec4 splat = n0 * cofac.r + n1 * cofac.g + n2 * cofac.b + n3 * cofac.a;
+#ifdef LOOKS
+if (look(LOOK_RELIEF)) splat *= vec4(1.8, 1.8, 1.0, 1.5);
+#endif
 splat.y = max(splat.y, 0.01);
 if (ground.flags.w == 1u) detail = clamp(splat.a, -1.0, 1.0);
 normal = normalize(mix(normal, normalize(stn(surface, splat.xyz)), strength));
+#ifdef LOOKS
+if (cliff > 0.0) {
+vec4 side = cliffDetail(at, surface, cofac);
+normal = normalize(mix(normal, side.xyz, cliff));
+sky = cliffSky(side.xyz, surface, cliff);
+if (ground.flags.w == 1u) detail = mix(detail, side.w, cliff);
 }
+#endif
+}
+#ifdef LOOKS
+if (look(LOOK_RELIEF)) normal = normalize(mix(relief(normal, vWorld, footprint), normal, cliff));
+float shown = matterShown(height, cliff, footprint);
+if (shown > 0.0) {
+Matter matter = matterAt(at, vUv, footprint);
+normal = normalize(normal - vec3(matter.bend.x, 0.0, matter.bend.y) * shown);
+diffuse *= 1.0 + matter.shade * shown;
+}
+#endif
 float light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
-vec3 shade = (ground.ambient.rgb + ground.diffuse.rgb * light) * SMF_INTENSITY_MULT;
-return (diffuse + detail) * seaFloor(shade, light, height) + sunlight * groundSpecular(height, normal, spec) + lightsAt(place, normal, diffuse);
+vec3 shade = (ground.ambient.rgb * ambientTint() * sky + ground.diffuse.rgb * sunTint(sunlight) * light) * SMF_INTENSITY_MULT;
+return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, float(height < 0.0))) + sunlight * calmGleam(groundSpecular(height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 vec3 underWater(vec3 seen, float depth, float cover, float footprint) {
 if (frame.water.w < 0.5 || vHeight <= 0.0 || cover <= 0.0) return seen;
@@ -3789,7 +4529,10 @@ if (classMode()) {
 fragColour = classColour(CLASS_TERRAIN, 0u);
 return;
 }
-vec3 c = fogged(groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec), vWorld);
+vec3 bare = groundColour(height, surface, minimap, footprint, tile, cofac, n0, n1, n2, n3, blend, spec);
+float slope = length(surface.xz) / max(surface.y, 0.05);
+vec3 c = fogged(inWater(bare, vWorld, -height, slope, footprint), vWorld);
+if (height >= 0.0 || frame.water.w < 0.5) c = groundTone(c);
 fragColour = vec4(underWater(hazed(c, vec3(vWorld.x, height, vWorld.y)), -height, cover, footprint), 1.0);
 }
 `;

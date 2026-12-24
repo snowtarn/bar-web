@@ -320,6 +320,7 @@ export class GlBackend implements Backend {
 
   setGround(ground: GroundTextures | null): void {
     this.ground.set(ground);
+    this.terrain.groundReplaced();
   }
 
   setPlateAtlas(atlas: TextureData): void {
@@ -336,6 +337,7 @@ export class GlBackend implements Backend {
 
   setQuality(quality: Quality): void {
     this.samplers.setQuality(quality);
+    this.terrain.setQuality(quality);
     this.refracting = quality.effects.waterRefraction;
     this.lookPrograms.want((quality.look ?? 0) !== 0);
   }
@@ -399,6 +401,8 @@ export class GlBackend implements Backend {
     this.firstDraws.begin(performance.now());
     const timer = this.activeTimer;
     timer?.begin();
+    this.frameUniforms();
+    this.terrain.drawMatters(this.ground, this.samplers);
     if (frame.shadowMapSize > 0 && this.drawn("shadowMap")) this.drawShadowMap(frame);
     if (frame.lightMapSize > 0 && this.drawn("lights")) this.drawLightMap(frame);
     if (this.multisampled) {
@@ -471,6 +475,7 @@ export class GlBackend implements Backend {
       models: this.models.stats.modelBytes,
       modelTextures: this.models.stats.textureBytes,
       ground: this.ground.bytes,
+      groundMatters: this.terrain.matterBytes,
       palette: this.palette.bytes,
       frameBuffers: this.frameBufferBytes,
       fog: this.fog.bytes,
@@ -495,10 +500,15 @@ export class GlBackend implements Backend {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
+  // Binds the frame's uniforms for what is drawn next.
+  private frameUniforms(): void {
+    const { gl } = this;
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
+  }
+
   // What casts shadows, seen from the sun.
   private drawShadowMap({ units, features, softShadows }: Frame): void {
-    const { gl, models, unitInputs, featureInputs } = this;
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
+    const { models, unitInputs, featureInputs } = this;
     this.shadowMap.begin();
     models.draw("unitShadows", this.casting(unitInputs), units.casting);
     models.draw("featureShadows", this.casting(featureInputs), features.casting);
@@ -507,8 +517,6 @@ export class GlBackend implements Backend {
 
   // The lights of shots, beams and explosions over the ground in view.
   private drawLightMap(frame: Frame): void {
-    const { gl } = this;
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.lightMap.draw(frame.lightMapSize);
   }
 
@@ -528,7 +536,6 @@ export class GlBackend implements Backend {
     gl.disable(gl.SCISSOR_TEST);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST);
-    gl.bindBufferBase(gl.UNIFORM_BUFFER, BLOCK_BINDINGS.Frame as number, this.uniformBuffer);
     this.draw(frame, framebuffer, width, height);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -626,13 +633,15 @@ export class GlBackend implements Backend {
   }
 
   private modelInputs(instances: InstanceBuffer): ModelInputs {
-    const { palette, teams, samplers, shadowMap, lightMap, hills } = this;
+    const { palette, teams, samplers, shadowMap, lightMap, hills, terrain } = this;
     return {
       palette: palette.texture,
       teams: teams.texture,
       shadowMap,
       lightMap,
       hills,
+      mapPicture: terrain.mapTexture,
+      mapSampler: samplers.map,
       sampler: samplers.model,
       instances: instances.buffer,
     };
@@ -643,6 +652,8 @@ export class GlBackend implements Backend {
     inputs.palette = this.palette.texture;
     inputs.teams = this.teams.texture;
     inputs.shadowMap = this.shadowMap;
+    inputs.mapPicture = this.terrain.mapTexture;
+    inputs.mapSampler = this.samplers.map;
     inputs.sampler = this.samplers.model;
     return inputs;
   }

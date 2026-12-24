@@ -24,15 +24,16 @@ float spaceNoise(vec3 p) {
 // nearly black, dull and without lights or team colour, so soot in the shader takes their place. A
 // trace of the panels stays in it, as in Cortex's and Legion's wrecks.
 
-// A model instance's team, wear (0 as new to 2) and pattern (unit-wear.ts teamAndWear).
+// A model instance's team, wear (0 as new to 2), pattern and unit's number (0 to 255) (unit-wear.ts teamWearAndUnit).
 struct Worn {
   uint team;
   float wear;
   float pattern;
+  float unit;
 };
 Worn wornTeam(float code) {
   uint bits = uint(code);
-  return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0);
+  return Worn(bits % 256u, float((bits / 256u) % 256u) / 127.0, float((bits / 65536u) % 64u) * 17.0, float(bits / 65536u));
 }
 
 // How far a vertex at `at` of the model is pushed in or out.
