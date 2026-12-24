@@ -121,6 +121,7 @@ export class Viewer {
   private lastDrawn = false; // the last animation frame was drawn, not left out
   private running = false;
   private capture: PendingCapture | null = null;
+  private lostReport: ((lost: Lost) => void) | null = null;
   private scale: RenderScale | null = null; // null: the screen's own pixel ratio
 
   // makeBackend: the backend for the builder's frame (webgpu's webGpuBackend).
@@ -158,7 +159,11 @@ export class Viewer {
   }
 
   /** Called once if the GPU device (or context) is lost: the viewer stops drawing. */
+  get onLost(): ((lost: Lost) => void) | null {
+    return this.lostReport;
+  }
   set onLost(report: ((lost: Lost) => void) | null) {
+    this.lostReport = report;
     this.backend.onLost =
       report &&
       ((lost) => {
