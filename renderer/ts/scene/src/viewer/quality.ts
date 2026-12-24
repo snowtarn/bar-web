@@ -3,6 +3,7 @@
 // presets of them. Items that only change a shader's arithmetic are bits of
 // one uniform (Effect); the others change resources (samplers, passes).
 
+import type { BlastStyleName } from "../effects/blast-styles.ts";
 import { TERRAIN_CELLS } from "../terrain/terrain-lod.ts";
 
 /** Shader effects, as bits of the frame uniforms' quality.x. */
@@ -41,6 +42,8 @@ export interface Quality {
    * many CSS pixels (level-choice.ts; none or 0: as their own model). WebGPU only.
    */
   levelErrorPixels?: number;
+  /** With Look.blasts: the style explosions are drawn in (blast-styles.ts; none: "fire"). */
+  blasts?: BlastStyleName;
   effects: Record<EffectName, boolean>;
   /** Anisotropic filtering of the ground's textures: tiles, blend normals, splat detail normals (1: off). */
   tileAnisotropy: number;
@@ -220,7 +223,7 @@ const LADDER: Record<Exclude<PresetName, "ultra">, Quality> = {
 /** Ultra is high with the looks being tried out and the detailed models; nothing chooses it by itself. */
 export const PRESETS: Record<PresetName, Quality> = {
   ...LADDER,
-  ultra: { ...LADDER.high, look: ULTRA_BITS, levelErrorPixels: 1 },
+  ultra: { ...LADDER.high, look: ULTRA_BITS, blasts: "together", levelErrorPixels: 1 },
 };
 
 export const DEFAULT_PRESET: PresetName = "medium";

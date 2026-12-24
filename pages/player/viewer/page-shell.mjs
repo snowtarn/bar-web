@@ -2,7 +2,12 @@
 // the advanced section's renderer and quality settings, and the shared interface's mounting.
 
 import { decodeBc1 } from "../../../renderer/ts/assets/dist/index.js";
-import { CameraTouch, PRESETS, preset } from "../../../renderer/ts/scene/dist/index.js";
+import {
+  BLAST_STYLES,
+  CameraTouch,
+  PRESETS,
+  preset,
+} from "../../../renderer/ts/scene/dist/index.js";
 import { mountInterface } from "../ui/interface.mjs";
 import { qualitySetting, reloadAddress, rememberRenderer } from "../ui/settings.mjs";
 import { minimapTexture } from "./minimap.mjs";
@@ -30,6 +35,14 @@ export const rendererLabel = (choice, adapter) =>
 export const qualityNames = (renderer) =>
   Object.keys(PRESETS).filter((name) => name !== "ultra" || renderer === "webgpu");
 
+// A preset's settings, with the explosions of the address (?explosions=dirt), to compare the styles.
+export function presetFor(name, params) {
+  const style = params.get("explosions");
+  return Object.hasOwn(BLAST_STYLES, style ?? "")
+    ? { ...preset(name), blasts: style }
+    : preset(name);
+}
+
 // onQuality(name): told each time a quality is set.
 export function viewerQuality(viewer, params, profileQuality, onQuality = () => {}) {
   return qualitySetting({
@@ -37,7 +50,7 @@ export function viewerQuality(viewer, params, profileQuality, onQuality = () => 
     presets: qualityNames(viewer.caps.name),
     profileQuality,
     apply: (name) => {
-      viewer.setQuality(preset(name));
+      viewer.setQuality(presetFor(name, params));
       onQuality(name);
     },
   });

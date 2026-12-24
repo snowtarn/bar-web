@@ -3,10 +3,18 @@
 // pictured and benched again with it, so that before and after come from the
 // same dump, camera and session.
 
+import { BLAST_STYLES } from "../../../../renderer/ts/scene/dist/index.js";
+
 const ON = (effect) => (q) => ({ ...q, effects: { ...q.effects, [effect]: true } });
 const SHADOW_MAP = (shadowMapSize) => (q) => ({ ...q, shadows: "map", shadowMapSize });
 
+// "blasts-dirt": explosions in that style (blast-styles.ts), over a quality that has them.
+const BLASTS = Object.fromEntries(
+  Object.keys(BLAST_STYLES).map((style) => [`blasts-${style}`, (q) => ({ ...q, blasts: style })]),
+);
+
 const CANDIDATES = {
+  ...BLASTS,
   skyLight: ON("skyLight"),
   haze: ON("haze"),
   waterSky: ON("waterSky"),

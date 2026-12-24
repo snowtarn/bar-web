@@ -35,16 +35,19 @@ import { type KeyframeLayout, projectileMotion } from "../reader/projectile-moti
 import type { WeaponDefInfo } from "../reader/records.ts";
 import type { EventCopy, ProjectileCopy } from "../reader/shot-copies.ts";
 import { heightAt } from "../terrain/heights.ts";
+import { BLAST_CAUSES, type BlastCause, blastCause, isDeath } from "./blast-causes.ts";
 import {
   BLAST_LOOKS,
+  type BlastLook,
   BlastLookIndex,
   blastLook,
   blastScale,
+  lookScale,
   seenByAll,
   UNDER_WATER,
 } from "./blast-looks.ts";
+import { BLAST_STYLES, type BlastStyleName } from "./blast-styles.ts";
 import { emitsAt, LAUNCH_LOOKS, type LaunchLook, launchLook } from "./launch-looks.ts";
-import { ordinaryLook } from "./ordinary-blasts.ts";
 import {
   type Emitter,
   PARTICLE_FLOATS,
@@ -84,7 +87,7 @@ export const SMALL_GROUND_CELLS = 12;
 export const GROUND_CAPACITY = 1024;
 
 /** Floats per source: kind, look, frame, seed, place (3), scale, then a launch's keyframe or a blast's team. */
-const SOURCE_FLOATS = 23;
+const SOURCE_FLOATS = 25;
 const S = {
   kind: 0,
   look: 1,
@@ -100,6 +103,8 @@ const S = {
   seen: 20, // a launch: the last frame its projectile was seen rising
   team: 21, // a blast's
   forAll: 22, // a blast: 1 if BAR has all players see it
+  weapon: 23, // a blast's, and its damage radius
+  radius: 24,
 } as const;
 /** Where a launch's keyframe (from S.key on) holds its vectors. */
 const LAUNCH_KEY_LAYOUT: KeyframeLayout = { position: 1, velocity: 4, acceleration: 7 };
@@ -148,6 +153,8 @@ export class CloudInstances implements Growable {
   full = true;
   /** Ordinary explosions are drawn as particles here (a look being tried out). */
   ordinary = false;
+  /** Which style they, and large ones, are drawn in. */
+  style: BlastStyleName = "fire";
 
   private readonly sources = new Float32Array(SOURCE_CAPACITY * SOURCE_FLOATS);
   private blasts = 0; // taken since the last restart, with the launches
@@ -155,6 +162,7 @@ export class CloudInstances implements Growable {
   private small = 0; // landings and torpedoes' explosions
   private launchOf = new Int8Array(0);
   private looks: (WeaponDefInfo | undefined)[] = [];
+  private tints: Float32Array[] = [];
   private hasWater = true;
   // By projectile slot: the frame its projectile was made (a launch is taken once).
   private bornOf: Float32Array;
@@ -179,6 +187,7 @@ export class CloudInstances implements Growable {
   setWeapons(defs: readonly WeaponDefInfo[], hasWater = true): void {
     this.hasWater = hasWater;
     this.looks = [...defs];
+    this.tints = defs.map(({ colour }) => tintOf(colour));
     this.launchOf = Int8Array.from(defs, launchLook);
   }
 
@@ -252,15 +261,17 @@ export class CloudInstances implements Growable {
     const teamFlags = copy.words[at + EventWord.teamFlagsDuration] as number;
     this.sources[s + S.team] = teamFlags & 0xff;
     this.sources[s + S.forAll] = seenByAll(this.looks[weapon], (teamFlags >>> 8) & 0xff) ? 1 : 0;
-    this.sources[s + S.scale] = blastScale(look, radius);
+    this.sources[s + S.weapon] = weapon;
+    this.sources[s + S.radius] = radius;
+    this.sources[s + S.scale] = look < BlastLookIndex.ordinary ? blastScale(look, radius) : 1;
   }
 
   // The look of a blast or an ordinary explosion, or -1.
   private takenLook(weapon: number, radius: number, y: number): number {
     const blast = this.lookOf(weapon, radius, y);
     if (blast >= 0) return blast;
-    const ordinary = ordinaryLook(this.looks[weapon], radius);
-    return ordinary < 0 ? -1 : BlastLookIndex.ordinary + ordinary;
+    const cause = blastCause(this.looks[weapon], radius);
+    return cause ? BlastLookIndex.ordinary + BLAST_CAUSES.indexOf(cause) : -1;
   }
 
   private hasBlast(frame: number, x: number, z: number): boolean {
@@ -401,9 +412,8 @@ export class CloudInstances implements Growable {
   }
 
   private buildBlast(s: number, time: number, sight: ShownSight): void {
-    const index = this.sources[s + S.look] as number;
-    if (index >= BlastLookIndex.ordinary && !this.ordinary) return;
-    const look = BLAST_LOOKS[this.lookDrawn(index)];
+    const styled = this.styledLook(s);
+    const look = styled ?? BLAST_LOOKS[this.sources[s + S.look] as number];
     const age = time - (this.sources[s + S.frame] as number);
     if (!look || age < 0 || age > look.span) return;
     const x = this.sources[s + S.x] as number;
@@ -411,13 +421,29 @@ export class CloudInstances implements Growable {
     const shown = sight.sees(x, z) || sight.owns(this.sources[s + S.team] as number);
     if (!shown && this.sources[s + S.forAll] === 0) return;
     this.setEmitter(s, x, this.sources[s + S.y] as number, z, UP);
-    if (this.lookDrawn(index) !== index) this.emitter.scale = 2 * this.emitter.scale ** 0.75;
+    if (styled) this.styleEmitter(s, styled);
     this.emitAll(look.systems, 0, 0, age, shown);
   }
 
-  // Ordinary explosions tried out, a building's is as they are.
-  private lookDrawn(index: number): number {
-    return this.ordinary && index === BlastLookIndex.fusion ? BlastLookIndex.large : index;
+  // The style's look for a blast it has one for, while ordinary explosions are tried out.
+  private styledLook(s: number): BlastLook | null {
+    if (!this.ordinary) return null;
+    const cause = this.causeOf(s);
+    return cause && BLAST_STYLES[this.style][cause];
+  }
+
+  private causeOf(s: number): BlastCause | null {
+    const index = this.sources[s + S.look] as number;
+    if (index >= BlastLookIndex.ordinary)
+      return BLAST_CAUSES[index - BlastLookIndex.ordinary] ?? null;
+    if (index !== BlastLookIndex.fusion) return null;
+    const def = this.looks[this.sources[s + S.weapon] as number];
+    return def && isDeath(def) ? "largeDeath" : "large";
+  }
+
+  private styleEmitter(s: number, look: BlastLook): void {
+    this.emitter.scale = lookScale(look, this.sources[s + S.radius] as number);
+    this.emitter.tint = this.tints[this.sources[s + S.weapon] as number] ?? WHITE;
   }
 
   private buildLaunch(s: number, time: number, sight: ShownSight): void {
@@ -547,6 +573,14 @@ export class CloudInstances implements Growable {
     this.sources[s + S.seed] = seed & 0xffffff; // exact as a float
     return s;
   }
+}
+
+const WHITE = new Float32Array([1, 1, 1]);
+
+// The colour of what a weapon of `colour` leaves: its own at full brightness, partly white.
+function tintOf(colour: readonly number[]): Float32Array {
+  const most = Math.max(...colour);
+  return most > 0 ? Float32Array.from(colour, (c) => 0.4 + (0.6 * c) / most) : WHITE;
 }
 
 // Whether the projectile made at frame `born` is still in `slot`.

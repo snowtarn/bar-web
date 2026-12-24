@@ -62,6 +62,8 @@
 //   glupload=M               with WebGL2: how instances are uploaded, sub or orphan
 //                            (default: the backend's)
 //   place=...                shots in flight placed in the dump (placed-shots.mjs)
+//   blast=..., ages=...      explosions placed in the dump, each shot at each of these ages (placed-blasts.mjs)
+//   film=N                   films of N frames of them, one for each of try= (blast-film.mjs)
 //   trailsfrom=URL,URL...    earlier dumps of the same game, oldest first: the smoke
 //                            trails are laid through them first, as playing would lay
 //                            them (a dump alone holds each projectile's latest keyframe);
@@ -98,7 +100,9 @@ import { sizeCanvas } from "../canvas-pixels.mjs";
 import { dumpGround, dumpSources, phoneSources } from "../dump-sources.mjs";
 import { overlayLevels, overlayPreviews, withOverlay } from "../overlay.mjs";
 import { pngDataUrl } from "../viewer/snapshot.mjs";
+import { filmBlasts } from "./blast-film.mjs";
 import { parseCandidates, withCandidatesOn } from "./candidates.mjs";
+import { parseAges, placedBlasts } from "./placed-blasts.mjs";
 import { placeShots } from "./placed-shots.mjs";
 import { parseShots } from "./shots.mjs";
 import { parseWithout, withSwitchedOff } from "./switches.mjs";
@@ -217,6 +221,18 @@ async function takeShot(viewer, shot, { bench, without, tries, pictureWidth }) {
     tries: tries.length > 0 ? await tryCandidates(viewer, tries, bench, pictureWidth) : null,
     png: await pngDataUrl(image, pictureWidth ?? image.width),
   };
+}
+
+// Each shot, or with explosions placed each at each age.
+async function takeShots(viewer, shots, how, blasts, ages) {
+  const taken = [];
+  if (!blasts) for (const shot of shots) taken.push(await takeShot(viewer, shot, how));
+  for (const age of blasts ? parseAges(ages) : []) {
+    await blasts.goTo(age);
+    for (const shot of shots)
+      taken.push(await takeShot(viewer, { ...shot, name: `${shot.name}-a${age}` }, how));
+  }
+  return taken;
 }
 
 // The page's quality preset, if it names one (else null).
@@ -348,9 +364,14 @@ export async function runDumpView(canvas, params) {
   const warmup = Number(params.get("warmup") ?? 0);
   if (warmup > 0) await viewer.benchmark(warmup, beforeFrame);
   const pictureWidth = params.has("picture") ? Number(params.get("picture")) : null;
-  const shots = [];
-  for (const shot of parseShots(params))
-    shots.push(await takeShot(viewer, shot, { bench, without, tries, pictureWidth }));
+  const blasts = placedBlasts(block.buffer, reader, viewer, params, nextFrame);
+  const how = { bench, without, tries, pictureWidth };
+  const filmed = Number(params.get("film") ?? 0);
+  if (filmed > 0) look(viewer, parseShots(params)[0]);
+  const films = filmed > 0 ? await filmBlasts(viewer, blasts, tries, filmed, frames) : null;
+  const shots = films
+    ? []
+    : await takeShots(viewer, parseShots(params), how, blasts, params.get("ages"));
   if (hud) {
     hud.update();
     await frames(10);
@@ -379,5 +400,6 @@ export async function runDumpView(canvas, params) {
       projectileSlots: pulse.projectileSlots.length,
     },
     shots,
+    films,
   };
 }
