@@ -11,10 +11,12 @@ import { type Growable, grown } from "../frame/growth.ts";
 import type { UnitDefInfo } from "../reader/records.ts";
 import type { UnitMirror } from "../units/unit-mirror.ts";
 import { heightAt } from "./heights.ts";
-import { grownRect, type TerrainCopy, type TerrainRect } from "./terrain-copy.ts";
+import { boundsOf, grownRect, type TerrainCopy, type TerrainRect } from "./terrain-copy.ts";
 
 /** Squares around a footprint that slope to the ground beyond (the engine's TERRA_SMOOTHING_RADIUS). */
 const BORDER = 3;
+/** More squares than from a building's middle to the end of its slope, or of a neighbour's. */
+const REACH = 32;
 /** Changes are noted by blocks of this many vertices a side: neighbours are uploaded once. */
 const NOTED = 32;
 /** A building further than this (elmos) over or under the ground does not stand on it. */
@@ -82,7 +84,7 @@ export class LevelledGround implements Growable {
     const added = this.newPlaces(mirror, sight);
     if (unchanged && added.length === 0) return;
     for (const place of added) this.slopeAround(place);
-    this.levelAll(mirror);
+    this.levelIn(boundsOf([...added, ...(rewritten ?? [this.terrain.all])]), mirror);
     this.note(added);
   }
 
@@ -132,9 +134,16 @@ export class LevelledGround implements Growable {
     return off <= (ground < 0 ? FLOATING : FARTHEST) && sight(x, z);
   }
 
-  private levelAll(mirror: UnitMirror): void {
+  // Levels every place again that may reach into `area`, over its neighbours' slopes too.
+  private levelIn(area: TerrainRect, mirror: UnitMirror): void {
+    const { current } = mirror;
+    const { squareSize } = this.map;
+    const near = (v: number, from: number, to: number): boolean =>
+      v / squareSize >= from - REACH && v / squareSize <= to + REACH;
     for (let i = 0; i < mirror.count; i++) {
       const id = mirror.ids[i] as number;
+      if (!near(current[id * 4] as number, area.x1, area.x2)) continue;
+      if (!near(current[id * 4 + 2] as number, area.z1, area.z2)) continue;
       if (this.isLevel(mirror, id)) this.level(this.placeOf(mirror, id));
     }
   }

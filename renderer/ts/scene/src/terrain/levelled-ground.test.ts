@@ -54,6 +54,14 @@ test("the footprint is at the building's height, and slopes to the ground three 
   assert.deepEqual(row(terrain, 16, 18, 22), [18, 19, 20, 21, 22]);
 });
 
+test("the slope beside a building leaves its neighbour's footprint level", () => {
+  const { terrain, ground } = hillside();
+  const first = lab({ id: 1, x: 200, y: 25 });
+  ground.update(mirrorOf(first), everywhere, []);
+  ground.update(mirrorOf(first, lab({ y: 20 })), everywhere, []);
+  assert.deepEqual(row(terrain, 20, 18, 27), [20, 20, 20, 20, 20, 25, 25, 25, 25, 25]);
+});
+
 test("a building that faces aside has its footprint turned", () => {
   const { terrain, ground } = hillside();
   ground.update(mirrorOf(lab({ heading: QUARTER_TURN })), everywhere, []);
