@@ -36,7 +36,6 @@ import { track, trackUiReady } from "../usage/track.mjs";
 import { engineOffered, number, sourceHref } from "./addresses.mjs";
 import { createAhead, upTo } from "./ahead.mjs";
 import { card } from "./cards.mjs";
-import { enhanceRequests, requestStates } from "./enhance-requests.mjs";
 import {
   activeChoices,
   clearChoices,
@@ -569,7 +568,7 @@ const ASK_WHEN = { waiting: "converting", failed: "failed" };
 
 // A pasted replay's recording, and the way to one it has not ("ask", link-box.mjs).
 async function lookUp(id, { pages, conversions }) {
-  if (!conversions) return { entry: await findRecorded(id, pages), ask: "request" };
+  if (!conversions) return { entry: await findRecorded(id, pages) };
   const conversion = await readConversion(conversions, id);
   const ask = ASK_WHEN[conversion?.state] ?? "convert";
   const why = conversion?.reason; // of a failed one
@@ -577,8 +576,7 @@ async function lookUp(id, { pages, conversions }) {
 }
 
 // `submit`: the visitor has pressed Submit already, so the replay is asked for at once.
-function askParts(state, { id, offer, why }, text, { submit, current }) {
-  if (offer.includes("request")) return [requestButton(state, id, text)];
+function askParts(state, { id, offer, why }, { submit, current }) {
   if (offer.includes("converting")) return convertingParts(id, state.pages);
   if (offer.includes("failed")) return failedParts(why);
   if (!offer.includes("convert")) return [];
@@ -588,7 +586,6 @@ function askParts(state, { id, offer, why }, text, { submit, current }) {
 }
 
 const ON_ANY_DEVICE = {
-  request: "A recording can be requested and watched on any device.",
   convert: "Submit it to watch it on any device.",
   converting: "Once it is ready, it plays on any device.",
   failed: "",
@@ -600,11 +597,7 @@ async function answerLink(state, text, { out, current, submit = false }) {
   const id = idOf(link);
   const { entry, ask, why } = id ? await lookUp(id, state) : { entry: null };
   const mirrored = id && !entry && state.engine ? await findMirrored(id, state.pages) : null;
-  const action = linkAction(text, entry ? [entry] : [], engineDevice(), {
-    engine: state.engine,
-    mirrored,
-    ask,
-  });
+  const action = linkAction(text, entry ? [entry] : [], engineDevice(), { mirrored, ask });
   if (!current()) return action;
   if (action.error) {
     out.replaceChildren(element("p", { className: "error" }, [action.error]));
@@ -627,25 +620,15 @@ async function answerLink(state, text, { out, current, submit = false }) {
         ["Run with the engine"],
       ),
     );
-  if (action.offer.includes("absent") && action.offer.includes("request"))
-    parts.push(
-      element("p", { className: "note" }, [
-        "This replay is not on this site yet. Request a recording and watch it here once it is ready.",
-      ]),
-    );
+  if (action.offer.join() === "absent")
+    parts.push(element("p", { className: "note" }, ["This replay is not on this site."]));
   if (action.missing)
     parts.push(
       element("p", { className: "note" }, [
-        `${action.missing}. It may not run here. ${submit ? "" : ON_ANY_DEVICE[ask]}`,
+        `${action.missing}. It may not run here. ${submit ? "" : (ON_ANY_DEVICE[ask] ?? "")}`,
       ]),
     );
-  if (action.offer.join() === "request")
-    parts.push(
-      element("p", { className: "note" }, [
-        "No recording of this replay yet. Request one and watch it here once it is ready.",
-      ]),
-    );
-  parts.push(...(await askParts(state, { ...action, why }, text, { submit, current })));
+  parts.push(...(await askParts(state, { ...action, why }, { submit, current })));
   if (!current()) return action;
   out.replaceChildren(...parts);
   startPictures([...out.querySelectorAll(".card")], { first: false });
@@ -659,28 +642,6 @@ function foundReplay(state, found) {
   const href = watchHref(found.id, state.pages);
   const dataset = openedAs(found.id, "link");
   return element("a", { className: "button primary", href, dataset }, ["Watch"]);
-}
-
-function requestButton(state, id, link) {
-  const button = element(
-    "button",
-    {
-      type: "button",
-      className: "button",
-      dataset: { event: "button", eventItem: "request" },
-    },
-    ["Request recording"],
-  );
-  button.addEventListener("click", () => {
-    const kept = state.requests.add({ id, link: link.trim() });
-    button.replaceWith(
-      element("p", { className: "note" }, [
-        kept ? "Requested." : "This browser could not keep the request.",
-      ]),
-    );
-    renderRequests(state);
-  });
-  return button;
 }
 
 // A replay link typed, pasted or dropped onto the search bar is answered below it.
@@ -714,30 +675,6 @@ function mountSubmit(state) {
   if (!state.conversions) return;
   mountSubmitBox($("count-line"), (text, asked) =>
     answerLink(state, text, { ...asked, submit: true }),
-  );
-}
-
-// Not where replays are converted on demand: a request kept in this browser reaches nobody.
-async function renderRequests(state) {
-  if (state.conversions) return;
-  const requests = state.requests.list();
-  const found = await Promise.all(requests.map((r) => findRecorded(r.id, state.pages)));
-  const states = requestStates(requests, found.filter(Boolean));
-  $("requests").hidden = states.length === 0;
-  $("request-list").replaceChildren(
-    ...states.map((r) =>
-      element("li", {}, [
-        element("code", {}, [r.id.slice(0, 8)]),
-        " ",
-        r.entry
-          ? element(
-              "a",
-              { href: watchHref(r.entry.id, state.pages), dataset: openedAs(r.id, "link") },
-              ["ready: watch"],
-            )
-          : `requested ${r.at.slice(0, 10)}, waiting`,
-      ]),
-    ),
   );
 }
 
@@ -798,11 +735,9 @@ function writeAddress(filters) {
   history.replaceState(null, "", `?${params}`);
 }
 
-// Scrolls only once `laidOut`, the requests below the list, are in place.
-async function restorePlace(state, laidOut) {
+async function restorePlace(state) {
   const place = savedPlace();
   await openView(state, Math.max(LIST_STEP, place?.shown ?? 0));
-  await laidOut;
   if (place) scrollTo(0, place.y);
 }
 
@@ -883,7 +818,6 @@ export async function landing(params) {
       await state.pending;
       await state.ahead.idle();
     },
-    requests: enhanceRequests(browserStorage()),
   };
   if (!views && SORTS[state.filters.sort]?.watched) state.filters.sort = WITHOUT_COUNTS_SORT;
   const search = searchAtStart(params.get("replay"), state.filters.q, $("q").value);
@@ -906,7 +840,7 @@ export async function landing(params) {
   });
   mountFeed(state);
   mountSubmit(state);
-  await restorePlace(state, renderRequests(state));
+  await restorePlace(state);
   mountPlaceSaving(state);
   mountOrderKeeping(state);
   mountSearchLink(state);

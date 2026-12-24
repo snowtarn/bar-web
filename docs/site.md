@@ -30,7 +30,7 @@ A redirect keeps the request's query when its destination has none; `engine.html
 
 ## Converting a replay on demand
 
-On a site built with `--conversions /api/conversions` (`site.json`'s `conversions`; without it nothing here applies), a pasted link of a replay the site has not is offered as "Submit this replay" in place of the recording request that stays in the browser, and the list of such requests is not shown. The pages call it submitting and preparing a replay, never converting.
+On a site built with `--conversions /api/conversions` (`site.json`'s `conversions`; without it nothing here applies), a pasted link of a replay the site has not is offered as "Submit this replay". A site without it says that the replay is not on the site. The pages call it submitting and preparing a replay, never converting.
 
 - **A line under the search bar** (`landing/index.html` `#search-hint`) says that any replay link can be pasted there. The answer to a link takes its place.
 - **"Submit a replay"** beside the number of replays (`landing/submit-box.mjs`) opens a panel with a field for the link and a way to the replays on bar-rts.com. "Submit" gives the same answer as the search bar, below the field, but asks for the replay at once. Escape closes the panel.

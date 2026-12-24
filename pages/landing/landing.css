@@ -1011,13 +1011,6 @@ select:hover,
 #more-failed {
   text-align: center;
 }
-#request-list {
-  margin: 4px 0 0;
-  padding-left: 18px;
-}
-#request-list li {
-  min-height: 28px;
-}
 
 /* the site's header spans the page, over the body's padding */
 .site-nav {

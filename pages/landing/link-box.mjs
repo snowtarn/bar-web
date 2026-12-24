@@ -38,22 +38,17 @@ export function listedEntry(found, pages) {
   return usableEntries([found.listed], pages, found.from)[0] ?? null;
 }
 
-// `engine`: the site's switch (addresses.mjs engineOffered). `mirrored`: the replay's entry in the
-// engine index, or null: only a mirrored replay runs here, since its files come from the site's
-// data hosts. `ask`: the way to a recording: "request", or where the site converts replays on
-// demand "convert", "converting" for one that is on its way and "failed" for one that cannot be.
-export function linkAction(
-  text,
-  entries,
-  device,
-  { engine = true, mirrored = null, ask = "request" } = {},
-) {
+// `mirrored`: the replay's entry in the engine index, or null: only a mirrored replay runs here,
+// since its files come from the site's data hosts. `ask`: the way to a recording where the site
+// converts replays on demand: "convert", "converting" for one that is on its way and "failed" for
+// one that cannot be. Null elsewhere.
+export function linkAction(text, entries, device, { mirrored = null, ask = null } = {}) {
   const id = idIn(text);
   if (id === null) return { error: NO_REPLAY };
   const entry = entries.find((e) => e.id === id && e.enhanced) ?? null;
   if (entry) return { id, entry, offer: ["watch"] };
-  if (!engine) return { id, entry: null, offer: [ask] };
-  if (!mirrored?.playable) return { id, entry: null, offer: ["absent", ask] };
+  const asks = ask ? [ask] : [];
+  if (!mirrored?.playable) return { id, entry: null, offer: ["absent", ...asks] };
   const missing = engineMissing(device);
-  return { id, entry: null, offer: ["engine", ask], missing, engine: mirrored.engine };
+  return { id, entry: null, offer: ["engine", ...asks], missing, engine: mirrored.engine };
 }
