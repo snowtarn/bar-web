@@ -27,13 +27,17 @@ const TEXTURE_WEIGHT = 0.3;
 
 export const ready = Promise.all([MeshoptSimplifier.ready, MeshoptEncoder.ready]);
 
-/** The levels of `mesh`, finest first. */
-export function makeLevels(mesh: LevelMesh, errors: readonly number[] = LEVEL_ERRORS): MadeLevel[] {
-  const pieces = piecesOf(mesh);
+/** The levels of `mesh`, finest first. The vertices `kept` (points.ts) are in each of them. */
+export function makeLevels(
+  mesh: LevelMesh,
+  errors: readonly number[] = LEVEL_ERRORS,
+  kept: ReadonlySet<number> = new Set(),
+): MadeLevel[] {
+  const pieces = piecesOf(mesh).map((piece) => ({ piece, held: heldOf(piece, kept) }));
   const levels: MadeLevel[] = [];
   let triangles = Number.POSITIVE_INFINITY;
   for (const error of errors) {
-    const indices = joined(pieces.map((piece) => simplified(piece, error)));
+    const indices = joined(pieces.map(({ piece, held }) => simplified(piece, held, error)));
     if (indices.length / 3 > triangles * WORTH_IT || indices.length === 0) continue;
     triangles = indices.length / 3;
     levels.push({ ...inOrderOfUse(mesh.vertices, indices), error });
@@ -99,10 +103,9 @@ function columns(
 // The triangles left of a piece, by the mesh's vertices. Hard edges and texture seams may merge too
 // (Permissive), at the price of the wrong normals and texture coordinates that gives. Small parts
 // go once they are smaller than the error, but not the ones that make the piece as large as it is.
-function simplified(piece: Piece, error: number): Uint32Array {
+function simplified(piece: Piece, held: Uint8Array, error: number): Uint32Array {
   const { source, indices, positions } = piece;
   if (error === 0) return indices.map((i) => source[i] as number);
-  const held = outermost(positions);
   const { marked, rest } = splitByMark(indices, positions, held);
   const left = joined([
     mergedToHeld(piece, marked, held, error),
@@ -151,6 +154,12 @@ function merged(
     flags,
   );
   return left;
+}
+
+// The vertices of a piece that stay in every level.
+function heldOf({ positions, source }: Piece, kept: ReadonlySet<number>): Uint8Array {
+  const outer = outermost(positions);
+  return outer.map((mark, i) => mark | Number(kept.has(source[i] as number)));
 }
 
 /**

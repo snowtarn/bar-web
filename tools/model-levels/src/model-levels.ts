@@ -14,7 +14,8 @@ import type {
   LevelledModel,
 } from "../../../renderer/ts/scene/src/models/level-index.ts";
 import { bakeMesh } from "../../../renderer/ts/scene/src/models/model-mesh.ts";
-import { type MadeLevel, makeLevels, pieceOf, ready } from "./make-levels.ts";
+import { LEVEL_ERRORS, type MadeLevel, makeLevels, pieceOf, ready } from "./make-levels.ts";
+import { verticesAtPoints } from "./points.ts";
 import { elmosPerUv } from "./surface.ts";
 
 const brotli = (bytes: Uint8Array) =>
@@ -42,7 +43,7 @@ function levelsOf(path: string, out: string): LevelledModel {
   const model = readS3o(readFileSync(path));
   const started = performance.now();
   const mesh = bakeMesh(model);
-  const levels = makeLevels(mesh);
+  const levels = makeLevels(mesh, LEVEL_ERRORS, verticesAtPoints(mesh));
   console.log(`${path}: ${Math.round(performance.now() - started)} ms`);
   return {
     textures: model.textures,

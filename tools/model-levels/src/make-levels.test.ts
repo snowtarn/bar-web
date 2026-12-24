@@ -92,3 +92,18 @@ test("one vertex on each side of the box is marked", () => {
   const cross = [0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1];
   assert.deepEqual([...outermost(Float32Array.from(cross))], [0, 1, 1, 1, 1, 1, 1]);
 });
+
+test("a vertex to keep is in every level", () => {
+  const mesh = domes(1);
+  const kept = 5 * (STEPS + 1) + 7; // somewhere on the dome
+  const at = kept * LEVEL_VERTEX_WORDS;
+  const place = (vertices: Float32Array, i: number) => vertices.subarray(i, i + 3).join();
+  const has = ({ vertices }: LevelMesh) => {
+    const all = vertices.filter((_, i) => i % LEVEL_VERTEX_WORDS === 0);
+    return [...all.keys()].some(
+      (i) => place(vertices, i * LEVEL_VERTEX_WORDS) === place(mesh.vertices, at),
+    );
+  };
+  assert.equal(has(makeLevels(mesh, [2])[0] as LevelMesh), false);
+  assert.equal(has(makeLevels(mesh, [2], new Set([kept]))[0] as LevelMesh), true);
+});
