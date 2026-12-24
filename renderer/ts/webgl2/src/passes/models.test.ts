@@ -14,7 +14,7 @@ const INPUTS = { lightMap: unbound, hills: unbound } as unknown as ModelInputs;
 // Definition DEF with a model of 100 triangles and a level 2 of 10.
 function withLevel() {
   const { gl, calls } = fakeGl();
-  const program = { program: {}, units: {}, turn: "had" };
+  const program = { program: {}, units: {}, uniforms: new Map(), turn: "had" };
   const programs = Object.fromEntries(Object.keys(MODEL_PROGRAMS).map((kind) => [kind, program]));
   const caps = { s3tc: false, astc: false, etc2: false, anisotropy: 1 };
   const models = new ModelsGl(gl, caps, programs as never);
