@@ -449,6 +449,7 @@ export class FrameBuilder {
   /** The quality settings' parts that are frame data: shader effects, shadows, trails. */
   setQuality(quality: Quality): void {
     this.uniforms.setQuality(quality);
+    this.units.measured = ((quality.look ?? 0) & Look.dust) !== 0;
     this.units.numbered = ((quality.look ?? 0) & VARIETY_LOOKS) !== 0;
     this.terrainLod.budget = quality.terrainCells;
     this.projectileModels.minPixels = quality.projectileModelPixels;

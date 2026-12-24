@@ -2057,17 +2057,18 @@ const LOOK_CONTACT = 67108864u;
 const LOOK_GROUNDED = LOOK_BOUNCE | LOOK_DUST;
 const PICTURE_LEVEL = 2.0;
 const BOUNCE = 1.15;
-const MIRRORED = 0.6;
-const TEAM_HELD = 0.85;
+const MIRRORED = 0.45;
+const TEAM_HELD = 0.9;
 struct Around { ground: vec3f, light: vec3f, open: f32 }
 fn groundUnder(world: vec3f) -> vec3f {
 if (!look(LOOK_GROUNDED)) { return vec3f(0.0); }
 return textureSampleLevel(groundPicture, lightSampler, world.xz / mapSize(), PICTURE_LEVEL).rgb;
 }
-fn around(ground: vec3f, mask: f32, sunlight: f32) -> Around {
+fn around(ground: vec3f, mask: f32, n: vec3f, sunlight: f32) -> Around {
 let sun = mix(0.3, 1.0, sunlight);
 let light = frame.modelAmbient.rgb * ambientTint() + frame.modelDiffuse.rgb * sunTint(sun) * frame.sun.y * sun;
-return Around(ground, ground * light * BOUNCE, 1.0 - TEAM_HELD * smoothstep(0.0, 0.5, mask));
+let held = mix(TEAM_HELD, 1.0, smoothstep(0.0, 0.5, n.y));
+return Around(ground, ground * light * BOUNCE, 1.0 - held * smoothstep(0.0, 0.5, mask));
 }
 fn groundedAmbient(plain: vec3f, sky: vec3f, n: vec3f, near: Around) -> vec3f {
 if (!look(LOOK_BOUNCE)) { return plain; }
@@ -2075,7 +2076,7 @@ return mix(plain, mix(near.light, sky, clamp(n.y * 0.5 + 0.5, 0.0, 1.0)), near.o
 }
 fn groundedReflection(plain: vec3f, r: vec3f, roughness: f32, near: Around) -> vec3f {
 if (!look(LOOK_BOUNCE)) { return plain; }
-let share = mix(1.0 - smoothstep(-0.25, 0.35, r.y), 0.35, roughness);
+let share = mix(1.0 - smoothstep(-0.25, 0.35, r.y), 0.2, roughness);
 return mix(plain, near.light * MIRRORED, share * near.open);
 }
 fn groundedTint(half: vec3f, tint: vec3f, near: Around) -> vec3f {
@@ -2083,13 +2084,14 @@ if (!look(LOOK_BOUNCE)) { return half; }
 return mix(half, tint, near.open);
 }
 const VEIL = 0.03;
+const HELD = 0.4;
 fn groundedRange(colour: vec3f, near: Around) -> vec3f {
 if (!look(LOOK_BOUNCE)) { return colour; }
 let peak = max(colour.r, max(colour.g, colour.b));
 let grey = min(colour.r, min(colour.g, colour.b)) / max(peak, 1e-3);
 let over = max(peak - 0.5, 0.0);
 let held = colour * mix(1.0, (0.5 + 0.38 * over / (over + 0.38)) / max(peak, 1e-3), step(0.5, peak) * grey);
-return mix(colour, held + near.light * VEIL * (1.0 - clamp(peak, 0.0, 1.0)), near.open);
+return mix(colour, held + near.light * VEIL * (1.0 - clamp(peak, 0.0, 1.0)), near.open * HELD);
 }
 fn dustOf(ground: vec3f) -> vec3f {
 return mix(vec3f(dot(ground, LUMA)), ground, 1.1) * 0.46;
@@ -2201,6 +2203,7 @@ relief: f32,
 unit: f32,
 pixel: f32,
 ground: vec3f,
+tall: f32,
 }
 struct Paint {
 base: vec3f,
@@ -2258,7 +2261,7 @@ let middle = mix(0.5, spaceNoise(p * 0.45), resolved(1.1, spot.pixel));
 let fine = mix(0.5, spaceNoise(p * 1.7), resolved(0.3, spot.pixel));
 let patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
 let low = exp(-max(spot.height, 0.0) / 9.0);
-let up = max(spot.normal.y, 0.0);
+let up = select(max(spot.normal.y, 0.0), 0.0, look(LOOK_DUST));
 let seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
 let gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
 let dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
@@ -2273,12 +2276,15 @@ out.base = mix(out.base, BARE_METAL, 0.7 * worn);
 out.material = mix(out.material, vec3f(out.material.x, 0.85, 0.35), 0.7 * worn);
 return out;
 }
+const UNKNOWN_HEIGHT = 30.0;
+const DUSTY = vec2f(8.0, 36.0);
 fn dusted(paint: Paint, spot: Spot, bare: f32) -> Paint {
 var out = paint;
 let p = spot.at + spot.unit * 2.9;
 let patchy = 0.65 * spaceNoise(p * 0.21) + 0.35 * mix(0.5, spaceNoise(p * 0.8), resolved(0.6, spot.pixel));
-let foot = exp(-max(spot.height, 0.0) / 11.0);
-let film = 0.1 + 0.16 * max(spot.normal.y, 0.0) + 0.75 * foot + 0.25 * spot.recess;
+let share = max(spot.height, 0.0) / spot.tall;
+let foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
+let film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
 let much = 0.7 + 0.6 * unitDice(spot.unit).y;
 let dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
 out.base = mix(out.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
@@ -2906,7 +2912,7 @@ return vec4f(then.w * first.xyz + first.w * then.xyz + cross(then.xyz, first.xyz
 fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
 let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
 let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground);
+return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground, select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0));
 }
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 @vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {
@@ -2957,7 +2963,7 @@ if (textureSample(tex2, modelSampler, in.uv).a < 0.5) { discard; }
 let colour = textureSample(tex1, modelSampler, in.uv);
 let other = textureSample(tex2, modelSampler, in.uv);
 let threshold = dither(in.position.xy);
-let building = in.drawHeight < 1e8;
+let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
 if (threshold >= in.fade || other.a < 0.5) { discard; }
 if (frame.mode.x == 1u) {
 let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
@@ -2988,7 +2994,7 @@ let perPixel = fwidth(in.world);
 let v = normalize(frame.eye.xyz - in.world);
 let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
 let sunlight = sunlightAt(in.world, facing);
-let near = around(ground, mask, sunlight);
+let near = around(ground, mask, n, sunlight);
 var lit = barShading(albedo, material, n, v, in.ao * footShade(in.model.y), sunlight, near);
 lit = groundedRange(standingOut(lit, teams[in.team].rgb, mask, n, v), near);
 if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }

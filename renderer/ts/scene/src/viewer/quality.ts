@@ -30,6 +30,7 @@ export const Look = {
   shots: 8192,
   glow: 16384,
   smoke: 32768,
+  dust: 33554432,
   contact: 67108864,
   tracks: 134217728,
 } as const;

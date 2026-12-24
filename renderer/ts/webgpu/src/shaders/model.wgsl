@@ -212,7 +212,7 @@ struct Out {
   @location(3) @interpolate(flat) team: u32,
   @location(4) @interpolate(flat) fade: f32,
   @location(5) ao: f32,
-  @location(6) @interpolate(flat) drawHeight: f32, // UNCUT: built
+  @location(6) @interpolate(flat) drawHeight: f32, // UNCUT: built; below 0: built, and how high the model is
   @location(7) model: vec3f, // the vertex's place in the model (posed)
   @location(8) @interpolate(flat) built: f32, // unit-batches.ts unitLook
   @location(9) rest: vec3f, // the vertex's place in the model at rest
@@ -281,7 +281,7 @@ fn turnedBy(then: vec4f, first: vec4f) -> vec4f {
 fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
   let around = dot(textureSampleBias(tex1, modelSampler, in.uv, 3.0).rgb, LUMA);
   let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNormal, in.restNormal) > 0.0));
-  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground);
+  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, length(fwidth(in.rest)) * 0.6, ground, select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0));
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume
@@ -347,7 +347,7 @@ struct ShadowOut {
   let colour = textureSample(tex1, modelSampler, in.uv);
   let other = textureSample(tex2, modelSampler, in.uv);
   let threshold = dither(in.position.xy);
-  let building = in.drawHeight < 1e8;
+  let building = in.drawHeight >= 0.0 && in.drawHeight < 1e8;
   if (threshold >= in.fade || other.a < 0.5) { discard; }
   if (frame.mode.x == 1u) {
     let kind = select(CLASS_MODEL, CLASS_FEATURE, FEATURES);
@@ -378,7 +378,7 @@ struct ShadowOut {
   let v = normalize(frame.eye.xyz - in.world);
   let nDotL = clamp(dot(n, frame.sun.xyz), 0.0, 1.0);
   let sunlight = sunlightAt(in.world, facing);
-  let near = around(ground, mask, sunlight);
+  let near = around(ground, mask, n, sunlight);
   var lit = barShading(albedo, material, n, v, in.ao * footShade(in.model.y), sunlight, near);
   lit = groundedRange(standingOut(lit, teams[in.team].rgb, mask, n, v), near);
   if (!GHOST) { lit += lightsAt(in.world, n, albedo) * LIGHTS_ON_MODELS; }

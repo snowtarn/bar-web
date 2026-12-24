@@ -19,6 +19,7 @@ struct Spot {
   unit: f32,     // the unit's pattern, 0 to 255
   pixel: f32,    // elmos a pixel covers
   ground: vec3f, // the ground's colour around it (unit-ground.wgsl)
+  tall: f32,     // how high the unit is
 }
 
 struct Paint {
@@ -92,7 +93,7 @@ fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   let patchy = 0.5 * broad + 0.32 * middle + 0.18 * fine;
 
   let low = exp(-max(spot.height, 0.0) / 9.0);
-  let up = max(spot.normal.y, 0.0);
+  let up = select(max(spot.normal.y, 0.0), 0.0, look(LOOK_DUST)); // roofs stay clean of the map's dust
   let seam = clamp(-spot.relief * 5.0, 0.0, 1.0);
   let gathers = 0.5 * low + 0.2 * up + 0.5 * spot.recess + 0.3 * seam;
   let dust = 0.5 * smoothstep(0.42, 0.85, gathers * (0.35 + 1.1 * age) + 1.6 * (patchy - 0.5) + 0.2 * age) * bare;
@@ -109,13 +110,17 @@ fn weathered(paint: Paint, spot: Spot, bare: f32) -> Paint {
   return out;
 }
 
-// DUST: the map's own, a film over all of the unit and thick at its foot, on some units more.
+// DUST: the map's own, on a unit's lowest third, thickest at its foot, and in recesses below its top;
+// on some units more. Its roof and turret stay clean.
+const UNKNOWN_HEIGHT = 30.0;
+const DUSTY = vec2f(8.0, 36.0); // the least and the most of a unit that gets dusty, elmos
 fn dusted(paint: Paint, spot: Spot, bare: f32) -> Paint {
   var out = paint;
   let p = spot.at + spot.unit * 2.9;
   let patchy = 0.65 * spaceNoise(p * 0.21) + 0.35 * mix(0.5, spaceNoise(p * 0.8), resolved(0.6, spot.pixel));
-  let foot = exp(-max(spot.height, 0.0) / 11.0);
-  let film = 0.1 + 0.16 * max(spot.normal.y, 0.0) + 0.75 * foot + 0.25 * spot.recess;
+  let share = max(spot.height, 0.0) / spot.tall;
+  let foot = 1.0 - clamp(max(spot.height, 0.0) / clamp(spot.tall / 3.0, DUSTY.x, DUSTY.y), 0.0, 1.0);
+  let film = 0.95 * foot * sqrt(foot) + 0.4 * spot.recess * (1.0 - smoothstep(0.45, 0.7, share));
   let much = 0.7 + 0.6 * unitDice(spot.unit).y;
   let dust = clamp(film * much * (0.35 + 1.3 * patchy), 0.0, 0.8) * bare;
   out.base = mix(out.base, dustOf(spot.ground) * (0.8 + 0.4 * patchy), dust);
