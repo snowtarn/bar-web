@@ -124,7 +124,7 @@ vec3 fireColour(float heat) {
 }
 
 float threads(vec2 at, vec2 run, float seed) {
-  if (!effect(FX_FINE_FIRE)) return 0.15 + 0.7 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
+  if (!effect(FX_FINE_FIRE)) return 0.25 + 0.5 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
   return 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
 
@@ -136,7 +136,7 @@ vec4 blazeColour(vec2 at, float t, float seed) {
   float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
   float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
   float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
-  float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+  float smoky = smoothstep(0.42, 0.75, t + 0.5 * (n - 0.5));
   float end = effect(FX_FINE_FIRE) ? 1.0 : LOW_BLAZE_END;
   float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
   return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);

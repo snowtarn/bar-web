@@ -1245,7 +1245,7 @@ vec3 fireColour(float heat) {
 return vec3(1.4 * smoothstep(0.0, 0.5, heat), 1.1 * smoothstep(0.0, 0.9, heat), 0.03 + 0.8 * smoothstep(0.7, 1.3, heat));
 }
 float threads(vec2 at, vec2 run, float seed) {
-if (!effect(FX_FINE_FIRE)) return 0.15 + 0.7 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
+if (!effect(FX_FINE_FIRE)) return 0.25 + 0.5 * noise(at * vec2(4.6, 2.7) - 1.4 * run + seed * 97.0);
 return 0.6 * noise(at * vec2(3.2, 1.9) - run + seed * 97.0) + 0.4 * noise(at * vec2(8.5, 4.8) - 2.4 * run + seed * 31.0);
 }
 const float LOW_BLAZE_END = 0.88;
@@ -1256,7 +1256,7 @@ float narrow = 1.0 + 0.7 * t * max(at.y, 0.0);
 float away = length(vec2(at.x * narrow, at.y)) + mix(0.5, 1.5, min(2.0 * t, 1.0)) * (n - 0.5);
 float thick = (1.0 - smoothstep(0.2, 0.85, away)) * (1.0 - smoothstep(0.65, 0.88, length(at)));
 float heat = (0.35 + 0.65 * thick) * mix(1.5, 0.22, t * (2.2 - 1.2 * t));
-float smoky = smoothstep(0.42, 0.75, t + 0.5 * (0.5 - n));
+float smoky = smoothstep(0.42, 0.75, t + 0.5 * (n - 0.5));
 float end = effect(FX_FINE_FIRE) ? 1.0 : LOW_BLAZE_END;
 float cover = thick * mix(0.82, 0.5, smoky) * (1.0 - smoothstep(0.7, end, t));
 return vec4(mix(fireColour(heat), SOOT, smoky) * cover, cover);
@@ -2739,12 +2739,14 @@ const float BLAZE_WIDTH = 0.17;
 const float LOW_BLAZE_WIDTH = 0.145;
 const float LOW_BLAZE_END = 0.88;
 const float BLAZE_RISE = 0.09;
-const float BLAZE_HALF_STEP = 0.7;
+const float BLAZE_HALF_STEP = 0.8;
 void blaze(float range, float k, float second, int corner) {
 float age = frame.shots.x - velocityBorn.w - second * BLAZE_HALF_STEP;
-float t = age * length(velocityBorn.xyz) / max(range, 1.0);
-float left = 1.0 - second * smoothstep(0.2, 0.4, t);
+float speed = length(velocityBorn.xyz);
+float t = age * speed / max(range, 1.0);
 bool fine = effect(FX_FINE_FIRE);
+float width = range * mix(0.025, fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH, sqrt(max(t, 0.0)));
+float left = 1.0 - second * smoothstep(1.3, 2.1, width / max(2.0 * speed, 1e-3));
 if (age < 0.0 || t >= (fine ? 1.0 : LOW_BLAZE_END) || left < 0.4) {
 hide();
 return;
@@ -2752,8 +2754,8 @@ return;
 float seed = fract(float(gl_InstanceID) * 0.618 + 0.37 * second);
 vec3 at = predicted(k - second * BLAZE_HALF_STEP) + vec3(0.0, BLAZE_RISE * (0.4 + 1.2 * seed) * range * t * t, 0.0);
 vec3 forward = normalize(velocityBorn.xyz + vec3(0.0, 1e-4, 0.0));
-vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), smoothstep(0.15, 0.7, t));
-float size = visibleWidth(range * mix(0.025, (fine ? BLAZE_WIDTH : LOW_BLAZE_WIDTH) * (0.75 + 0.5 * fract(seed * 7.0)), sqrt(t)), at, 3.0);
+vec3 way = mix(forward, vec3(0.0, 1.0, 0.0), (fine ? 0.7 : 0.45) * smoothstep(0.15, 0.7, t));
+float size = visibleWidth(width * (0.75 + 0.5 * fract(seed * 7.0)), at, 3.0);
 tongueCorner(at, way, size * left, mix(2.6, 1.3, smoothstep(0.0, 0.4, t)), corner);
 vRound = BLAZE;
 vColour = vec4(t, seed, 0.0, 1.0);
