@@ -9,7 +9,7 @@ import { CRATER_PIPELINE } from "./craters.ts";
 import { EDGE_PIPELINE } from "./edge.ts";
 import { FIRE_PIPELINE } from "./fires.ts";
 import { FRAME_PIPELINES } from "./frame-passes.ts";
-import { GROUND_CONTACT_PIPELINES } from "./ground-contacts.ts";
+import { GROUND_CONTACT_PIPELINE } from "./ground-contacts.ts";
 import { GROUND_PLATE_PIPELINE } from "./ground-plates.ts";
 import { ICON_PIPELINE } from "./icons.ts";
 import { JET_PIPELINE } from "./jets.ts";
@@ -42,7 +42,7 @@ export const RENDER_PIPELINES = {
   sky: SKY_PIPELINE,
   craters: CRATER_PIPELINE,
   groundPlates: GROUND_PLATE_PIPELINE,
-  ...GROUND_CONTACT_PIPELINES,
+  groundContacts: GROUND_CONTACT_PIPELINE,
   tracks: TRACK_PIPELINE,
   wreckPlates: WRECK_PLATE_PIPELINE,
   selection: SELECTION_PIPELINE,

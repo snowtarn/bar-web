@@ -113,6 +113,7 @@ export { ORDER_SEGMENTS, type OrderLines, SEGMENT_FLOATS } from "./overlays/orde
 export type { OrderPictures } from "./overlays/order-pictures.ts";
 export { RANGE_RING, RANGE_RING_FLOATS, RangeRings } from "./overlays/range-rings.ts";
 export { SHADOW_SHAPE_CELLS, SHADOW_SHAPE_FLOATS } from "./overlays/shadow-shapes.ts";
+export { CONTACT_FLOATS } from "./overlays/unit-contacts.ts";
 export type { UnitMark, UnitMarks } from "./overlays/unit-marks.ts";
 export type { WreckPlate, WreckTable } from "./overlays/wreck-plates.ts";
 export { type Answer, AnswerChannel, AnswerStatus } from "./reader/answer-channel.ts";

@@ -226,7 +226,7 @@ export class FramePasses {
     this.craters = new CraterGpu(device, render.craters, onGround);
     this.groundPlates = new GroundPlateGpu(device, render.groundPlates, onGround);
     this.wreckPlates = wreckPlatePass(device, render.wreckPlates, onGround);
-    this.groundContacts = new GroundContactGpu(device, render, onGround);
+    this.groundContacts = new GroundContactGpu(device, render.groundContacts, onGround);
     this.tracks = trackPass(device, render.tracks, onGround);
     this.jets = jetPass(device, render.jets, this.uniformBuffer);
     this.orbs = orbPass(device, render.orbs, this.uniformBuffer);

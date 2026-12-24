@@ -1564,28 +1564,27 @@ struct Contact {
 place: vec4f,
 sides: vec4f,
 shape: vec4f,
+neighbours: array<f32, 8>,
 }
 @group(0) @binding(2) var<storage, read> contacts: array<Contact>;
 @group(0) @binding(3) var groundPicture: texture_2d<f32>;
 @group(0) @binding(4) var pictureSampler: sampler;
 struct Out {
-@builtin(position) @invariant position: vec4f,
-@location(0) at: vec2f,
-@location(1) world: vec2f,
-@location(2) @interpolate(flat) shape: vec4f,
-@location(3) @interpolate(flat) strength: f32,
+@builtin(position) position: vec4f,
+@location(0) world: vec2f,
+@location(1) @interpolate(flat) contact: u32,
+@location(2) @interpolate(flat) strength: f32,
 }
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
-let contact = contacts[instance];
+let place = contacts[instance].place;
+let sides = contacts[instance].sides;
 let corner = plateCorner(index);
-let sides = contact.sides;
+let at = corner * sides.zw;
 var out: Out;
-out.position = plateAt(contact.place.xyz, sides, corner);
-out.at = corner * sides.zw;
-out.world = contact.place.xz + sides.xy * out.at.x + vec2f(-sides.y, sides.x) * out.at.y;
-out.shape = contact.shape;
-let above = abs(contact.place.y - terrainAt(contact.place.x, contact.place.z));
-out.strength = contact.place.w * (1.0 - smoothstep(6.0, 16.0, above));
+out.position = plateAt(place.xyz, sides, corner);
+out.world = place.xz + sides.xy * at.x + vec2f(-sides.y, sides.x) * at.y;
+out.contact = instance;
+out.strength = 1.0 - smoothstep(6.0, 16.0, abs(place.y - terrainAt(place.x, place.z)));
 return out;
 }
 const EARTH = vec3f(1.16, 0.98, 0.78);
@@ -1596,25 +1595,31 @@ fn soil(world: vec2f) -> vec3f {
 let ground = max(textureSampleLevel(groundPicture, pictureSampler, world / mapSize(), PICTURE_LEVEL).rgb, vec3f(0.02));
 return min(SOILED * mix(ground, dot(ground, LUMA) * EARTH, EARTHY) / ground, vec3f(1.4));
 }
-fn dirt(in: Out) -> f32 {
-let round = min(min(in.shape.x, in.shape.y) * 0.6, 20.0);
-let corner = max(abs(in.at) - in.shape.xy + round, vec2f(0.0));
-let beyond = max(length(corner) - round, 0.0) / in.shape.z;
+fn dirt(contact: u32, world: vec2f, ragged: f32) -> f32 {
+let place = contacts[contact].place;
+let side = contacts[contact].sides.xy;
+let shape = contacts[contact].shape;
+let off = world - place.xz;
+let at = vec2f(dot(off, side), dot(off, vec2f(-side.y, side.x)));
+let round = min(min(shape.x, shape.y) * 0.6, 20.0);
+let corner = max(abs(at) - shape.xy + round, vec2f(0.0));
+let beyond = max(length(corner) - round, 0.0) / shape.z;
+return place.w * (1.0 - smoothstep(0.0, 0.85, beyond + 1.1 * (ragged - 0.45))) * (1.0 - smoothstep(0.8, 1.0, beyond));
+}
+fn covered(contact: u32, much: f32, world: vec2f, ragged: f32) -> bool {
+for (var i = 0u; i < 8u; i++) {
+let other = contacts[contact].neighbours[i];
+if (other < 0.0) { return false; }
+let theirs = dirt(u32(other), world, ragged);
+if (theirs > much || (theirs == much && u32(other) < contact)) { return true; }
+}
+return false;
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
 let ragged = 0.55 * noise(in.world * 0.13) + 0.45 * noise(in.world * 0.37);
-return in.strength * (1.0 - smoothstep(0.0, 0.85, beyond + 1.1 * (ragged - 0.45))) * (1.0 - smoothstep(0.8, 1.0, beyond));
-}
-struct Soil {
-@location(0) factor: vec4f,
-@builtin(frag_depth) depth: f32,
-}
-const RAISED = 0.5;
-@fragment fn fs(in: Out) -> Soil {
-let much = dirt(in);
-let factor = soil(in.world);
-if (frame.mode.x == 1u || much < 0.02) { discard; }
-let place = vec3f(in.world.x, terrainAt(in.world.x, in.world.y) + PLATE_LIFT + RAISED * much, in.world.y);
-let clip = frame.viewProjection * vec4f(place, 1.0);
-return Soil(vec4f(0.5 * mix(vec3f(1.0), factor, much), 1.0), clip.z / clip.w);
+let much = dirt(in.contact, in.world, ragged);
+if (frame.mode.x == 1u || much < 0.02 || covered(in.contact, much, in.world, ragged)) { discard; }
+return vec4f(0.5 * mix(vec3f(1.0), soil(in.world), much * in.strength), 1.0);
 }
 `;
 
