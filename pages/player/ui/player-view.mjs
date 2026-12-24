@@ -12,6 +12,17 @@ function bars() {
   return element("span", { className: "bars" }, [energy, metal]);
 }
 
+// Names the bars and the numbers of every row below it.
+function barLegend() {
+  const kind = (name, text) => element("span", { className: name }, [text]);
+  return element("div", { className: "legend" }, [
+    "Stored",
+    kind("energy", "Energy"),
+    kind("metal", "Metal"),
+    kind("income", "Income"),
+  ]);
+}
+
 function setBars(box, metal, energy) {
   const [e, m] = box.children;
   e.firstChild.style.width = `${(energy.fill * 100).toFixed(1)}%`;
@@ -39,7 +50,8 @@ function allyHead(group, actions) {
     title: "See the game as this team sees it (again: everything)",
     dataset: { ally: String(group.allyTeam), tracked: "fog" },
   });
-  head.append(element("span", { className: "label", textContent: group.label }), bars());
+  const label = element("span", { className: "label" }, [group.label, icon("eye", 12)]);
+  head.append(label, bars());
   head.addEventListener("click", () => actions.view(group.allyTeam));
   return head;
 }
@@ -169,7 +181,7 @@ export function mountPlayerView(root, actions) {
     handle,
   ]);
   const body = element("div", { className: "body" });
-  const view = element("div", { id: "players", className: "ui view" }, [head, body]);
+  const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
   root.append(view);
   const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
 

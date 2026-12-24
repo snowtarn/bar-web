@@ -241,6 +241,8 @@ export class UnitBatches implements Growable {
   showIcons = true;
   /** On: every model instance has its unit's own number (teamWearAndUnit), for looks that make units differ. */
   numbered = false;
+  /** Whether a built unit's instance says how high its model is, below 0 in place of UNCUT. */
+  measured = false;
   /** Whether unit `id` is selected: its icon is drawn highlighted (the frame builder's selection). */
   selected: (id: number) => boolean = () => false;
   /** The units that are paralysed or cloaked. */
@@ -635,7 +637,7 @@ export class UnitBatches implements Growable {
       this.models,
       at + 8,
       fade,
-      drawHeight(shapes, def, built),
+      this.measured && built >= 1 ? -drawHeight(shapes, def, 0) : drawHeight(shapes, def, built),
       poses.baseOf(id, def),
       unitLook(built, this.paralysisAt(i, id), this.cloakAt(i, id)),
     );

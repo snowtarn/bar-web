@@ -87,6 +87,19 @@ export function markers(stats, { mergeWithin = 0 } = {}) {
   return out;
 }
 
+// The markers whose count is written: one that a later marker's count within `room` would be printed
+// over leaves its own out, as the later marker lies on top.
+export function writtenCounts(marks, room) {
+  const written = new Set();
+  let next = Number.POSITIVE_INFINITY;
+  for (const mark of [...marks].reverse()) {
+    if (mark.count < 2 || next - mark.at < room) continue;
+    written.add(mark);
+    next = mark.at;
+  }
+  return written;
+}
+
 // Fighting: summed damage above `share` of the game's largest bin.
 export function nextFight(stats, frame, share = 0.15) {
   const sum = totalDamage(stats);

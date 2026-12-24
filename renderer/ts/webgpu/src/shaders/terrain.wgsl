@@ -237,7 +237,7 @@ fn groundColour(in: Out, height: f32, surface: vec3f, minimap: vec3f, footprint:
   let form = formLight(in.world);
   let light = max(dot(normal, frame.sun.xyz), 0.0) * sunlight;
   let shade = (ground.ambient.rgb * ambientTint() * form.x * sky + ground.diffuse.rgb * sunTint(sunlight) * light * form.y) * SMF_INTENSITY_MULT;
-  return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * groundSpecular(in, height, normal, spec) + lightsAt(place, normal, diffuse);
+  return (diffuse + detail) * seaFloor(shade, light, height) + skySheen(max(light, f32(height < 0.0))) + sunlight * calmGleam(groundSpecular(in, height, normal, spec), diffuse) + lightsAt(place, normal, diffuse);
 }
 
 // The sun's highlight on the ground, on the detail normals, as the engine's

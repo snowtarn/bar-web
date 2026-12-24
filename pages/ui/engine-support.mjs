@@ -92,17 +92,17 @@ export function engineMissing({ memory64, deviceMemory, isolated }, arch = WASM6
 export const needOf = (missing) =>
   Object.keys(ENGINE_NEEDS).find((k) => ENGINE_NEEDS[k] === missing);
 
-const CHOICE_TITLE =
-  "Replays played by the game's own engine, running in your browser (your browser runs the game itself, which needs a recent browser and some GB of memory)";
+const CHOICE_LABEL = "Also show replays that run in the game engine";
+const CHOICE_TITLE = "Your browser runs the whole game, which takes more time and memory";
 
-// The landing page's "engine replays" filter. Where this device may not run the engine it is
+// The landing page's engine replays filter. Where this device may not run the engine it is
 // still on, and its title says what is missing: the engine page lets the visitor try anyway.
 export function engineChoice(offered, missing) {
-  if (!offered) return { hidden: true, disabled: true, label: "engine replays", title: "" };
+  if (!offered) return { hidden: true, disabled: true, label: CHOICE_LABEL, title: "" };
   return {
     hidden: false,
     disabled: false,
-    label: "engine replays",
+    label: CHOICE_LABEL,
     title: missing ?? CHOICE_TITLE,
   };
 }

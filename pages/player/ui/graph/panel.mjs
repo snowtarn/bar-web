@@ -9,9 +9,10 @@ import { dismissOnPress } from "../dismiss.mjs";
 import { shortcutSections } from "../shortcuts.mjs";
 import { drawGraph } from "./draw.mjs";
 import { availableMetrics, metricById, scaleTexts, valuesAt } from "./metrics.mjs";
-import { eventText, MARKER_LABELS, markers } from "./model.mjs";
+import { eventText, MARKER_LABELS, markers, writtenCounts } from "./model.mjs";
 
 const MERGE_PX = 16; // markers of a kind closer than this on screen are one
+const COUNT_PX = 14; // the room a count takes
 const TIP_MS = 2500;
 
 function buildPanel(bar) {
@@ -141,12 +142,12 @@ export function mountGraphPanel(bar, o) {
     place(ui.list, button);
   };
 
-  const markerButton = (m) => {
+  const markerButton = (m, counted) => {
     const text = m.count > 1 ? `${m.label} (${m.count}, tap for the list)` : textOf(m);
     const b = element("button", {
       type: "button",
       className: "marker",
-      dataset: { tracked: "seek", kind: m.kind, count: m.count > 1 ? String(m.count) : "" },
+      dataset: { tracked: "seek", kind: m.kind, count: counted ? String(m.count) : "" },
       title: text,
       ariaLabel: text,
       style: `left: ${(m.at * 100).toFixed(2)}%; --marker: ${colourOf(o, m)}`,
@@ -163,10 +164,10 @@ export function mountGraphPanel(bar, o) {
 
   const drawMarkers = () => {
     const stats = o.stats();
-    state.markers = stats
-      ? markers(stats, { mergeWithin: MERGE_PX / Math.max(1, bar.ui.graph.clientWidth) })
-      : [];
-    bar.ui.marks.replaceChildren(...state.markers.map(markerButton));
+    const width = Math.max(1, bar.ui.graph.clientWidth);
+    state.markers = stats ? markers(stats, { mergeWithin: MERGE_PX / width }) : [];
+    const counted = writtenCounts(state.markers, COUNT_PX / width);
+    bar.ui.marks.replaceChildren(...state.markers.map((m) => markerButton(m, counted.has(m))));
   };
 
   const readout = (frame) => {

@@ -96,6 +96,14 @@ export const PROBLEMS = {
     title: "The graphics stopped working",
     text: "The browser's graphics device dropped. Please reload the page.",
   }),
+  graphicsLost: () => ({
+    title: "The graphics stopped working",
+    text: "The browser took them away. Reload to go on from the same moment.",
+  }),
+  graphicsReturning: () => ({
+    title: "The graphics stopped working",
+    text: "The replay loads again and goes on from the same moment.",
+  }),
   hostGpuLost: () => ({
     title: "The graphics stopped working",
     text: "The browser's graphics device dropped, and the game has ended.",

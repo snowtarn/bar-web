@@ -17,6 +17,7 @@ import type { EffectInstances, ProjectileInstances } from "../effects/shot-insta
 import type { TrailInstances } from "../effects/smoke-trails.ts";
 import type { Snow } from "../effects/snow.ts";
 import { SparkInstances } from "../effects/sparks.ts";
+import type { Tracks } from "../effects/tracks.ts";
 import { WaterParticles } from "../effects/water-particles.ts";
 import { WreckBeams } from "../effects/wreck-beams.ts";
 import type { FogBlend } from "../fog/fog-blend.ts";
@@ -29,6 +30,7 @@ import { MinimapShapes } from "../overlays/minimap-shapes.ts";
 import { OrderLines } from "../overlays/order-lines.ts";
 import { RangeRings } from "../overlays/range-rings.ts";
 import { SHADOW_SHAPE_FLOATS } from "../overlays/shadow-shapes.ts";
+import { UnitContacts } from "../overlays/unit-contacts.ts";
 import { UnitMarks } from "../overlays/unit-marks.ts";
 import { WreckPlates } from "../overlays/wreck-plates.ts";
 import type { ViewCopy } from "../reader/view-copy.ts";
@@ -76,6 +78,7 @@ export interface FrameParts {
   minimap: Minimap;
   palette: PaletteStore;
   tables: DrawTables;
+  tracks: Tracks;
 }
 
 export class Frame {
@@ -109,6 +112,10 @@ export class Frame {
   readonly groundPlates = new GroundPlates();
   /** The dark ground under wrecks and rocks (rebuilt with the features). */
   readonly wreckPlates = new WreckPlates();
+  /** The dirty soil at the walls of buildings (Look.contact). */
+  readonly unitContacts = new UnitContacts();
+  /** The marks units leave on the ground (Look.tracks). */
+  readonly tracks: Tracks;
   /** The jet flames of aircraft. */
   readonly jets = new Jets();
   /** The glowing orbs in reactors, junos and shield generators. */
@@ -195,6 +202,7 @@ export class Frame {
     this.palette = parts.palette;
     this.tables = parts.tables;
     this.shadowShapes = new Discs(SHADOW_SHAPE_FLOATS);
+    this.tracks = parts.tracks;
     this.rings = new Discs(RING_FLOATS);
   }
 }

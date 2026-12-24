@@ -16,8 +16,8 @@ const MATTER_DEPTH = -12.0; // the height under water at which it ends
 // Elmos over which a layer repeats, close up and at normal height.
 const CLOSE = array(170.0, 130.0, 100.0, 240.0, 260.0, 190.0);
 const WIDE = array(610.0, 310.0, 330.0, 900.0, 940.0, 720.0);
-const CLOSE_STRENGTH = array(0.8, 0.8, 1.0, 0.7, 0.5, 0.6);
-const WIDE_STRENGTH = array(0.4, 0.55, 1.0, 0.35, 0.3, 0.35);
+const CLOSE_STRENGTH = array(0.8, 0.8, 0.7, 0.7, 0.5, 0.6);
+const WIDE_STRENGTH = array(0.4, 0.55, 0.7, 0.35, 0.3, 0.35);
 const WIDE_TURN = vec2f(0.83, 0.5577); // the wide layers lie turned, so that the two never fall together
 
 struct Matter {
@@ -59,12 +59,14 @@ fn matterShares(uv: vec2f, world: vec2f, surface: vec3f) -> array<f32, 6> {
   let bright = dot(c, LUMA);
   let steep = smoothstep(0.3, 0.65, length(surface.xz) / max(surface.y, 0.05));
   let green = smoothstep(-0.1, 0.03, (c.g - c.r) / top) * smoothstep(0.02, 0.15, (c.g - c.b) / top) * smoothstep(0.25, 0.42, saturation);
-  let white = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
+  let pale = smoothstep(0.45, 0.62, bright) * (1.0 - smoothstep(0.12, 0.25, saturation)) * smoothstep(-0.1, -0.03, (c.b - c.r) / top);
+  let shaded = smoothstep(0.36, 0.5, bright) * (1.0 - smoothstep(0.05, 0.1, saturation)); // snow in shade is an even grey
+  let white = max(pale, shaded);
   let warm = smoothstep(0.2, 0.32, (c.r - c.b) / top) * smoothstep(0.26, 0.38, bright) * (1.0 - green);
   let turned = vec2f(world.x * 0.6 + world.y * 0.8, world.y * 0.6 - world.x * 0.8);
   let patches = 0.6 * softNoise(turned / 340.0) + 0.4 * softNoise(world / 130.0);
   let stony = 0.85 * smoothstep(0.12, 0.4, patches);
-  let soft = (green + white + warm) * (1.0 - steep);
+  let soft = min(green + white + warm, 1.0) * (1.0 - steep);
   let bare = max(1.0 - soft, 0.0);
   let rough = max(steep, smoothstep(0.0, -0.3, patches)); // rock that comes through
   var shares: array<f32, 6>;

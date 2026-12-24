@@ -3,7 +3,8 @@
 // what they have; every option but transport and world() may be absent:
 //   transport (with `connection` when streamed), world(), viewer, hud, canvas, CameraTouch,
 //   cameraKeys, stats, cameras, sound, resolution, renderer, quality, snapshot(),
-//   rendererLabel, toasts, helpMode, live {text(), title(), settled()}, say(text)
+//   rendererLabel, toasts, helpMode, moment (where to go on: moment.mjs),
+//   live {text(), title(), settled()}, say(text)
 
 import { remember, stored } from "../../shared/settings-store.mjs";
 import { browserStorage } from "../../shared/storage.mjs";
@@ -39,6 +40,7 @@ import { availableMetrics } from "./graph/metrics.mjs";
 import { barNames, goToEvent, rememberMetric, startMetric } from "./graph/wiring.mjs";
 import { mountHelp } from "./help-view.mjs";
 import { mountHomeButton } from "./home-link.mjs";
+import { momentOf, restoreShown } from "./moment.mjs";
 import { moveCamera } from "./move-camera.mjs";
 import { collapsible, panelBody } from "./panels.mjs";
 import { mountPlaybackBar } from "./playback-bar.mjs";
@@ -205,11 +207,13 @@ function select(ctx, ids) {
 }
 
 async function startAtLink(ctx) {
-  const { frame, camera, paused, view } = ctx.resume.start();
+  const { frame, camera, paused, view, speed = null, shown = null } = ctx.resume.start();
   if (camera && ctx.viewer) moveCamera(ctx.viewer, camera);
   // remembered view choices come back through their hook
   if (!view) startCameraFog(ctx, readLink(new URLSearchParams(location.search)));
-  if (paused) ctx.transport.setPlayback(ctx.transport.speed(), true);
+  if (speed !== null) ctx.wantedSpeed = speed;
+  if (paused || speed !== null) ctx.transport.setPlayback(speed ?? ctx.transport.speed(), paused);
+  if (shown) restoreShown(ctx, shown);
   if (frame !== null)
     await ctx.transport.seek(Math.min(ctx.transport.last, Math.max(ctx.transport.first, frame)));
 }
@@ -545,12 +549,13 @@ export function mountInterface(root, options) {
   requestAnimationFrame(frame);
   const panelTimer = setInterval(() => updatePanels(ctx), PANEL_MS);
   const linkTimer = keepLinkCurrent(ctx);
-  ctx.resume = wireResume(() => placeNow(ctx));
+  ctx.resume = wireResume(() => placeNow(ctx), { moment: ctx.moment });
   ctx.resume.viewChoices(cameraFogChoices(ctx));
   ctx.ready = startAtLink(ctx);
   return {
     ctx,
     toasts: ctx.toasts,
+    moment: () => momentOf(ctx, keptCamera(ctx)),
     setStats(stats) {
       ctx.stats = stats;
       ctx.bar.setStats(stats);

@@ -812,8 +812,8 @@
   align-items: baseline;
   gap: 8px;
   /* room for the view's handle over its top left corner */
-  margin-left: 26px;
-  min-height: 22px;
+  margin-left: calc(var(--handle) + 2px);
+  min-height: calc(var(--handle) - 2px);
   font: 600 14px / 1.3 var(--ui-font);
 }
 #info .owner {
@@ -1041,6 +1041,7 @@
     linear-gradient(transparent, rgb(255 255 255 / 28%)) bottom / 100% 20px no-repeat scroll;
 }
 :root:not([data-players-open]) #players .body,
+:root:not([data-players-open]) #players .legend,
 :root:not([data-players-open]) #players .head > :not(.handle) {
   display: none;
 }
@@ -1085,12 +1086,23 @@
   letter-spacing: 0.04em;
   border-top: var(--ui-rule) solid var(--ov-line);
 }
+/* framed, as it is a button: the team's fog */
 #players .ally-head .label {
   grid-column: 1 / 3;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0;
+  padding: 1px 5px;
+  border: var(--ui-rule) solid var(--ov-line);
 }
 #players .ally-head.on {
   color: var(--ui-accent-hi);
   background: rgba(255, 90, 79, 0.14);
+}
+#players .ally-head:is(.on, :hover) .label {
+  border-color: currentcolor;
 }
 #players .player:hover,
 #players .ally-head:hover {
@@ -1121,6 +1133,35 @@
   font-weight: 600;
   /* the team's colour, lightened so that dark colours read on the dark panel */
   color: color-mix(in srgb, var(--team) 70%, white);
+}
+/* what the rows' two bars and their numbers are, over them */
+#players .legend {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 3px;
+  color: var(--ov-dim);
+  font-size: 10px;
+  line-height: 1.2;
+}
+#players .legend :is(.energy, .metal)::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+#players .legend .income {
+  width: 78px; /* the numbers' two columns, less the gap */
+  text-align: right;
+}
+#players .legend .energy::before {
+  background: var(--energy);
+}
+#players .legend .metal::before {
+  background: var(--metal);
 }
 /* BAR's player list: energy over metal, two thin bars */
 #players .bars {
@@ -1215,6 +1256,7 @@
   --cols: 18px minmax(0, 1fr) 36px;
 }
 :root[data-layout="phone"] #players .flow,
+:root[data-layout="phone"] #players .income,
 :root[data-layout="phone"] #players .spectators {
   display: none;
 }

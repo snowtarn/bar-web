@@ -4,7 +4,7 @@
 uniform sampler2D atlas;
 uniform sampler2D normals; // rgb: the scar's normal; alpha: where it glows
 in vec2 vUv;
-flat in vec2 vAlphaHeat;
+flat in vec3 vAlphaHeat;
 flat in float vGlowAdd;
 in vec3 vSunward;
 
@@ -35,6 +35,6 @@ void main() {
   float brightness = dot(tex.rgb, vec3(0.299, 0.587, 0.114)) * relief(scar.rgb, vSunward);
   float glowChannel = scar.a * tex.a;
   vec3 hot = temperature(vAlphaHeat.y * glowChannel);
-  vec3 glow = hot * glowChannel * 12.0 * vAlphaHeat.x + vGlowAdd * dot(hot, vec3(1.0)) * hot * vAlphaHeat.x;
+  vec3 glow = hot * glowChannel * 12.0 * vAlphaHeat.z + vGlowAdd * dot(hot, vec3(1.0)) * hot * vAlphaHeat.z;
   fragColour = vec4(glow, 1.0 - a + a * MODULATION * brightness);
 }

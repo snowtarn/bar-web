@@ -27,6 +27,9 @@ export const SIZES = {
 const LARGE_FROM = 17; // players
 // Added where a tier 3 unit was built. The index counts tier 3 units only.
 export const TIER_3_TAG = "t3";
+const TAG_LABELS = { [TIER_3_TAG]: "tier 3 units" };
+// What the page shows for a tag. Addresses keep the tag itself.
+export const tagLabel = (tag) => TAG_LABELS[tag] ?? tag;
 export const SORTS = {
   latest: { label: "Newest", order: "played" },
   best: { label: "Best", hint: "Interesting games, recent first", order: "best" },
@@ -129,14 +132,10 @@ export const tagHref = (tag, here) => changedHref({ tag }, here);
 
 const CHIP_CHOICES = Object.entries({ size: SIZES, len: LENGTHS, since: SINCE });
 
-// What a tag that does not explain itself means, said on touch screens, which show no tooltip.
-const TAG_NOTES = { [TIER_3_TAG]: ", a tier 3 unit was built" };
-
 // The chosen tags, team size, length and age, each with the address of the list without it.
 export function filterChips(filters, here) {
   const tags = tagList(filters.tag).map((tag) => ({
-    text: tag,
-    ...(TAG_NOTES[tag] && { note: TAG_NOTES[tag] }),
+    text: tagLabel(tag),
     href: changedHref({ tag: toggleTag(filters.tag, tag) }, here),
   }));
   const choices = CHIP_CHOICES.filter(([key]) => filters[key]).map(([key, labels]) => ({

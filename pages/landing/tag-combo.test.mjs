@@ -17,6 +17,10 @@ test("offeredTags ignores case and surrounding blanks, and keeps to the limit", 
   assert.equal(offeredTags(CHOICES, [], "", 2).length, 2);
 });
 
+test("offeredTags finds a tag by the label it shows", () => {
+  assert.deepEqual(offeredTags(CHOICES, [], "tier"), ["t3"]);
+});
+
 test("moveLit wraps around and starts at an end", () => {
   assert.equal(moveLit(-1, 1, 3), 0);
   assert.equal(moveLit(-1, -1, 3), 2);
