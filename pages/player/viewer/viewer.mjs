@@ -111,10 +111,11 @@ export function watchWorker(worker, run) {
     if (data.waitingFor !== undefined) run.engineWatch?.waitingFor(data.waitingFor);
     if (data.gameSocketClosed) run.live?.socketClosed();
     if (data.gameSocketClosed) run.onSocketClosed?.();
+    if (data.news) data.news.onmessage = ({ data: news }) => loading.receive(news);
     loading.receive(data);
     if (data.engine) engine(data.engine);
     if (data.done) finished(data.done);
-    if (data.error) finished({ error: data.error });
+    if (data.error) finished({ error: data.error, reason: data.reason });
   };
   worker.onerror = (event) => {
     trackError("worker", { message: event.message, stack: placeOf(event) }, { worker: "engine" });

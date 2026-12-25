@@ -1,154 +1,168 @@
-// One file downloaded without ever hanging the load: retried with backoff, verified, and
-// abandoned after `stallMs` of silence (not total time). A file never grows past its declared
-// size or `maxBytes`, so a hostile server cannot fill the device's storage.
+// One file downloaded without ever hanging the load. A broken answer is asked again after a pause
+// that doubles, and goes on where it stopped (parts.mjs). While the line is lost for every file of
+// the load (line.mjs) the file waits for as long as it takes; only failures of its own count, and
+// `attempts` of them end it with a LoadError. A file never grows past its declared size or
+// `maxBytes`, so a hostile server cannot fill the device's storage.
 
+import { createLine, Stalled } from "./line.mjs";
+import { AttemptError, LoadError } from "./load-error.mjs";
+import { createParts } from "./parts.mjs";
 import { isStorageFull } from "./storage-full.mjs";
 
 export const DEFAULT_LIMITS = {
-  stallMs: 20_000,
   attempts: 4,
   backoffMs: 1000,
+  maxPauseMs: 5000,
   maxBytes: 2 ** 30, // a file without a declared size (a replay, a map)
 };
 
-export class LoadError extends Error {
-  constructor(message, { file, step, attempts, cause } = {}) {
-    super(message, { cause });
-    this.name = "LoadError";
-    this.file = file;
-    this.step = step;
-    this.attempts = attempts;
-  }
-}
-
 const HTTP_NOT_RETRIED = new Set([400, 401, 403, 404, 410]);
 
-class AttemptError extends Error {
-  constructor(message, { step, retry = true, cause } = {}) {
-    super(message, { cause });
-    this.step = step;
-    this.retry = retry;
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A failure of its own, not the line's: the server answered, or others got bytes meanwhile while
+// this one got no further.
+const isOwn = (error, { further, heard }) =>
+  error.reason !== "network" || (!(error.cause instanceof Stalled) && !further && heard);
+
+// Runs `once` until it succeeds. `reach()`: how far the work has come, in any unit. `signal`: the
+// work is not wanted any more.
+export async function persist(
+  once,
+  { line, limits = {}, sleep = delay, reach = () => 0, onRetry = () => {}, signal },
+) {
+  const { attempts, backoffMs, maxPauseMs } = { ...DEFAULT_LIMITS, ...limits };
+  let failures = 0;
+  let furthest = 0;
+  let pause = backoffMs;
+  for (let n = 1; ; n++) {
+    const before = line.count();
+    try {
+      return await once();
+    } catch (error) {
+      const further = reach() > furthest;
+      furthest = Math.max(furthest, reach());
+      if (isOwn(error, { further, heard: line.count() > before })) failures++;
+      Object.assign(error, { attempts: n });
+      if (!error.retry || failures >= attempts || signal?.aborted) throw error;
+      onRetry({ attempt: n, error, failures });
+      if (further) pause = backoffMs;
+      await sleep(pause);
+      if (signal?.aborted) throw error;
+      pause = Math.min(2 * pause, maxPauseMs);
+    }
   }
 }
 
-const REAL_TIMER = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) };
-
-function createWatchdog(stallMs, abort, clock) {
-  let armed;
-  let step = "starting";
-  let fail;
-  const stalled = new Promise((_, reject) => {
-    fail = reject;
-  });
-  stalled.catch(() => {}); // rejects only when something is racing it
-  const arm = () => {
-    clock.clear(armed);
-    armed = clock.set(() => {
-      fail(new AttemptError(`no bytes for ${stallMs / 1000} s`, { step, retry: true }));
-      abort(); // second: the aborted request rejects too, and must not be the error reported
-    }, stallMs);
-  };
-  return {
-    async during(name, promise) {
-      step = name;
-      arm();
-      return Promise.race([promise, stalled]);
-    },
-    stop: () => clock.clear(armed),
-  };
-}
-
-const byteLimit = (entry, maxBytes) => entry.size ?? maxBytes;
-
-async function readBody(response, watchdog, sink, { onBytes, limit }) {
-  const reader = response.body.getReader();
-  let received = 0;
-  for (;;) {
-    const { done, value } = await watchdog.during("reading the response", reader.read());
-    if (done) return;
-    received += value.length;
-    if (received > limit)
-      throw new AttemptError(`more than ${limit} bytes`, {
-        step: "reading the response",
-        retry: false,
-      });
-    sink.write(value);
-    onBytes(value.length);
-  }
-}
-
-// "low" is for the music, which waits for the rest.
-const priorityOf = (entry) => (entry.priority ? { priority: entry.priority } : {});
-
-async function attempt(entry, { fetchFn, store, stallMs, maxBytes, onBytes, timer }) {
-  const control = new AbortController();
-  const watchdog = createWatchdog(stallMs, () => control.abort(), timer);
-  let sink;
+// What the network gives, or a failure of the step it was in.
+async function fromNetwork(step, line, promise) {
   try {
-    const response = await watchdog.during(
-      "waiting for the response",
-      fetchFn(entry.url, { signal: control.signal, ...priorityOf(entry) }),
-    );
-    if (!response.ok)
-      throw new AttemptError(`HTTP ${response.status}`, {
-        step: "waiting for the response",
-        retry: !HTTP_NOT_RETRIED.has(response.status),
-      });
-    sink = await watchdog.during("opening the stored file", store.open(entry));
-    await readBody(response, watchdog, sink, { onBytes, limit: byteLimit(entry, maxBytes) });
-    return sink.finish();
-  } catch (error) {
-    if (error instanceof AttemptError) throw error;
-    throw new AttemptError(error?.message ?? String(error), {
-      step: "downloading",
-      retry: !isStorageFull(error),
-      cause: error,
-    });
+    const got = await line.within(promise);
+    line.heard();
+    return got;
+  } catch (cause) {
+    throw new AttemptError(cause?.message ?? String(cause), { reason: "network", step, cause });
+  }
+}
+
+export function checkStatus({ ok, status }) {
+  if (ok) return;
+  const missing = HTTP_NOT_RETRIED.has(status);
+  throw new AttemptError(`HTTP ${status}`, {
+    reason: missing ? "missing" : "server",
+    step: "waiting for the response",
+    retry: !missing,
+  });
+}
+
+// "low" is for what waits for the rest. The browser's cache is passed by for the rest of a file:
+// it may hold the start of the answer that broke off.
+function requestOf(entry, from, signal) {
+  return {
+    signal,
+    ...(entry.priority ? { priority: entry.priority } : {}),
+    ...(from > 0 ? { headers: { range: `bytes=${from}-` }, cache: "no-store" } : {}),
+  };
+}
+
+async function attempt(entry, parts, { fetchFn, line, signal }) {
+  const control = new AbortController();
+  if (signal?.aborted) control.abort();
+  signal?.addEventListener("abort", () => control.abort(), { signal: control.signal });
+  const from = parts.from();
+  try {
+    const answer = fetchFn(entry.url, requestOf(entry, from, control.signal));
+    const response = await fromNetwork("waiting for the response", line, answer);
+    checkStatus(response);
+    await parts.begin(response, from);
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value } = await fromNetwork("reading the response", line, reader.read());
+      if (done) return parts.finish();
+      parts.write(value);
+    }
   } finally {
-    watchdog.stop();
     control.abort(); // a no-op once the body is read; frees a stalled connection
-    sink?.close();
   }
 }
 
 async function verified(entry, written, store) {
   const problem = await store.verify(entry, written);
-  if (problem) throw new AttemptError(problem, { step: "verifying", retry: true });
+  if (problem) throw new AttemptError(problem, { reason: "content", step: "verifying" });
   return written;
 }
 
-// entry: {path, url, size?, md5?}. store: {open(entry) -> {write, finish() -> bytes, close},
-// verify(entry, bytes) -> problem text or null}.
-export async function downloadFile(entry, store, options = {}) {
-  const limits = { ...DEFAULT_LIMITS, ...options.limits };
-  const {
-    fetchFn = fetch,
-    onBytes = () => {},
-    onRetry = () => {},
-    sleep = delay,
-    timer = REAL_TIMER,
-  } = options;
-  for (let n = 1; ; n++) {
-    try {
-      const { stallMs, maxBytes } = limits;
-      const written = await attempt(entry, { fetchFn, store, stallMs, maxBytes, onBytes, timer });
-      return await verified(entry, written, store);
-    } catch (error) {
-      if (!error.retry || n >= limits.attempts) throw loadError(entry, error, n);
-      onRetry({ entry, attempt: n, error });
-      await sleep(limits.backoffMs * 2 ** (n - 1));
-    }
-  }
-}
-
-function loadError(entry, error, attempts) {
-  const tries = attempts === 1 ? "1 attempt" : `${attempts} attempts`;
-  return new LoadError(`${entry.path}: ${error.message} (${error.step}; ${tries})`, {
-    file: entry.path,
-    step: error.step,
-    attempts,
-    cause: error.cause ?? error,
+// Any other error is of the store.
+function asAttemptError(error) {
+  if (error instanceof AttemptError) return error;
+  return new AttemptError(error?.message ?? String(error), {
+    reason: "storage",
+    step: "storing the file",
+    retry: !isStorageFull(error),
+    cause: error,
   });
 }
 
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// entry: {path, url, size?, md5?}. store: {open(entry) -> {write, finish() -> bytes, close},
+// verify(entry, bytes) -> problem text or null}. options.line: shared by the files of a load;
+// options.signal: ends the download.
+export async function downloadFile(entry, store, options = {}) {
+  const { fetchFn = fetch, onBytes = () => {}, onRetry = () => {}, sleep, signal } = options;
+  const limits = { ...DEFAULT_LIMITS, ...options.limits };
+  const line = options.line ?? createLine(limits);
+  const leave = line.enter();
+  const parts = createParts(entry, store, { limit: entry.size ?? limits.maxBytes, onBytes });
+  const once = async () => {
+    try {
+      return await verified(entry, await attempt(entry, parts, { fetchFn, line, signal }), store);
+    } catch (error) {
+      throw asAttemptError(error);
+    }
+  };
+  const again = (failure) => {
+    // a server that refuses to go on is asked for the whole file
+    if (failure.error.reason === "content" || failure.failures > 1) parts.drop();
+    onRetry({ entry, ...failure });
+  };
+  try {
+    const reach = parts.received;
+    return await persist(once, { line, limits, sleep, reach, onRetry: again, signal });
+  } catch (error) {
+    throw loadError(entry, error);
+  } finally {
+    parts.close();
+    leave();
+  }
+}
+
+function loadError(entry, error) {
+  const { attempts, reason, step } = error;
+  const tries = attempts === 1 ? "1 attempt" : `${attempts} attempts`;
+  return new LoadError(`${entry.path}: ${error.message} (${step}; ${tries})`, {
+    file: entry.path,
+    step,
+    attempts,
+    reason,
+    cause: error.cause ?? error,
+  });
+}

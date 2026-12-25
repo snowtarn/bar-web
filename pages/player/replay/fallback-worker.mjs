@@ -2,7 +2,9 @@
 // cache open (opfs-cache.mjs), prefetches in the background (prefetch.mjs), answers the engine
 // thread's blocking calls (sync-bridge.mjs) and the page's game file reads (game-files.mjs).
 // First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?,
-// known?, memory?}, `memory` the files where they are held in memory (storage-root.mjs). Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
+// known?, memory?, news?}, `memory` the files where they are held in memory (storage-root.mjs),
+// `news` a port to the page, which hears of the downloads there: the worker between is blocked
+// while the engine waits for one. Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
 // started (removes the store's leftovers), or {stop: true} -> {stopped}.
 // The files the engine may open that are already stored (of `known`) and each background file
 // once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
@@ -12,18 +14,28 @@ import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
 import { noteItemsUsed, trim } from "../../shared/content-store/content-items.mjs";
 import { holdInMemory } from "../../shared/content-store/storage-root.mjs";
 import { serveGameFiles } from "./game-files.mjs";
+import { createLine } from "./line.mjs";
 import { openCache, openContent, openStore, removeLoosePool } from "./opfs-cache.mjs";
+import { progressReports } from "./progress.mjs";
 import { keptBytes } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { storedMembers } from "./stored-members.mjs";
 import { serve } from "./sync-bridge.mjs";
+import { MODELS_BATCH } from "./warm-up.mjs";
 
 const BACKGROUND_CONCURRENCY = 8;
 const note = (line) => postMessage({ note: line });
 
-async function contentStore(limits, source) {
+async function contentStore(limits, source, news) {
   const dir = await openContent(await openCache(CACHE_NAME));
-  const store = await openStore(dir, { limits, onNote: note, fetchFn: storeFetch(source) });
+  const tell = (message) => news?.postMessage(message);
+  const store = await openStore(dir, {
+    limits,
+    line: createLine({ ...limits, onState: (line) => tell({ line }) }),
+    onNote: note,
+    onProgress: progressReports(tell, { batch: MODELS_BATCH }),
+    fetchFn: storeFetch(source),
+  });
   return { dir, store };
 }
 
@@ -83,7 +95,7 @@ self.onmessage = async ({ data }) => {
   const { shared, limits, background = [], concurrency, gameFiles, source, known = [] } = data;
   self.onmessage = null;
   if (data.memory) holdInMemory(data.memory);
-  const { dir, store } = await contentStore(limits, source);
+  const { dir, store } = await contentStore(limits, source, data.news);
   const tidy = tidier(dir);
   store.storedFiles(known).then(postStored, () => {});
   const counts = createCounts();

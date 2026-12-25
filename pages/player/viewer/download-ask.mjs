@@ -8,6 +8,7 @@ import { engineDevice } from "../../ui/engine-support.mjs";
 import { clearProblem, showProblem } from "../../ui/problem.mjs";
 import { cacheEntries } from "../replay/mounts.mjs";
 import { openCache, openContent, sortEntries } from "../replay/opfs-cache.mjs";
+import { programBytesOf } from "../replay/program.mjs";
 import { contentToDownload } from "../replay/replay-content.mjs";
 import { lookupSource } from "../replay/sources.mjs";
 import { storeFetch } from "../replay/store-fetch.mjs";
@@ -18,7 +19,6 @@ import {
   FIRST_VISIT,
   GAME_STORED_FILES,
   noticeCard,
-  programBytesOf,
   remember,
   SKIP_BELOW_BYTES,
 } from "./download-notice.mjs";

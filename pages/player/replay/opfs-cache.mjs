@@ -40,8 +40,11 @@ import { noteStampsUsed, removeUnusedStamps } from "../../shared/content-store/s
 import { storageRoot } from "../../shared/content-store/storage-root.mjs";
 import { poolPath } from "../data/rapid.mjs";
 import { downloadFile } from "./download.mjs";
+import { limiter } from "./game-files.mjs";
+import { createLine } from "./line.mjs";
+import { memoryStore } from "./memory-store.mjs";
 import { createPackIndex, createPackWriter, packable, storePack } from "./pack-store.mjs";
-import { bundleProblem, problemWith } from "./verify-file.mjs";
+import { problemWith } from "./verify-file.mjs";
 
 const LEGACY_CACHES = ["bar-web-content"];
 
@@ -166,40 +169,6 @@ async function packsOf(dir) {
   const index = packIndexes.get(dir);
   await index.refresh();
   return index;
-}
-
-function memoryStore({ full }) {
-  let chunks = [];
-  return {
-    async open() {
-      chunks = [];
-      let size = 0;
-      return {
-        write(chunk) {
-          chunks.push(chunk);
-          size += chunk.length;
-        },
-        finish: () => size,
-        close() {},
-      };
-    },
-    async verify(entry, written) {
-      const problem = await problemWith(new File(chunks, "download"), entry, written, { full });
-      return problem ?? (entry.bundle ? bundleProblem(joined(chunks), entry.bundle.sha256) : null);
-    },
-    bytes: () => joined(chunks),
-  };
-}
-
-function joined(chunks) {
-  if (chunks.length === 1) return chunks[0];
-  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  return bytes;
 }
 
 // --- where an entry is kept ---
@@ -405,12 +374,18 @@ async function downloadBundle(entry, run) {
   await storePack(run.dir, await packsOf(run.dir), sha256, [store.bytes()], rows);
 }
 
-async function fetchInto(entry, store, { stats, limits, onProgress, onNote, fetchFn }) {
+async function fetchInto(
+  entry,
+  store,
+  { stats, limits, line, signal, onProgress, onNote, fetchFn },
+) {
   const bytes = await downloadFile(entry, store, {
     limits,
+    line,
+    signal,
     fetchFn,
     onBytes: (n) => {
-      stats.receivedBytes += n; // also the bytes of attempts that failed
+      stats.receivedBytes += n; // fewer again when a file starts anew
       stats.lastByteAt = performance.now();
       onProgress(stats);
     },
@@ -464,10 +439,14 @@ function plan(stats, kept, missing) {
 
 // Thousands of small files are bound by the round trip, not bandwidth.
 export const DEFAULT_CONCURRENCY = 48;
+// Large files are bound by bandwidth: more at once only leave more of them half there when the
+// line breaks or the page is closed.
+const LARGE_BYTES = 2 ** 20;
+export const LARGE_AT_ONCE = 4;
 
 // Entries: {path, url, size?, stamp?, md5?, byStamp?}. onPhase("verify-files" | "download").
-// A file that cannot be downloaded ends the call with a LoadError (download.mjs) once the files
-// in flight are done; the finished ones stay.
+// A file that cannot be downloaded ends the call with a LoadError (download.mjs) and stops the
+// others; the finished ones stay.
 export async function syncFiles(
   dir,
   entries,
@@ -477,6 +456,7 @@ export async function syncFiles(
     onNote = () => {},
     onPhase = () => {},
     limits,
+    line = createLine(limits),
     full = false,
     fetchFn = fetch,
   } = {},
@@ -484,7 +464,7 @@ export async function syncFiles(
   const started = performance.now();
   const stats = emptyStats(entries.length);
   const writer = createPackWriter(dir, await packsOf(dir), { onNote });
-  const run = { dir, stats, limits, full, onProgress, onNote, fetchFn, writer };
+  const run = { dir, stats, limits, line, full, onProgress, onNote, fetchFn, writer };
   await sweepDeadContexts(dir);
   await keepStamps(dir, entries, onNote);
   onPhase("verify-files");
@@ -505,13 +485,22 @@ export async function syncFiles(
 }
 
 async function downloadAll(missing, run, concurrency) {
+  const stop = new AbortController();
+  const large = limiter(LARGE_AT_ONCE);
+  const fetchOrStop = (entry, options) => {
+    const start = () => fetchOne(entry, { ...run, signal: stop.signal }, options);
+    return (expectedBytes(entry) < LARGE_BYTES ? start() : large(start)).catch((error) => {
+      stop.abort();
+      throw error;
+    });
+  };
   const taken = [];
   await forEachLimited(missing, concurrency, async (entry) => {
-    if ((await fetchOne(entry, run, { wait: false })) === BUSY) taken.push(entry);
+    if ((await fetchOrStop(entry, { wait: false })) === BUSY) taken.push(entry);
   });
   if (taken.length === 0) return;
   run.onNote(`${taken.length} files are being downloaded by another tab; waiting for them`);
-  await forEachLimited(taken, concurrency, (entry) => fetchOne(entry, run, { wait: true }));
+  await forEachLimited(taken, concurrency, (entry) => fetchOrStop(entry, { wait: true }));
 }
 
 // (stamp-cleanup.mjs)
@@ -529,18 +518,43 @@ async function keepStamps(dir, entries, onNote) {
 // get(entry) resolves with the File, downloaded once (waiting for another tab that has it); a
 // failed download is retried on the next ask. prefetch(entries, concurrency) goes in order and
 // calls onEach(entry) as each is stored or failed; what get() asks for meanwhile starts first.
+// `onProgress(stats)` tells of the prefetched files. What get() downloads besides is in
+// stats.asideBytes: it is no part of the plan, but shows that the line gives.
 // How long the store waits after the last downloaded pool file before it writes a pack.
 const IDLE_FLUSH_MS = 2000;
 
-export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetch } = {}) {
+export async function openStore(
+  dir,
+  {
+    limits,
+    line = createLine(limits),
+    onNote = () => {},
+    onProgress = () => {},
+    fetchFn = fetch,
+  } = {},
+) {
   await sweepDeadContexts(dir);
   const stats = emptyStats(0);
+  const aside = emptyStats(0);
+  const planned = new Set(); // the paths prefetched
+  const tell = () => onProgress({ ...stats, asideBytes: aside.receivedBytes });
   const writer = idleFlushed(createPackWriter(dir, await packsOf(dir), { onNote }));
-  const run = { dir, stats, limits, full: false, onProgress: () => {}, onNote, fetchFn, writer };
+  const run = {
+    dir,
+    stats,
+    limits,
+    line,
+    full: false,
+    onProgress: tell,
+    onNote,
+    fetchFn,
+    writer,
+  };
   const asked = new Map(); // path -> Promise<File>
   const load = async (entry) => {
     const [kept] = (await sortEntries(dir, [entry])).kept;
-    if (!kept) await fetchOne(entry, run, { wait: true });
+    const own = planned.has(entry.path) ? run : { ...run, stats: aside };
+    if (!kept) await fetchOne(entry, own, { wait: true });
     const [file] = await openCached(dir, [entry], { writer });
     return file;
   };
@@ -557,10 +571,15 @@ export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetc
     get,
     asked: (entry) => asked.has(entry.path),
     prefetch: async (entries, concurrency, onEach = () => {}) => {
+      for (const { path } of entries) planned.add(path);
+      plan(stats, [], entries);
+      tell();
       await forEachLimited(entries, concurrency, async (entry) => {
         await quietly(entry);
         onEach(entry);
       });
+      stats.finished = true;
+      tell();
       await writer.flush();
     },
     // The ones of `entries` already stored, with their files; nothing is downloaded.
@@ -572,8 +591,8 @@ export async function openStore(dir, { limits, onNote = () => {}, fetchFn = fetc
       return kept.map((entry, i) => ({ path: entry.path, file: files[i] }));
     },
     stats: () => ({
-      downloadedFiles: stats.downloadedFiles,
-      downloadedBytes: stats.downloadedBytes,
+      downloadedFiles: stats.downloadedFiles + aside.downloadedFiles,
+      downloadedBytes: stats.downloadedBytes + aside.downloadedBytes,
     }),
   };
 }

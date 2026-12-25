@@ -178,9 +178,15 @@ function endChoices(run) {
   };
 }
 
+// A game of one's own has an address that shows it as a past game: the same choices start anew.
+function playAgain({ record }) {
+  if (record?.again) location.assign(record.again);
+  else location.reload();
+}
+
 // A room's host starts again from the room, since its friends' games ended with its own.
 function failedWays(game) {
-  const again = { label: "Try again", run: () => location.reload() };
+  const again = { label: "Try again", run: () => playAgain(game) };
   if (game.wayOut) return game.net ? [again, game.wayOut] : [game.wayOut];
   return [again, { label: "Back to Play", run: () => location.assign(location.pathname) }];
 }

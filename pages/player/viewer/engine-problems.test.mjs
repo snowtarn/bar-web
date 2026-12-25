@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENGINE_NEEDS } from "../../ui/engine-support.mjs";
 import { PROBLEMS } from "../../ui/problems.mjs";
+import { problemFor } from "../ui/page-problem.mjs";
 import {
   askedEngineOrProblem,
   deviceProblem,
@@ -77,6 +78,13 @@ test("a run whose files did not fit in the storage says how much it needs", () =
   assert.equal(problem.kind, "storageShort");
   assert.equal(problem.detail, "about 400 MB more");
   assert.equal(startProblem({ error: "StorageShort: 0 bytes needed" }).detail, "more space");
+});
+
+test("a download that failed is told in plain words", () => {
+  const error = "LoadError: pool/96/5f.gz: HTTP 404";
+  const problem = startProblem({ error, reason: "missing" });
+  assert.equal(problem.kind, "downloadFailed");
+  assert.match(problemFor(problem, {}).text, /does not have one of its files/);
 });
 
 const SITE = {

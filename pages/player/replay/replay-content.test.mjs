@@ -12,6 +12,7 @@ import { VERSIONS_PATH } from "../data/rapid.mjs";
 import { mapArchive } from "../data/replay-info.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
 import {
+  contentToDownload,
   demoProblems,
   gameContent,
   mapEntry,
@@ -168,7 +169,7 @@ test("a lazy start also loads what an earlier visit stored, and does not fetch i
 test("the plan says how many files come ahead and the models' bytes, before anything is loaded", async () => {
   const { content, plans } = await lazyContent();
   const backgroundBytes = expectedBytes(content.background[0]);
-  assert.deepEqual(plans, [{ lazy: true, files: 1, poolFiles: 2, backgroundBytes }]);
+  assert.deepEqual(plans, [{ lazy: true, files: 1, poolFiles: 2, bytes: 0, backgroundBytes }]);
 });
 
 test("the archive cache names the package and takes the game's modinfo.lua", async () => {
@@ -234,6 +235,22 @@ test("a bundle whose files are all stored is not fetched", async () => {
     host.calls.flat().some((p) => p.endsWith(".pack")),
     false,
   );
+});
+
+test("the plan and the question before it count all that is downloaded: bundles, models and map", async () => {
+  const host = hostWith(bundleList);
+  const sizeOf = (e) => (e.path.startsWith("maps/") ? 100 : e.size);
+  const missing = async (entries) => ({
+    bytes: entries.reduce((n, e) => n + sizeOf(e), 0),
+    entries: entries.map((e) => ({ ...e, size: sizeOf(e) })),
+  });
+  const plans = [];
+  const wanted = { game: info.gameVersion, map: info.map };
+  const source = { ...host.source, missing };
+  await gameContent(source, wanted, { lazy: true, onPlan: (plan) => plans.push(plan) });
+  assert.equal(plans[0].bytes, 110);
+  assert.equal(plans[0].backgroundBytes, 5);
+  assert.equal((await contentToDownload(source, wanted)).bytes, 110);
 });
 
 const wantedOf = async (host) => {

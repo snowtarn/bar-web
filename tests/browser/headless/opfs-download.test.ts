@@ -46,6 +46,8 @@ const profile = mkdtempSync(join(tmpdir(), "bar-web-opfs-tabs-"));
 let page: Page;
 const hits: Record<string, number> = {};
 let silent = new Set<string>();
+let gone = new Set<string>();
+const GONE_AFTER_MS = 200; // the other files are there by then
 let delayMs = 0; // every answer waits this long
 
 before(async () => {
@@ -60,6 +62,7 @@ before(async () => {
     }
     hits[url] = (hits[url] ?? 0) + 1;
     if (silent.has(url)) return; // accepted, never answered
+    if (gone.has(url)) return void setTimeout(() => res.writeHead(404).end(), GONE_AFTER_MS);
     setTimeout(() => res.end(`content of ${url}`), delayMs);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -92,11 +95,11 @@ const run = (names: string[]) =>
   ] as const);
 
 test("a failing download names its file, and the next visit downloads only what is missing", async () => {
-  silent = new Set(["/files/c"]);
+  gone = new Set(["/files/c"]);
   const failed = await run(NAMES);
   assert.equal(failed.file, "files/c");
-  assert.match(failed.error, /files\/c: no bytes for 0\.4 s .*2 attempts/);
-  silent = new Set();
+  assert.match(failed.error, /files\/c: HTTP 404 .*1 attempt/);
+  gone = new Set();
   for (const key of Object.keys(hits)) hits[key] = 0;
   const resumed = await run(NAMES);
   assert.equal(resumed.result.files, 4);

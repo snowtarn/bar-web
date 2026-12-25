@@ -28,7 +28,7 @@ export function entryUrl(base, entry) {
   return `${base}/${encodePath(entry.path)}${entry.query ?? ""}`;
 }
 
-// For telling a person before a download starts.
+// For telling a person before a download starts. `entries`: the missing ones, with the sizes asked for.
 async function missingOf(base, cacheDir, entries, fetchFn) {
   const stored = await storedPaths(cacheDir);
   const wanted = entries.filter((e) => !stored.has(e.path));
@@ -39,6 +39,7 @@ async function missingOf(base, cacheDir, entries, fetchFn) {
     bytes: missing.reduce((n, e) => n + expectedBytes(e), 0),
     estimated: missing.some((e) => e.size === undefined),
     storedFiles: entries.length - missing.length,
+    entries: missing,
   };
 }
 
@@ -63,6 +64,7 @@ export function httpSource(base, cacheDir, syncOptions = {}) {
     kind: "http",
     stats: () => ({ ...stats }),
     stored: () => storedPaths(cacheDir),
+    missing: (entries) => missingOf(base, cacheDir, entries, syncOptions.fetchFn),
     async files(entries) {
       const downloads = entries.map((e) => ({ ...e, url: entryUrl(base, e) }));
       const download = await syncFiles(cacheDir, downloads, syncOptions);
