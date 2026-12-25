@@ -248,13 +248,13 @@ export class Reporter {
     this.add("sound", { state: sound.muted ? "off" : "on" });
   }
 
-  firstPicture(ms) {
+  firstPicture(ms, spent) {
     const { env } = this;
     const now = env.performance.now();
     this.pictured = true;
     this.watch.picture(now);
     if (this.player) this.seeks = this.player.status(now).seeks; // the start was not a seek
-    const picture = firstPictureEvent(ms, this.player?.connection.value);
+    const picture = firstPictureEvent(ms, this.player?.connection.value, spent);
     this.add(picture.name, picture);
     this.flush(); // the opening goes at once: a page that fails later has sent it
   }

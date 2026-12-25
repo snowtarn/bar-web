@@ -26,6 +26,12 @@ test("the first picture's link speed is null before it was measured", () => {
   assert.equal(firstPictureEvent(5, null).mbit, null);
 });
 
+test("the first picture says how long each step of the load took", () => {
+  const event = firstPictureEvent(900, null, { renderer: 300.4, frame: 500.6 });
+  assert.equal(event.renderer_ms, 300);
+  assert.equal(event.frame_ms, 501);
+});
+
 test("the entry says the navigation and where from, never another site's name", () => {
   const origin = "https://site.example";
   const entry = (nav, referrer) => entryEvent(nav, referrer, origin);

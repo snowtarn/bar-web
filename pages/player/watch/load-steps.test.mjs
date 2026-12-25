@@ -79,3 +79,14 @@ test("advice for every step, and a default", () => {
   const fromWorker = new Error("Error: manifest.json: HTTP 404\n    at fetch (worker.js:1:2)");
   assert.equal(advice("frame", fromWorker).split(". ")[0], "manifest.json: HTTP 404");
 });
+
+test("each step's time is told, the running one's too", () => {
+  let now = 0;
+  const loading = watchLoading(fakeScreen(), { ...quiet, clock: () => now });
+  loading.step("renderer");
+  now = 300;
+  loading.step("frame");
+  now = 800;
+  assert.deepEqual(loading.spent(), { renderer: 300, frame: 500 });
+  loading.done();
+});

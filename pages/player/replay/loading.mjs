@@ -95,6 +95,12 @@ function enterStep(model, step, now) {
   model.stepStart = now;
 }
 
+function spentBy(model, now) {
+  if (!model.step) return {};
+  const before = model.spent[model.step] ?? 0;
+  return { ...model.spent, [model.step]: before + now - model.stepStart };
+}
+
 function addDownload(model, progress, now) {
   model.download = progress;
   model.batches.set(progress.batch ?? 0, progress);
@@ -371,6 +377,8 @@ export function createLoading({
     text: () => render(model, clock()),
     snapshot: () => snapshot(model, clock()),
     history: () => ({ lines, count }),
+    // Each step's time so far, in milliseconds.
+    spent: () => spentBy(model, clock()),
     // The bytes the load downloaded and the ones it found stored already.
     bytes: () => {
       const t = totals(model);

@@ -34,8 +34,15 @@ export function uiReadyEvent(ms) {
   return { name: "ui_ready", ms: Math.round(ms) };
 }
 
-export function firstPictureEvent(ms, buffer) {
-  return { name: "first_picture", ms: Math.round(ms), mbit: measuredMbit(buffer) };
+// spent: step -> milliseconds the load waited in it (watch/load-steps.mjs STEPS)
+export function firstPictureEvent(ms, buffer, spent = {}) {
+  const steps = Object.entries(spent).map(([step, time]) => [`${step}_ms`, Math.round(time)]);
+  return {
+    name: "first_picture",
+    ms: Math.round(ms),
+    mbit: measuredMbit(buffer),
+    ...Object.fromEntries(steps),
+  };
 }
 
 // "none", "external" (which site is not sent), or the first word of this site's path.

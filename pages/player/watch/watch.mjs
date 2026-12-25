@@ -448,7 +448,7 @@ export async function watch(page, params, measures = pageMeasures) {
   player.firstPictureDrawn();
   loading.done();
   const firstFrameMs = Math.round(performance.now() - started);
-  page.usage?.firstPicture(firstFrameMs);
+  page.usage?.firstPicture(firstFrameMs, loading.spent());
   if (map.error)
     toasts.show({
       kind: "error",

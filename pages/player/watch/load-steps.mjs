@@ -61,6 +61,7 @@ export function watchLoading(screen, { log = console.info, clock } = {}) {
   };
   return {
     step: (name) => loading.receive({ phase: name }),
+    spent: loading.spent,
     heading: (details) => screen.heading(headingOfDetails(details)),
     fail(name, error, file) {
       loading.receive({ error: advice(name, error), step: name, file });

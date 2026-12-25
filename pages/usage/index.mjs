@@ -2,7 +2,7 @@
 // Off unless the site asks for them or when switched off in the settings. The page does:
 //   const usage = startUsage("watch");
 //   usage.attachPlayer(player); usage.attachViewer(viewer, { choice });
-//   usage.attachProfile(() => name); usage.attachSound(sound); usage.firstPicture(ms);
+//   usage.attachProfile(() => name); usage.attachSound(sound); usage.firstPicture(ms, spent);
 //   usage.attachLog(() => lines); usage.failed(error)
 // The rest (reporter.mjs) is loaded only once statistics are known to be on.
 
@@ -96,8 +96,8 @@ class UsageHandle {
     this.call("attachLog", lines);
   }
 
-  firstPicture(ms) {
-    this.call("firstPicture", ms);
+  firstPicture(ms, spent) {
+    this.call("firstPicture", ms, spent);
   }
 
   failed(error) {

@@ -84,8 +84,16 @@ export const MEASURED = {
   },
   open: { when: "a replay's recording is opened", fields: { length: "int" } },
   first_picture: {
-    when: "the first picture is drawn (milliseconds since the page opened; the link's measured speed then, left out before it was measured)",
-    fields: { ms: "int", mbit: "number?" },
+    when: "the first picture is drawn (milliseconds since the page opened; the link's measured speed then, left out before it was measured), and how long the load waited in each of its steps: the recording, the renderer, the map, the first frame's data, the drawing",
+    fields: {
+      ms: "int",
+      mbit: "number?",
+      recording_ms: "int?",
+      renderer_ms: "int?",
+      map_ms: "int?",
+      frame_ms: "int?",
+      picture_ms: "int?",
+    },
   },
   ui_ready: {
     when: "the page first takes input, once per page load (milliseconds since navigation start): a replay's controls, timeline and camera mounted; the Play page's Start usable; the landing page's first replay cards listed",
