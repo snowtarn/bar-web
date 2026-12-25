@@ -25,7 +25,6 @@ import { startOverlays } from "../features/overlays.mjs";
 import { gameClock } from "../history/game-log.mjs";
 import { keepWatched } from "../history/watch-record.mjs";
 import { errorText } from "../replay/error-text.mjs";
-import { gameFileReader } from "../replay/game-files.mjs";
 import { loadMemory } from "../replay/load-memory.mjs";
 import { QUIET_MS } from "../replay/load-quiet.mjs";
 import { createLoading } from "../replay/loading.mjs";
@@ -58,10 +57,10 @@ import { endLoadScreen, loadOver } from "./load-end.mjs";
 import { headingOfBattle, headingOfReplay } from "./load-heading.mjs";
 import { pageMs } from "./load-timeline.mjs";
 import { backdropAddress, showMapBackdrop } from "./map-backdrop.mjs";
-import { firstFound } from "./map-files.mjs";
 import { loadMapTexture } from "./map-texture.mjs";
 import { enableDecals, enableModels, iconAssets } from "./model-assets.mjs";
 import { judgedRun, viewerSettings } from "./options.mjs";
+import { pageReads } from "./page-reads.mjs";
 import { rendererLabel, rendererOption, viewerQuality } from "./page-shell.mjs";
 import { rendererMissing, stopUndrawn } from "./renderer-missing.mjs";
 import { replayFileBytes } from "./replay-file.mjs";
@@ -71,7 +70,6 @@ import { sleepSwitch } from "./sleep-switch.mjs";
 import { nextFrame, until } from "./waits.mjs";
 
 const STATUS_MS = 250;
-const MODEL_FILES_AT_ONCE = 8;
 const OPENING_FRAMES = 10 * 30; // a replay shows the start boxes this long
 const LAST_FRAME_WAIT_MS = 10_000; // the interface waits this long for the replay's length
 const CONSOLE_TAG = "[RenderInterface]"; // engine log lines also shown in the console as they come
@@ -255,24 +253,6 @@ function qualityPreset(name, coarse = matchMedia("(pointer: coarse)").matches) {
   if (name !== null && !isPreset(name)) throw new Error(`quality: no preset named ${name}`);
   const chosen = name ?? startPreset(coarse, DEFAULT_PRESET);
   return { name: chosen, quality: preset(chosen) };
-}
-
-// The page reads game files itself where the worker offers them: the engine would wait for
-// each download on its simulation thread (game-files.mjs). The rest goes through the engine.
-// `preview`: a texture's small copy, or null (game-previews.mjs); `atOnce`: how many files the
-// model loader may ask for at a time (the engine answers one).
-export function pageReads(viewer, gameFiles) {
-  const engineRead = (path) => viewer.findAsset(path);
-  if (!gameFiles) return { read: engineRead, stats: null, atOnce: 1 };
-  const files = gameFileReader(gameFiles);
-  const read = (path, options) => patiently(() => files.read(path, options));
-  const preview = (path) => files.read(previewName(path)).catch(() => null);
-  return {
-    read: firstFound(read, engineRead),
-    preview,
-    stats: files.stats,
-    atOnce: MODEL_FILES_AT_ONCE,
-  };
 }
 
 // globalThis.skirmish: the checks' handle for scripts.

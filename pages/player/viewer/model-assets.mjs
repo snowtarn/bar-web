@@ -62,7 +62,7 @@ export function modelAssets(fetch, { bc, preview }) {
   };
 }
 
-// `reads`: viewer.mjs pageReads. Of the whole textures, which are large, one comes at a time, so
+// The second argument: page-reads.mjs pageReads. Of the whole textures, which are large, one comes at a time, so
 // that a new unit's model finds the line half free at worst.
 export function enableModels(viewer, { read, preview, atOnce }, { bc = true } = {}) {
   const assets = modelAssets(read, { bc: bc && viewer.supportsBc, preview });
