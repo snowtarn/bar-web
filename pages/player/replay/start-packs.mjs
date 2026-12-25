@@ -51,5 +51,6 @@ export function planWithPacks(list, plan, stored, groups) {
     bundles: entries(groups.ahead),
     background: entries(groups.background),
     later: entries(groups.later),
+    smaller: list.smaller,
   };
 }

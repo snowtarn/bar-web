@@ -10,7 +10,8 @@
 //   --opened    the --work folder of an earlier run, to take what it traced
 //   --work      a new folder for the engine's runs
 //   --out       the content folder written to: packs/<package>.json, packs/<sha256>.pack
-//               (Brotli: to be served with Content-Encoding: br)
+//               (Brotli: to be served with Content-Encoding: br), and pool/ with the smaller
+//               copies of the decal atlases (packs/copies.ts)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -25,8 +26,9 @@ import { ExitError } from "../../common/exit-error.ts";
 import { barWebRoot, contentDir } from "../../common/workspace.ts";
 import { recordingEngine, requireSoundNode } from "../../record/engine.ts";
 import { rapidPackage } from "../../record/precheck.ts";
+import { makeCopies } from "../copies.ts";
 import { packGroups } from "../groups.ts";
-import { makePacks, packListText } from "../make.ts";
+import { makePacks, type PackStore, packListText } from "../make.ts";
 import { openedFiles, readOpened } from "../opened.ts";
 
 const USAGE =
@@ -78,10 +80,13 @@ export async function run(args: string[]): Promise<void> {
     return openedFiles({ ...run, frames: Number(frames), out: work });
   };
   const groups = packGroups(files, opened ? readOpened(resolve(opened)) : await trace());
-  const list = await makePacks(groups, new Map(files.map((f) => [f.md5, f.size])), before, {
+  const store: PackStore = {
     read: async (file) => new Uint8Array(readFileSync(join(content, poolPath(file)))),
     put: async (path, bytes) => keep(out, path, bytes),
-  });
+  };
+  const sizes = new Map(files.map((f) => [f.md5, f.size]));
+  const packs = await makePacks(groups, sizes, before, store);
+  const list = { ...packs, smaller: await makeCopies(files, store) };
   keep(out, packListPath(md5), packListText(list));
   for (const group of PACK_GROUPS) {
     const sent = list[group].reduce((n, pack) => n + pack.packed, 0);

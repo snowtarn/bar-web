@@ -253,6 +253,7 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     onPlan: (plan) => tellPlan(plan, files.programBytes),
   });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
+  const copies = withUrls(content.copies, sourceSpec.base);
   const whenIdle = (e) => ({ ...e, url: entryUrl(sourceSpec.base, e), priority: "low" });
   files.mounts[CONTENT_MOUNT] = content.blobs;
   files.content = {
@@ -272,7 +273,7 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     cache: content.cache,
     archives: [packageArchive(content.game.package)],
     fallback,
-    gameFiles: fallback && fileIndex(content.sdpFiles, fallback),
+    gameFiles: fallback && fileIndex(content.sdpFiles, new Map([...fallback, ...copies])),
     // after the program, and the files that the engine waits for
     background: content.background.map(whenIdle),
     later: content.later.map(whenIdle),
@@ -443,8 +444,14 @@ async function startFallbackHelper(limits, { background, later }, gameFiles, sou
 const luaUIModeOf = (request) =>
   request.play && request.luaUI !== "barui" ? "whitelist" : request.luaUI;
 
+const withUrls = (entries, base) =>
+  new Map(Array.from(entries, ([md5, e]) => [md5, { ...e, url: entryUrl(base, e) }]));
+
 function fallbackEntries(packageEntries, base) {
-  return new Map(packageEntries.map((e) => [e.md5, { ...e, url: entryUrl(base, e) }]));
+  return withUrls(
+    packageEntries.map((e) => [e.md5, e]),
+    base,
+  );
 }
 
 // (stand-in.mjs)

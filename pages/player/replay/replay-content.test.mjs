@@ -13,6 +13,7 @@ import { mapArchive } from "../data/replay-info.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
 import {
   contentToDownload,
+  copyEntries,
   demoProblems,
   gameContent,
   mapEntry,
@@ -323,4 +324,13 @@ test("an engine that cannot ask for a file gets every pack before it starts", as
   const content = await gameContent(host.source, setup, { lazy: false });
   assert.deepEqual([content.background, content.later], [[], []]);
   assert.ok(host.calls.flat().includes(`packs/${"e".repeat(64)}.pack`));
+});
+
+test("the page reads the smaller copy of a file that has one", () => {
+  const files = ["atlas.dds", "other.dds"].map((name, i) => ({ name, md5: [A, B][i], size: 9 }));
+  const copy = { md5: "1".repeat(32), crc32: 7, size: 2 };
+  const copies = copyEntries(files, { [A]: copy });
+  assert.deepEqual([...copies.keys()], [A]);
+  assert.equal(copies.get(A).path, `pool/11/${"1".repeat(30)}.gz`);
+  assert.equal(copies.get(A).unpackedSize, 2);
 });

@@ -58,6 +58,15 @@ export function poolEntries(sdpFiles) {
   }));
 }
 
+// The page's own reads of the files that have a smaller copy (data/bundles.mjs `smaller`): by the
+// file's md5, the copy's entry.
+export const copyEntries = (sdpFiles, smaller = {}) =>
+  new Map(
+    sdpFiles
+      .filter(({ md5 }) => smaller[md5])
+      .map(({ name, md5 }) => [md5, poolEntries([{ name, ...smaller[md5] }])[0]]),
+  );
+
 // `bytes`: all that the source still has to send, `backgroundBytes` of them while the engine loads.
 export function loadPlan({ lazy, files, poolFiles, bytes = 0, backgroundBytes = 0 }) {
   if (!lazy) return { lazy, files: poolFiles, poolFiles, bytes };
@@ -249,6 +258,7 @@ export async function gameContent(source, setup, { lazy = false, onPlan } = {}) 
     cache: await gameCache(game.md5, game.sdpFiles, (path) => byPath.get(path)),
     background,
     later,
+    copies: copyEntries(game.sdpFiles, plan.smaller),
   };
 }
 

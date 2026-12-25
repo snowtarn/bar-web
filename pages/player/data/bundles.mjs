@@ -53,6 +53,8 @@ export function parseBundleList(text) {
 //   legion   the models a game opens besides when it has Legion's units
 //   rest     the other code
 //   others   the models no such game opens
+// `smaller` names, by its md5, a texture that only the page reads and draws no larger than a
+// reduced copy: the copy is a pool file as any other, of its own md5, crc32 and size.
 
 export const PACKS_FORMAT = "bar-packs-1";
 export const PACK_GROUPS = ["code", "models", "legion", "rest", "others"];
@@ -67,5 +69,8 @@ export function parsePackList(text) {
   if (list?.format !== PACKS_FORMAT) return null;
   const groups = PACK_GROUPS.map((group) => list[group]);
   if (!groups.every((packs) => Array.isArray(packs) && packs.every(isPack))) return null;
-  return Object.fromEntries(PACK_GROUPS.map((group, i) => [group, groups[i]]));
+  return Object.fromEntries([
+    ...PACK_GROUPS.map((group, i) => [group, groups[i]]),
+    ["smaller", list.smaller ?? {}],
+  ]);
 }

@@ -63,9 +63,15 @@ test("a pack list and a pack are found by hash", () => {
 
 test("a pack list is read when each pack says its size packed and unpacked", () => {
   const pack = { ...bundle([[MD5, 0, 7]], 7), packed: 3 };
-  assert.deepEqual(parsePackList(packList(pack)), packs(pack));
+  assert.deepEqual(parsePackList(packList(pack)), { ...packs(pack), smaller: {} });
   assert.equal(parsePackList(packList({ ...pack, packed: undefined })), null);
   assert.equal(parsePackList(packList({ ...pack, size: 8 })), null);
+});
+
+test("a pack list names the smaller copies of the page's textures", () => {
+  const smaller = { [MD5]: { md5: "1".repeat(32), crc32: 1, size: 2 } };
+  const list = { format: PACKS_FORMAT, ...packs({}), code: [], smaller };
+  assert.deepEqual(parsePackList(JSON.stringify(list)).smaller, smaller);
 });
 
 test("a list of bundles is no pack list", () => {

@@ -106,8 +106,8 @@ export async function makePacks(
   sizes: Map<string, number>,
   previous: PackList | null,
   store: PackStore,
-): Promise<PackList> {
-  const list = {} as PackList;
+): Promise<Record<PackGroup, GamePack[]>> {
+  const list = {} as Record<PackGroup, GamePack[]>;
   for (const group of PACK_GROUPS) {
     const { reused, rest } = reuse(groups[group], previous?.[group] ?? []);
     list[group] = [...reused, ...(await newPacks(rest, sizes, store))];
