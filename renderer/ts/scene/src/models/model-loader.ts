@@ -61,6 +61,11 @@ export interface ModelStats {
 
 /** The GPU side (UnitModels; the WebGL2 backend's ModelsGl). */
 export interface ModelSink {
+  /**
+   * Resolves once models can be drawn: what draws them is made from the first call on. Rejects if
+   * it cannot be. Absent: they can be at once.
+   */
+  ready?(): Promise<void>;
   /** The texture named `key` from now on, in every material that names it (made before too). */
   setTexture(key: string, texture: TextureData): void;
   material(
@@ -198,6 +203,7 @@ export class ModelLoader {
   };
   private readonly assets: ModelAssets;
   private readonly sink: ModelSink;
+  private readonly drawable: Promise<void>; // sink.ready
   private readonly loaded: (def: number, mesh: ModelMesh) => void;
   private readonly budget: LoadBudget | null;
   private readonly concurrency: number;
@@ -231,6 +237,8 @@ export class ModelLoader {
   ) {
     this.assets = assets;
     this.sink = sink;
+    this.drawable = sink.ready?.() ?? Promise.resolve();
+    this.drawable.catch(() => {}); // told to each model that waits for it
     this.loaded = loaded;
     this.budget = budget;
     this.concurrency = Math.max(1, concurrency);
@@ -426,6 +434,7 @@ export class ModelLoader {
     if (name === "") throw new Error("the definition names no model");
     const found = await this.find(modelPaths(name));
     if (!found) throw new Error("not found");
+    await this.drawable; // until then its units are drawn without it
     const started = now();
     const model = this.assets.parseModel(found.bytes);
     const mesh = bakeMesh(model);

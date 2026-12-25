@@ -4,7 +4,7 @@ import { SHADOW_TILE } from "../../../scene/dist/index.js";
 import { type BindingResource, bindGroup } from "../backend/bind-groups.ts";
 import { SHADOW_RANGE_SHADER } from "../shaders/wgsl.ts";
 import type { PipelineSpec } from "./pipeline.ts";
-import type { RenderPipelines } from "./pipelines.ts";
+import type { LaterMade } from "./pipelines.ts";
 
 const FORMAT: GPUTextureFormat = "rg32float";
 const TEXEL_BYTES = 8;
@@ -23,14 +23,14 @@ export const SHADOW_RANGE_PIPELINES = {
 export class ShadowRange {
   view: GPUTextureView;
   private readonly device: GPUDevice;
-  private readonly pipelines: RenderPipelines;
+  private readonly made: LaterMade;
   private readonly nearest: GPUSampler;
   private tiles: GPUTexture;
   private range: GPUTexture;
 
-  constructor(device: GPUDevice, pipelines: RenderPipelines) {
+  constructor(device: GPUDevice, made: LaterMade) {
     this.device = device;
-    this.pipelines = pipelines;
+    this.made = made;
     this.nearest = device.createSampler();
     this.tiles = this.make(1);
     this.range = this.make(1); // bound while it is not drawn
@@ -53,9 +53,13 @@ export class ShadowRange {
     return true;
   }
 
-  /** Finds it for the map drawn. */
+  /** Finds it for the map drawn; as in a map with nothing in it while the pipelines are not made. */
   draw(encoder: GPUCommandEncoder, map: GPUTextureView): void {
-    const { shadowTiles, shadowRange } = this.pipelines;
+    const { shadowTiles, shadowRange } = this.made;
+    if (!shadowTiles || !shadowRange) {
+      clearedPass(encoder, this.view).end();
+      return;
+    }
     const tiles = this.tiles.createView();
     this.fill(encoder, tiles, shadowTiles, [map, this.nearest]);
     this.fill(encoder, this.view, shadowRange, [null, null, tiles]);
@@ -67,9 +71,7 @@ export class ShadowRange {
     pipeline: GPURenderPipeline,
     resources: (BindingResource | null)[],
   ): void {
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view, loadOp: "clear", storeOp: "store" }],
-    });
+    const pass = clearedPass(encoder, view);
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, bindGroup(this.device, pipeline, resources));
     pass.draw(3);
@@ -83,4 +85,13 @@ export class ShadowRange {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
     });
   }
+}
+
+/** A pass into `view`, which is at first the greatest depth all over: nothing throws a shadow. */
+function clearedPass(encoder: GPUCommandEncoder, view: GPUTextureView): GPURenderPassEncoder {
+  return encoder.beginRenderPass({
+    colorAttachments: [
+      { view, clearValue: { r: 1, g: 1, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" },
+    ],
+  });
 }

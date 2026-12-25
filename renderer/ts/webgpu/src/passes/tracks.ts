@@ -3,7 +3,7 @@
 import { PLATE_CELLS, PLATE_FLOATS } from "../../../scene/dist/index.js";
 import { GROUND_TRACK_SHADER } from "../shaders/wgsl.ts";
 import { SCALED } from "./ground-contacts.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 
 export const TRACK_PIPELINE: PipelineSpec = {
@@ -14,10 +14,10 @@ export const TRACK_PIPELINE: PipelineSpec = {
 
 export function trackPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   { uniforms, heights }: { uniforms: GPUBuffer; heights: GPUBuffer },
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: PLATE_FLOATS,
     vertices: PLATE_CELLS ** 2 * 6,
     resources: (tracks) => [uniforms, heights, tracks],

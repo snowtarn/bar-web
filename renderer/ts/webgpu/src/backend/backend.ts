@@ -21,6 +21,7 @@ import type {
 import { FramePasses } from "../passes/frame-passes.ts";
 import type { Pipelines } from "../passes/pipelines.ts";
 import { PassAttachments } from "./attachments.ts";
+import type { LaterPipelines } from "./later-pipelines.ts";
 import { copyOut } from "./readback.ts";
 import type { RenderTarget } from "./render-target.ts";
 import { type ResourceTracker, trackResources } from "./resource-tracker.ts";
@@ -39,8 +40,8 @@ class Offscreen implements DrawTarget {
 }
 
 export class WebGpuBackend implements Backend {
-  /** Every frame has everything: its pipelines are made before the backend is. */
-  readonly unfinished = false;
+  /** A pass was left out whose pipeline is still being made. */
+  unfinished = false;
   readonly caps: BackendCaps;
   onLost: ((lost: Lost) => void) | null = null;
   private readonly device: GPUDevice; // makes the resources that dispose frees
@@ -48,6 +49,7 @@ export class WebGpuBackend implements Backend {
   private readonly canvas: HTMLCanvasElement;
   private readonly context: GPUCanvasContext;
   private readonly target: RenderTarget;
+  private readonly later: LaterPipelines;
   private readonly passes: FramePasses;
   private readonly attachments: PassAttachments;
   private activeTimer: GpuTimer | null = null;
@@ -64,6 +66,7 @@ export class WebGpuBackend implements Backend {
     this.device = this.resources.device;
     this.canvas = canvas;
     this.target = pipelines.target;
+    this.later = pipelines.later;
     this.caps = {
       name: "webgpu",
       bc: device.features.has("texture-compression-bc"),
@@ -163,11 +166,13 @@ export class WebGpuBackend implements Backend {
   }
 
   readback(frame: Frame): Promise<PixelImage> {
+    if (this.later.all()) this.passes.upload(frame);
     const copy = this.submit(frame, this.canvasTexture(), true);
     return copy ? copy.read() : Promise.reject(new Error("no readback"));
   }
 
   offscreen(): DrawTarget {
+    this.later.all(); // what is drawn there is compared and timed: it has everything
     const texture = this.device.createTexture({
       size: [this.canvas.width, this.canvas.height],
       format: this.target.format,
@@ -205,6 +210,7 @@ export class WebGpuBackend implements Backend {
   }
 
   private submit(frame: Frame, texture: GPUTexture, readback: boolean) {
+    this.unfinished = this.later.waiting;
     const encoder = this.device.createCommandEncoder();
     const refraction = this.passes.refractionFor(frame, texture.width, texture.height);
     const maps = (frame.shadowMapSize > 0 ? 1 : 0) + (frame.lightMapSize > 0 ? 1 : 0);

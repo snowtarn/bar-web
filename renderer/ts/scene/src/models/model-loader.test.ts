@@ -565,3 +565,30 @@ test("a level's textures that could not be read are read when it is dressed agai
   await loader.settled();
   assert.deepEqual([...textures.values()], ["cor colour", "cor other"]);
 });
+
+test("a model is handed over once what draws it is made", async () => {
+  const { assets } = fakeAssets({ "objects3d/a.s3o": "" });
+  const { sink, models } = fakeSink();
+  let made = () => {};
+  const ready = new Promise<void>((resolve) => {
+    made = resolve;
+  });
+  const loader = new ModelLoader(assets, { ...sink, ready: () => ready }, () => {});
+  loader.want(1, "a.s3o");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(models.size, 0);
+  made();
+  await loader.settled();
+  assert.ok(models.has(1));
+});
+
+test("a model that cannot be drawn is told of as failed", async () => {
+  const { assets } = fakeAssets({ "objects3d/a.s3o": "" });
+  const { sink, models } = fakeSink();
+  const ready = () => Promise.reject(new Error("no pipeline"));
+  const loader = new ModelLoader(assets, { ...sink, ready }, () => {});
+  loader.want(1, "a.s3o");
+  await loader.settled();
+  assert.equal(models.size, 0);
+  assert.match(loader.stats.failed[0]?.reason ?? "", /no pipeline/);
+});

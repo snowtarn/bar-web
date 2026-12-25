@@ -17,6 +17,36 @@ export interface InstancedPassSpec {
   resources: (instances: GPUBuffer) => readonly (BindingResource | null)[];
 }
 
+/** An instanced pass whose pipeline is made later: it draws nothing until then. */
+export class LaterInstancedPass {
+  private pass: InstancedPass | null = null;
+  private readonly make: () => InstancedPass | null;
+
+  constructor(
+    device: GPUDevice,
+    pipeline: () => GPURenderPipeline | null,
+    spec: InstancedPassSpec,
+  ) {
+    this.make = () => {
+      const made = pipeline();
+      return made && new InstancedPass(device, made, spec);
+    };
+  }
+
+  get bytes(): number {
+    return this.pass?.bytes ?? 0;
+  }
+
+  upload(data: Float32Array, count: number): void {
+    this.pass ??= this.make();
+    this.pass?.upload(data, count);
+  }
+
+  draw(pass: GPURenderPassEncoder): void {
+    this.pass?.draw(pass);
+  }
+}
+
 export class InstancedPass {
   private count = 0;
   private readonly device: GPUDevice;

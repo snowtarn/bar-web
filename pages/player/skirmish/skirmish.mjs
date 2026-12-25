@@ -612,7 +612,10 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   run.engineDone = watched.done;
   const loading = showLoading(page.status, run);
   // Started with the engine, so that a browser that cannot draw is told before the load.
-  run.rendering = startRendering(page.canvas, options.renderer, preset(presetNow()).samples);
+  run.rendering = startRendering(page.canvas, options.renderer, {
+    samples: preset(presetNow()).samples,
+    models: true,
+  });
   worker.postMessage(workerRequest(manifestUrl, options, game, run.barStart));
   const gpuLost = graphicsLost(run, () => worker.terminate());
   const cannotDraw = rendererMissing(run.rendering, stopUndrawn(worker, run));

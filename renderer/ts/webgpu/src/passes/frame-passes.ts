@@ -29,6 +29,7 @@ import {
 } from "../../../scene/dist/index.js";
 import { type BindingResource, bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
+import type { LaterPipelines } from "../backend/later-pipelines.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
 import { BAR_SHADER, TERRAIN_SHADER, UNIT_SHADER, WATER_SHADER } from "../shaders/wgsl.ts";
@@ -47,18 +48,18 @@ import { GroundMatterMapGpu } from "./ground-matter-map.ts";
 import { GroundPlateGpu } from "./ground-plates.ts";
 import { GroundShadeGpu } from "./ground-shade.ts";
 import { IconGpu } from "./icons.ts";
-import type { InstancedPass } from "./instanced-pass.ts";
+import type { InstancedPass, LaterInstancedPass } from "./instanced-pass.ts";
 import { jetPass } from "./jets.ts";
 import { LightMap } from "./light-map.ts";
 import { MinimapGpu } from "./minimap.ts";
 import { type ModelInputs, ModelInstances } from "./model-instances.ts";
-import { UnitModels } from "./models.ts";
+import { modelLayouts, UnitModels } from "./models.ts";
 import { noiseTexture } from "./noise.ts";
 import { orbPass } from "./orbs.ts";
 import { OrdersGpu } from "./orders.ts";
 import { PiecePalette } from "./palette.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
-import type { Pipelines, RenderPipelines } from "./pipelines.ts";
+import type { FirstPipelines, LaterMade, Pipelines } from "./pipelines.ts";
 import { rangeRingsPass } from "./range-rings.ts";
 import { RefractionCopy } from "./refraction.ts";
 import { selectionPass } from "./selection.ts";
@@ -88,13 +89,17 @@ const opaque = (code: string, constants?: Record<string, number>): PipelineSpec 
 /** The pipelines drawn with here; the other passes have their own (pipelines.ts lists all). */
 export const FRAME_PIPELINES = {
   terrain: opaque(TERRAIN_SHADER),
-  /** Discards nothing, so that the GPU does not shade hidden ground. A few pixels differ by a rounding. */
-  wholeTerrain: { ...opaque(TERRAIN_SHADER), fragmentEntry: "fsWhole" },
   units: opaque(UNIT_SHADER),
   featureShapes: opaque(UNIT_SHADER, { FEATURES: 1 }),
   water: { code: WATER_SHADER, blend: PREMULTIPLIED_BLEND, depthCompare: "less" },
   bars: { code: BAR_SHADER, depthCompare: "always" }, // over everything
 } satisfies Record<string, PipelineSpec>;
+
+/** Discards nothing, so that the GPU does not shade hidden ground. A few pixels differ by a rounding. */
+export const WHOLE_TERRAIN_PIPELINE: PipelineSpec = {
+  ...opaque(TERRAIN_SHADER),
+  fragmentEntry: "fsWhole",
+};
 
 // The map's colour, stretched over the terrain: BC1 levels as the SMF stores
 // them, or decoded RGBA levels for adapters without BC.
@@ -132,7 +137,7 @@ export class FramePasses {
   readonly groundPlates: GroundPlateGpu;
   private readonly wreckPlates: InstancedPass;
   private readonly groundContacts: GroundContactGpu;
-  private readonly tracks: InstancedPass;
+  private readonly tracks: LaterInstancedPass;
   private readonly jets: InstancedPass;
   private readonly orbs: InstancedPass;
   private readonly sparks: InstancedPass;
@@ -157,11 +162,14 @@ export class FramePasses {
   private readonly heightBuffer: GPUBuffer;
   private readonly teamBuffer: GPUBuffer;
   private defBuffer: GPUBuffer;
-  private readonly terrainPipelines: { any: GPURenderPipeline; whole: GPURenderPipeline };
+  private readonly later: LaterPipelines;
+  private readonly anyTerrain: GPURenderPipeline;
+  private readonly mayBeWhole: boolean; // the terrain, at a quality with looks
+  private looks = false;
+  private modelsWanted = false;
   private terrainPipeline: GPURenderPipeline;
   private readonly unitPipeline: GPURenderPipeline;
   private readonly waterPipeline: GPURenderPipeline;
-  private readonly ghostPipeline: GPURenderPipeline;
   private terrainBindGroups: [GPUBindGroup, GPUBindGroup]; // by the fog field drawn with
   private unitBindGroup: GPUBindGroup;
   private waterBindGroup: GPUBindGroup;
@@ -184,8 +192,10 @@ export class FramePasses {
   // or without); frame: the frame these passes draw (its heightmap, terrain grid
   // and piece palette are fixed).
   constructor(device: GPUDevice, pipelines: Pipelines, frame: Frame, sizes: PassSizes) {
-    const { render } = pipelines;
+    const { render, later } = pipelines;
+    const { made } = later;
     this.device = device;
+    this.later = later;
     this.view = new ViewGpu(device, sizes.gridCells);
     this.fog = new FogGpu(device, pipelines.fogFold, frame.view.gridWidth, frame.view.gridHeight);
     this.minimap = new MinimapGpu(device, render);
@@ -205,15 +215,13 @@ export class FramePasses {
     this.sky = new SkyGpu(device, render.sky, this.uniformBuffer);
     this.teamBuffer = gpuBuffer(device, MAX_TEAMS * 16, GPUBufferUsage.STORAGE);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);
-    this.terrainPipelines = {
-      any: render.terrain,
-      whole: frame.uniforms.voidWater ? render.terrain : render.wholeTerrain,
-    };
+    this.anyTerrain = render.terrain;
+    this.mayBeWhole = !frame.uniforms.voidWater;
     this.terrainPipeline = render.terrain;
     this.unitPipeline = render.units;
     this.waterPipeline = render.water;
-    this.ghostPipeline = render.ghosts;
-    this.models = new UnitModels(device, render.models.getBindGroupLayout(1));
+    const layouts = modelLayouts(device);
+    this.models = new UnitModels(device, layouts.material, () => this.wantModels());
     this.barPipeline = render.bars;
     this.barBindGroup = this.makeBarBindGroup();
     this.builds = buildPass(device, render.builds, this.uniformBuffer, this.teamBuffer);
@@ -239,8 +247,8 @@ export class FramePasses {
     this.craters = new CraterGpu(device, render.craters, onGround);
     this.groundPlates = new GroundPlateGpu(device, render.groundPlates, onGround);
     this.wreckPlates = wreckPlatePass(device, render.wreckPlates, onGround);
-    this.groundContacts = new GroundContactGpu(device, render.groundContacts, onGround);
-    this.tracks = trackPass(device, render.tracks, onGround);
+    this.groundContacts = new GroundContactGpu(device, () => made.groundContacts, onGround);
+    this.tracks = trackPass(device, () => made.tracks, onGround);
     this.jets = jetPass(device, render.jets, this.uniformBuffer);
     this.orbs = orbPass(device, render.orbs, this.uniformBuffer);
     this.sparks = sparkPass(device, render.sparks, this.uniformBuffer);
@@ -257,18 +265,19 @@ export class FramePasses {
     this.waves = uploadTexture(device, waveTexture());
     this.waveSampler = linearSampler(device, "repeat", 1);
     this.shadowMap = new ShadowMap(device);
-    this.shadowRange = new ShadowRange(device, render);
+    this.shadowRange = new ShadowRange(device, made);
     this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
     this.matter = new GroundMatterGpu(device);
-    this.matterMap = new GroundMatterMapGpu(device, render.groundMatterMap, frame.heightmap);
+    this.matterMap = new GroundMatterMapGpu(device, () => made.groundMatterMap, frame.heightmap);
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.unitBindGroup = this.makeUnitBindGroup();
     this.refraction = new RefractionCopy(device, pipelines.target);
     this.waterBindGroup = this.makeWaterBindGroup();
     const modelInputs = {
+      layouts,
       uniforms: this.uniformBuffer,
       teams: this.teamBuffer,
       palette: this.palette,
@@ -281,14 +290,20 @@ export class FramePasses {
     };
     this.modelInstances = new ModelInstances(
       device,
-      { any: render.models, whole: render.wholeModels },
+      made,
+      { any: "models", whole: "wholeModels" },
       modelInputs,
-      { any: render.modelShadows, whole: render.wholeModelShadows },
-      this.ghostPipeline,
+      { any: "modelShadows", whole: "wholeModelShadows" },
+      "ghosts",
     );
-    this.projectileModelInstances = new ModelInstances(device, { any: render.models }, modelInputs);
-    this.ghostInstances = new ModelInstances(device, { any: this.ghostPipeline }, modelInputs);
-    this.features = sizes.features ? new FeatureGpu(device, render, modelInputs) : null;
+    this.projectileModelInstances = new ModelInstances(
+      device,
+      made,
+      { any: "models" },
+      modelInputs,
+    );
+    this.ghostInstances = new ModelInstances(device, made, { any: "ghosts" }, modelInputs);
+    this.features = sizes.features ? new FeatureGpu(device, render, made, modelInputs) : null;
     this.patches = terrainPatches();
     this.patchIndices = gpuBuffer(device, this.patches.indices.byteLength, GPUBufferUsage.INDEX);
     device.queue.writeBuffer(this.patchIndices, 0, this.patches.indices);
@@ -312,21 +327,51 @@ export class FramePasses {
     this.terrainBindGroups = this.makeTerrainBindGroups();
   }
 
-  // The quality settings' samplers: anisotropy. The looks' ground is drawn by its cheaper pipeline.
+  // The quality settings' samplers (anisotropy) and what else is drawn with.
   setQuality(quality: Quality): void {
-    const { any, whole } = this.terrainPipelines;
-    this.terrainPipeline = quality.look ? whole : any;
+    this.looks = Boolean(quality.look);
+    if (this.looks) this.later.want("looks").catch(() => {}); // the device told of it
     // with one sample a pixel some of the units' pixels come out a little different
     this.modelInstances.wholeApart = quality.samples > 1;
+    this.wantWholeModels();
     this.sampler = linearSampler(this.device, "clamp-to-edge", quality.tileAnisotropy);
     this.repeatSampler = linearSampler(this.device, "repeat", quality.tileAnisotropy);
     const matter = ((quality.look ?? 0) & MATTER_LOOKS) !== 0;
     this.matter.want(matter);
     this.matterMap.want(matter);
+    this.terrainPipeline = this.terrainNow();
     this.terrainBindGroups = this.makeTerrainBindGroups();
     this.bindMapTexture();
     this.models.setAnisotropy(quality.modelAnisotropy);
     this.refracting = quality.effects.waterRefraction;
+  }
+
+  // What models are drawn with, made from the first call on; resolves once they can be drawn.
+  private wantModels(): Promise<void> {
+    this.modelsWanted = true;
+    const made = this.later.want("models");
+    this.wantWholeModels();
+    return made;
+  }
+
+  // Until they are made whole models are drawn as any other.
+  private wantWholeModels(): void {
+    if (this.modelsWanted && this.modelInstances.wholeApart)
+      this.later.want("wholeModels").catch(() => {}); // the device told of it
+  }
+
+  // The looks' ground is drawn by its cheaper pipeline, once that is made.
+  private terrainNow(): GPURenderPipeline {
+    const whole = this.looks && this.mayBeWhole ? this.later.made.wholeTerrain : null;
+    return whole ?? this.anyTerrain;
+  }
+
+  // Draws the terrain with the pipeline made meanwhile.
+  private takeTerrain(): void {
+    const now = this.terrainNow();
+    if (now === this.terrainPipeline) return;
+    this.terrainPipeline = now;
+    this.terrainBindGroups = this.makeTerrainBindGroups();
   }
 
   /**
@@ -356,6 +401,7 @@ export class FramePasses {
   // rebuilt, the shots of a new read.
   upload(frame: Frame): void {
     this.reserve(frame);
+    this.takeTerrain();
     const reshaped = this.terrainHeights.update(frame.terrain);
     const lod = frame.terrainLod;
     this.device.queue.writeBuffer(this.drawnTiles, 0, lod.words, 0, lod.count * TILE_WORDS);
@@ -700,12 +746,12 @@ class FeatureGpu {
   private readonly teams: GPUBuffer;
   private shapeGroup: GPUBindGroup;
 
-  constructor(device: GPUDevice, pipelines: RenderPipelines, inputs: ModelInputs) {
+  constructor(device: GPUDevice, pipelines: FirstPipelines, made: LaterMade, inputs: ModelInputs) {
     this.device = device;
     this.uniforms = inputs.uniforms;
     this.teams = inputs.teams;
-    this.modelInstances = new ModelInstances(device, { any: pipelines.featureModels }, inputs, {
-      any: pipelines.featureShadows,
+    this.modelInstances = new ModelInstances(device, made, { any: "featureModels" }, inputs, {
+      any: "featureShadows",
     });
     this.shapeInstances = new SlotBuffer(device, GPUBufferUsage.STORAGE, INSTANCE_FLOATS * 4);
     this.defBuffer = gpuBuffer(device, 16, GPUBufferUsage.STORAGE);

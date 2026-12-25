@@ -23,13 +23,14 @@ export const GROUND_MATTER_MAP_PIPELINE: PipelineSpec = {
 export class GroundMatterMapGpu {
   view: GPUTextureView;
   private readonly device: GPUDevice;
-  private readonly pipeline: GPURenderPipeline;
+  private readonly pipeline: () => GPURenderPipeline | null;
   private readonly map: Heightmap;
   private texture: GPUTexture;
   private wanted = false;
   private stale = true;
 
-  constructor(device: GPUDevice, pipeline: GPURenderPipeline, map: Heightmap) {
+  /** pipeline: null until it is made; what is wanted is drawn once it is. */
+  constructor(device: GPUDevice, pipeline: () => GPURenderPipeline | null, map: Heightmap) {
     this.device = device;
     this.map = map;
     this.pipeline = pipeline;
@@ -54,16 +55,21 @@ export class GroundMatterMapGpu {
 
   /** Draws from the shader's `resources` what is wanted and not current: `reshaped` is where the ground's shape changed. */
   update(reshaped: readonly TerrainRect[], resources: () => readonly BindingResource[]): void {
-    if (!this.wanted || !(this.stale || reshaped.length > 0)) return;
+    const pipeline = this.pipeline();
+    if (!pipeline || !this.wanted || !(this.stale || reshaped.length > 0)) return;
     const { width, height } = this.texture;
     const parts: MatterPart[] = this.stale
       ? [[0, 0, width, height]]
       : reshaped.map((rect) => matterPart(rect, this.map, { width, height }));
     this.stale = false;
-    this.draw(parts, resources());
+    this.draw(pipeline, parts, resources());
   }
 
-  private draw(parts: readonly MatterPart[], resources: readonly BindingResource[]): void {
+  private draw(
+    pipeline: GPURenderPipeline,
+    parts: readonly MatterPart[],
+    resources: readonly BindingResource[],
+  ): void {
     const encoder = this.device.createCommandEncoder();
     const pass = encoder.beginRenderPass({
       colorAttachments: [0, 1].map((layer) => ({
@@ -76,8 +82,8 @@ export class GroundMatterMapGpu {
         storeOp: "store",
       })),
     });
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, bindGroup(this.device, this.pipeline, resources));
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, bindGroup(this.device, pipeline, resources));
     for (const part of parts) {
       pass.setScissorRect(...part);
       pass.draw(3);

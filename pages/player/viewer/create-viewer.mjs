@@ -9,10 +9,11 @@ import { gameWebGl2 } from "./webgl2-context.mjs";
 
 // The renderer's start (its choice, WebGPU device and pipelines, or the canvas's WebGL2 context
 // and programs) for a page to begin early and hand to createViewer as options.started, with the
-// same canvas. samples: as createViewer will be given them.
-export async function startRendering(canvas, renderer, samples) {
+// same canvas. samples: as createViewer will be given them. models: what draws the models is made
+// too, for a page whose first picture is far off (else once they are loaded: it would hold it up).
+export async function startRendering(canvas, renderer, { samples, models = false } = {}) {
   const start = await startRenderer(renderer ?? null);
-  start.pipelines?.start(samples);
+  start.pipelines?.start(samples, models ? ["models"] : []);
   waveTexture(); // kept for the renderer, which would hold up a frame with it
   if (start.choice.renderer !== "webgl2") return start;
   canvas.style.visibility = "hidden"; // black once it has its context: what is behind it stays seen
@@ -44,7 +45,8 @@ export async function createViewer(canvas, reader, options = {}) {
   return { ...created, choice, gpuFailure: start.gpuFailure };
 }
 
-// The device's pipelines, and its errors from now on: one that failed tells of it as it is taken.
+// The device's pipelines for the first picture, and its errors from now on: one that failed tells
+// of it as it is taken.
 async function drawingParts({ gpu, pipelines }, { samples }) {
   const gpuErrors = [];
   gpu.device.addEventListener("uncapturederror", (event) => {

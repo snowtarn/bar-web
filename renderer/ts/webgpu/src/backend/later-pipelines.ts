@@ -1,0 +1,98 @@
+// The pipelines that the first picture does not need (passes/pipelines.ts LATER_PIPELINES),
+// made a set at a time once something wants to draw with it: all of them ahead would hold up
+// the first picture. They are made one after another, with the page's frames in between, since a
+// browser may draw nothing while it makes one.
+//
+// A pass whose pipeline is not made yet is left out, or draws with another one that gives the
+// same picture. One that fails is made again at once, so that the device tells of its error
+// (uncapturederror) to a page that listens by then, and its pass stays out.
+import type { PipelineSpec } from "../passes/pipeline.ts";
+import {
+  LATER_PIPELINES,
+  type LaterMade,
+  type LaterName,
+  type LaterSet,
+} from "../passes/pipelines.ts";
+import type { PipelineMaker } from "./pipeline-maker.ts";
+
+const SPECS = Object.assign({}, ...Object.values(LATER_PIPELINES)) as Record<
+  LaterName,
+  PipelineSpec
+>;
+
+const namesOf = (set: LaterSet) => Object.keys(LATER_PIPELINES[set]) as LaterName[];
+
+export class LaterPipelines {
+  /** What is made so far: read it at each draw. */
+  readonly made: LaterMade;
+  private readonly maker: PipelineMaker;
+  private readonly wanted = new Map<LaterSet, Promise<void>>();
+  private readonly missing = new Set<LaterName>(); // wanted, neither made nor failed
+  private last: Promise<unknown>;
+  private readonly untold: LaterName[] = []; // failed before a renderer took these
+  private taken = false;
+
+  /** first: the pipelines made before any of these. */
+  constructor(maker: PipelineMaker, first: Promise<unknown>) {
+    this.maker = maker;
+    this.last = first;
+    this.made = Object.fromEntries(Object.keys(SPECS).map((name) => [name, null])) as LaterMade;
+  }
+
+  /** Whether one that is wanted is still to be made. */
+  get waiting(): boolean {
+    return this.missing.size > 0;
+  }
+
+  /** Makes a set, after those wanted before it; rejects if one of its pipelines failed. */
+  want(set: LaterSet): Promise<void> {
+    const wanted = this.wanted.get(set) ?? this.start(set);
+    this.wanted.set(set, wanted);
+    return wanted;
+  }
+
+  /** A renderer takes these: the page listens to the device's errors from now on. */
+  take(): this {
+    this.taken = true;
+    for (const name of this.untold.splice(0)) this.maker.atOnce(SPECS[name]);
+    return this;
+  }
+
+  /** Makes the wanted ones that are missing at once, for a picture that must have everything; whether there were any. */
+  all(): boolean {
+    const missing = [...this.missing];
+    for (const name of missing) this.settle(name, this.maker.atOnce(SPECS[name]));
+    return missing.length > 0;
+  }
+
+  private start(set: LaterSet): Promise<void> {
+    const names = namesOf(set);
+    for (const name of names) this.missing.add(name);
+    const made = this.last.then(() => this.makeEach(names));
+    this.last = made.catch(() => {});
+    return made;
+  }
+
+  private async makeEach(names: readonly LaterName[]): Promise<void> {
+    for (const name of names) if (this.missing.has(name)) await this.make(name);
+    const failed = names.filter((name) => !this.made[name]);
+    if (failed.length > 0) throw new Error(`pipelines failed: ${failed.join(", ")}`);
+  }
+
+  private async make(name: LaterName): Promise<void> {
+    const pipeline = await this.maker.ahead(SPECS[name]);
+    if (!this.missing.has(name)) return; // made at once meanwhile
+    this.settle(name, pipeline);
+    if (!pipeline) this.tell(name);
+  }
+
+  private tell(name: LaterName): void {
+    if (this.taken) this.maker.atOnce(SPECS[name]);
+    else this.untold.push(name);
+  }
+
+  private settle(name: LaterName, pipeline: GPURenderPipeline | null): void {
+    this.made[name] = pipeline;
+    this.missing.delete(name);
+  }
+}

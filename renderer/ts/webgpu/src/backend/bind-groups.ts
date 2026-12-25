@@ -1,5 +1,5 @@
-// Bind groups for pipelines made with layout "auto": group 0's resources in
-// binding order (a buffer is bound whole).
+// Bind groups of a pipeline's group 0 or of a layout: the resources in binding
+// order (a buffer is bound whole).
 
 export type BindingResource = GPUBuffer | GPUTextureView | GPUSampler;
 
@@ -12,8 +12,17 @@ export function bindGroup(
   pipeline: GPURenderPipeline,
   resources: readonly (BindingResource | null)[],
 ): GPUBindGroup {
+  return layoutGroup(device, pipeline.getBindGroupLayout(0), resources);
+}
+
+/** The group of `layout` with `resources`, as bindGroup. */
+export function layoutGroup(
+  device: GPUDevice,
+  layout: GPUBindGroupLayout,
+  resources: readonly (BindingResource | null)[],
+): GPUBindGroup {
   return device.createBindGroup({
-    layout: pipeline.getBindGroupLayout(0),
+    layout,
     entries: resources.flatMap((resource, binding) =>
       resource === null
         ? []

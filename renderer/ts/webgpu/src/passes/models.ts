@@ -139,22 +139,43 @@ const SHADOWS: PipelineSpec = {
 
 export const MODEL_PIPELINES = {
   models: MODELS,
-  /** Of models without holes that are wholly shown: the GPU shades only what is in front. */
-  wholeModels: { ...MODELS, fragmentEntry: "fsWhole" },
   featureModels: { ...MODELS, constants: { FEATURES: 1, GHOST: 0 } },
   modelShadows: SHADOWS,
-  wholeModelShadows: { ...SHADOWS, vertexOnly: true },
   featureShadows: { ...SHADOWS, constants: { FEATURES: 1, GHOST: 0 } },
   /** Blended over what is there: a building being placed. */
   ghosts: { ...MODELS, constants: { FEATURES: 0, GHOST: 1 }, blend: GHOST_BLEND },
 } satisfies Record<string, PipelineSpec>;
 
+/** Of models without holes that are wholly shown: the GPU shades only what is in front. */
+export const WHOLE_MODEL_PIPELINES = {
+  wholeModels: { ...MODELS, fragmentEntry: "fsWhole" },
+  wholeModelShadows: { ...SHADOWS, vertexOnly: true },
+} satisfies Record<string, PipelineSpec>;
+
+/** The layouts of the model pipelines' groups: bind groups can be made before the pipelines are. */
+export interface ModelLayouts {
+  /** Group 0. */
+  seen: GPUBindGroupLayout;
+  /** Group 0 of the pipelines that draw the shadow map. */
+  casting: GPUBindGroupLayout;
+  /** Group 1. */
+  material: GPUBindGroupLayout;
+}
+
+export function modelLayouts(device: GPUDevice): ModelLayouts {
+  const layouts = (readsShadows: boolean) =>
+    modelGroups(readsShadows).map((group) => device.createBindGroupLayout(group));
+  const [seen, material] = layouts(true) as [GPUBindGroupLayout, GPUBindGroupLayout];
+  const [casting] = layouts(false) as [GPUBindGroupLayout];
+  return { seen, casting, material };
+}
+
 /** The pipelines that models are drawn with; one group 0 serves both. */
 export interface ModelPipelines {
   /** For any model. */
   any: GPURenderPipeline;
-  /** For ranges of whole models without holes (absent: they are drawn as any other). */
-  whole?: GPURenderPipeline;
+  /** For ranges of whole models without holes (null: they are drawn as any other). */
+  whole: GPURenderPipeline | null;
 }
 
 interface GpuModel {
@@ -167,6 +188,8 @@ interface GpuModel {
 }
 
 export class UnitModels implements LevelSink {
+  /** Resolves once models can be drawn (scene's ModelSink). */
+  readonly ready: () => Promise<void>;
   private readonly device: GPUDevice;
   private readonly layout: GPUBindGroupLayout;
   private sampler: GPUSampler;
@@ -191,7 +214,8 @@ export class UnitModels implements LevelSink {
   };
 
   // layout: the model pipeline's group 1 (tex1, tex2, sampler, normal map, surface).
-  constructor(device: GPUDevice, layout: GPUBindGroupLayout) {
+  constructor(device: GPUDevice, layout: GPUBindGroupLayout, ready: () => Promise<void>) {
+    this.ready = ready;
     this.device = device;
     this.layout = layout;
     this.sampler = linearSampler(device, "repeat", 4);

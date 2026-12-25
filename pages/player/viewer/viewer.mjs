@@ -533,11 +533,10 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
   run.removeBackdrop = mapBackdrop(page.canvas, request);
   // Started with the engine: the device and the pipelines are ready when it is.
   if (options.draw)
-    run.rendering = startRendering(
-      page.canvas,
-      options.renderer,
-      qualityPreset(options.quality).quality.samples,
-    );
+    run.rendering = startRendering(page.canvas, options.renderer, {
+      samples: qualityPreset(options.quality).quality.samples,
+      models: options.models,
+    });
   worker.postMessage({
     manifest: manifestUrl,
     ...request,
