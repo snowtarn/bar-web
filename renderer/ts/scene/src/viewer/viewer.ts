@@ -590,6 +590,11 @@ export class Viewer {
     this.loading.enableLevels(assets);
   }
 
+  /** Resolves once the GPU has drawn the frames so far. */
+  gpuDone(): Promise<void> {
+    return this.backend.idle();
+  }
+
   /** Resolves once a drawn frame lacks no level of detail of a model. */
   levelsSettled(): Promise<void> {
     return this.loading.levelsSettled();

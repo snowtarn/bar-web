@@ -81,7 +81,7 @@ import {
 } from "../viewer/page-shell.mjs";
 import { phoneTextures } from "../viewer/phone-textures.mjs";
 import { readLostAgain } from "../viewer/read-again.mjs";
-import { until } from "../viewer/waits.mjs";
+import { seconds, until } from "../viewer/waits.mjs";
 import { assetReader, previewReader } from "./assets.mjs";
 import { openedAddresses } from "./conversion-wait.mjs";
 import { profileAndScale } from "./device.mjs";
@@ -218,6 +218,11 @@ function seekToStart(player, start) {
   const seek = () => player.seek(target, performance.now());
   if (via === null) return seek();
   return trackedSeek(seek, { from: 0, to: (target - first) / perSecond, via });
+}
+
+// What is loaded after the first picture would be handed to the GPU before a slow one has shown it.
+function onScreen(viewer) {
+  return Promise.race([viewer.gpuDone(), seconds(1)]);
 }
 
 function drive(player) {
@@ -459,6 +464,7 @@ export async function watch(page, params, measures = pageMeasures) {
   if (notice) toasts.show(notice);
   if (storageRefused()) toasts.show({ kind: "warning", text: storageNote() });
   watchDecodeLimit(viewer, (spec) => toasts.show(spec));
+  await onScreen(viewer);
   const listed = await assetsReady;
   const inputs = groundInputs({ viewer, list: listed.list });
   const level = groundTextures.decide(profile.current(), inputs);

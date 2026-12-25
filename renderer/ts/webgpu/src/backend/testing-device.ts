@@ -9,6 +9,7 @@ export function fakeDevice(broken?: string) {
   const ahead: Descriptor[] = [];
   const atOnce: Descriptor[] = [];
   const device = {
+    queue: { onSubmittedWorkDone: async () => {} },
     pushErrorScope: () => {},
     popErrorScope: async () => null,
     createShaderModule: ({ code }: { code: string }) => ({ code }),

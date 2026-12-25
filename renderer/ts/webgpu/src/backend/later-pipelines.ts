@@ -1,7 +1,7 @@
 // The pipelines that the first picture does not need (passes/pipelines.ts LATER_PIPELINES),
 // made a set at a time once something wants to draw with it: all of them ahead would hold up
-// the first picture. They are made one after another, with the page's frames in between, since a
-// browser may draw nothing while it makes one.
+// the first picture. They are made one after another, with a frame of the page in between, since a
+// browser may draw nothing while it makes one (Firefox).
 //
 // A pass whose pipeline is not made yet is left out, or draws with another one that gives the
 // same picture. One that fails is made again at once, so that the device tells of its error
@@ -19,6 +19,9 @@ const SPECS = Object.assign({}, ...Object.values(LATER_PIPELINES)) as Record<
   LaterName,
   PipelineSpec
 >;
+
+/** Time for the page to give the GPU a frame. */
+const FRAME_MS = 34;
 
 const namesOf = (set: LaterSet) => Object.keys(LATER_PIPELINES[set]) as LaterName[];
 
@@ -74,7 +77,10 @@ export class LaterPipelines {
   }
 
   private async makeEach(names: readonly LaterName[]): Promise<void> {
-    for (const name of names) if (this.missing.has(name)) await this.make(name);
+    for (const name of names) {
+      await frameBetween(this.maker.device);
+      if (this.missing.has(name)) await this.make(name);
+    }
     const failed = names.filter((name) => !this.made[name]);
     if (failed.length > 0) throw new Error(`pipelines failed: ${failed.join(", ")}`);
   }
@@ -95,4 +101,10 @@ export class LaterPipelines {
     this.made[name] = pipeline;
     this.missing.delete(name);
   }
+}
+
+// Not an animation frame: a hidden page has none.
+async function frameBetween({ queue }: GPUDevice): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
+  await queue.onSubmittedWorkDone().catch(() => {}); // a lost device
 }
