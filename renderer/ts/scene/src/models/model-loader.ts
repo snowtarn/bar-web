@@ -68,6 +68,13 @@ export interface ModelSink {
   setModel(def: number, mesh: ModelMesh, material: number): void;
 }
 
+export interface LoaderLimits {
+  /** Files fetched at a time. */
+  concurrency?: number;
+  /** Of them, whole textures whose previews are drawn, and as many normal maps. */
+  largeAtOnce?: number;
+}
+
 export interface Failure {
   def: number;
   file: string;
@@ -121,11 +128,13 @@ export function normalTextureNames(tex1: string): string[] {
 const now = () => performance.now();
 
 // The loader's work: first the models in view and what draws them, then the other models and
-// what draws those, then those that may be needed soon, then the rest.
+// what draws those, then those that may be needed soon, then the textures drawn as previews, then
+// the normal maps, which show least.
 const IN_VIEW = 0;
 const NOW = 1;
 const SOON = 2;
 const LATER = 3;
+const LAST = 4;
 type Task = () => Promise<void>;
 
 // What is left to load of textures drawn as their previews, until someone needs it.
@@ -157,20 +166,22 @@ export class ModelLoader {
     firstWantedAt: null,
     lastLoadedAt: null,
   };
-  /** Also load each model's normal map (normalTextureNames), when there is one. */
-  normals = false;
   private readonly assets: ModelAssets;
   private readonly sink: ModelSink;
   private readonly loaded: (def: number, mesh: ModelMesh) => void;
   private readonly budget: LoadBudget | null;
   private readonly concurrency: number;
+  private readonly largeAtOnce: number;
   private readonly asked = new Set<number>();
   private readonly expected = new Set<number>(); // asked for ahead, not wanted yet
   // by key: whether it can be drawn, once it was read or failed
   private readonly texturesAsked = new Map<string, Promise<boolean>>();
   private readonly whole = new Set<string>(); // keys of the textures loaded whole
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
-  private readonly tasks: [Task[], Task[], Task[], Task[]] = [[], [], [], []]; // IN_VIEW .. LATER
+  private readonly tasks: [Task[], Task[], Task[], Task[], Task[]] = [[], [], [], [], []]; // IN_VIEW .. LAST
+  private readonly running = [0, 0, 0, 0, 0]; // by priority
+  private normalsWanted = false;
+  private readonly bare: Task[] = []; // that load the normal maps of models drawn without
   private workers = 0;
   private busySince = 0;
   private waiting: (() => void)[] = [];
@@ -181,13 +192,20 @@ export class ModelLoader {
     sink: ModelSink,
     loaded: (def: number, mesh: ModelMesh) => void,
     budget: LoadBudget | null = null,
-    { concurrency = 1 }: { concurrency?: number } = {},
+    { concurrency = 1, largeAtOnce = concurrency }: LoaderLimits = {},
   ) {
     this.assets = assets;
     this.sink = sink;
     this.loaded = loaded;
     this.budget = budget;
     this.concurrency = Math.max(1, concurrency);
+    this.largeAtOnce = Math.max(1, largeAtOnce);
+  }
+
+  /** Whether to load each model's normal map (normalTextureNames) too, when there is one. */
+  set normals(wanted: boolean) {
+    this.normalsWanted = wanted;
+    if (wanted) for (const task of this.bare.splice(0)) this.push(LAST, task);
   }
 
   /**
@@ -241,7 +259,7 @@ export class ModelLoader {
   }
 
   private hasTasks(): boolean {
-    return this.tasks.some((queue) => queue.length > 0);
+    return this.nextPriority() >= 0;
   }
 
   private startWorker(): void {
@@ -256,8 +274,23 @@ export class ModelLoader {
     for (const resolve of this.waiting.splice(0)) resolve();
   }
 
+  // The first priority with a task that may start now; -1: none.
+  private nextPriority(): number {
+    const mayStart = (priority: number) =>
+      priority < LATER || (this.running[priority] as number) < this.largeAtOnce;
+    return this.tasks.findIndex((queue, priority) => queue.length > 0 && mayStart(priority));
+  }
+
   private next(): Task | undefined {
-    return this.tasks.find((queue) => queue.length > 0)?.shift();
+    const priority = this.nextPriority();
+    const task = this.tasks[priority]?.shift();
+    return task && (() => this.counted(priority, task));
+  }
+
+  private async counted(priority: number, task: Task): Promise<void> {
+    this.running[priority] = (this.running[priority] as number) + 1;
+    await task();
+    this.running[priority] = (this.running[priority] as number) - 1;
   }
 
   private async loadModel(
@@ -282,8 +315,12 @@ export class ModelLoader {
     this.stats.models++;
     this.stats.lastLoadedAt = now();
     this.loaded(def, mesh);
-    if (this.normals && textures[0])
-      this.push(LATER, () => this.withNormals(shown, model.textures[0]));
+    if (textures[0]) this.dressWithNormals(() => this.withNormals(shown, model.textures[0]));
+  }
+
+  private dressWithNormals(task: Task): void {
+    if (this.normalsWanted) this.push(LAST, task);
+    else this.bare.push(task);
   }
 
   private show({ def, mesh, textures, surface }: Shown, normals: string | null): void {
@@ -405,7 +442,12 @@ export class ModelLoader {
 
   private normalsFor(tex1: string, held?: Held): Promise<string | null> {
     const key = tex1.toLowerCase();
-    const normals = this.normalsOf.get(key) ?? this.normalMap(tex1, held);
+    const normals =
+      this.normalsOf.get(key) ??
+      this.normalMap(tex1, held).catch((error: unknown) => {
+        this.stats.textureFailures.push({ def: -1, file: tex1, reason: String(error) });
+        return null;
+      });
     this.normalsOf.set(key, normals);
     return normals;
   }
@@ -419,16 +461,9 @@ export class ModelLoader {
       const found = await this.find(texturePaths(name));
       if (!found) continue;
       const key = name.toLowerCase();
-      return this.upload(key, found, true).then(
-        () => {
-          this.stats.textures++;
-          return key;
-        },
-        (error: unknown) => {
-          this.stats.textureFailures.push({ def: -1, file: name, reason: String(error) });
-          return null;
-        },
-      );
+      await this.upload(key, found, true);
+      this.stats.textures++;
+      return key;
     }
     return null;
   }

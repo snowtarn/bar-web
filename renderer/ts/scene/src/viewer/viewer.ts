@@ -24,7 +24,7 @@ import { type Colour, type Frame, SKY_COLOUR } from "../frame/frame.ts";
 import { FrameBuilder, type ViewSize } from "../frame/frame-builder.ts";
 import { type Lighting, Mode } from "../frame/frame-uniforms.ts";
 import type { LevelAssets, LevelStats } from "../models/level-loader.ts";
-import type { LoaderStats, ModelAssets, ModelStats } from "../models/model-loader.ts";
+import type { LoaderLimits, LoaderStats, ModelAssets, ModelStats } from "../models/model-loader.ts";
 import type { Ghost } from "../overlays/ghosts.ts";
 import type { PlateTable } from "../overlays/ground-plates.ts";
 import { dotsInterval, type MinimapPlace } from "../overlays/minimap.ts";
@@ -390,6 +390,7 @@ export class Viewer {
     this.qualitySet = { ...quality, effects: { ...quality.effects } };
     this.builder.setQuality(this.qualitySet);
     this.backend.setQuality(this.qualitySet);
+    this.loading.setNormalMaps(this.qualitySet.effects.normalMaps);
   }
 
   /**
@@ -565,18 +566,18 @@ export class Viewer {
   // From now on, loads the model of every unit definition that has units (and
   // of every feature definition that has features), with these readers, and
   // draws those units and features as their models.
-  // With normals, each model's normal map is loaded too (for the normalMaps effect).
-  // `loadBytesPerFrame`: bytes of files let in per drawn frame (0: no limit); `concurrency`:
-  // files fetched at a time (one for the engine's asset channel).
+  // With normals, each model's normal map is loaded too once the quality has the normalMaps effect.
+  // `loadBytesPerFrame`: bytes of files let in per drawn frame (0: no limit); `limits`: files
+  // fetched at a time (one for the engine's asset channel).
   enableModels(
     assets: ModelAssets,
     {
       normals = false,
       loadBytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME,
-      concurrency = 1,
-    }: { normals?: boolean; loadBytesPerFrame?: number; concurrency?: number } = {},
+      ...limits
+    }: { normals?: boolean; loadBytesPerFrame?: number } & LoaderLimits = {},
   ): void {
-    this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, concurrency });
+    this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, ...limits });
   }
 
   /** Draws units at the levels of detail their models have in `assets`, before or after enableModels. */

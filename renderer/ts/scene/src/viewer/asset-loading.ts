@@ -15,6 +15,7 @@ import {
   type LevelStats,
 } from "../models/level-loader.ts";
 import {
+  type LoaderLimits,
   type LoaderStats,
   type ModelAssets,
   ModelLoader,
@@ -59,6 +60,9 @@ export interface AssetSinks {
   setCraterAtlas(colour: TextureData, normals: TextureData): void;
 }
 
+/** `bytesPerFrame`: bytes of files let in per drawn frame (0: no limit), see load-budget.ts. */
+export type LoadLimits = LoaderLimits & { bytesPerFrame?: number };
+
 /** Bytes of files the loader may take per drawn frame: about 120 MB/s at 60 frames a second. */
 export const DEFAULT_LOAD_BYTES_PER_FRAME = 2 << 20;
 
@@ -102,6 +106,8 @@ export class AssetLoading implements FrameListener {
   private levelAssets: LevelAssets | null = null;
   private readonly defsLoaded: number[] = []; // unit definitions whose own model is drawn
   private budget: LoadBudget | null = null;
+  private withNormals = false; // see enableModels
+  private normalMaps = false; // see setNormalMaps
   private readonly defsSeen: Uint8Array;
   private readonly featureDefsSeen: Uint8Array;
   private iconAssets: IconAssets | null = null;
@@ -127,13 +133,13 @@ export class AssetLoading implements FrameListener {
 
   // From now on, loads the model of every unit definition that has units (and,
   // with features, of every feature definition that has features) with these
-  // readers. With normals, each model's normal map is loaded too.
+  // readers. With normals, each model's normal map is loaded too where the quality draws them.
   // A frame lets `bytesPerFrame` bytes of files in (0: no limit): see load-budget.ts.
   // `concurrency` files are fetched at a time (model-loader.ts).
   enableModels(
     assets: ModelAssets,
     normals: boolean,
-    { bytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME, concurrency = 1 } = {},
+    { bytesPerFrame = DEFAULT_LOAD_BYTES_PER_FRAME, ...limits }: LoadLimits = {},
   ): void {
     this.budget = bytesPerFrame > 0 ? new LoadBudget(bytesPerFrame) : null;
     this.loader ??= new ModelLoader(
@@ -144,14 +150,21 @@ export class AssetLoading implements FrameListener {
         this.modelLoaded(key);
       },
       this.budget,
-      { concurrency },
+      limits,
     );
-    this.loader.normals = normals;
+    this.withNormals = normals;
+    this.setNormalMaps(this.normalMaps);
     if (assets.levels) this.enableLevels(assets.levels);
     else this.startLevels();
     this.askForModels(); // the units already seen (a dumped frame has no next one)
     this.askForProjectileModels(true);
     this.askForLiveFeatureModels();
+  }
+
+  /** Whether the quality draws normal maps: they are loaded only from then on. */
+  setNormalMaps(drawn: boolean): void {
+    this.normalMaps = drawn;
+    if (this.loader) this.loader.normals = drawn && this.withNormals;
   }
 
   /** From now on, draws units at the levels of detail their models have in `assets`. */

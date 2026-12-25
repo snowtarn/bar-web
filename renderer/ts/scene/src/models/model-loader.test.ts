@@ -325,6 +325,54 @@ test("a normal map is looked for next to the colour texture, by BAR's names", ()
   assert.deepEqual(normalTextureNames(""), []);
 });
 
+const WITH_NORMALS = { ...ARM, ...COR, "unittextures/arm_normal.dds": "arm normals" };
+
+test("normal maps come after everything else, and only once they are wanted", async () => {
+  const run = load(WITH_NORMALS, [[5, "units/armpw.s3o"]], { previews: PREVIEWS });
+  await run.loader.settled();
+  assert.equal(run.fetched.includes("unittextures/Arm_normal.dds"), false);
+  run.loader.want(6, "units/corak.s3o");
+  run.loader.normals = true;
+  await run.loader.settled();
+  assert.deepEqual(run.models.get(5), ["arm_color.dds", "arm_other.dds", "arm_normal.dds"]);
+  const place = (path: string) => run.fetched.indexOf(path);
+  assert.ok(place("unittextures/Arm_normal.dds") > place("unittextures/cor_other.dds"));
+});
+
+test("a normal map that cannot be fetched holds up no other file", async () => {
+  const { assets } = fakeAssets(ARM);
+  const fetch = async (path: string) => {
+    if (path.includes("normal")) throw new Error("lost");
+    return assets.fetch(path);
+  };
+  const loader = new ModelLoader({ ...assets, fetch }, fakeSink().sink, () => {});
+  loader.normals = true;
+  loader.want(5, "units/armpw.s3o");
+  await loader.settled();
+  loader.want(6, "units/armck.s3o");
+  await loader.settled();
+  assert.equal(loader.stats.models, 2);
+  assert.equal(loader.stats.textureFailures.length, 1);
+});
+
+test("of the whole textures no more than the limit are in flight, models go beside them", async () => {
+  const { assets } = fakeAssets({ ...ARM, ...COR }, PREVIEWS, 3);
+  let whole = 0;
+  const fetch = async (path: string) => {
+    const large = path.endsWith("_color.dds");
+    if (large) assert.equal(++whole, 1);
+    const bytes = await assets.fetch(path);
+    if (large) whole--;
+    return bytes;
+  };
+  const limits = { concurrency: 3, largeAtOnce: 1 };
+  const loader = new ModelLoader({ ...assets, fetch }, fakeSink().sink, () => {}, null, limits);
+  loader.want(5, "units/armpw.s3o");
+  loader.want(6, "units/corak.s3o");
+  await loader.settled();
+  assert.equal(loader.stats.textures, 4);
+});
+
 test("with normals on, a model's material gets its normal map; none is not a failure", async () => {
   const files = {
     ...ARM,
