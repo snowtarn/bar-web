@@ -27,15 +27,45 @@ const isBundle = (b) =>
   Array.isArray(b.members) &&
   tiles(b.members, b.size);
 
-export function parseBundleList(text) {
-  let list;
+function readJson(text) {
   try {
-    list = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     return null;
   }
+}
+
+export function parseBundleList(text) {
+  const list = readJson(text);
   if (list?.format !== BUNDLE_FORMAT) return null;
   const groups = BUNDLE_GROUPS.map((group) => list[group]);
   if (!groups.every((bundles) => Array.isArray(bundles) && bundles.every(isBundle))) return null;
   return Object.fromEntries(BUNDLE_GROUPS.map((group, i) => [group, groups[i]]));
+}
+
+// Packs: the same files unpacked, end to end, and each pack compressed as a whole, which makes
+// it about 40 % smaller. The browser unpacks one by its Content-Encoding (br), so its hash, its
+// `size` and its members' places are those of the unpacked bytes, and `packed` is what is sent.
+// A browser cannot go on with a broken encoded download, so packs are small. The groups, by what
+// an engine run of this very game version opened (tools/replay src/packs/):
+//   code     what a game opens, and every unit's script
+//   models   the models a game opens
+//   legion   the models a game opens besides when it has Legion's units
+//   rest     the other code
+//   others   the models no such game opens
+
+export const PACKS_FORMAT = "bar-packs-1";
+export const PACK_GROUPS = ["code", "models", "legion", "rest", "others"];
+
+export const packListPath = (packageMd5) => `packs/${packageMd5}.json`;
+export const packPath = (sha256) => `packs/${sha256}.pack`;
+
+const isPack = (pack) => isBundle(pack) && Number.isInteger(pack.packed) && pack.packed > 0;
+
+export function parsePackList(text) {
+  const list = readJson(text);
+  if (list?.format !== PACKS_FORMAT) return null;
+  const groups = PACK_GROUPS.map((group) => list[group]);
+  if (!groups.every((packs) => Array.isArray(packs) && packs.every(isPack))) return null;
+  return Object.fromEntries(PACK_GROUPS.map((group, i) => [group, groups[i]]));
 }

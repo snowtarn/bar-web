@@ -291,8 +291,15 @@ async function opfsStore(dir, at, { full }) {
   };
 }
 
-// Its size, else the estimate it carries (a pool file's packed size, a map's server answer).
-export const expectedBytes = (entry) => entry.size ?? entry.estimate ?? 0;
+// What its download takes: a pack's compressed size (the browser unpacks it as it comes), its size,
+// else the estimate it carries (a pool file's packed size, a map's server answer).
+export const expectedBytes = (entry) => entry.packed ?? entry.size ?? entry.estimate ?? 0;
+
+// What it takes on the device.
+export const storedBytes = (entry) => entry.size ?? expectedBytes(entry);
+
+// `n` bytes of an entry's content as bytes of its download.
+const sentBytes = ({ packed, size }, n) => (packed ? (n * packed) / size : n);
 
 let batches = 0; // numbers each run of syncFiles so that a page can add the runs up
 
@@ -385,7 +392,7 @@ async function fetchInto(
     signal,
     fetchFn,
     onBytes: (n) => {
-      stats.receivedBytes += n; // fewer again when a file starts anew
+      stats.receivedBytes += sentBytes(entry, n); // fewer again when a file starts anew
       stats.lastByteAt = performance.now();
       onProgress(stats);
     },

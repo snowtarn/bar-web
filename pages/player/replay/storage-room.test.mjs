@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fakeDirectory } from "../../../tests/fixtures/player/fake-opfs.mjs";
 import { errorText } from "./error-text.mjs";
 import { isStorageFull, StorageShort, shortageIn } from "./storage-full.mjs";
-import { keptBytes, withRoom } from "./storage-room.mjs";
+import { keptBytes, missingBytes, withRoom } from "./storage-room.mjs";
 
 const MB = 1e6;
 let stores = 0;
@@ -60,6 +60,13 @@ test("a start that does not fit even then is refused before it downloads", async
     withRoom(dir, async () => 400 * MB, work, { storage: leaving(30 * MB) }),
     (error) => shortageIn(errorText(error)) === 400 * MB,
   );
+});
+
+test("a pack needs room for its files unpacked, not for the bytes sent", async () => {
+  const { dir } = await storeWithMap(1);
+  const pack = { path: "packs/x.pack", stamp: "x", size: 10, packed: 4 };
+  const entry = { ...pack, bundle: { sha256: "x", members: [["y", 0, 10]] } };
+  assert.equal(await missingBytes(dir, { all: [entry], fetched: [entry] }), 10);
 });
 
 test("a download that finds the storage full makes room and goes on, once", async () => {

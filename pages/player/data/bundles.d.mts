@@ -7,3 +7,16 @@ export function parseBundleList(text: string): {
   ahead: { sha256: string; size: number; members: [string, number, number][] }[];
   background: { sha256: string; size: number; members: [string, number, number][] }[];
 } | null;
+export interface GamePack {
+  sha256: string;
+  size: number;
+  packed: number;
+  members: [md5: string, offset: number, length: number][];
+}
+export type PackGroup = "code" | "models" | "legion" | "rest" | "others";
+export type PackList = Record<PackGroup, GamePack[]>;
+export const PACKS_FORMAT: string;
+export const PACK_GROUPS: PackGroup[];
+export function packListPath(packageMd5: string): string;
+export function packPath(sha256: string): string;
+export function parsePackList(text: string): PackList | null;

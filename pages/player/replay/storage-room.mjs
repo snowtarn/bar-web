@@ -5,7 +5,7 @@
 // does not fit ends with a StorageShort.
 
 import { evict } from "../../shared/content-store/content-items.mjs";
-import { expectedBytes, sortEntries, withAskedSizes } from "./opfs-cache.mjs";
+import { sortEntries, storedBytes, withAskedSizes } from "./opfs-cache.mjs";
 import { isStorageFull, StorageShort } from "./storage-full.mjs";
 
 const MB = 1e6;
@@ -50,7 +50,7 @@ export async function missingBytes(dir, { all, fetched }, fetchFn = fetch) {
     missing.filter((entry) => wanted.has(entry)),
     fetchFn,
   );
-  return sized.reduce((n, entry) => n + expectedBytes(entry), 0);
+  return sized.reduce((n, entry) => n + storedBytes(entry), 0);
 }
 
 async function freed(dir, bytes, onNote) {

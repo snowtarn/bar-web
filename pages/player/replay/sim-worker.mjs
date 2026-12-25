@@ -253,6 +253,7 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     onPlan: (plan) => tellPlan(plan, files.programBytes),
   });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
+  const whenIdle = (e) => ({ ...e, url: entryUrl(sourceSpec.base, e), priority: "low" });
   files.mounts[CONTENT_MOUNT] = content.blobs;
   files.content = {
     source: sourceSpec.kind,
@@ -272,11 +273,9 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     archives: [packageArchive(content.game.package)],
     fallback,
     gameFiles: fallback && fileIndex(content.sdpFiles, fallback),
-    background: content.background.map((e) => ({
-      ...e,
-      url: entryUrl(sourceSpec.base, e),
-      priority: "low", // after the program, and the files that the engine waits for
-    })),
+    // after the program, and the files that the engine waits for
+    background: content.background.map(whenIdle),
+    later: content.later.map(whenIdle),
   };
 }
 
@@ -400,7 +399,7 @@ const HELPER_STOP_MS = 5000;
 
 // The helper (fallback-worker.mjs) serves the background files, the engine's blocking lookups
 // and the page's game-files reads (game-files.mjs). stop() resolves null if it does not answer in time.
-async function startFallbackHelper(limits, background, gameFiles, source, known) {
+async function startFallbackHelper(limits, { background, later }, gameFiles, source, known) {
   const shared = createShared();
   const { port1, port2 } = new MessageChannel();
   const news = new MessageChannel();
@@ -425,7 +424,7 @@ async function startFallbackHelper(limits, background, gameFiles, source, known)
   const { kind, base, fallbacks } = source;
   const content = { kind, base, ...(fallbacks ? { fallbacks } : {}) };
   const memory = heldInMemory();
-  const message = { shared, limits, background, source: content, known, memory };
+  const message = { shared, limits, background, later, source: content, known, memory };
   helper.postMessage(
     { ...message, gameFiles: { port: port1, index: gameFiles }, news: news.port2 },
     [port1, news.port2],
@@ -615,7 +614,13 @@ async function run(request) {
   const helper = inputs.fallback
     ? await startFallbackHelper(
         request.fallbackLimits,
-        backgroundPlan(backgroundMode(request.background, live), inputs.background ?? []),
+        {
+          background: backgroundPlan(
+            backgroundMode(request.background, live),
+            inputs.background ?? [],
+          ),
+          later: inputs.later ?? [],
+        },
         inputs.gameFiles,
         request.source,
         [...inputs.fallback.values()].filter((e) => isFetched(e.name)),

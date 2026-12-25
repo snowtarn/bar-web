@@ -1,10 +1,11 @@
 // The fallback's helper (fallback.mjs), a worker of the simulation worker: holds the content
 // cache open (opfs-cache.mjs), prefetches in the background (prefetch.mjs), answers the engine
 // thread's blocking calls (sync-bridge.mjs) and the page's game file reads (game-files.mjs).
-// First message: {shared, limits?, background?, concurrency?, gameFiles?: {port, index}, source?,
-// known?, memory?, news?}, `memory` the files where they are held in memory (storage-root.mjs),
-// `news` a port to the page, which hears of the downloads there: the worker between is blocked
-// while the engine waits for one. Then pool entries ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
+// First message: {shared, limits?, background?, later?, concurrency?, gameFiles?: {port, index},
+// source?, known?, memory?, news?}, `memory` the files where they are held in memory
+// (storage-root.mjs), `news` a port to the page, which hears of the downloads there: the worker
+// between is blocked while the engine waits for one. Then pool entries
+// ({path, url, md5, crc32, unpackedSize}), {tidy: true} once the game has
 // started (removes the store's leftovers), or {stop: true} -> {stopped}.
 // The files the engine may open that are already stored (of `known`) and each background file
 // once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
@@ -24,6 +25,7 @@ import { serve } from "./sync-bridge.mjs";
 import { MODELS_BATCH } from "./warm-up.mjs";
 
 const BACKGROUND_CONCURRENCY = 8;
+const LATER_CONCURRENCY = 1; // beside a running game
 const note = (line) => postMessage({ note: line });
 
 async function contentStore(limits, source, news) {
@@ -46,14 +48,17 @@ async function tidyStore(dir) {
   if (removed > 0) note(`${Math.round(removed / 1e6)} MB of content not used lately removed`);
 }
 
-// Once, when the game has started: the loose pool files of before packs (opfs-cache.mjs), and
-// the content used longest ago when the store has grown past what it keeps.
-function tidier(dir) {
+// Once, when the game has started: the packs left for then (start-packs.mjs), the loose pool files
+// of before packs (opfs-cache.mjs), and the content used longest ago when the store has grown past
+// what it keeps.
+function tidier(dir, fetchLater) {
   let started = false;
   return () => {
     if (started) return;
     started = true;
-    tidyStore(dir).catch(() => {});
+    fetchLater()
+      .then(() => tidyStore(dir))
+      .catch(() => {});
   };
 }
 
@@ -61,10 +66,17 @@ function createCounts() {
   return { requests: 0, startedForEngine: 0 };
 }
 
-function answerer(store, counts) {
+// md5 -> the pack or bundle of the background that brings the file. The engine opens nearly all of
+// them, so for one it opens early its pack is fetched next, not the file alone and then again.
+const packsByFile = (background) =>
+  new Map(background.flatMap((pack) => (pack.bundle?.members ?? []).map(([md5]) => [md5, pack])));
+
+function answerer(store, counts, packs) {
   return async (entry) => {
     counts.requests++;
     if (!store.asked(entry)) counts.startedForEngine++;
+    const pack = packs.get(entry.md5);
+    if (pack) await store.get(pack).catch(() => {});
     return new Uint8Array(await (await store.get(entry)).arrayBuffer());
   };
 }
@@ -78,29 +90,36 @@ const storedOne = (store, known) => async (entry) => {
   postStored(await store.storedFiles(storedMembers(entry, known)));
 };
 
-function runBackground(store, entries, concurrency, known) {
+const prefetch = (store, entries, concurrency, onStored) =>
+  store.prefetch(entries, concurrency, (entry) => onStored(entry).catch(() => {}));
+
+function runBackground(store, entries, concurrency, onStored) {
   const started = performance.now();
   const summary = { files: entries.length, done: false, seconds: null };
-  const onStored = storedOne(store, new Map(known.map((e) => [e.md5, e])));
-  store
-    .prefetch(entries, concurrency, (entry) => onStored(entry).catch(() => {}))
-    .then(() => {
-      summary.done = true;
-      summary.seconds = (performance.now() - started) / 1000;
-    });
+  prefetch(store, entries, concurrency, onStored).then(() => {
+    summary.done = true;
+    summary.seconds = (performance.now() - started) / 1000;
+  });
   return summary;
 }
 
 self.onmessage = async ({ data }) => {
-  const { shared, limits, background = [], concurrency, gameFiles, source, known = [] } = data;
+  const { shared, limits, background = [], later = [], concurrency } = data;
+  const { gameFiles, source, known = [] } = data;
   self.onmessage = null;
   if (data.memory) holdInMemory(data.memory);
   const { dir, store } = await contentStore(limits, source, data.news);
-  const tidy = tidier(dir);
+  const onStored = storedOne(store, new Map(known.map((e) => [e.md5, e])));
+  const tidy = tidier(dir, () => prefetch(store, later, LATER_CONCURRENCY, onStored));
   store.storedFiles(known).then(postStored, () => {});
   const counts = createCounts();
   if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, (entry) => store.get(entry));
-  const progress = runBackground(store, background, concurrency ?? BACKGROUND_CONCURRENCY, known);
+  const progress = runBackground(
+    store,
+    background,
+    concurrency ?? BACKGROUND_CONCURRENCY,
+    onStored,
+  );
   const stop = () => {
     postMessage({ stopped: { ...counts, background: progress, ...store.stats() } });
   };
@@ -109,7 +128,7 @@ self.onmessage = async ({ data }) => {
     (handler) => {
       self.onmessage = ({ data }) => (data.stop ? stop() : data.tidy ? tidy() : handler(data));
     },
-    answerer(store, counts),
+    answerer(store, counts, packsByFile(background)),
   );
   postMessage({ ready: true });
 };

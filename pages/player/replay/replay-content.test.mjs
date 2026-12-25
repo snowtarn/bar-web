@@ -7,7 +7,7 @@ import {
   sdpBytes,
   syncResponse,
 } from "../../../tests/fixtures/player/replay-files.mjs";
-import { BUNDLE_FORMAT, bundleListPath } from "../data/bundles.mjs";
+import { BUNDLE_FORMAT, bundleListPath, PACKS_FORMAT, packListPath } from "../data/bundles.mjs";
 import { VERSIONS_PATH } from "../data/rapid.mjs";
 import { mapArchive } from "../data/replay-info.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
@@ -194,8 +194,9 @@ const bundleList = {
 
 // The test folder as a data host (an http source) with the package's bundle list, noting the
 // paths of each files() call.
-function hostWith(list, stored = []) {
+function hostWith(list, stored = [], packs = null) {
   const folder = barFolder();
+  if (packs) folder[packListPath(PACKAGE)] = JSON.stringify(packs);
   if (list) folder[bundleListPath(PACKAGE)] = JSON.stringify(list);
   const source = folderSource(directoryHandle(folder));
   const calls = [];
@@ -289,4 +290,37 @@ test("a data host without bundles gives the files one by one", async () => {
     content.background.map((e) => e.path),
     [POOL_B],
   );
+});
+
+// --- packs ---
+
+const pack = (sha, md5) => ({ ...bundle(sha, md5), packed: 2 });
+const packList = {
+  format: PACKS_FORMAT,
+  code: [pack("d", A)],
+  models: [pack("e", B)],
+  legion: [],
+  rest: [pack("f", "f".repeat(32))],
+  others: [],
+};
+const packPaths = (entries) => entries.map((e) => e.path);
+
+test("packs are taken before bundles", async () => {
+  const host = hostWith(bundleList, [], packList);
+  const setup = { game: info.gameVersion, map: info.map };
+  const content = await gameContent(host.source, setup, { lazy: true });
+  assert.deepEqual(packPaths(content.background), [`packs/${"e".repeat(64)}.pack`]);
+  assert.ok(host.calls.flat().includes(`packs/${"d".repeat(64)}.pack`));
+  assert.equal(
+    host.calls.flat().some((path) => path.startsWith("bundles/") && path.endsWith(".pack")),
+    false,
+  );
+});
+
+test("an engine that cannot ask for a file gets every pack before it starts", async () => {
+  const host = hostWith(null, [], packList);
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  const content = await gameContent(host.source, setup, { lazy: false });
+  assert.deepEqual([content.background, content.later], [[], []]);
+  assert.ok(host.calls.flat().includes(`packs/${"e".repeat(64)}.pack`));
 });

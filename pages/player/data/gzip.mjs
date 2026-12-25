@@ -7,6 +7,18 @@ export async function gunzipStream(stream) {
 
 export const gunzip = (data) => gunzipStream(new Blob([data]).stream());
 
+async function isGzip(blob) {
+  const [a, b] = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  return a === 0x1f && b === 0x8b;
+}
+
+// A pool file's content: the pool has it gzipped, a pack (bundles.mjs) unpacked. No game file is
+// a gzip file itself (the packs' maker refuses one).
+export async function poolContent(data) {
+  const blob = new Blob([data]);
+  return (await isGzip(blob)) ? gunzip(blob) : new Uint8Array(await blob.arrayBuffer());
+}
+
 export async function fetchGunzipped(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);

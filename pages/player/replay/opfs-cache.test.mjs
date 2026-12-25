@@ -486,6 +486,13 @@ test("a bundle is stored as one pack, and its pool files are then stored", async
   for (const [i, f] of files.entries()) assert.deepEqual(await bytesOf(read[i]), f.bytes);
 });
 
+test("a pack counts as the bytes sent, though the browser hands over the unpacked ones", async () => {
+  const pack = { ...bundleEntry(), packed: Math.round(bundle.size / 2) };
+  const stats = await syncFiles(fakeDirectory(), [pack], { limits: LIMITS });
+  assert.equal(stats.plannedBytes, pack.packed);
+  assert.equal(Math.round(stats.receivedBytes), pack.packed);
+});
+
 test("a stored bundle is not downloaded again", async () => {
   hits.clear();
   const dir = fakeDirectory();
