@@ -2030,6 +2030,36 @@ canvas.cursor-layer[hidden] {
     --open-w: calc(100vw - var(--safe-l) - var(--safe-r) - 132px - 3 * var(--gap));
     max-height: 50dvh;
   }
+  /* what else is open keeps clear of the open overview: the unit view goes below it, and it ends
+     above the chat view's sheet */
+  :root[data-layout="phone"][data-players-open] {
+    --info-top: calc(var(--safe-t) + 2 * var(--gap) + 50dvh);
+  }
+  :root[data-layout="phone"][data-players-open][data-chat-open] #players {
+    max-height: calc(
+      100dvh -
+      var(--safe-t) -
+      var(--bar-space) -
+      min(45dvh, 360px) -
+      3 *
+      var(--gap)
+    );
+  }
+  /* the captions: between the minimap and the overview's handle, or below the open overview */
+  :root[data-layout="phone"] #captions {
+    left: calc(var(--safe-l) + 132px + 2 * var(--gap));
+    right: calc(var(--safe-r) + var(--touch) + 2 * var(--gap));
+    transform: none;
+    max-width: none;
+  }
+  :root[data-layout="phone"][data-players-open] #captions {
+    top: calc(var(--safe-t) + 2 * var(--gap) + 50dvh);
+    left: calc(var(--safe-l) + var(--gap));
+    right: calc(var(--safe-r) + var(--gap));
+  }
+  :root[data-layout="phone"][data-players-open][data-unit-open] #captions {
+    display: none;
+  }
 }
 
 /* ---- the short help (help-view.mjs): a card in the middle, once on a first visit ---- */

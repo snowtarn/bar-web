@@ -67,3 +67,25 @@ test("the engine viewer's cursors come from the replay file's messages", async (
   assert.deepEqual([timeline.at(2000, shown).xs[0], timeline.at(2000, shown).zs[0]], [2000, 4000]);
   assert.equal(await new ReplayFileCursors(messages(0)).timeline(), null);
 });
+
+test("a part that failed is asked for again after a pause, not at every want", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { fetchFn, asked } = server(1000);
+  const offline = async (url) => {
+    const response = await fetchFn(url);
+    if (url.pathname.endsWith(".bin.br")) throw new TypeError("offline");
+    return response;
+  };
+  const source = new RecordedCursors(new URL("http://x/rec/"), offline);
+  const wantTwice = async () => {
+    for (let i = 0; i < 2; i++) {
+      source.want(100);
+      await new Promise(setImmediate);
+    }
+  };
+  await wantTwice();
+  assert.equal(asked.length, 2); // the index and the part
+  t.mock.timers.tick(5000);
+  await wantTwice();
+  assert.equal(asked.length, 3);
+});
