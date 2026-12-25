@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { answerRunning, pastGameText, runsElsewhere } from "./past-game.mjs";
+import { answerRunning, pastGameText, reloadedInLoad, runsElsewhere } from "./past-game.mjs";
 
 const date = () => "16 Dec 2026, 05:12";
 const record = (fields) => ({
@@ -40,6 +40,29 @@ test("a game that a reload ended says so", () => {
     date,
   });
   assert.equal(lines.at(-1), "The game ended at 0:15 because the page was closed or reloaded.");
+});
+
+const loads = (fields, page) =>
+  reloadedInLoad(record({ result: "closed", ...fields }), {
+    running: false,
+    navigation: "reload",
+    ...page,
+  });
+
+test("a game whose loading a reload cut short loads again", () => {
+  assert.equal(loads({}), true);
+});
+
+test("a game that had begun, or whose tab died in the load, does not", () => {
+  assert.equal(loads({ frame: 30 }), false);
+  assert.equal(loads({ result: null }), false);
+  assert.equal(loads({ result: "crash" }), false);
+});
+
+test("a visited address, or a game in another tab, does not load again", () => {
+  assert.equal(loads({}, { navigation: "navigate" }), false);
+  assert.equal(loads({}, { running: true }), false);
+  assert.equal(reloadedInLoad(null, { running: false, navigation: "reload" }), false);
 });
 
 test("a game another tab plays is said to run there, with no play again", () => {

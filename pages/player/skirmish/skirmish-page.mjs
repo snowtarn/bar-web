@@ -31,6 +31,7 @@ import { roomSetupAddress } from "../spectate/room-setup.mjs";
 import { playerNameOf } from "../spectate/sync-warning.mjs";
 import { homeAddress } from "../ui/home-link.mjs";
 import { PageProblem, refusalProblem, showPageProblem } from "../ui/page-problem.mjs";
+import { navigationType } from "../ui/resume.mjs";
 import { askDownload } from "../viewer/download-ask.mjs";
 import { deviceProblem, engineThere, keepsFiles } from "../viewer/engine-problems.mjs";
 import { barbListed, barbManifestOf, gameEngine } from "./barb-engine.mjs";
@@ -47,7 +48,13 @@ import { againAddress, GAME_PARAM, gameAddress, newGameId } from "./game-record.
 import { headingOfSetup } from "./load-heading.mjs";
 import { endRoomGame, inRoom, netGameFrom, roomHostFrom, wayOut } from "./net-game.mjs";
 import { runsCheck, skirmishOptions } from "./options.mjs";
-import { answerRunning, pastGameText, runsElsewhere, showPastGame } from "./past-game.mjs";
+import {
+  answerRunning,
+  pastGameText,
+  reloadedInLoad,
+  runsElsewhere,
+  showPastGame,
+} from "./past-game.mjs";
 import { loadScenarios } from "./scenario-files.mjs";
 import { FIXED_SETUP, needsBarb, WASM32_MAX_UNITS } from "./setup.mjs";
 import { askSetup, runnableChoices } from "./setup-card.mjs";
@@ -170,12 +177,15 @@ async function chosenSetup(options, { source, barb, thumbs }) {
 async function showPast(id) {
   const record = await gameStore().get(id);
   const running = record ? await runsElsewhere(id) : false;
+  const again = (go) => {
+    rememberChoices(record.choices);
+    go(againAddress(location.href, { start: true }));
+  };
+  if (reloadedInLoad(record, { running, navigation: navigationType() }))
+    return again((address) => location.replace(address));
   status.textContent = "";
   showPastGame(document.body, pastGameText(record, { running, date: startDate }), {
-    again() {
-      rememberChoices(record.choices);
-      location.assign(againAddress(location.href, { start: true }));
-    },
+    again: () => again((address) => location.assign(address)),
     fresh: () => location.assign(againAddress(location.href)),
   });
 }
