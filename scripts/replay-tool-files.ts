@@ -26,6 +26,7 @@ const RUN_TIME_FILES = [
   "scripts/engine-lib.sh",
   "scripts/wasm-headless.sh",
   "engine/wasm/node/splat-check.mjs",
+  "engine/widgets/sync_logger.lua",
   "interface/src/definition/version.ts",
 ];
 
