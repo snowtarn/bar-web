@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CommandId, TargetKind } from "../../../renderer/ts/scene/dist/index.js";
-import { IDLE } from "./input-mode.mjs";
-import { clickMeaning, clickTarget, createCommandBook, hintBottom, modeHint } from "./orders.mjs";
+import { createInputMode, IDLE } from "./input-mode.mjs";
+import {
+  clickMeaning,
+  clickTarget,
+  createCommandBook,
+  hintBottom,
+  modeHint,
+  orders,
+} from "./orders.mjs";
 
 const attacking = { kind: "command", commandId: CommandId.Attack };
 
@@ -100,4 +107,24 @@ test("the hint stands over the panels it would cover", () => {
 
 test("a panel high above the hint does not move it", () => {
   assert.equal(hintBottom([pictureAt(450, 0, 980, 240)], HINT, 900), 24);
+});
+
+test("a building chosen and a building placed are counted apart from other orders", (t) => {
+  globalThis.document = { createElement: () => ({ style: {}, getBoundingClientRect: () => ({}) }) };
+  t.after(() => delete globalThis.document);
+  const root = { append() {}, clientWidth: 800, clientHeight: 600, style: {} };
+  const viewer = {
+    pixelRatio: 1,
+    pick: () => 7,
+    pickFeature: () => -1,
+    units: { position: () => [0, 0, 0] },
+    groundAt: () => [0, 0, 0],
+  };
+  const channel = { defaultClick: () => true, commandClick: () => true };
+  const part = orders.create({ viewer, channel, canvas: root, root, mode: createInputMode() });
+  part.rightClickAt([1, 1], {});
+  part.choose(-12);
+  part.giveAt([1, 1], {});
+  const { orders: given, builds, buildings } = part.report();
+  assert.deepEqual({ given, builds, buildings }, { given: 2, builds: 1, buildings: 1 });
 });

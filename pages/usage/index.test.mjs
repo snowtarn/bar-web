@@ -4,6 +4,7 @@ import { memoryStorage } from "../shared/fake-storage.mjs";
 import { QUEUE_KEY } from "./delivery.mjs";
 import { fakeEnv, fakePlayer } from "./fake-page.mjs";
 import { startUsage, usageHandle } from "./index.mjs";
+import { MARK_PREFIX } from "./load-mark.mjs";
 import { VISITOR_KEY } from "./visitor.mjs";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
@@ -64,12 +65,14 @@ test("off when switched off on this device", async () => {
   assert.deepEqual(await sent(), []);
 });
 
-test("switched off, batches an earlier page load could not send are forgotten", async () => {
+test("switched off, what an earlier page load left to send is forgotten", async () => {
   const page = fakeEnv({ site: ON });
   page.env.storage().setItem(QUEUE_KEY, "[]");
+  page.env.storage().setItem(`${MARK_PREFIX}1`, "{}");
   const usage = startUsage("watch", { env: page.env, storage: storage("off"), site: page.site });
   await usage.ready;
   assert.equal(page.env.storage().getItem(QUEUE_KEY), null);
+  assert.equal(page.env.storage().getItem(`${MARK_PREFIX}1`), null);
 });
 
 test("the switch turns it off and on, and is remembered", async () => {

@@ -53,6 +53,7 @@ import { profileAndScale } from "../watch/device.mjs";
 import { watchCatchUp } from "./catch-up.mjs";
 import { pauseAtEnd } from "./end-pause.mjs";
 import { showEndScreen, standingLines } from "./end-screen.mjs";
+import { watchFirsts } from "./first-actions.mjs";
 import { mountFrameInfo } from "./frame-info.mjs";
 import { CONNECTION_LOST } from "./game-failure.mjs";
 import { outcome, standings } from "./game-result.mjs";
@@ -75,7 +76,7 @@ import { hostEnded, playedOut } from "./room-end.mjs";
 import { battleOutlines, PLAYER_ALLY_TEAM, PLAYER_TEAM, startOutlines } from "./setup.mjs";
 import { bottomOfLabels, mountSpeedControl } from "./speed-control.mjs";
 import { isDuel, teamNames } from "./team-names.mjs";
-import { trackEnd, trackLoaded, trackProgress, trackStart } from "./usage-events.mjs";
+import { gameSeconds, trackEnd, trackLoaded, trackProgress, trackStart } from "./usage-events.mjs";
 
 const STATUS_MS = 250;
 const OUTCOME_MS = 500;
@@ -398,6 +399,12 @@ async function play(run, page, worker, options) {
   if (run.place && !run.place.ok && options.stopWhenChecked)
     return { checked: true, played: viewer.units.frame }; // no commander of ours to look at
   await lookAtCommander(viewer, run.team);
+  run.stopFirsts = watchFirsts({
+    viewer,
+    host: run.play.host,
+    team: run.team,
+    seconds: () => gameSeconds(frameOf(run)),
+  });
   if (runsCheck(options))
     await (await pageChecks()).runChecks(run, {
       viewer,
@@ -615,6 +622,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   clearInterval(loading);
   clearInterval(run.catchUp);
   stopSamples();
+  run.stopFirsts?.();
   stopBegun();
   stopGuard();
   stopPing();

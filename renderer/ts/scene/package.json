@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -b tsconfig.build.json",
     "lint": "biome check . && tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\"",
+    "test": "node --no-concurrent-recompilation --test \"src/**/*.test.ts\"",
     "format": "biome check --write ."
   },
   "devDependencies": {

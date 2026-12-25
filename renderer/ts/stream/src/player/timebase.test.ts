@@ -83,6 +83,11 @@ class Session {
     }
   }
 
+  // While playing: the simulated time stands still until the decoder has a frame ready.
+  async decoded(): Promise<void> {
+    while (this.player.stats.queued === 0) await later();
+  }
+
   async seek(frame: number): Promise<void> {
     await this.player.seek(frame, this.now);
     this.tick();
@@ -212,10 +217,12 @@ test("while playing at speed 1, most frames drawn are between two simulation fra
   const s = await Session.open();
   await s.seconds(0.5);
   let between = 0;
-  await s.seconds(2, () => {
+  for (let i = 0; i < 120; i++) {
+    await s.decoded();
+    s.tick();
     const alpha = s.builder.clock.alpha(s.now);
     if (alpha > 0 && alpha < 1) between++;
-  });
+  }
   assert.ok(between >= 50, `${between} of 120`);
 });
 
