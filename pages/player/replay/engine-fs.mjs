@@ -146,9 +146,13 @@ export function cacheReads(module, cache, placeOf = () => null) {
   };
 }
 
-// All read-only mounts share WORKERFS's stream ops.
-export function countReads(module) {
+const TELL_BYTES = 50e6;
+
+// All read-only mounts share WORKERFS's stream ops. `tell` hears the bytes read so far about every
+// TELL_BYTES: a sign of life while the engine reads without a word.
+export function countReads(module, tell = () => {}) {
   const counts = { files: new Set(), bytes: 0, calls: 0, ms: 0 };
+  let told = 0;
   const ops = module.WORKERFS.stream_ops;
   const read = ops.read;
   ops.read = (stream, ...rest) => {
@@ -158,6 +162,10 @@ export function countReads(module) {
     counts.calls++;
     counts.files.add(stream.node);
     counts.bytes += n;
+    if (counts.bytes - told >= TELL_BYTES) {
+      told = counts.bytes;
+      tell(told);
+    }
     return n;
   };
   return () => ({

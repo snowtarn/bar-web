@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  countReads,
   engineArguments,
   lastFrameOf,
   packRead,
@@ -155,4 +156,13 @@ test("a read of a packed file stops at the file's end", () => {
   const place = { id: "p1", pack: null, offset: 100 };
   assert.deepEqual(packRead(place, 10, 8, 5).length, 2);
   assert.deepEqual(packRead(place, 10, 12, 5).length, 0);
+});
+
+test("reads are counted, and told about every 50 MB", () => {
+  const module = { WORKERFS: { stream_ops: { read: () => 20e6 } } };
+  const told = [];
+  const counts = countReads(module, (bytes) => told.push(bytes));
+  for (let i = 0; i < 6; i++) module.WORKERFS.stream_ops.read({ node: "a file" });
+  assert.deepEqual(told, [60e6, 120e6]);
+  assert.equal(counts().bytes, 120e6);
 });
