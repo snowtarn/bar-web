@@ -14,6 +14,7 @@ One Node package for everything a replay goes through on its way to the site: fe
 | `src/process/`  | `process`                                                    | One replay to its stream on any machine: fetched, recorded, encoded, into a folder or bucket                      |
 | `src/index/`    | `index`                                                      | The replay index and the paged lists                                                                              |
 | `src/bench/`    | `benchmark-make`, `benchmark`                                | A benchmark replay and the simulation's speed on it ([docs/testing.md](../../docs/testing.md))                    |
+| `src/packs/`    | `packs`                                                      | A game version's files in packs, those that skirmishes open first ([docs/engine-port.md](../../docs/engine-port.md)) |
 | `src/common/`   |                                                              | Helpers the commands share                                                                                        |
 
 `npm test` runs the unit tests, `npm run lint` the lints; `scripts/check.sh` runs both.
