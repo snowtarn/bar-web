@@ -18,14 +18,6 @@ canvas {
   height: 100dvh;
   touch-action: none;
 }
-/* The game's own canvas (the layers over it take its size): the larger of the two heights the browser
-   tells, so that no strip stays bare behind a phone's own buttons should one of them leave it out. */
-body > canvas:first-of-type {
-  position: fixed;
-  top: 0;
-  left: 0;
-  height: max(100dvh, 100%);
-}
 
 #status {
   position: fixed;

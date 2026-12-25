@@ -1999,13 +1999,19 @@
   grid-template-columns: 124px minmax(0, 1fr);
 }
 
-/* The players' cursors (player/cursors/layer.mjs): right after the renderer's canvas
-   and without a z-index, so the panels after it in the page stay above. */
+/* The renderer's canvas, and right after it the players' cursors (player/cursors/layer.mjs), without
+   a z-index, so the panels after them in the page stay above. As high as the larger of the two
+   heights the browser tells: on some phones 100dvh leaves out the strip behind the phone's own
+   buttons, which then stays bare. */
+canvas.view,
 canvas.cursor-layer {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100vw;
-  height: 100dvh;
+  height: max(100dvh, 100%);
+}
+canvas.cursor-layer {
   pointer-events: none;
 }
 canvas.cursor-layer[hidden] {

@@ -16,10 +16,6 @@ canvas {
   height: 100dvh;
   touch-action: none;
 }
-/* the renderer's canvas only: the map backdrop and the cursor layer place themselves */
-canvas.view {
-  position: relative;
-}
 .panel {
   position: fixed;
   padding: 6px 10px;

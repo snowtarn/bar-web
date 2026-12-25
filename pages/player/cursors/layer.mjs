@@ -73,6 +73,7 @@ export class CursorLayer {
   // Goes right after the renderer's canvas, so the panels stay above.
   constructor(under, viewer) {
     this.viewer = viewer;
+    this.under = under;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "cursor-layer";
     this.canvas.hidden = true;
@@ -90,8 +91,8 @@ export class CursorLayer {
   resize(phone = this.phone) {
     this.phone = phone;
     this.ratio = layerRatio(globalThis.devicePixelRatio, phone);
-    this.width = innerWidth;
-    this.height = innerHeight;
+    this.width = this.under.clientWidth;
+    this.height = this.under.clientHeight;
     this.canvas.width = Math.round(this.width * this.ratio);
     this.canvas.height = Math.round(this.height * this.ratio);
     this.c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
