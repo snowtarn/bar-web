@@ -71,7 +71,7 @@ export function enableModels(viewer, { readModel, preview, atOnce }, { bc = true
   const own = modelAssets(readModel, { bc: bc && viewer.supportsBc, preview });
   const assets = finer ? withFinerModels(own, finer) : own;
   viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAlone: true });
-  readLostAgain(viewer);
+  readLostAgain(finer ? [viewer, finer] : [viewer]);
 }
 
 // BAR's decal atlas is 4096 texels a side; the publish step stores this level and below

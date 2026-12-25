@@ -65,7 +65,29 @@ test("a site without a set draws the game's own models, quietly", async () => {
   assert.equal(await levelsWhen(async () => new Response(null, { status: 404 })), null);
   assert.equal(await levelsWhen(async () => new Response("<p>Log in", html)), null);
   assert.equal(await levelsWhen(async () => new Response("<p>Log in")), null);
-  assert.equal(await levelsWhen(() => Promise.reject(new TypeError("Failed to fetch"))), null);
+});
+
+// How often the list is asked for, and whether it came, when `first` is the first answer.
+async function listAfter(first) {
+  const run = { asked: 0, levels: false };
+  const answer = async () => (run.asked++ === 0 ? first() : Response.json(LIST));
+  const finer = finerModels(answer, BASE);
+  await finer.qualityIs("ultra", { enableLevels: () => (run.levels = true) });
+  await finer.retryLost();
+  await finer.retryLost();
+  return run;
+}
+
+test("a list that could not be read is asked for again until it is here", async () => {
+  const noConnection = () => Promise.reject(new TypeError("Failed to fetch"));
+  const serverError = () => new Response(null, { status: 503 });
+  assert.deepEqual(await listAfter(noConnection), { asked: 2, levels: true });
+  assert.deepEqual(await listAfter(serverError), { asked: 2, levels: true });
+});
+
+test("a list that is missing is not asked for again", async () => {
+  const missing = () => new Response(null, { status: 404 });
+  assert.deepEqual(await listAfter(missing), { asked: 1, levels: false });
 });
 
 test("a set that is switched off is an empty list", async () => {

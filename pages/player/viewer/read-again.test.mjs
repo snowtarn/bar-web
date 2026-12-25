@@ -11,7 +11,7 @@ function pageWithViewer() {
       page.tick = tick;
     },
   });
-  readLostAgain({ retryLost: () => page.asked++ }, browser);
+  readLostAgain([{ retryLost: () => page.asked++ }], browser);
   return { page, browser };
 }
 

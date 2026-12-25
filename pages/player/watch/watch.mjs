@@ -486,7 +486,7 @@ export async function watch(page, params, measures = pageMeasures) {
     ...(params.has("loadbytes") ? { loadBytesPerFrame: Number(params.get("loadbytes")) } : {}),
     concurrency: MODEL_FILES_AT_ONCE,
   });
-  readLostAgain(viewer);
+  readLostAgain([viewer, finer]);
   const iconTurn = limiter(ICONS_AT_ONCE);
   viewer.enableIcons(iconAssets((path) => iconTurn(() => models.read(path))));
   enableDecals(viewer, assets.read, { bc: options.bc });
