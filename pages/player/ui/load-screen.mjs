@@ -1,7 +1,8 @@
 // The engine pages' loading screen, drawn from the load's snapshots (replay/loading.mjs): heading,
 // a bar of stages, the step and a copyable log. New log lines are appended so a selection
 // survives the redraws.
-//   `ways`: [{label, run}], the buttons shown once the load has failed or has gone quiet.
+//   `ways`: [{label, run}], the buttons shown once the load has failed, has gone quiet or waits
+//     for a lost connection.
 //   `note`: a line under the step.
 //   `filesKept`: false where the browser keeps none of the files (viewer/engine-problems.mjs).
 
@@ -67,10 +68,6 @@ function appendLines(text, shown, { lines, count }) {
   return count;
 }
 
-// The stack stays in the log.
-export const withoutStack = (lines) =>
-  lines.flatMap((line) => line.split("\n")).filter((line) => !/^\s+at /.test(line));
-
 function waysRow(ways) {
   const row = element("div", "load-ways");
   for (const [n, way] of ways.entries()) {
@@ -111,9 +108,10 @@ export function mountLoadScreen(
     slot,
     update(snap, history) {
       showStages(snap.stages);
-      step.textContent = snap.error ? "Did not start" : `${snap.step}  ${snap.elapsed}`;
+      const [title, ...told] = snap.error ?? [];
+      step.textContent = title ?? `${snap.step}  ${snap.elapsed}`;
       detail.textContent = snap.detail.join("\n");
-      failure.textContent = withoutStack(snap.error ?? []).join("\n");
+      failure.textContent = told.join("\n");
       quiet.textContent = snap.quiet ?? "";
       waysOn.hidden = !(snap.error || snap.quiet);
       if (history) shown = appendLines(log.text, shown, history);

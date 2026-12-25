@@ -7,10 +7,10 @@ load helpers
 tool_repo() {
   REPO="$BATS_TEST_TMPDIR/repo"
   mkdir -p "$REPO/tools/replay/src/encode" "$REPO/tools/replay/assets" "$REPO/pages/player/data" "$REPO/pages/player/replay" \
-    "$REPO/renderer/ts/stream/src" "$REPO/scripts" "$REPO/interface/src/definition" "$REPO/engine/wasm/node"
+    "$REPO/renderer/ts/stream/src" "$REPO/scripts" "$REPO/interface/src/definition" "$REPO/engine/wasm/node" "$REPO/engine/widgets"
   touch "$REPO/LICENSE" "$REPO/tools/replay/assets/font.ttf" "$REPO/tools/replay/package.json" "$REPO/tools/replay/package-lock.json" \
     "$REPO/scripts/install-texture-tools.sh" "$REPO/scripts/lib.sh" "$REPO/scripts/engine-lib.sh" "$REPO/interface/src/definition/version.ts" \
-    "$REPO/scripts/wasm-headless.sh" "$REPO/engine/wasm/node/splat-check.mjs" \
+    "$REPO/scripts/wasm-headless.sh" "$REPO/engine/wasm/node/splat-check.mjs" "$REPO/engine/widgets/sync_logger.lua" \
     "$REPO/pages/player/replay/background-plan.mjs" "$REPO/pages/player/replay/prefetch.mjs"
   printf '%s\n' "$1" >"$REPO/tools/replay/src/cli.ts"
 }
@@ -47,6 +47,7 @@ list_files() {
   [[ $output == *"pages/player/data/rapid.mjs"* ]]
   [[ $output == *"interface/src/definition/version.ts"* ]]
   [[ $output == *"scripts/engine-lib.sh"* ]]
+  [[ $output == *"engine/widgets/sync_logger.lua"* ]]
   [[ $output == *"tools/replay/assets/font.ttf"* ]]
 }
 

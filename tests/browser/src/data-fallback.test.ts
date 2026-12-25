@@ -37,6 +37,12 @@ test("a texture preview's 404 is an answer too", () => {
   assert.equal(isOptional("https://data.example/content/pool/f1/ea8c.gz"), false);
 });
 
+test("a 404 for a list of packs is an answer, for a pack it is not", () => {
+  const packs = "https://data.example/content/packs";
+  assert.equal(isOptional(`${packs}/${"a".repeat(32)}.json`), true);
+  assert.equal(isOptional(`${packs}/${"a".repeat(64)}.pack.br`), false);
+});
+
 test("a bundle list's 404 is an answer, any other file's is not", () => {
   const list = `https://data.example/content/bundles/${"a".repeat(32)}.json`;
   assert.equal(isOptional(list), true);

@@ -9,19 +9,12 @@ export const STAGES = [
   { key: "start", label: "Starting", steps: ["start", "simulate"] },
 ];
 
-export function downloadShare(download) {
-  if (!download || download.files <= 0) return 0;
-  return Math.min(1, (download.downloadedFiles + download.reusedFiles) / download.files);
-}
+const fillOf = (stage, step, share) =>
+  (stage.steps.indexOf(step) + (share[step] ?? 0)) / stage.steps.length;
 
-function fillOf(stage, step, download) {
-  const at = stage.steps.indexOf(step);
-  const within = step === "download" ? downloadShare(download) : 0;
-  return (at + within) / stage.steps.length;
-}
-
+// share: {step: 0..1}, how far the step is, where that is known.
 // state: "done" | "active" | "failed" | "waiting". A step no stage knows leaves all waiting.
-export function stagesOf({ step, download, error, finished, stages = STAGES }) {
+export function stagesOf({ step, share = {}, error, finished, stages = STAGES }) {
   const playing = step === "simulate" || Boolean(finished);
   const current = stages.findIndex((s) => s.steps.includes(step));
   return stages.map((stage, i) => {
@@ -30,7 +23,7 @@ export function stagesOf({ step, download, error, finished, stages = STAGES }) {
     return {
       ...stage,
       state: error ? "failed" : "active",
-      fill: fillOf(stage, step, download),
+      fill: fillOf(stage, step, share),
     };
   });
 }

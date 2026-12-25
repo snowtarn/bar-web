@@ -6,14 +6,13 @@
 // same lines go to the console with their time, and with `?log=1` so does every line
 // the engine prints.
 
-import { PROBLEMS } from "../../ui/problems.mjs";
 import { noteStep, track } from "../../usage/track.mjs";
-import { neededSize } from "../viewer/download-notice.mjs";
-import { DEFAULT_LIMITS } from "./download.mjs";
 import { enginePhaseOf } from "./engine-phase.mjs";
-import { createQuietWatch, QUIET_TEXT } from "./load-quiet.mjs";
+import { createQuietWatch, LOST_TEXT, QUIET_TEXT } from "./load-quiet.mjs";
 import { STAGES, stagesOf } from "./load-stages.mjs";
-import { shortageIn } from "./storage-full.mjs";
+import { megabytes } from "./megabytes.mjs";
+import { toldFailure } from "./told-failure.mjs";
+import { MODELS_BATCH } from "./warm-up.mjs";
 
 const MIB = 1024 * 1024;
 const GAME_FPS = 30;
@@ -22,7 +21,6 @@ const CONSOLE_STATUS_MS = 5000;
 const SPEED_WINDOW_MS = 5000;
 const ETA_MIN_MS = 5000; // an average over less time says little
 const ETA_MIN_SHARE = 0.02;
-const SILENCE_WARN_MS = 3000;
 const HISTORY_LINES = 2000;
 const LINE_MAX = 100;
 const LOAD_MESSAGE = /\[LoadScreen::SetLoadMessage\] text="([^"]*)"/;
@@ -49,7 +47,6 @@ export function duration(ms) {
   return s < 60 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
-const mib = (bytes) => `${(bytes / MIB).toFixed(bytes < 10 * MIB ? 1 : 0)} MiB`;
 const count = (n) => n.toLocaleString("en");
 
 function planText(plan) {
@@ -79,8 +76,9 @@ export function createModel(start, { steps = STEPS, stages = STAGES } = {}) {
     batches: new Map(), // batch -> its latest progress
     startedAt: null,
     plan: null,
+    expected: 0, // bytes of the whole load, once its plan is known
+    lost: false, // the connection, as the workers' last word has it (line.mjs)
     samples: [],
-    lastGrowth: start,
     progress: null,
     notes: [],
     error: null,
@@ -100,74 +98,70 @@ function enterStep(model, step, now) {
 function addDownload(model, progress, now) {
   model.download = progress;
   model.batches.set(progress.batch ?? 0, progress);
-  const received = totals(model).receivedBytes;
-  const last = model.samples[model.samples.length - 1];
   model.startedAt ??= now;
-  if (!last || received > last.bytes) model.lastGrowth = now;
-  model.samples.push({ at: now, bytes: received });
+  model.samples.push({ at: now, bytes: totals(model).receivedBytes });
   model.samples = model.samples.filter((s) => now - s.at <= 2 * SPEED_WINDOW_MS);
 }
 
-const SUMMED = ["plannedFiles", "plannedBytes", "receivedBytes", "reusedFiles", "reusedBytes"];
+const SUMMED = [
+  "plannedFiles",
+  "plannedBytes",
+  "receivedBytes",
+  "reusedFiles",
+  "reusedBytes",
+  "asideBytes", // of files that no batch planned (opfs-cache.mjs openStore)
+];
 
 function totals(model) {
   const sum = Object.fromEntries(SUMMED.map((key) => [key, 0]));
   for (const p of model.batches.values()) for (const key of SUMMED) sum[key] += p[key] ?? 0;
   sum.doneFiles = [...model.batches.values()].reduce((n, p) => n + (p.downloadedFiles ?? 0), 0);
-  sum.plannedBytes = Math.max(sum.plannedBytes, sum.receivedBytes); // an estimate may fall short
-  sum.estimated = [...model.batches.values()].some((p) => p.plannedEstimated);
+  // an estimate may fall short
+  sum.plannedBytes = Math.max(sum.plannedBytes, sum.receivedBytes, model.expected);
   return sum;
 }
 
-const about = (t) => (t.estimated ? "about " : "");
-
-function toDownloadLine(t) {
-  const stored = t.reusedBytes > 0 ? ` (${mib(t.reusedBytes)} already stored)` : "";
-  if (t.plannedFiles === 0) return `nothing to download${stored}`;
-  return `${about(t)}${mib(t.plannedBytes)} to download in ${count(t.plannedFiles)} files${stored}`;
+// Until the plan names the whole load its size is not known: the first files are a small part.
+function receivedLine(model, t) {
+  const received = `received ${megabytes(t.receivedBytes)}`;
+  if (!model.plan) return `${received} MB`;
+  const share = Math.min(100, Math.floor((t.receivedBytes / t.plannedBytes) * 100));
+  return `${received} of about ${megabytes(t.plannedBytes)} MB, ${share}%`;
 }
 
-// Bytes received against bytes to download (a file's size is estimated before it comes).
-function receivedLine(t) {
-  const share =
-    t.plannedBytes > 0
-      ? ` (${Math.min(100, Math.round((t.receivedBytes / t.plannedBytes) * 100))}%)`
-      : "";
-  return `received ${mib(t.receivedBytes)} of ${about(t)}${mib(t.plannedBytes)}${share}, ${count(t.doneFiles)} of ${count(t.plannedFiles)} files stored`;
+// Rounded up, to ten seconds or to minutes.
+function roughly(ms) {
+  const tens = Math.ceil(ms / 10_000) * 10;
+  return tens < 60 ? `${tens} s` : `${Math.ceil(ms / 60_000)} min`;
 }
 
-function speedLine(model, t, now) {
-  const current = speedOf(model.samples, now);
-  if (t.receivedBytes === 0) return null;
+function timeLeft(model, t, now) {
   const elapsed = now - model.startedAt;
-  const average = elapsed > 0 ? t.receivedBytes / (elapsed / 1000) : 0;
-  const parts = [`${mib(current)}/s now`, `${mib(average)}/s on average`];
   const left = t.plannedBytes - t.receivedBytes;
-  const meaningful =
-    elapsed >= ETA_MIN_MS &&
-    average > 0 &&
-    t.receivedBytes >= ETA_MIN_SHARE * t.plannedBytes &&
-    left > 0;
-  if (meaningful) parts.push(`about ${duration(Math.ceil(left / average / 10) * 10_000)} left`);
-  return `speed: ${parts.join(", ")}`;
+  const told = t.receivedBytes >= ETA_MIN_SHARE * t.plannedBytes && elapsed >= ETA_MIN_MS;
+  if (!model.plan || !told || left <= 0) return null;
+  const ms = (left * elapsed) / t.receivedBytes;
+  return `about ${roughly(ms)} left`;
 }
 
+const KB = 1000;
+
+// While nothing comes there is no telling when the rest will.
+function speedLine(model, t, now) {
+  const speed = Math.round(speedOf(model.samples, now) / KB);
+  const left = speed > 0 ? timeLeft(model, t, now) : null;
+  const told = speed < 100 ? `${speed} KB/s` : `${megabytes(speed * KB)} MB/s`;
+  return [told, left].filter(Boolean).join(", ");
+}
+
+const isComing = (p) => !p.finished && p.plannedFiles > p.downloadedFiles;
+
+// The models still come while the engine loads.
 function downloadLines(model, now) {
-  const plan =
-    model.plan && ["content", "download"].includes(model.step) ? [planText(model.plan)] : [];
-  const p = model.download;
-  if (!p || model.step !== "download") return plan;
+  const shown = model.step === "download" || model.step === "load-engine" || inEngine(model);
+  if (!shown || ![...model.batches.values()].some(isComing)) return [];
   const t = totals(model);
-  const lines = [...plan, toDownloadLine(t)];
-  if (t.plannedFiles > 0)
-    lines.push(receivedLine(t), speedLine(model, t, now) ?? "waiting for the first bytes");
-  if (p.retries > 0) lines.push(`retries so far: ${p.retries}`);
-  const silent = now - model.lastGrowth;
-  if (t.plannedFiles > t.doneFiles && silent > SILENCE_WARN_MS)
-    lines.push(
-      `no data for ${duration(silent)}: a request may be stuck (it is given up after ${DEFAULT_LIMITS.stallMs / 1000} s)`,
-    );
-  return lines;
+  return [receivedLine(model, t), speedLine(model, t, now)];
 }
 
 function stepLine(model, now) {
@@ -183,16 +177,13 @@ function finishedSteps(model) {
 }
 
 function errorLines(model) {
-  const { step, file, text } = model.error;
+  const { step, file, error } = model.error;
   const where = model.steps[step] ?? step ?? "starting";
-  return [`ERROR while ${where}${file ? `, file ${file}` : ""}`, text];
+  return [`ERROR while ${where}${file ? `, file ${file}` : ""}`, error];
 }
 
-// For the person: what they can do about it, where that is known. The log keeps the error.
 function toldLines(model) {
-  const bytes = shortageIn(model.error.text);
-  if (bytes === null) return errorLines(model);
-  const { title, text } = PROBLEMS.storageShort(neededSize(bytes));
+  const { title, text } = toldFailure(model.error);
   return [title, text];
 }
 
@@ -214,13 +205,26 @@ export function render(model, now) {
 export function snapshot(model, now) {
   const step = model.steps[model.step] ?? model.step ?? "starting";
   return {
-    stages: stagesOf(model),
+    stages: stagesOf({ ...model, share: sharesOf(model) }),
     step,
     elapsed: duration(now - model.stepStart),
     total: duration(now - model.start),
     detail: model.error || model.finished ? [] : detailLines(model, now),
     error: model.error ? toldLines(model) : null,
     finished: model.finished,
+  };
+}
+
+// How much has come of what the engine waits for, and of what comes while it loads.
+function sharesOf(model) {
+  const { receivedBytes, plannedBytes } = totals(model);
+  const models = model.batches.get(MODELS_BATCH) ?? {};
+  const later = models.plannedBytes ?? model.plan?.backgroundBytes ?? 0;
+  const laterCame = models.receivedBytes ?? 0;
+  const share = (came, all) => (all > 0 ? Math.min(1, came / all) : 0);
+  return {
+    download: model.plan ? share(receivedBytes - laterCame, plannedBytes - later) : 0,
+    "engine-game": share(laterCame, later),
   };
 }
 
@@ -254,7 +258,7 @@ function stepLines(model, step, now) {
 // What grows while a load moves: the step, the bytes and files there, the frame.
 function reached(model) {
   const t = totals(model);
-  const there = t.receivedBytes + t.reusedBytes + t.doneFiles;
+  const there = t.receivedBytes + t.asideBytes + t.reusedBytes + t.doneFiles;
   return `${model.step} ${there} ${model.progress?.frame ?? 0}`;
 }
 
@@ -277,17 +281,26 @@ export function receive(model, data, now) {
     if (step && model.step !== "simulate") lines.push(...stepLines(model, step, now));
   }
   if (data.note) lines.push(data.note);
-  if (data.plan) {
-    model.plan = data.plan;
-    lines.push(planText(data.plan));
+  if (data.line) {
+    model.lost = data.line === "lost";
+    lines.push(model.lost ? "no bytes: the connection may be lost" : "bytes come again");
   }
+  if (data.plan) lines.push(receivePlan(model, data.plan));
   if (data.progress) receiveProgress(model, data.progress, now);
   if (data.error) {
-    model.error = { step: data.step ?? model.step, file: data.file, text: data.error };
+    const { error, step = model.step, file, reason } = data;
+    model.error = { step, file, error, reason };
     lines.push(...errorLines(model));
   }
   if (data.done) model.finished = `done: ${data.done.error ?? "sync ok"}`;
   return lines;
+}
+
+// Its bytes come on top of what the batches before it planned.
+function receivePlan(model, plan) {
+  model.plan = plan;
+  model.expected = totals(model).plannedBytes + (plan.bytes ?? 0);
+  return `${planText(plan)}, about ${megabytes(model.expected)} MB to download in all`;
 }
 
 function receiveProgress(model, progress, now) {
@@ -337,9 +350,11 @@ export function createLoading({
   const watch = quietMs === null ? null : createQuietWatch(clock(), quietMs);
   const tellQuiet = quietTeller(model);
   const quietAt = (now) => {
-    if (!watch?.quiet(now) || model.error || model.finished) return null;
-    tellQuiet(now);
-    return QUIET_TEXT;
+    if (model.error || model.finished) return null;
+    const quiet = watch?.quiet(now);
+    if (quiet) tellQuiet(now);
+    if (model.lost) return LOST_TEXT;
+    return quiet ? QUIET_TEXT : null;
   };
   const showNow = (now) =>
     show(render(model, now), { ...snapshot(model, now), quiet: quietAt(now) });

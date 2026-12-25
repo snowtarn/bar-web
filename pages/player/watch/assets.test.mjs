@@ -49,6 +49,38 @@ test("a file the browser has unpacked (Content-Encoding) is not unpacked again",
   assert.equal(new TextDecoder().decode(await read("objects3d/armpw.s3o")), "model");
 });
 
+// A reader whose host gives `answers` one after the other, with the waits between them.
+function readerOf(answers) {
+  const waits = [];
+  const fetchFn = async () => answers.shift()();
+  const sleep = async (ms) => waits.push(ms);
+  const { read } = assetReader(LIST, "http://x/content", { fetchFn, sleep });
+  return { waits, read: () => read("objects3d/armpw.s3o") };
+}
+const broken = () => {
+  throw new TypeError("Failed to fetch");
+};
+const busy = () => new Response("", { status: 503 });
+const model = () => new Response(gzipSync(Buffer.from("model")));
+
+test("a file is read again after a broken connection or a host's error", async () => {
+  const { read, waits } = readerOf([broken, busy, model]);
+  assert.equal(new TextDecoder().decode(await read()), "model");
+  assert.deepEqual(waits, [1000, 4000]);
+});
+
+test("a file that keeps failing is given up with the last reason", async () => {
+  const { read, waits } = readerOf([broken, broken, broken, busy]);
+  await assert.rejects(read(), /HTTP 503/);
+  assert.equal(waits.length, 3);
+});
+
+test("a file the host does not have is not asked for again", async () => {
+  const { read, waits } = readerOf([() => new Response("", { status: 404 })]);
+  await assert.rejects(read(), /HTTP 404/);
+  assert.deepEqual(waits, []);
+});
+
 const TEXTURES = {
   files: [
     { path: "unittextures/arm_color.dds", url: "pool/0e/ed.gz", bytes: 4_051_132, group: "models" },

@@ -12,6 +12,7 @@ import { headingOfReplay } from "../../../../pages/player/viewer/load-heading.mj
 
 const MIB = 1024 * 1024;
 const SECOND = 1000;
+const PLAN = { lazy: true, files: 1200, poolFiles: 17000, bytes: 145e6, backgroundBytes: 93e6 };
 const ORDER = [
   "resolve",
   "download",
@@ -48,13 +49,14 @@ function script(step) {
   ORDER.slice(0, Math.max(upTo, 0) + 1).forEach((phase, i) => {
     messages.push({ phase, at: i * 2 * SECOND });
   });
+  messages.push({ at: 1 * SECOND, plan: PLAN });
   if (step === "download") {
     const progress = {
       phase: "download",
       batch: 1,
       files: 120,
       plannedFiles: 100,
-      plannedBytes: 90 * MIB,
+      plannedBytes: 47 * MIB,
       reusedFiles: 20,
       reusedBytes: 40 * MIB,
       downloadedFiles: 52,
@@ -90,6 +92,7 @@ export function loadDemo(parent, params) {
     loading.receive({
       error: "HTTP 404 for maps/pinewood_derby_v1.sd7",
       file: "maps/pinewood_derby_v1.sd7",
+      reason: "missing",
     });
   clock.now += 24 * SECOND;
   loading.receive({});

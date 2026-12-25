@@ -276,6 +276,7 @@ try {
   endRoomGame(params);
   usage.failed(error);
   window.result = { ...window.result, error: error.message };
-  status.textContent = error instanceof PageProblem ? "" : `error: ${error.message}`;
+  const told = error instanceof PageProblem || error.shown; // on a card, or the loading screen
+  status.textContent = told ? "" : `error: ${error.message}`;
   if (error instanceof PageProblem) showPageProblem(error, { leave: wayOut(params) });
 }

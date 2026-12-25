@@ -5,6 +5,7 @@ import { engineOf } from "../../shared/site-engines.mjs";
 import { engineMissing, needOf } from "../../ui/engine-support.mjs";
 import { STEPS } from "../replay/loading.mjs";
 import { shortageIn } from "../replay/storage-full.mjs";
+import { downloadProblem } from "../replay/told-failure.mjs";
 import { PageProblem, triedAnyway } from "../ui/page-problem.mjs";
 import { neededSize } from "./download-notice.mjs";
 
@@ -64,6 +65,8 @@ export function startProblem(result) {
   if (!result?.error || result.viewer) return null;
   const shortage = shortageProblem(result.error);
   if (shortage) return shortage;
+  if (downloadProblem(result))
+    return new PageProblem("downloadFailed", { cause: result.error, detail: result });
   const phase = result.phases?.at(-1)?.phase;
   const why = `${result.error}`.split("\n")[0].replace(/^Error: /, "");
   return new PageProblem("engineFailed", {

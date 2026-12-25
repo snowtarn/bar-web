@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { fetchGunzipped, gunzip, gunzipStream, gzipText } from "./gzip.mjs";
+import { fetchGunzipped, gunzip, gunzipStream, gzipText, poolContent } from "./gzip.mjs";
 
 const HELLO = new TextEncoder().encode("hello");
 const text = (bytes) => new TextDecoder().decode(bytes);
@@ -25,4 +25,10 @@ test("a fetched file is unpacked, a failed fetch names the address and status", 
 
 test("text is gzipped", async () => {
   assert.equal(text(await gunzip(await gzipText("hello"))), "hello");
+});
+
+test("a pool file's content is read from its gzip file or as a pack has it", async () => {
+  assert.equal(text(await poolContent(gzipSync(HELLO))), "hello");
+  assert.equal(text(await poolContent(HELLO)), "hello");
+  assert.equal(text(await poolContent(new Uint8Array(0))), "");
 });

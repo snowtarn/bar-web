@@ -231,6 +231,8 @@ SERVER_PIDS=()
 stop_servers() {
   local pid
   for pid in "${SERVER_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
+  # the next check listens on the same ports
+  for pid in "${SERVER_PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
 }
 
 # serve DIR LOG PORT [ARGS...]: starts a dev server; sets SERVED to its address once it listens.

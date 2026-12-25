@@ -7,11 +7,13 @@ import {
   sdpBytes,
   syncResponse,
 } from "../../../tests/fixtures/player/replay-files.mjs";
-import { BUNDLE_FORMAT, bundleListPath } from "../data/bundles.mjs";
+import { BUNDLE_FORMAT, bundleListPath, PACKS_FORMAT, packListPath } from "../data/bundles.mjs";
 import { VERSIONS_PATH } from "../data/rapid.mjs";
 import { mapArchive } from "../data/replay-info.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
 import {
+  contentToDownload,
+  copyEntries,
   demoProblems,
   gameContent,
   mapEntry,
@@ -168,7 +170,7 @@ test("a lazy start also loads what an earlier visit stored, and does not fetch i
 test("the plan says how many files come ahead and the models' bytes, before anything is loaded", async () => {
   const { content, plans } = await lazyContent();
   const backgroundBytes = expectedBytes(content.background[0]);
-  assert.deepEqual(plans, [{ lazy: true, files: 1, poolFiles: 2, backgroundBytes }]);
+  assert.deepEqual(plans, [{ lazy: true, files: 1, poolFiles: 2, bytes: 0, backgroundBytes }]);
 });
 
 test("the archive cache names the package and takes the game's modinfo.lua", async () => {
@@ -193,8 +195,9 @@ const bundleList = {
 
 // The test folder as a data host (an http source) with the package's bundle list, noting the
 // paths of each files() call.
-function hostWith(list, stored = []) {
+function hostWith(list, stored = [], packs = null) {
   const folder = barFolder();
+  if (packs) folder[packListPath(PACKAGE)] = JSON.stringify(packs);
   if (list) folder[bundleListPath(PACKAGE)] = JSON.stringify(list);
   const source = folderSource(directoryHandle(folder));
   const calls = [];
@@ -236,6 +239,22 @@ test("a bundle whose files are all stored is not fetched", async () => {
   );
 });
 
+test("the plan and the question before it count all that is downloaded: bundles, models and map", async () => {
+  const host = hostWith(bundleList);
+  const sizeOf = (e) => (e.path.startsWith("maps/") ? 100 : e.size);
+  const missing = async (entries) => ({
+    bytes: entries.reduce((n, e) => n + sizeOf(e), 0),
+    entries: entries.map((e) => ({ ...e, size: sizeOf(e) })),
+  });
+  const plans = [];
+  const wanted = { game: info.gameVersion, map: info.map };
+  const source = { ...host.source, missing };
+  await gameContent(source, wanted, { lazy: true, onPlan: (plan) => plans.push(plan) });
+  assert.equal(plans[0].bytes, 110);
+  assert.equal(plans[0].backgroundBytes, 5);
+  assert.equal((await contentToDownload(source, wanted)).bytes, 110);
+});
+
 const wantedOf = async (host) => {
   const wanted = { game: info.gameVersion, map: info.map, replay: info };
   const { all, fetched } = await startEntries(host.source, wanted);
@@ -271,5 +290,68 @@ test("a data host without bundles gives the files one by one", async () => {
   assert.deepEqual(
     content.background.map((e) => e.path),
     [POOL_B],
+  );
+});
+
+// --- packs ---
+
+const pack = (sha, md5) => ({ ...bundle(sha, md5), packed: 2 });
+const packList = {
+  format: PACKS_FORMAT,
+  code: [pack("d", A)],
+  models: [pack("e", B)],
+  legion: [],
+  rest: [pack("f", "f".repeat(32))],
+  others: [],
+};
+const packPaths = (entries) => entries.map((e) => e.path);
+
+test("packs are taken before bundles", async () => {
+  const host = hostWith(bundleList, [], packList);
+  const setup = { game: info.gameVersion, map: info.map };
+  const content = await gameContent(host.source, setup, { lazy: true });
+  assert.deepEqual(packPaths(content.background), [`packs/${"e".repeat(64)}.pack.br`]);
+  assert.ok(host.calls.flat().includes(`packs/${"d".repeat(64)}.pack.br`));
+  assert.equal(
+    host.calls.flat().some((path) => path.startsWith("bundles/") && path.endsWith(".pack")),
+    false,
+  );
+});
+
+test("an engine that cannot ask for a file gets every pack before it starts", async () => {
+  const host = hostWith(null, [], packList);
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  const content = await gameContent(host.source, setup, { lazy: false });
+  assert.deepEqual([content.background, content.later], [[], []]);
+  assert.ok(host.calls.flat().includes(`packs/${"e".repeat(64)}.pack.br`));
+});
+
+test("the page reads the smaller copy of a file that has one", () => {
+  const files = ["atlas.dds", "other.dds"].map((name, i) => ({ name, md5: [A, B][i], size: 9 }));
+  const copy = { md5: "1".repeat(32), crc32: 7, size: 2 };
+  const copies = copyEntries(files, { [A]: copy });
+  assert.deepEqual([...copies.keys()], [A]);
+  assert.equal(copies.get(A).path, `pool/11/${"1".repeat(30)}.gz`);
+  assert.equal(copies.get(A).unpackedSize, 2);
+});
+
+test("a version without a pack list, or with a broken one, comes in today's bundles", async () => {
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  for (const packs of [null, { format: PACKS_FORMAT, code: "?" }]) {
+    const content = await gameContent(hostWith(bundleList, [], packs).source, setup, {
+      lazy: true,
+    });
+    assert.deepEqual(packPaths(content.background), [`bundles/${"b".repeat(64)}.pack`]);
+    assert.deepEqual([content.later, content.copies.size], [[], 0]);
+  }
+});
+
+test("a visitor who has the files of the old bundles downloads no pack", async () => {
+  const stored = [POOL_A, POOL_B];
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  const { fetched } = await startEntries(hostWith(bundleList, stored, packList).source, setup);
+  assert.deepEqual(
+    packPaths(fetched).filter((path) => !stored.includes(path)),
+    [MAP],
   );
 });

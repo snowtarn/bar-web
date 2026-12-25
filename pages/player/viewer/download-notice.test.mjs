@@ -7,39 +7,11 @@ import {
   bytesToDownload,
   noticeCard,
   noticeText,
-  programBytesOf,
   remember,
   SKIP_BELOW_BYTES,
 } from "./download-notice.mjs";
 
 const MIB = 1024 * 1024;
-
-test("the program's size is asked of the server by the script's name", async () => {
-  let asked;
-  const fetchFn = async (url) => {
-    asked = String(url);
-    return { headers: new Headers({ "content-length": "2048" }) };
-  };
-  const bytes = await programBytesOf({ engine: "/build/spring.js" }, "http://h/m.json", fetchFn);
-  assert.equal([bytes, asked].join(" "), "2048 http://h/build/spring.wasm");
-  assert.equal(
-    await programBytesOf({ engine: "/x.js" }, "http://h/", async () => ({
-      headers: new Headers(),
-    })),
-    0,
-  );
-});
-
-test("a manifest's own program address is asked, as a built site's is on a data host", async () => {
-  let asked;
-  const fetchFn = async (url) => {
-    asked = String(url);
-    return { headers: new Headers({ "content-length": "4096" }) };
-  };
-  const manifest = { engine: "spring.js", wasm: "https://data.example/e/spring.wasm.br" };
-  const bytes = await programBytesOf(manifest, "http://h/engine/m.json", fetchFn);
-  assert.equal([bytes, asked].join(" "), "4096 https://data.example/e/spring.wasm.br");
-});
 
 test("sizes are told roughly", () => {
   assert.equal(approximate(4 * MIB), "10 MB");
@@ -47,19 +19,14 @@ test("sizes are told roughly", () => {
   assert.equal(approximate(331 * MIB), "350 MB");
 });
 
-const LACKING = { engine: 61 * MIB, content: 130 * MIB, contentKnown: true, stored: false };
+const MB = 1e6;
+const LACKING = { engine: 6.4 * MB, content: 140.4 * MB, contentKnown: true, stored: false };
 
-test("the notice names what the device lacks, in total and by part", () => {
+test("the notice names what the device lacks, in total and by parts that add up", () => {
   const { title, text } = noticeText(LACKING);
-  assert.equal(title, "This replay downloads about 210 MB");
-  assert.match(text, /^About 60 MB for the engine and about 150 MB for its game files and map/);
-  assert.equal(noticeText(LACKING, "game").title, "This game downloads about 210 MB");
-});
-
-test("a small engine part and the total still add up", () => {
-  const { title, text } = noticeText({ ...LACKING, engine: 3 * MIB, content: 41 * MIB });
-  assert.equal(title, "This replay downloads about 50 MB");
-  assert.match(text, /^About 10 MB for the engine and about 40 MB/);
+  assert.equal(title, "This replay downloads about 147 MB");
+  assert.match(text, /^About 6 MB for the engine and about 141 MB for its game files and map/);
+  assert.equal(noticeText(LACKING, "game").title, "This game downloads about 147 MB");
 });
 
 test("the notice leaves out a part that is stored, and says when part is", () => {
@@ -68,8 +35,15 @@ test("the notice leaves out a part that is stored, and says when part is", () =>
   assert.match(text, /Part of it is stored on this device already/);
 });
 
-test("a typical amount is told as typical", () => {
-  assert.match(noticeText({ ...LACKING, contentKnown: false }).text, /typically about 150 MB/);
+test("a typical amount is told as typical, and roughly", () => {
+  const { title, text } = noticeText({
+    ...LACKING,
+    engine: 61 * MIB,
+    content: 130 * MIB,
+    contentKnown: false,
+  });
+  assert.equal(title, "This replay downloads about 210 MB");
+  assert.match(text, /typically about 150 MB/);
 });
 
 test("what is nearly stored is not worth a question", () => {
@@ -85,7 +59,7 @@ test("the card goes on or to the recorded replays, which a site without a home l
     ["Download and play", "Watch recorded replays"],
   );
   const battle = noticeCard(LACKING, { proceed, home: "http://h/", what: "battle" });
-  assert.equal(battle.title, "This battle downloads about 210 MB");
+  assert.equal(battle.title, "This battle downloads about 147 MB");
   assert.equal(battle.actions[0].label, "Download and watch");
   assert.equal(card.actions[0].run, proceed);
   assert.equal(noticeCard(LACKING, { proceed, home: null }).actions.length, 1);

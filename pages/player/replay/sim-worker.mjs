@@ -15,8 +15,10 @@
 //   defaultSettings  engine settings the manifest's own override key by key
 //   memoryCensus   true: count the workers this worker makes (memory/census.mjs)
 //   warm           true: only download what such a run would, answer {done: {warmed}}
-// Messages to the page: {phase}, {log: [lines]}, {progress}, {done: result}, {error}, and
-// {engine: {memory, renderInterface, gameFiles}} once the engine runs.
+// Messages to the page: {phase}, {log: [lines]}, {progress}, {line: "lost" | "back"} (line.mjs),
+// {done: result}, {error, step, file, reason} (load-error.mjs), {news: port}, on which the
+// helper tells its downloads, and {engine: {memory, renderInterface, gameFiles}} once the engine
+// runs.
 
 import { checkSplat } from "../../../engine/wasm/node/splat-check.mjs";
 import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
@@ -46,8 +48,10 @@ import { errorText } from "./error-text.mjs";
 import { fallbackSummary, installFallback } from "./fallback.mjs";
 import { fileIndex } from "./game-files.mjs";
 import { helperSummary } from "./helper-summary.mjs";
+import { createLine } from "./line.mjs";
 import { luaUIReplacement } from "./luaui-mode.mjs";
 import { withLuaUIStub } from "./luaui-stub.mjs";
+import { downloadBytes, downloadText } from "./memory-store.mjs";
 import { archManifest, byMount, cacheEntries, resolvedManifest } from "./mounts.mjs";
 import {
   expectedBytes,
@@ -59,6 +63,8 @@ import {
 } from "./opfs-cache.mjs";
 import { packPlace } from "./pack-store.mjs";
 import { isFetched, isTexture } from "./prefetch.mjs";
+import { programAddress, programBytesOf, programLoader } from "./program.mjs";
+import { progressReports } from "./progress.mjs";
 import { createReadTrace } from "./read-trace.mjs";
 import { RepeatSampler } from "./repeat-sampler.mjs";
 import {
@@ -116,17 +122,10 @@ const phase = (name) => {
 const mark = (name) => postMessage({ mark: name, at: wallNow() });
 const note = (line) => postMessage({ note: line });
 
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.json();
-}
+const line = createLine({ onState: (state) => postMessage({ line: state }) });
 
-async function fetchText(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.text();
-}
+const fetchText = (url) => downloadText(url, { line });
+const fetchJson = async (url) => JSON.parse(await fetchText(url));
 
 // The bug is on 64-bit memory only, and wasm32's browser may have no 64-bit memory to check with.
 async function requireSplatFix(arch) {
@@ -140,23 +139,11 @@ async function requireSplatFix(arch) {
   return splat;
 }
 
-// At most once per PROGRESS_MS; the first of a batch and its last always.
-function downloadProgress(total) {
-  let lastReport = 0;
-  let lastBatch = 0;
-  return (stats) => {
-    const quiet = stats.batch === lastBatch && performance.now() - lastReport < PROGRESS_MS;
-    if (quiet && !stats.finished) return;
-    lastBatch = stats.batch;
-    lastReport = performance.now();
-    postMessage({ progress: { phase: "download", ...stats, total } });
-  };
-}
-
 async function prepareFiles(dir, mounts) {
   const entries = cacheEntries(mounts);
   const download = await syncFiles(dir, entries, {
-    onProgress: downloadProgress(entries.length),
+    line,
+    onProgress: progressReports(postMessage, { total: entries.length }),
     onNote: note,
     onPhase: phase,
   });
@@ -189,7 +176,8 @@ async function openSource(spec, cacheDir) {
   if (spec.kind === "http")
     return httpSource(spec.base, cacheDir, {
       fetchFn: storeFetch(spec),
-      onProgress: downloadProgress(null),
+      line,
+      onProgress: progressReports(postMessage),
       onNote: note,
       onPhase: phase,
     });
@@ -248,14 +236,25 @@ async function sourceInputs(manifest, sourceSpec, wanted, load) {
   return withRoom(content, () => startBytes(sourceSpec, content, wanted), bring, { onNote: note });
 }
 
+const tellPlan = (plan, programBytes) =>
+  postMessage({ plan: { ...plan, bytes: plan.bytes + programBytes } });
+
 async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir }, load) {
+  const programBytes = programBytesOf(manifest, location.href);
   const files = await prepareFiles(dir, manifest.mounts);
+  // the browser's cache keeps the program, and most likely has it when the store has the rest
+  files.programBytes = files.download.plannedFiles > 0 ? await programBytes : 0;
   phase("content");
   const started = performance.now();
   const source = await openSource(sourceSpec, contentDir);
   const lazy = sourceSpec.kind === "http";
-  const content = await load(source, { lazy, onPlan: (plan) => postMessage({ plan }) });
+  const content = await load(source, {
+    lazy,
+    onPlan: (plan) => tellPlan(plan, files.programBytes),
+  });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
+  const copies = withUrls(content.copies, sourceSpec.base);
+  const whenIdle = (e) => ({ ...e, url: entryUrl(sourceSpec.base, e), priority: "low" });
   files.mounts[CONTENT_MOUNT] = content.blobs;
   files.content = {
     source: sourceSpec.kind,
@@ -274,8 +273,10 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     cache: content.cache,
     archives: [packageArchive(content.game.package)],
     fallback,
-    gameFiles: fallback && fileIndex(content.sdpFiles, fallback),
-    background: content.background.map((e) => ({ ...e, url: entryUrl(sourceSpec.base, e) })),
+    gameFiles: fallback && fileIndex(content.sdpFiles, new Map([...fallback, ...copies])),
+    // after the program, and the files that the engine waits for
+    background: content.background.map(whenIdle),
+    later: content.later.map(whenIdle),
   };
 }
 
@@ -379,6 +380,7 @@ function startEngine(createEngine, setup) {
   });
   const config = {
     ...engineFs.wasmLocator(setup.wasm),
+    instantiateWasm: setup.program.instantiateWasm,
     ...(setup.websocket ? websocketConfig(setup.websocket) : {}),
     arguments: setup.arguments,
     print: logEngine,
@@ -391,16 +393,18 @@ function startEngine(createEngine, setup) {
     module = m;
     return m;
   });
-  return { ready, exited, module: () => module };
+  return { ready: Promise.race([ready, setup.program.failed]), exited, module: () => module };
 }
 
 const HELPER_STOP_MS = 5000;
 
 // The helper (fallback-worker.mjs) serves the background files, the engine's blocking lookups
 // and the page's game-files reads (game-files.mjs). stop() resolves null if it does not answer in time.
-async function startFallbackHelper(limits, background, gameFiles, source, known) {
+async function startFallbackHelper(limits, { background, later }, gameFiles, source, known) {
   const shared = createShared();
   const { port1, port2 } = new MessageChannel();
+  const news = new MessageChannel();
+  postMessage({ news: news.port1 }, [news.port1]);
   const helper = new Worker(new URL("./fallback-worker.mjs", import.meta.url), {
     type: "module",
     name: "fallback",
@@ -421,8 +425,11 @@ async function startFallbackHelper(limits, background, gameFiles, source, known)
   const { kind, base, fallbacks } = source;
   const content = { kind, base, ...(fallbacks ? { fallbacks } : {}) };
   const memory = heldInMemory();
-  const message = { shared, limits, background, source: content, known, memory };
-  helper.postMessage({ ...message, gameFiles: { port: port1, index: gameFiles } }, [port1]);
+  const message = { shared, limits, background, later, source: content, known, memory };
+  helper.postMessage(
+    { ...message, gameFiles: { port: port1, index: gameFiles }, news: news.port2 },
+    [port1, news.port2],
+  );
   await ready;
   return {
     pagePort: port2,
@@ -437,8 +444,14 @@ async function startFallbackHelper(limits, background, gameFiles, source, known)
 const luaUIModeOf = (request) =>
   request.play && request.luaUI !== "barui" ? "whitelist" : request.luaUI;
 
+const withUrls = (entries, base) =>
+  new Map(Array.from(entries, ([md5, e]) => [md5, { ...e, url: entryUrl(base, e) }]));
+
 function fallbackEntries(packageEntries, base) {
-  return new Map(packageEntries.map((e) => [e.md5, { ...e, url: entryUrl(base, e) }]));
+  return withUrls(
+    packageEntries.map((e) => [e.md5, e]),
+    base,
+  );
 }
 
 // (stand-in.mjs)
@@ -462,6 +475,7 @@ function failFetch(error, entry) {
     error: `${entry.path} was opened by the engine and could not be fetched: ${error.message}`,
     step: "fallback",
     file: entry.path,
+    reason: error.reason,
   });
 }
 
@@ -497,7 +511,9 @@ async function warm(request) {
   const inputs = await runInputs(manifest, request);
   if (inputs.refusal) return { warmed: null, error: inputs.refusal };
   phase("warm-engine");
-  await Promise.all([manifest.engine, manifest.wasm].filter(Boolean).map((u) => fetchBytes(u)));
+  await Promise.all(
+    [manifest.engine, manifest.wasm].filter(Boolean).map((u) => downloadBytes(u, { line })),
+  );
   phase("warm-background");
   const background = inputs.background ?? [];
   if (background.length > 0) {
@@ -516,11 +532,26 @@ async function warm(request) {
   };
 }
 
-// Read whole to fill the browser's HTTP cache.
-async function fetchBytes(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  await response.arrayBuffer();
+// The program's bytes are told once it is there: only the browser sees them come.
+function program(manifest, plannedBytes = 0) {
+  const tell = (receivedBytes, files) =>
+    postMessage({
+      progress: {
+        phase: "download",
+        batch: "program",
+        plannedFiles: 1,
+        plannedBytes,
+        receivedBytes,
+        downloadedFiles: files,
+        finished: files > 0,
+      },
+    });
+  if (plannedBytes > 0) tell(0, 0);
+  return programLoader(programAddress(manifest, location.href), {
+    line,
+    onRetry: ({ attempt, error }) => note(`retry ${attempt} of the program: ${error.message}`),
+    onReady: () => plannedBytes > 0 && tell(plannedBytes, 1),
+  });
 }
 
 async function run(request) {
@@ -566,6 +597,7 @@ async function run(request) {
       luaUI.entry,
     );
   phase("load-engine");
+  await downloadBytes(manifest.engine, { line }); // into the browser's cache: an import is not tried again
   const { default: createEngine } = await import(manifest.engine);
   mark("engine-js");
   let readCounts = () => null;
@@ -589,7 +621,13 @@ async function run(request) {
   const helper = inputs.fallback
     ? await startFallbackHelper(
         request.fallbackLimits,
-        backgroundPlan(backgroundMode(request.background, live), inputs.background ?? []),
+        {
+          background: backgroundPlan(
+            backgroundMode(request.background, live),
+            inputs.background ?? [],
+          ),
+          later: inputs.later ?? [],
+        },
         inputs.gameFiles,
         request.source,
         [...inputs.fallback.values()].filter((e) => isFetched(e.name)),
@@ -599,6 +637,7 @@ async function run(request) {
   const blockCache = manifest.blockCache ? createBlockCache(manifest.blockCache) : null;
   const engine = startEngine(createEngine, {
     wasm: manifest.wasm,
+    program: program(manifest, files.programBytes),
     arguments: engineFs.engineArguments(manifest.dataDir, {
       onlyLocal: !request.spectate && !request.hostRoom,
     }),
@@ -749,6 +788,11 @@ self.onmessage = async ({ data }) => {
     postMessage({ done: result });
   } catch (error) {
     flushLog(repeats.drain());
-    postMessage({ error: errorText(error), step: currentPhase, file: error.file });
+    postMessage({
+      error: errorText(error),
+      step: currentPhase,
+      file: error.file,
+      reason: error.reason,
+    });
   }
 };

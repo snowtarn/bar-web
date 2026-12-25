@@ -4,11 +4,11 @@
 // (fallback-worker.mjs): a stored file comes from OPFS, any other is fetched once and kept.
 //
 //   fileIndex(sdpFiles, entries) -> Map(lower-case game path -> pool entry)
-//   serveGameFiles(port, index, get)      the helper's side: get(entry) -> the gzipped File
+//   serveGameFiles(port, index, get)      the helper's side: get(entry) -> the File, gzipped or not
 //   gameFileReader(port, {concurrency}) -> {read(path, {priority}) -> Uint8Array | null, stats}
 // A read may ask for the download priority ("low": fetched after what the page needs first).
 
-import { gunzip } from "../data/gzip.mjs";
+import { poolContent } from "../data/gzip.mjs";
 
 const PAGE_CONCURRENCY = 8; // reads in flight (a selection asks for a hundred)
 
@@ -27,7 +27,7 @@ export function serveGameFiles(port, index, get) {
     const entry = index.get(path.toLowerCase());
     try {
       const bytes = entry
-        ? await gunzip(await get(priority ? { ...entry, priority } : entry))
+        ? await poolContent(await get(priority ? { ...entry, priority } : entry))
         : null;
       port.postMessage({ id, bytes }, bytes ? [bytes.buffer] : []);
     } catch (error) {

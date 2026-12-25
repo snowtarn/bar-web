@@ -85,10 +85,20 @@ test("a unit limit must be a whole number of at least 1", () => {
     assert.throws(() => checkedSetup(withField({ maxUnits })), /unit limit/);
 });
 
-test("the script turns on BAR's Legion modoption", () => {
-  assert.ok(
-    entries(startScriptOf(FIXED_SETUP), "modoptions").includes("experimentallegionfaction=1"),
+const legionOption = (setup) =>
+  entries(startScriptOf(setup), "modoptions").find((e) =>
+    e.startsWith("experimentallegionfaction"),
   );
+
+test("BAR's Legion modoption is on only for a game with Legion", () => {
+  assert.equal(legionOption(FIXED_SETUP), "experimentallegionfaction=0");
+  assert.equal(legionOption(withField({ faction: "Legion" })), "experimentallegionfaction=1");
+  const against = withField({ ais: [ai({ faction: "Legion" })] });
+  assert.equal(legionOption(against), "experimentallegionfaction=1");
+});
+
+test("a room's Legion modoption stays on whatever its players take", () => {
+  assert.equal(legionOption(withField({ friends: [] })), "experimentallegionfaction=1");
 });
 
 test("Legion can be either side", () => {

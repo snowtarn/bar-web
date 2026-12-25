@@ -14,18 +14,19 @@ import {
 
 const SECOND = 1000;
 const MIB = 1024 * 1024;
-// A batch of 100 files: 40 MiB (5 files) stored already, 95 files and 100 MiB to download.
+const MB = 1e6;
+// A batch of 100 files: 40 MB (5 files) stored already, 95 files and 100 MB to download.
 const batch = (over = {}) => ({
   phase: "download",
   batch: 1,
   files: 100,
   plannedFiles: 95,
-  plannedBytes: 100 * MIB,
+  plannedBytes: 100 * MB,
   downloadedFiles: 10,
   reusedFiles: 5,
-  reusedBytes: 40 * MIB,
-  downloadedBytes: 20 * MIB,
-  receivedBytes: 20 * MIB,
+  reusedBytes: 40 * MB,
+  downloadedBytes: 20 * MB,
+  receivedBytes: 20 * MB,
   retries: 0,
   ...over,
 });
@@ -54,89 +55,58 @@ test("speed is the bytes of the last five seconds", () => {
   assert.equal(speedOf(samples, 40 * SECOND), 0);
 });
 
-test("before the first byte the plan says what is to be downloaded and what is stored", () => {
+// The plan of a load whose files come to `bytes`, `backgroundBytes` of them while the engine loads.
+const planOf = (bytes, backgroundBytes = 0) => ({
+  plan: { lazy: true, files: 1200, poolFiles: 17000, bytes, backgroundBytes },
+});
+const detailAt = (model, now) => snapshot(model, now).detail.join("\n");
+
+test("before the plan is known no size is told, since the first files are a small part", () => {
   const model = downloading();
-  receive(model, { progress: batch({ receivedBytes: 0, downloadedFiles: 0 }) }, 2 * SECOND);
-  const text = render(model, 3 * SECOND);
-  assert.match(text, /100 MiB to download in 95 files \(40 MiB already stored\)/);
-  assert.match(text, /received 0\.0 MiB of 100 MiB \(0%\), 0 of 95 files stored/);
-  assert.match(text, /waiting for the first bytes/);
+  receive(model, { progress: batch({ receivedBytes: 1.4 * MB }) }, 2 * SECOND);
+  assert.match(detailAt(model, 3 * SECOND), /^received 1\.4 MB$/m);
 });
 
-test("an estimated plan says about, and a stored one says nothing to download", () => {
+test("the size is the whole load's from the plan on, whatever batch is under way", () => {
   const model = downloading();
-  receive(model, { progress: batch({ plannedEstimated: true }) }, 2 * SECOND);
-  assert.match(render(model, 3 * SECOND), /about 100 MiB to download/);
-  receive(model, { progress: batch({ batch: 2, plannedFiles: 0, plannedBytes: 0 }) }, 4 * SECOND);
-  receive(model, { progress: batch({ plannedFiles: 0, plannedBytes: 0 }) }, 4 * SECOND);
-  assert.match(render(model, 5 * SECOND), /nothing to download \(80 MiB already stored\)/);
+  const first = batch({ plannedBytes: 1 * MB, receivedBytes: 1 * MB });
+  receive(model, { progress: first }, 2 * SECOND);
+  receive(model, planOf(145 * MB), 2 * SECOND);
+  const content = batch({ batch: 2, plannedBytes: 47 * MB, receivedBytes: 28 * MB });
+  receive(model, { progress: content }, 12 * SECOND);
+  assert.match(detailAt(model, 12 * SECOND), /received 29 of about 146 MB, 19%/);
 });
 
-test("the download counts the bytes received, files in flight included, against the total", () => {
+test("the models that come while the engine loads are told, and move the load", () => {
   const model = downloading();
-  receive(model, { progress: batch({ receivedBytes: 0 }) }, 10 * SECOND);
-  receive(
-    model,
-    { progress: batch({ receivedBytes: 30 * MIB, downloadedBytes: 4 * MIB }) },
-    12 * SECOND,
-  );
-  const text = render(model, 12 * SECOND);
-  assert.match(text, /^downloading: 11\.0 s \(loading for 12\.0 s\)/);
-  assert.match(text, /received 30 MiB of 100 MiB \(30%\), 10 of 95 files stored/);
-  assert.match(text, /done: looking up the replay 1\.0 s/);
+  receive(model, planOf(100 * MB, 90 * MB), 2 * SECOND);
+  receive(model, { phase: "engine" }, 20 * SECOND);
+  const models = (receivedBytes) =>
+    batch({ batch: "models", plannedBytes: 90 * MB, receivedBytes });
+  receive(model, { progress: models(30 * MB) }, 21 * SECOND);
+  assert.match(detailAt(model, 22 * SECOND), /received 30 of about 100 MB, 30%/);
+  receive(model, { progress: { ...models(90 * MB), finished: true } }, 23 * SECOND);
+  assert.equal(detailAt(model, 24 * SECOND), "");
 });
 
-test("speed is shown now and on average, with the time left once enough has come", () => {
+test("speed is shown, with the time left once enough has come", () => {
   const model = downloading();
-  receive(model, { progress: batch({ receivedBytes: 0 }) }, 10 * SECOND);
-  receive(model, { progress: batch({ receivedBytes: 10 * MIB }) }, 12 * SECOND);
+  receive(model, planOf(100 * MB), 2 * SECOND);
+  receive(model, { progress: batch({ receivedBytes: 0, plannedBytes: 0 }) }, 10 * SECOND);
+  receive(model, { progress: batch({ receivedBytes: 10 * MB }) }, 12 * SECOND);
   assert.doesNotMatch(render(model, 12 * SECOND), /left/); // two seconds say little
-  receive(model, { progress: batch({ receivedBytes: 40 * MIB }) }, 20 * SECOND);
-  assert.match(
-    render(model, 20 * SECOND),
-    /speed: 3\.8 MiB\/s now, 4\.0 MiB\/s on average, about 20\.0 s left/,
-  );
+  receive(model, { progress: batch({ receivedBytes: 40 * MB }) }, 20 * SECOND);
+  assert.match(render(model, 20 * SECOND), /^3\.8 MB\/s, about 20 s left$/m);
+  assert.match(render(model, 60 * SECOND), /^0 KB\/s$/m); // nothing comes: no telling
 });
 
-test("the batches add up: the engine's files, then the game's and map", () => {
+test("a slow line's speed is told in KB/s, with the time left", () => {
   const model = downloading();
-  receive(
-    model,
-    { progress: batch({ receivedBytes: 100 * MIB, downloadedFiles: 95 }) },
-    10 * SECOND,
-  );
-  receive(
-    model,
-    {
-      progress: batch({
-        batch: 2,
-        plannedFiles: 5,
-        plannedBytes: 50 * MIB,
-        receivedBytes: 0,
-        downloadedFiles: 0,
-        reusedBytes: 0,
-      }),
-    },
-    11 * SECOND,
-  );
-  const text = render(model, 12 * SECOND);
-  assert.match(text, /150 MiB to download in 100 files \(40 MiB already stored\)/);
-  assert.match(text, /received 100 MiB of 150 MiB \(67%\), 95 of 100 files stored/);
-});
-
-test("a download that stops growing is called stuck, and the text keeps changing", () => {
-  const model = downloading();
-  receive(model, { progress: batch({ receivedBytes: 1 }) }, 10 * SECOND);
-  receive(model, { progress: batch({ receivedBytes: 20 * MIB }) }, 11 * SECOND);
-  const later = render(model, 31 * SECOND);
-  assert.match(later, /no data for 20\.0 s: a request may be stuck/);
-  assert.notEqual(later, render(model, 32 * SECOND)); // the clock moves even with no message
-});
-
-test("retries are shown", () => {
-  const model = downloading();
-  receive(model, { progress: batch({ retries: 2 }) }, 2 * SECOND);
-  assert.match(render(model, 2 * SECOND), /retries so far: 2/);
+  receive(model, planOf(100 * MB), 2 * SECOND);
+  receive(model, { progress: batch({ receivedBytes: 0, plannedBytes: 0 }) }, 2 * SECOND);
+  receive(model, { progress: batch({ receivedBytes: 20 * MB }) }, 400 * SECOND);
+  receive(model, { progress: batch({ receivedBytes: 20.2 * MB }) }, 404 * SECOND);
+  assert.match(render(model, 404 * SECOND), /^50 KB\/s, about 27 min left$/m);
 });
 
 test("the engine's own log lines move the steps along, and playing shows the frame", () => {
@@ -203,38 +173,36 @@ test("with log=1 every engine line goes to the console", () => {
   assert.deepEqual(lines, ["[engine] engine says hi"]);
 });
 
-test("a lazy start's plan says what comes ahead and that the rest comes when opened", () => {
+test("the log has the plan: the files ahead, and the size of all", () => {
   const model = downloading();
-  receive(model, { phase: "content" }, 1 * SECOND);
-  receive(model, { plan: { lazy: true, files: 1200, poolFiles: 17000 } }, 1 * SECOND);
-  assert.match(
-    render(model, 2 * SECOND),
-    /1,200 game files and the map ahead, the game's other files as the engine opens them/,
-  );
-});
-
-test("a whole game's plan says how many files it has", () => {
-  const model = downloading();
-  receive(model, { plan: { lazy: false, files: 3, poolFiles: 3 } }, 1 * SECOND);
-  assert.match(render(model, 2 * SECOND), /the whole game: 3 files, and the map$/m);
+  const [lazy] = receive(model, planOf(145 * MB), 1 * SECOND);
+  assert.match(lazy, /^1,200 game files and the map ahead, .*, about 145 MB to download in all$/);
+  const whole = { lazy: false, files: 3, poolFiles: 3, bytes: 0 };
+  assert.match(receive(model, { plan: whole }, 1 * SECOND)[0], /^the whole game: 3 files, and the/);
 });
 
 test("the screen's snapshot has the stages, the step and the download's lines", () => {
   const model = downloading();
+  receive(model, planOf(100 * MB), 2 * SECOND);
   receive(model, { progress: batch() }, 10 * SECOND);
   const snap = snapshot(model, 12 * SECOND);
   assert.equal(snap.step, "downloading");
   assert.equal(snap.elapsed, "11.0 s");
   assert.deepEqual(snap.stages.map((s) => s.state).slice(0, 2), ["active", "waiting"]);
-  assert.match(snap.detail.join("\n"), /received 20 MiB of 100 MiB \(20%\), 10 of 95 files stored/);
+  assert.match(snap.detail.join("\n"), /received 20 of about 100 MB, 20%/);
   assert.equal(snap.error, null);
 });
 
-test("the snapshot of a failed load has the error's lines and no download lines", () => {
+test("a failed load says what happened in plain words, and the log has the error", () => {
   const model = downloading();
-  receive(model, { error: "HTTP 404", file: "map.sd7" }, 5 * SECOND);
+  const error = "LoadError: map.sd7: HTTP 404 (waiting for the response; 1 attempt)";
+  const logged = receive(model, { error, file: "map.sd7", reason: "missing" }, 5 * SECOND);
   const snap = snapshot(model, 6 * SECOND);
-  assert.deepEqual(snap.error, ["ERROR while downloading, file map.sd7", "HTTP 404"]);
+  assert.deepEqual(snap.error, [
+    "A part of the game is missing",
+    "The server does not have one of its files. Try again in a few minutes.",
+  ]);
+  assert.deepEqual(logged, ["ERROR while downloading, file map.sd7", error]);
   assert.deepEqual(snap.detail, []);
   assert.equal(snap.stages[0].state, "failed");
 });
@@ -322,7 +290,7 @@ test("a start with too little storage is told in words, and the log keeps the er
 
 test("more received than estimated raises the size to download", () => {
   const model = downloading();
-  const more = { plannedBytes: 3 * MIB, receivedBytes: 4 * MIB, plannedEstimated: true };
-  receive(model, { progress: batch(more) }, 2 * SECOND);
-  assert.match(render(model, 2 * SECOND), /received 4\.0 MiB of about 4\.0 MiB \(100%\)/);
+  receive(model, planOf(3 * MB), 1 * SECOND);
+  receive(model, { progress: batch({ plannedBytes: 0, receivedBytes: 4 * MB }) }, 2 * SECOND);
+  assert.match(render(model, 2 * SECOND), /received 4\.0 of about 4\.0 MB, 100%/);
 });

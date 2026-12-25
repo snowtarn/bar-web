@@ -5,7 +5,7 @@ import { BridgeError, CHUNK, createCaller, createShared } from "./sync-bridge.mj
 
 // A helper thread that answers a request {size} with `size` bytes counting up, and a request
 // {fail} with an error.
-function startHelper(t, shared) {
+function startHelper(t, shared, { timeoutMs = 5000 } = {}) {
   const worker = new Worker(
     new URL("../../../tests/fixtures/player/sync-bridge-helper.mjs", import.meta.url),
     {
@@ -13,7 +13,7 @@ function startHelper(t, shared) {
     },
   );
   t.after(() => worker.terminate()); // after a failure too, or the run would never end
-  return createCaller(shared, (request) => worker.postMessage(request), { timeoutMs: 5000 });
+  return createCaller(shared, (request) => worker.postMessage(request), { timeoutMs });
 }
 
 const expected = (size) => Uint8Array.from({ length: size }, (_, i) => i % 251);
@@ -42,4 +42,9 @@ test("a helper that never answers ends the call after the timeout", async () => 
   const shared = createShared();
   const call = createCaller(shared, () => {}, { timeoutMs: 100 });
   assert.throws(call.bind(null, {}), /did not answer in 0.1 s/);
+});
+
+test("a helper at work is waited for past the timeout", (t) => {
+  const call = startHelper(t, createShared(), { timeoutMs: 1500 });
+  assert.deepEqual(call({ size: 5, afterMs: 4000 }), expected(5));
 });

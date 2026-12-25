@@ -135,3 +135,9 @@ test("the barui mode with settings files admits the page's switches in BAR's win
   for (const file of ["web_overlay.lua", "web_reset.lua", "web_attackrange.lua"])
     assert.ok(handler.text.includes(`["${file}"] = true`), file);
 });
+
+test("the replay logger runs beside BAR's panels only when asked for", () => {
+  const handlerOf = (options) => luaUIReplacement("barui", on, options).handler.text;
+  assert.match(handlerOf({ logger: true }), /sync_logger\.lua/);
+  assert.doesNotMatch(handlerOf({}), /sync_logger\.lua/);
+});

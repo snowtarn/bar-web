@@ -53,9 +53,15 @@ export function trackError(kind, thrown, extra = {}) {
 // The load step ("recording", "engine-start", ...) for the errors' context
 // (player/replay/loading.mjs).
 let step = null;
+let stepSink = null;
 
 export function noteStep(next) {
   step = next;
+  stepSink?.();
+}
+
+export function listenToSteps(next) {
+  stepSink = next;
 }
 
 export const stepNow = () => step;

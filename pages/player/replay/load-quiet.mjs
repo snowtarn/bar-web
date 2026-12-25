@@ -24,5 +24,8 @@ export function createQuietWatch(start, quietMs = QUIET_MS) {
   };
 }
 
+// (line.mjs) The files go on where they stopped (parts.mjs).
+export const LOST_TEXT = "The connection is lost. The download goes on by itself when it is back.";
+
 export const QUIET_TEXT =
   "Nothing has changed for a minute. A slow connection or an older device can take longer, and the start goes on. If it stays like this, try again.";

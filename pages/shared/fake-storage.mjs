@@ -4,6 +4,10 @@ export function memoryStorage(entries = {}) {
   const items = new Map(Object.entries(entries));
   return {
     items,
+    get length() {
+      return items.size;
+    },
+    key: (i) => [...items.keys()][i] ?? null,
     getItem: (k) => items.get(k) ?? null,
     setItem: (k, v) => items.set(k, v),
     removeItem: (k) => items.delete(k),

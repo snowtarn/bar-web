@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { listenTo } from "../../usage/track.mjs";
-import { createQuietWatch, QUIET_TEXT } from "./load-quiet.mjs";
+import { createQuietWatch, LOST_TEXT, QUIET_TEXT } from "./load-quiet.mjs";
 import { createLoading } from "./loading.mjs";
 
 const SECOND = 1000;
@@ -74,6 +74,19 @@ test("retries and repeated numbers are not news", (t) => {
   page.load.receive(download(1000));
   page.pass(61, (s) => (s % 2 ? download(1000) : { note: "retry 1 of a file" }));
   assert.equal(page.quiet(), QUIET_TEXT);
+});
+
+test("a lost connection is told at once, and until the first byte", (t) => {
+  const page = loading(t);
+  page.load.receive({ phase: "download" });
+  page.load.receive({ line: "lost" });
+  assert.equal(page.quiet(), LOST_TEXT);
+  page.pass(120);
+  assert.equal(page.quiet(), LOST_TEXT);
+  assert.equal(page.error(), null);
+  page.load.receive({ line: "back" });
+  page.load.receive(download(1000));
+  assert.equal(page.quiet(), null);
 });
 
 test("the words go once something moves again", (t) => {
