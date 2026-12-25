@@ -102,6 +102,15 @@ test("the plan is told before the first byte: what is missing and what is stored
   assert.equal(plan.plannedEstimated, false);
 });
 
+test("a stored file counted by an earlier call is not told again", async () => {
+  const dir = fakeDirectory();
+  await sync(dir, files);
+  const entries = entriesOf(files).map((e, i) => ({ ...e, counted: i > 0 }));
+  const { reusedBytes, reusedFiles } = await syncFiles(dir, entries, { limits: LIMITS });
+  assert.equal(reusedFiles, files.length);
+  assert.equal(reusedBytes, files[0].bytes.length);
+});
+
 test("an entry that asks for its size has the server's answer as the plan's bytes", async () => {
   const dir = fakeDirectory();
   const reports = [];

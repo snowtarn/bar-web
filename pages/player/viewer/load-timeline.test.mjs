@@ -49,7 +49,7 @@ test("a worker's wall-clock time goes on the page's clock", () => {
 
 test("a phase is marked once, at its first time", () => {
   const marked = [];
-  markOnce(marked, "shown", 100.4);
-  markOnce(marked, "shown", 200);
+  assert.equal(markOnce(marked, "shown", 100.4), true);
+  assert.equal(markOnce(marked, "shown", 200), false);
   assert.deepEqual(marked, [{ phase: "shown", atMs: 100 }]);
 });

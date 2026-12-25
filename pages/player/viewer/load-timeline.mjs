@@ -17,9 +17,11 @@ const MILESTONES = [
 // A wall-clock time (a worker's timeOrigin + now) on this page's clock.
 export const pageMs = (wallMs, origin = performance.timeOrigin) => Math.round(wallMs - origin);
 
-// Adds {phase, atMs} to `phases` unless it is there already.
+// Adds {phase, atMs} to `phases` unless it is there already. Whether it was added.
 export function markOnce(phases, phase, atMs = performance.now()) {
-  if (!phases.some((p) => p.phase === phase)) phases.push({ phase, atMs: Math.round(atMs) });
+  if (phases.some((p) => p.phase === phase)) return false;
+  phases.push({ phase, atMs: Math.round(atMs) });
+  return true;
 }
 
 const firstAt = (phases, name) => phases.find((p) => p.phase === name)?.atMs;

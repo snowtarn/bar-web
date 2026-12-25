@@ -61,7 +61,7 @@ test("a click that places a building counts as placing, not as an order", () => 
     "area-orders": { given: 1 },
     formation: { lines: 1 },
     "build-preview": { lines: { given: 1 }, extractors: { given: 1 } },
-    selection: { selections: 4 },
+    selection: { selections: 3, kept: 1 },
   });
   assert.deepEqual(countsOf(host), { selections: 4, orders: 5, buildings: 3, places: 4 });
 });

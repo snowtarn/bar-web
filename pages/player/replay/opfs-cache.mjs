@@ -438,7 +438,7 @@ export async function withAskedSizes(missing, fetchFn = fetch) {
 
 function plan(stats, kept, missing) {
   stats.reusedFiles = kept.length;
-  stats.reusedBytes = kept.reduce((n, { size }) => n + size, 0);
+  stats.reusedBytes = kept.reduce((n, { entry, size }) => n + (entry.counted ? 0 : size), 0);
   stats.plannedFiles = missing.length;
   stats.plannedBytes = missing.reduce((n, entry) => n + expectedBytes(entry), 0);
   stats.plannedEstimated = missing.some((entry) => entry.size === undefined);
@@ -451,7 +451,8 @@ export const DEFAULT_CONCURRENCY = 48;
 const LARGE_BYTES = 2 ** 20;
 export const LARGE_AT_ONCE = 4;
 
-// Entries: {path, url, size?, stamp?, md5?, byStamp?}. onPhase("verify-files" | "download").
+// Entries: {path, url, size?, stamp?, md5?, byStamp?, counted?} (`counted`: its bytes are in an
+// earlier call's numbers). onPhase("verify-files" | "download").
 // A file that cannot be downloaded ends the call with a LoadError (download.mjs) and stops the
 // others; the finished ones stay.
 export async function syncFiles(

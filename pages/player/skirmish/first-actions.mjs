@@ -18,9 +18,10 @@ function someUnit(units, test) {
 export function countsOf(host) {
   const report = (id) => host.part(id)?.report?.() ?? {};
   const { orders = 0, builds = 0, buildings = 0 } = report("orders");
+  const { selections = 0, kept = 0 } = report("selection");
   const { lines, extractors } = report("build-preview");
   return {
-    selections: report("selection").selections ?? 0,
+    selections: selections + kept,
     orders: orders - builds + (report("area-orders").given ?? 0) + (report("formation").lines ?? 0),
     buildings,
     places: builds + (lines?.given ?? 0) + (extractors?.given ?? 0),

@@ -112,7 +112,8 @@ function create({ viewer, channel, canvas, root, mode, playerTeam, gameData }) {
   teachFactories(viewer, gameData);
   const box = Object.assign(document.createElement("div"), { id: "selection-box", hidden: true });
   root.append(box);
-  const sent = { selections: 0, dropped: 0, adopted: 0, kinds: 0 }; // kinds: double clicks
+  // kept: picks of what is selected already; kinds: double clicks
+  const sent = { selections: 0, kept: 0, dropped: 0, adopted: 0, kinds: 0 };
   const own = (id) => viewer.units.team(id) === playerTeam;
   const stopFollowing = followSelection(viewer, channel, sent, own);
   let from = null;
@@ -151,7 +152,9 @@ function create({ viewer, channel, canvas, root, mode, playerTeam, gameData }) {
     },
     pointerUp(e) {
       try {
-        viewer.setSelection(selectionFor(canvasPoint(canvas, e), e));
+        const chosen = selectionFor(canvasPoint(canvas, e), e);
+        if (chosen.length > 0 && sameSelection(chosen, viewer.selection)) sent.kept++;
+        viewer.setSelection(chosen);
       } finally {
         end({ type: "drag-end" });
       }

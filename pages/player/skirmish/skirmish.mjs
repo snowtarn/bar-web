@@ -9,7 +9,7 @@ import {
   UiChannelReader,
 } from "../../../renderer/ts/scene/dist/index.js";
 import { clock } from "../../ui/clock.mjs";
-import { sampling, track } from "../../usage/track.mjs";
+import { noteStep, sampling, track } from "../../usage/track.mjs";
 import { startOfBarConfig, watchBarConfig } from "../barui/bar-config.mjs";
 import { detectLayout } from "../barui/keyboard-layout.mjs";
 import { ADMITTED_PANELS } from "../barui/luaui-barui.mjs";
@@ -121,7 +121,7 @@ function workerRequest(
 function showLoading(status, run) {
   return setInterval(() => {
     if (!run.viewer) return;
-    markOnce(run.phases, "shown");
+    if (markOnce(run.phases, "shown")) noteStep("placing");
     endLoadScreen(run);
     status.textContent = "";
   }, STATUS_MS);

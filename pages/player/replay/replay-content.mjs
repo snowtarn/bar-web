@@ -194,6 +194,13 @@ async function gamePlan(source, setup, lazy) {
   return { game, packageEntries, ...(await withBundles(source, game.md5, fetched, groups)) };
 }
 
+// The files that `bundles` brought, and the map that came with them, are not told as stored before.
+function markCounted(entries, bundles) {
+  if (bundles.length === 0) return entries;
+  const brought = new Set(bundles.flatMap(({ bundle }) => bundle.members.map(([md5]) => md5)));
+  return entries.map((e) => (!e.md5 || brought.has(e.md5) ? { ...e, counted: true } : e));
+}
+
 // Bundles in place of the files in them.
 const aheadFetched = (plan) => (plan.bundles.length > 0 ? plan.bundles : plan.ahead);
 
@@ -241,7 +248,7 @@ export async function gameContent(source, setup, { lazy = false, onPlan } = {}) 
   );
   const rest = [...wanted, sizedMap];
   if (bundles.length > 0) await source.files([...bundles, sizedMap]);
-  const files = await source.files(rest);
+  const files = await source.files(markCounted(rest, bundles));
   const read = [...game.read, ...rest.map((e, i) => [e, files[i]])];
   const byPath = new Map(read.map(([entry, file]) => [entry.path, file]));
   return {

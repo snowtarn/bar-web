@@ -8,7 +8,7 @@ import {
   syncResponse,
 } from "../../../tests/fixtures/player/replay-files.mjs";
 import { BUNDLE_FORMAT, bundleListPath, PACKS_FORMAT, packListPath } from "../data/bundles.mjs";
-import { VERSIONS_PATH } from "../data/rapid.mjs";
+import { poolPath, VERSIONS_PATH } from "../data/rapid.mjs";
 import { mapArchive } from "../data/replay-info.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
 import {
@@ -201,12 +201,18 @@ function hostWith(list, stored = [], packs = null) {
   if (list) folder[bundleListPath(PACKAGE)] = JSON.stringify(list);
   const source = folderSource(directoryHandle(folder));
   const calls = [];
+  const counted = []; // of the last call: what an earlier one told
   const files = (entries) => {
     calls.push(entries.map((e) => e.path));
+    counted.splice(0, Infinity, ...entries.filter((e) => e.counted).map((e) => e.path));
     const bundles = entries.filter((e) => e.bundle);
     return bundles.length > 0 ? bundles.map(() => new Blob()) : source.files(entries);
   };
-  return { calls, source: { ...source, kind: "http", files, stored: async () => new Set(stored) } };
+  return {
+    calls,
+    counted,
+    source: { ...source, kind: "http", files, stored: async () => new Set(stored) },
+  };
 }
 
 test("with bundles, the bundles of the files ahead come first, alongside the map", async () => {
@@ -316,6 +322,13 @@ test("packs are taken before bundles", async () => {
     host.calls.flat().some((path) => path.startsWith("bundles/") && path.endsWith(".pack")),
     false,
   );
+});
+
+test("what the packs just brought, and the map with them, is not told as stored before", async () => {
+  const host = hostWith(null, [], packList);
+  const setup = { game: info.gameVersion, map: info.map };
+  await gameContent(host.source, setup, { lazy: true });
+  assert.deepEqual(host.counted, [poolPath(A), "maps/supreme_isthmus_v2.1.sd7"]);
 });
 
 test("an engine that cannot ask for a file gets every pack before it starts", async () => {
