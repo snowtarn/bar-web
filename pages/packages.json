@@ -34,7 +34,16 @@
       "tests/browser/pages/skirmish-checks/",
       "tools/bar-net/dist/"
     ],
-    "tools": ["data/", "replay/luaui-stub.mjs", "replay/sync-check.mjs"]
+    "tools": [
+      "data/",
+      "replay/archive-cache.mjs",
+      "replay/luaui-mode.mjs",
+      "replay/luaui-stub.mjs",
+      "replay/prefetch.mjs",
+      "replay/stand-in.mjs",
+      "replay/sync-check.mjs",
+      "skirmish/setup.mjs"
+    ]
   },
   "drift": {
     "about": "the commands that tell whether a newer BAR game still fits the player, and a newer engine release our patches",

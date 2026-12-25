@@ -78,6 +78,10 @@ export const COMMANDS: Commands = {
     summary: "the simulation's speed on a benchmark replay, with the spread over several runs",
     load: () => import("./bench/cli/play.ts"),
   },
+  packs: {
+    summary: "a game version's files in packs, those a skirmish opens first",
+    load: () => import("./packs/cli/packs.ts"),
+  },
   expect: {
     summary: "what a run of a replay must reproduce, as JSON for the replay page",
     load: () => import("./record/cli/expect.ts"),
