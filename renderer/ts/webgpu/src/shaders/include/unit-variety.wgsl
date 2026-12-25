@@ -8,12 +8,18 @@ const LOOK_DAMAGE = 524288u;
 const LOOK_VARIETY = LOOK_WEAR | LOOK_SHADE | LOOK_DETAIL | LOOK_DAMAGE;
 
 const TEAM_KEPT = 0.9; // how much of a change the team's colour holds off
+// The least of its own brightness that paint keeps, whatever adds up on it: undamaged and wrecked. A
+// unit much darker than its like would read as another kind.
+const KEPT = 0.7;
+const KEPT_BURNT = 0.45;
+const SHADES = 0.5; // stops between the lightest and the darkest paint
 
 // What a fragment's place on its unit is.
 struct Spot {
   at: vec3f,     // in the piece at rest, elmos
   normal: vec3f, // there
   height: f32,   // above the unit's base
+  bright: f32,   // the brightness of its clean paint
   recess: f32,   // the baked corner shading, 0 open to 1 deep
   relief: f32,   // how much brighter the texture is here than around: painted edges up, seams down
   unit: f32,     // the unit's pattern, 0 to 255
@@ -84,13 +90,13 @@ fn shaded(paint: Paint, spot: Spot, bare: f32) -> Paint {
   let dice = spot.dice;
   let plate = spot.plate.dice * 2.0 - 1.0;
   let odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
-  let warmth = mix(-0.045, 0.12, dice.y); // hardly blue: that would read as a team's colour
+  let warmth = mix(-0.03, 0.07, dice.y); // hardly blue: that would read as a team's colour
   let tint = vec3f(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
   let luma = dot(paint.base, LUMA);
   // paint near white is over the top of the tone curve: only darker shows there, only lighter near black
   let light = smoothstep(0.25, 0.7, luma);
-  let darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
-  let lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
+  let darker = exp2(-light * (SHADES * dice.x + 0.25 * max(-odd, 0.0)));
+  let lighter = (1.0 - light) * (0.08 * dice.x + 0.03 * odd);
   let own = max(paint.base * darker + lighter, vec3f(0.0)) * tint;
   out.base = mix(paint.base, own, bare);
   out.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
@@ -192,10 +198,15 @@ fn scorched(paint: Paint, spot: Spot, wear: f32, bare: f32) -> Paint {
   let depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
   let burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
   let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
-  out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.88 * burn);
+  out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.65 * burn);
   out.base = mix(out.base, BARE_METAL, 0.55 * rim);
   out.material = mix(out.material, vec3f(0.3 * out.material.x, 0.1, 0.95), burn);
   return out;
+}
+
+// A colour made at least as bright as `least`.
+fn noDarker(colour: vec3f, least: f32) -> vec3f {
+  return colour * max(1.0, least / max(dot(colour, LUMA), 1e-4));
 }
 
 // A fragment's paint with the looks that are on. `mask`: how much of it is the team's colour.
@@ -207,5 +218,6 @@ fn varied(paint: Paint, spot: Spot, wear: f32, mask: f32) -> Paint {
   if (look(LOOK_WEAR)) { out = weathered(out, spot, bare); }
   if (look(LOOK_DUST)) { out = dusted(out, spot, bare); }
   if (look(LOOK_DAMAGE)) { out = scorched(out, spot, wear, bare); }
+  out.base = noDarker(out.base, mix(KEPT, KEPT_BURNT, min(wear, 1.0)) * spot.bright);
   return out;
 }

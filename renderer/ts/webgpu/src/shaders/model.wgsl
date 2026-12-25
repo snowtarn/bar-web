@@ -294,7 +294,7 @@ fn spotOf(in: Out, luma: f32, ground: vec3f) -> Spot {
   let pixel = length(fwidth(in.rest)) * 0.6;
   let tall = select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0);
   let at = plane(in.rest, normal);
-  return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
+  return Spot(in.rest, normal, in.model.y, luma, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
 }
 
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0); // outside the clip volume

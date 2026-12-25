@@ -2691,10 +2691,14 @@ const LOOK_DETAIL = 262144u;
 const LOOK_DAMAGE = 524288u;
 const LOOK_VARIETY = LOOK_WEAR | LOOK_SHADE | LOOK_DETAIL | LOOK_DAMAGE;
 const TEAM_KEPT = 0.9;
+const KEPT = 0.7;
+const KEPT_BURNT = 0.45;
+const SHADES = 0.5;
 struct Spot {
 at: vec3f,
 normal: vec3f,
 height: f32,
+bright: f32,
 recess: f32,
 relief: f32,
 unit: f32,
@@ -2748,12 +2752,12 @@ var out = paint;
 let dice = spot.dice;
 let plate = spot.plate.dice * 2.0 - 1.0;
 let odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
-let warmth = mix(-0.045, 0.12, dice.y);
+let warmth = mix(-0.03, 0.07, dice.y);
 let tint = vec3f(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
 let luma = dot(paint.base, LUMA);
 let light = smoothstep(0.25, 0.7, luma);
-let darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
-let lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
+let darker = exp2(-light * (SHADES * dice.x + 0.25 * max(-odd, 0.0)));
+let lighter = (1.0 - light) * (0.08 * dice.x + 0.03 * odd);
 let own = max(paint.base * darker + lighter, vec3f(0.0)) * tint;
 out.base = mix(paint.base, own, bare);
 out.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
@@ -2841,10 +2845,13 @@ let ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0.1
 let depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
 let burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
 let rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
-out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.88 * burn);
+out.base = mix(out.base, vec3f(0.018, 0.016, 0.015), 0.65 * burn);
 out.base = mix(out.base, BARE_METAL, 0.55 * rim);
 out.material = mix(out.material, vec3f(0.3 * out.material.x, 0.1, 0.95), burn);
 return out;
+}
+fn noDarker(colour: vec3f, least: f32) -> vec3f {
+return colour * max(1.0, least / max(dot(colour, LUMA), 1e-4));
 }
 fn varied(paint: Paint, spot: Spot, wear: f32, mask: f32) -> Paint {
 var out = paint;
@@ -2854,6 +2861,7 @@ if (look(LOOK_DETAIL)) { out = detailed(out, spot, bare); }
 if (look(LOOK_WEAR)) { out = weathered(out, spot, bare); }
 if (look(LOOK_DUST)) { out = dusted(out, spot, bare); }
 if (look(LOOK_DAMAGE)) { out = scorched(out, spot, wear, bare); }
+out.base = noDarker(out.base, mix(KEPT, KEPT_BURNT, min(wear, 1.0)) * spot.bright);
 return out;
 }
 `;
@@ -3437,7 +3445,7 @@ let normal = normalize(select(vec3f(0.0, 1.0, 0.0), in.restNormal, dot(in.restNo
 let pixel = length(fwidth(in.rest)) * 0.6;
 let tall = select(UNKNOWN_HEIGHT, -in.drawHeight, in.drawHeight < 0.0);
 let at = plane(in.rest, normal);
-return Spot(in.rest, normal, in.model.y, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
+return Spot(in.rest, normal, in.model.y, luma, 1.0 - in.ao, luma - around, in.unit, pixel, ground, tall, unitDice(in.unit), at, plateAt(at, in.unit));
 }
 const HIDDEN = vec4f(0.0, 0.0, -1.0, 1.0);
 @vertex fn vs(vertex: In, @builtin(instance_index) instance: u32) -> Out {

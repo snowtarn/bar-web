@@ -190,7 +190,7 @@ Spot spotOf(float luma, vec3 ground) {
   float pixel = length(fwidth(vRest)) * 0.6;
   float tall = vDrawHeight < 0.0 ? -vDrawHeight : UNKNOWN_HEIGHT;
   vec3 at = plane(vRest, normal);
-  return Spot(vRest, normal, vModel.y, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
+  return Spot(vRest, normal, vModel.y, luma, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
 }
 #endif
 

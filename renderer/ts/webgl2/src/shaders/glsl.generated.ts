@@ -2797,11 +2797,15 @@ const uint LOOK_DAMAGE = 524288u;
 const uint LOOK_VARIETY = LOOK_WEAR | LOOK_SHADE | LOOK_DETAIL | LOOK_DAMAGE;
 uniform sampler3D noiseVolume;
 const float TEAM_KEPT = 0.9;
+const float KEPT = 0.7;
+const float KEPT_BURNT = 0.45;
+const float SHADES = 0.5;
 struct Plate { float dice; vec2 border; };
 struct Spot {
 vec3 at;
 vec3 normal;
 float height;
+float bright;
 float recess;
 float relief;
 float unit;
@@ -2854,12 +2858,12 @@ Paint made = paint;
 vec4 dice = spot.dice;
 float plate = spot.plate.dice * 2.0 - 1.0;
 float odd = sign(plate) * smoothstep(0.35, 0.6, abs(plate)) * resolved(PLATE.y * 0.5, spot.pixel);
-float warmth = mix(-0.045, 0.12, dice.y);
+float warmth = mix(-0.03, 0.07, dice.y);
 vec3 tint = vec3(1.0 + warmth, 1.0, 1.0 - 1.3 * warmth);
 float luma = dot(paint.base, LUMA);
 float light = smoothstep(0.25, 0.7, luma);
-float darker = exp2(-light * (2.7 * dice.x + 0.6 * max(-odd, 0.0)));
-float lighter = (1.0 - light) * (0.15 * dice.x + 0.05 * odd);
+float darker = exp2(-light * (SHADES * dice.x + 0.25 * max(-odd, 0.0)));
+float lighter = (1.0 - light) * (0.08 * dice.x + 0.03 * odd);
 vec3 own = max(paint.base * darker + lighter, vec3(0.0)) * tint;
 made.base = mix(paint.base, own, bare);
 made.material.z = clamp(paint.material.z + (0.36 * (dice.z - 0.5) + 0.12 * odd) * bare, 0.0, 1.0);
@@ -2947,10 +2951,13 @@ float ragged = 0.62 * volumeNoise(p * 0.2).x + 0.26 * volumeNoise(p * 0.7).y + 0
 float depth = min(wear, 1.0) * 0.62 + 0.12 - ragged;
 float burn = smoothstep(0.0, 0.05, depth) * mix(0.45, 1.0, bare);
 float rim = smoothstep(-0.05, -0.01, depth) * (1.0 - smoothstep(0.0, 0.03, depth)) * bare;
-made.base = mix(made.base, vec3(0.018, 0.016, 0.015), 0.88 * burn);
+made.base = mix(made.base, vec3(0.018, 0.016, 0.015), 0.65 * burn);
 made.base = mix(made.base, BARE_METAL, 0.55 * rim);
 made.material = mix(made.material, vec3(0.3 * made.material.x, 0.1, 0.95), burn);
 return made;
+}
+vec3 noDarker(vec3 colour, float least) {
+return colour * max(1.0, least / max(dot(colour, LUMA), 1e-4));
 }
 Paint varied(Paint paint, Spot spot, float wear, float mask) {
 Paint made = paint;
@@ -2960,6 +2967,7 @@ if (look(LOOK_DETAIL)) { made = detailed(made, spot, bare); }
 if (look(LOOK_WEAR)) { made = weathered(made, spot, bare); }
 if (look(LOOK_DUST)) { made = dusted(made, spot, bare); }
 if (look(LOOK_DAMAGE)) { made = scorched(made, spot, wear, bare); }
+made.base = noDarker(made.base, mix(KEPT, KEPT_BURNT, min(wear, 1.0)) * spot.bright);
 return made;
 }
 `;
@@ -3561,7 +3569,7 @@ vec3 normal = normalize(dot(vRestNormal, vRestNormal) > 0.0 ? vRestNormal : vec3
 float pixel = length(fwidth(vRest)) * 0.6;
 float tall = vDrawHeight < 0.0 ? -vDrawHeight : UNKNOWN_HEIGHT;
 vec3 at = plane(vRest, normal);
-return Spot(vRest, normal, vModel.y, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
+return Spot(vRest, normal, vModel.y, luma, 1.0 - vAo, luma - broad, vUnit, pixel, ground, tall, unitDice(vUnit), at, plateAt(at, vUnit));
 }
 #endif
 vec3 treeLuma(vec3 c, float id) {
