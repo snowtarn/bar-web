@@ -26,10 +26,19 @@ import { playableSides, scenarioScript } from "./scenario.mjs";
 
 export const FACTIONS = ["Armada", "Cortex", "Legion"];
 
-// Legion units exist only with experimentallegionfaction set. Draft mode would refuse every start
-// position until the lobby's draft widgets report, and the page has none.
-// Ref: game modoptions.lua, gamedata/unitdefs.lua, game_draft_spawn_order.lua
-export const MODOPTIONS = Object.freeze({ experimentallegionfaction: 1, draft_mode: "disabled" });
+// Legion units exist only with experimentallegionfaction set, and then the game loads their models
+// too, more than those of the two others together: a game without Legion leaves it off, as BAR does.
+// A room (a setup with `friends`) always has it on.
+// Ref: game modoptions.lua, gamedata/unitdefs.lua
+export const hasLegion = ({ faction, ais = [], friends }) =>
+  friends !== undefined || [faction, ...ais.map((ai) => ai.faction)].includes("Legion");
+
+// Draft mode would refuse every start position until the lobby's draft widgets report, and the
+// page has none. Ref: game_draft_spawn_order.lua
+const modoptionsOf = (setup) => ({
+  experimentallegionfaction: hasLegion(setup) ? 1 : 0,
+  draft_mode: "disabled",
+});
 // Half of BAR's 2000 units per team, to keep the 32-bit build within 4 GB. Ref: EngineOptions.lua
 export const WASM32_MAX_UNITS = 1000;
 export const AIS = ["SimpleAI", "BARb"];
@@ -253,8 +262,9 @@ function friendSections({ ais, friends = [] }) {
     .join("");
 }
 
-function modoptionEntries(arrangement, maxUnits) {
-  const options = Object.entries(MODOPTIONS).map(([key, value]) => `${key}=${value}`);
+function modoptionEntries(arrangement, setup) {
+  const { maxUnits } = setup;
+  const options = Object.entries(modoptionsOf(setup)).map(([key, value]) => `${key}=${value}`);
   if (maxUnits) options.push(`maxunits=${maxUnits}`);
   if (arrangement) options.push(`mapmetadata_startboxes_set=${startBoxesModoption(arrangement)}`);
   return options;
@@ -272,7 +282,7 @@ ${allyTeamSections(arrangement, allyTeams)}${teamSections(setup)}${section("play
   "team=0",
   `name=${playerName}`,
   `spectator=${playerAi ? 1 : 0}`,
-])}${friendSections(setup)}${aiSections(setup)}${section("modoptions", modoptionEntries(arrangement, setup.maxUnits))}\tgametype=${game};
+])}${friendSections(setup)}${aiSections(setup)}${section("modoptions", modoptionEntries(arrangement, setup))}\tgametype=${game};
 \tmapname=${map.name};
 \tishost=1;
 \thostip=127.0.0.1;

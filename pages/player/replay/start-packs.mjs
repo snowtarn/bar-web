@@ -4,10 +4,15 @@
 // never correctness: the engine waits for the file.
 
 import { PACK_GROUPS, packPath } from "../data/bundles.mjs";
+import { hasLegion } from "../skirmish/setup.mjs";
 
 // The packs follow what a skirmish opens. Another game (a replay, a scenario, a game on a server)
 // may have options that open more, such as scavengers: it fetches all of them, the likely first.
-const SKIRMISH = { ahead: ["code"], background: ["models", "legion"], later: ["rest"] };
+const skirmish = (setup) => ({
+  ahead: ["code"],
+  background: hasLegion(setup) ? ["models", "legion"] : ["models"],
+  later: ["rest"],
+});
 const ANY_GAME = {
   ahead: ["code", "rest"],
   background: ["models", "legion", "others"],
@@ -18,7 +23,7 @@ const ANY_GAME = {
 export const ALL_AHEAD = { ahead: PACK_GROUPS, background: [], later: [] };
 
 // setup: a skirmish's (skirmish/setup.mjs) or {game, map} alone.
-export const packGroupsFor = (setup) => (setup.ais && !setup.scenario ? SKIRMISH : ANY_GAME);
+export const packGroupsFor = (setup) => (setup.ais && !setup.scenario ? skirmish(setup) : ANY_GAME);
 
 const packEntry = ({ sha256, size, packed, members }) => ({
   path: packPath(sha256),

@@ -20,7 +20,7 @@ const PLAN = {
   ahead: [file("script"), file("readme"), file("unlisted")],
   background: [file("tank"), file("legtank"), file("raptor")],
 };
-const SKIRMISH = { ais: [{ ai: "SimpleAI", faction: "Cortex" }] };
+const SKIRMISH = { faction: "Armada", ais: [{ ai: "SimpleAI", faction: "Cortex" }] };
 
 const planFor = (setup, stored = []) =>
   planWithPacks(LIST, PLAN, new Set(stored), packGroupsFor(setup));
@@ -30,8 +30,13 @@ const filesOf = (entries) => entries.map((e) => e.md5);
 test("a skirmish starts with the files such a game opens, and fetches the rest once it runs", () => {
   const plan = planFor(SKIRMISH);
   assert.deepEqual(packsOf(plan.bundles), ["code"]);
-  assert.deepEqual(packsOf(plan.background), ["models", "legion"]);
+  assert.deepEqual(packsOf(plan.background), ["models"]);
   assert.deepEqual(packsOf(plan.later), ["rest"]);
+});
+
+test("Legion's models come with a skirmish that has Legion", () => {
+  const plan = planFor({ ...SKIRMISH, faction: "Legion" });
+  assert.deepEqual(packsOf(plan.background), ["models", "legion"]);
 });
 
 test("the engine starts without the files that come later, but with one that no pack has", () => {
@@ -49,7 +54,7 @@ test("a replay or a scenario fetches every pack, the code ahead", () => {
 
 test("a pack whose files are all stored is not fetched, and stored files are there at the start", () => {
   const plan = planFor(SKIRMISH, ["pool/tank", "pool/readme"]);
-  assert.deepEqual(packsOf(plan.background), ["legion"]);
+  assert.deepEqual(packsOf(plan.background), []);
   assert.deepEqual(plan.later, []);
   assert.deepEqual(filesOf(plan.ahead), ["script", "readme", "unlisted"]);
 });
