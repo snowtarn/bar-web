@@ -39,9 +39,10 @@ hold_slot() {
 @test "waits while both slots are held" {
   hold_slot 1
   hold_slot 2
-  run env BUILD_SLOT_POLL=0.1 timeout 1 "$SCRIPTS/with-build-slot.sh" true
-  [ "$status" -eq 124 ]
-  [[ "$output" == *"both build slots busy"* ]]
+  local log="$BATS_TEST_TMPDIR/log"
+  BUILD_SLOT_POLL=0.1 timeout 60 "$SCRIPTS/with-build-slot.sh" true >"$log" 2>&1 3>&- &
+  until [ "$(grep -c "both build slots busy" "$log")" -ge 2 ]; do sleep 0.05; done
+  kill "$!" # fails if it did not wait
 }
 
 @test "no command is an error" {
