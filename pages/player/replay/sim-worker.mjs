@@ -668,7 +668,10 @@ async function run(request) {
           standIn: textureStandIn,
         });
       if (blockCache) engineFs.cacheReads(m, blockCache, packPlace);
-      readCounts = engineFs.countReads(m);
+      readCounts = engineFs.countReads(m, (bytes) => {
+        if (engineStep === "engine-archive")
+          note(`the engine has read ${Math.round(bytes / 1e6)} MB`);
+      });
       if (trace) readTrace = engineFs.traceReads(m, trace);
       mark("prepared");
     },
