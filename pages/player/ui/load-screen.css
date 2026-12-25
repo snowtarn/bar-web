@@ -244,7 +244,8 @@ a.load-way {
   box-sizing: border-box;
   text-decoration: none;
 }
-.load-way.primary {
+/* after a failure only: a load that waits goes on by itself, and trying again would begin anew */
+.load-footer:has([data-state="failed"]) .load-way.primary {
   background: var(--ui-accent);
   border-color: var(--ui-accent);
 }
