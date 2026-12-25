@@ -87,3 +87,17 @@ test("a set is made a few pipelines at a time", async () => {
   await effects;
   assert.equal(ahead.length, countOf("effects"));
 });
+
+test("the groups grow while they are slow to make", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => (now += 1500)); // each group takes this long
+  const { later, ahead } = setUp({});
+  const effects = later.want("effects");
+  const groups: number[] = [];
+  for (let seen = 0; later.waiting; seen = ahead.length) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (ahead.length > seen) groups.push(ahead.length - seen);
+  }
+  await effects;
+  assert.deepEqual(groups.slice(0, 3), [2, 4, 8]);
+});

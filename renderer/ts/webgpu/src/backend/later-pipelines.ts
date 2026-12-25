@@ -21,8 +21,10 @@ const SPECS = Object.assign({}, ...Object.values(LATER_PIPELINES)) as Record<
   PipelineSpec
 >;
 
-/** Pipelines made side by side. */
+/** Pipelines made side by side at first: twice as many after each group that took longer than SLOW_MS,
+ * as on a GPU so busy that waiting for its turn is most of the time. */
 const GROUP = 2;
+const SLOW_MS = 1000;
 
 /** Time for the page to give the GPU a frame. */
 export const FRAME_MS = 34;
@@ -38,6 +40,7 @@ export class LaterPipelines {
   private last: Promise<unknown>;
   private readonly untold: LaterName[] = []; // failed before a renderer took these
   private taken = false;
+  private group = GROUP;
 
   /** first: what comes before any of these, the first pipelines among it. */
   constructor(maker: PipelineMaker, first: Promise<unknown>) {
@@ -81,7 +84,11 @@ export class LaterPipelines {
   }
 
   private async makeSet(names: readonly LaterName[]): Promise<void> {
-    for (let i = 0; i < names.length; i += GROUP) await this.makeGroup(names.slice(i, i + GROUP));
+    for (let rest = names; rest.length > 0; ) {
+      const group = rest.slice(0, this.group);
+      rest = rest.slice(group.length);
+      await this.makeGroup(group);
+    }
     const failed = names.filter((name) => !this.made[name]);
     if (failed.length > 0) throw new Error(`pipelines failed: ${failed.join(", ")}`);
   }
@@ -90,7 +97,9 @@ export class LaterPipelines {
     const missing = () => names.filter((name) => this.missing.has(name));
     if (missing().length === 0) return; // made at once meanwhile
     await frameBetween(this.maker.device);
+    const started = performance.now();
     await Promise.all(missing().map((name) => this.make(name)));
+    if (performance.now() - started > SLOW_MS) this.group *= 2;
   }
 
   private async make(name: LaterName): Promise<void> {
