@@ -404,6 +404,18 @@ test("long frames count while hidden too, each saying how the page's visibility 
   );
 });
 
+test("a long frame after the load failed is no stall: nothing plays", async () => {
+  const { env, sent, tick, longFrame } = fakeEnv({ observes: true });
+  const reporter = new Reporter(env, "watch", "0123456789abcdef");
+  reporter.send(URL);
+  reporter.failed(new Error("no renderer"));
+  longFrame({ startTime: 1000, duration: 1010, blockingDuration: 0 });
+  tick();
+  const names = (await sent()).flatMap((b) => b.events).map((e) => e.name);
+  assert.equal(names.includes("error"), true);
+  assert.equal(names.includes("stall"), false);
+});
+
 // A skirmish page's reporter, its game loading at `step`.
 function skirmishLoading(step) {
   const page = fakeEnv();
