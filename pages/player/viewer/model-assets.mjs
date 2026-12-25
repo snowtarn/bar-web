@@ -22,6 +22,7 @@ import { withFinerModels } from "./finer-models.mjs";
 import { JET_TABLE } from "./jet-table.mjs";
 import { ORB_TABLE } from "./orb-table.mjs";
 import { PLATE_TABLE } from "./plate-table.mjs";
+import { readLostAgain } from "./read-again.mjs";
 import { WAKE_TABLE } from "./wake-table.mjs";
 import { WEAPON_TABLE } from "./weapon-table.mjs";
 import { WRECK_TABLE } from "./wreck-table.mjs";
@@ -70,6 +71,7 @@ export function enableModels(viewer, { readModel, preview, atOnce }, { bc = true
   const own = modelAssets(readModel, { bc: bc && viewer.supportsBc, preview });
   const assets = finer ? withFinerModels(own, finer) : own;
   viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAlone: true });
+  readLostAgain(viewer);
 }
 
 // BAR's decal atlas is 4096 texels a side; the publish step stores this level and below

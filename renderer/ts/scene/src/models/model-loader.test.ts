@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { TextureData } from "../terrain/texture-data.ts";
 import { LoadBudget } from "../viewer/load-budget.ts";
 import {
+  type LoaderLimits,
   type ModelAssets,
   ModelLoader,
   type ModelSink,
@@ -457,4 +458,110 @@ test("a level's textures are sharpened by their middle step first, where they ha
 test("textures one of which cannot be read dress no level", async () => {
   const { loader } = load(COR, []);
   assert.equal(await loader.dressed(5, ["cor_color.dds", "gone.dds"]), null);
+});
+
+// ARM and COR (with `more`) whose files of these names (`broken`) cannot be read: a loader, and what it asked for since.
+function breakable(more: Record<string, string> = {}, limits: LoaderLimits = {}) {
+  const { assets, fetched } = fakeAssets({ ...ARM, ...COR, ...more }, PREVIEWS, 8);
+  const line = { broken: /./ as RegExp | null, missing: false };
+  const read = (from: ModelAssets["fetch"]) => async (path: string) => {
+    if (!line.broken?.test(path)) return from(path);
+    fetched.push(`lost:${path}`);
+    throw Object.assign(new Error("no connection"), { missing: line.missing });
+  };
+  const { sink, textures, models } = fakeSink();
+  const preview = read(assets.preview as ModelAssets["fetch"]);
+  const reads = { ...assets, fetch: read(assets.fetch), preview };
+  const loader = new ModelLoader(reads, sink, () => {}, null, limits);
+  const retry = () => {
+    fetched.length = 0;
+    loader.retryLost();
+    return loader.settled();
+  };
+  return { loader, line, fetched, textures, models, retry };
+}
+
+test("models that could not be read are loaded once the connection is back, textures too", async () => {
+  const { loader, line, textures, models, retry } = breakable();
+  loader.want(5, "units/armpw.s3o");
+  loader.want(6, "units/corak.s3o");
+  await loader.settled();
+  assert.equal(loader.stats.failed.length, 2);
+  line.broken = null;
+  await retry();
+  assert.deepEqual([...models.keys()], [5, 6]);
+  assert.equal(textures.get("cor_color.dds"), "cor colour");
+  assert.deepEqual(loader.stats.failed, []);
+});
+
+test("while the connection is gone one lost file is asked for at a time, in turns", async () => {
+  const { loader, fetched, retry } = breakable({}, { concurrency: 8 });
+  loader.want(5, "units/armpw.s3o");
+  loader.want(6, "units/corak.s3o");
+  await loader.settled();
+  const asked = [];
+  for (let i = 0; i < 3; i++) {
+    await retry();
+    asked.push(...fetched);
+  }
+  const [arm, cor] = ["lost:objects3d/units/armpw.s3o", "lost:objects3d/units/corak.s3o"];
+  assert.deepEqual(asked, [arm, cor, arm]);
+  assert.equal(loader.stats.failed.length, 2);
+});
+
+test("a model that the host does not have is not asked for again", async () => {
+  const { loader, line, fetched, retry } = breakable();
+  line.missing = true;
+  loader.want(5, "units/armpw.s3o");
+  await loader.settled();
+  await retry();
+  assert.deepEqual(fetched, []);
+  assert.equal(loader.stats.failed.length, 1);
+});
+
+test("a drawn model gets the textures that could not be read, their previews first", async () => {
+  const { loader, line, fetched, textures, retry } = breakable();
+  line.broken = /dds$/;
+  loader.want(5, "units/armpw.s3o");
+  await loader.settled();
+  assert.equal(loader.stats.models, 1);
+  assert.equal(textures.size, 0);
+  line.broken = null;
+  await retry();
+  assert.deepEqual(fetched, [
+    "preview:unittextures/Arm_color.dds",
+    "unittextures/arm_other.dds",
+    "unittextures/Arm_color.dds",
+  ]);
+  assert.deepEqual([...textures.values()], ["arm colour", "arm other"]);
+  assert.deepEqual(loader.stats.textureFailures, []);
+});
+
+test("models drawn without their normal map get it, read once for all of them", async () => {
+  const { loader, line, fetched, models, retry } = breakable({
+    "unittextures/arm_normal.dds": "arm normals",
+  });
+  line.broken = null;
+  loader.want(5, "units/armpw.s3o");
+  loader.want(6, "units/armck.s3o");
+  await loader.settled();
+  line.broken = /./;
+  loader.normals = true;
+  await loader.settled();
+  line.broken = null;
+  await retry();
+  const withNormals = ["arm_color.dds", "arm_other.dds", "arm_normal.dds"];
+  assert.deepEqual([models.get(5), models.get(6)], [withNormals, withNormals]);
+  assert.deepEqual(fetched, ["unittextures/Arm_normal.dds"]);
+});
+
+test("a level's textures that could not be read are read when it is dressed again", async () => {
+  const { loader, line, textures } = breakable();
+  const dressed = () => loader.dressed(5, ["cor_color.dds", "cor_other.dds"]);
+  assert.equal(await dressed(), null);
+  line.broken = null;
+  loader.retryLost();
+  (await dressed())?.sharpen(true);
+  await loader.settled();
+  assert.deepEqual([...textures.values()], ["cor colour", "cor other"]);
 });

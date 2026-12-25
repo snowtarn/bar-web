@@ -80,6 +80,7 @@ import {
   viewerQuality,
 } from "../viewer/page-shell.mjs";
 import { phoneTextures } from "../viewer/phone-textures.mjs";
+import { readLostAgain } from "../viewer/read-again.mjs";
 import { until } from "../viewer/waits.mjs";
 import { assetReader, previewReader } from "./assets.mjs";
 import { openedAddresses } from "./conversion-wait.mjs";
@@ -485,6 +486,7 @@ export async function watch(page, params, measures = pageMeasures) {
     ...(params.has("loadbytes") ? { loadBytesPerFrame: Number(params.get("loadbytes")) } : {}),
     concurrency: MODEL_FILES_AT_ONCE,
   });
+  readLostAgain(viewer);
   const iconTurn = limiter(ICONS_AT_ONCE);
   viewer.enableIcons(iconAssets((path) => iconTurn(() => models.read(path))));
   enableDecals(viewer, assets.read, { bc: options.bc });
