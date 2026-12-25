@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { crc32, gunzipSync, gzipSync } from "node:zlib";
 import { readDds } from "../../../../renderer/ts/assets/src/dds.ts";
+import { buildDds } from "../../../../renderer/ts/assets/src/testing/fixtures.ts";
 import { DECAL_ATLAS } from "../../../../renderer/ts/scene/src/effects/craters.ts";
 import { makeCopies } from "./copies.ts";
 
@@ -49,4 +50,31 @@ test("a decal atlas gets a copy from the level that the page draws, named by its
   });
   assert.equal(path, `pool/${md5Of(copy).slice(0, 2)}/${md5Of(copy).slice(2)}.gz`);
   assert.equal(readDds(new Uint8Array(copy)).width, 1024);
+});
+
+const BGRA = { bits: 32, r: 0xff0000, g: 0xff00, b: 0xff, a: 0xff000000 };
+const normals = (format: string, side: number) => {
+  const shape = { width: side, height: side, format, dataBytes: 2 ** 22 };
+  return buildDds({ ...shape, ...(format ? {} : { rgb: BGRA }) }).fill(127, 128);
+};
+
+// The format of each copy that a game with the one file `name` gets.
+async function copiesOf(name: string, file: Uint8Array): Promise<string[]> {
+  const formats: string[] = [];
+  await makeCopies([{ name, md5: md5Of(file), size: file.length }], {
+    read: async () => gzipSync(file, { level: 1 }),
+    put: async (_, bytes) => formats.push(readDds(new Uint8Array(gunzipSync(bytes))).format),
+  });
+  return formats;
+}
+
+test("a unit's normal map that the game stores uncompressed gets a BC1 copy", async () => {
+  const whole = normals("", 1024);
+  assert.deepEqual(await copiesOf("unittextures/Some_normal.dds", whole), ["bc1-rgba-unorm"]);
+});
+
+test("other unit textures, whose alpha is drawn, and compressed normal maps have no copy", async () => {
+  assert.deepEqual(await copiesOf("unittextures/some_color.dds", normals("", 1024)), []);
+  const compressed = normals("DXT5", 2048);
+  assert.deepEqual(await copiesOf("unittextures/some_normal.dds", compressed), []);
 });
