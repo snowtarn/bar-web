@@ -18,6 +18,7 @@ import { serveGameFiles } from "./game-files.mjs";
 import { createLine } from "./line.mjs";
 import { openCache, openContent, openStore, removeLoosePool } from "./opfs-cache.mjs";
 import { progressReports } from "./progress.mjs";
+import { createQuietReads } from "./quiet-reads.mjs";
 import { keptBytes } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { storedMembers } from "./stored-members.mjs";
@@ -25,7 +26,6 @@ import { serve } from "./sync-bridge.mjs";
 import { MODELS_BATCH } from "./warm-up.mjs";
 
 const BACKGROUND_CONCURRENCY = 8;
-const LATER_CONCURRENCY = 1; // beside a running game
 const note = (line) => postMessage({ note: line });
 
 async function contentStore(limits, source, news) {
@@ -94,6 +94,14 @@ const storedOne = (store, known) => async (entry) => {
 const prefetch = (store, entries, concurrency, onStored) =>
   store.prefetch(entries, concurrency, (entry) => onStored(entry).catch(() => {}));
 
+// One after the other beside a running game, and none while the page reads its models and textures.
+async function fetchLater(store, entries, reads, onStored) {
+  for (const entry of entries) {
+    await reads.quiet();
+    await prefetch(store, [entry], 1, onStored);
+  }
+}
+
 function runBackground(store, entries, concurrency, onStored) {
   const started = performance.now();
   const summary = { files: entries.length, done: false, seconds: null };
@@ -111,10 +119,12 @@ self.onmessage = async ({ data }) => {
   if (data.memory) holdInMemory(data.memory);
   const { dir, store } = await contentStore(limits, source, data.news);
   const onStored = storedOne(store, new Map(known.map((e) => [e.md5, e])));
-  const tidy = tidier(dir, () => prefetch(store, later, LATER_CONCURRENCY, onStored));
+  const reads = createQuietReads();
+  const tidy = tidier(dir, () => fetchLater(store, later, reads, onStored));
   store.storedFiles(known).then(postStored, () => {});
   const counts = createCounts();
-  if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, (entry) => store.get(entry));
+  const readForPage = reads.counted((entry) => store.get(entry));
+  if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, readForPage);
   const progress = runBackground(
     store,
     background,
