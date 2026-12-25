@@ -16,9 +16,9 @@ const model = (name: string) => ({
 });
 
 // Two definitions with levels, and what was fetched and put on (or taken off) the GPU, in order.
-function loading({ broken = "", dressed = true } = {}) {
+function loading({ broken = "", missing = true, dressed = true } = {}) {
   const log: string[] = [];
-  const state = { sharpened: new Set<string>() };
+  const state = { broken, dressed, sharpened: new Set<string>() };
   const choice = new LevelChoice(4);
   choice.reserveIds(4);
   const loader = new LevelLoader(
@@ -26,7 +26,7 @@ function loading({ broken = "", dressed = true } = {}) {
       index: { models: { near: model("near"), far: model("far") } },
       async fetch({ file }) {
         log.push(file);
-        if (file === broken) throw new Error("gone");
+        if (file === state.broken) throw Object.assign(new Error("gone"), { missing });
         return new Uint8Array();
       },
       parse: () => MESH,
@@ -37,7 +37,7 @@ function loading({ broken = "", dressed = true } = {}) {
     },
     choice,
     async () =>
-      dressed
+      state.dressed
         ? { material: 0, sharpen: (whole) => state.sharpened.add(whole ? "whole" : "half") }
         : null,
   );
@@ -100,4 +100,24 @@ test("the textures get sharper in two steps as a unit comes near", async () => {
   assert.deepEqual([...state.sharpened], ["half"]);
   await draw({ [NEAR]: 4.1 });
   assert.deepEqual([...state.sharpened], ["half", "whole"]);
+});
+
+test("a level that could not be read for now is asked for again once told to", async () => {
+  const { loader, log, draw, state } = loading({ broken: "near.fine", missing: false });
+  await draw({ [NEAR]: 3 });
+  assert.deepEqual(log, ["near.fine"]);
+  state.broken = "";
+  loader.retryLost();
+  await draw({ [NEAR]: 3 });
+  assert.deepEqual(log, ["near.fine", "near.fine"]);
+  assert.equal(loader.stats.loaded, 1);
+});
+
+test("a model whose textures come later gets its levels then", async () => {
+  const { loader, log, draw, state } = loading({ dressed: false });
+  await draw({ [NEAR]: 3 });
+  state.dressed = true;
+  loader.retryLost();
+  await draw({ [NEAR]: 3 });
+  assert.deepEqual(log, ["near.fine"]);
 });

@@ -10,20 +10,25 @@
 // parsed by the functions it is given (the page wires renderer/ts/assets'
 // readers) and handed to the GPU side. A definition whose model cannot be found
 // or read is remembered as failed, with the reason; one whose texture fails
-// keeps the stand-in.
+// keeps the stand-in. What could not be read for now (unread.ts) is kept, and loaded after all once
+// retryLost() finds that files can be read again.
 
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { LoadBudget } from "../viewer/load-budget.ts";
 import { Surface } from "./feature-surface.ts";
 import type { Dressed, LevelAssets } from "./level-loader.ts";
 import { bakeMesh, type ModelMesh, type ModelSource } from "./model-mesh.ts";
+import { orUnread, Unread } from "./unread.ts";
 
 export interface ParsedModel extends ModelSource {
   textures: readonly [string, string];
 }
 
 export interface ModelAssets {
-  /** The file's bytes, or null if the engine's file system has no such file. */
+  /**
+   * The file's bytes, or null if the engine's file system has no such file. A failure that says
+   * `missing` is final, any other is tried again (retryLost).
+   */
   fetch(path: string): Promise<Uint8Array | null>;
   /**
    * The texture file's preview, a smaller copy drawn until the file itself is in; null when
@@ -146,6 +151,22 @@ interface Held {
   whole: Task[];
 }
 
+// Something to load, and how its failure is told.
+interface Job {
+  def: number;
+  file: string;
+  failures: Failure[];
+  load: Task;
+  /** When its file could not be read for now. */
+  lost(): void;
+}
+
+// What to load again, and where in the queue.
+interface Lost {
+  priority: number;
+  task: Task;
+}
+
 // A model asked for that is not in view, and its place in the queue.
 interface Waiting {
   task: Task;
@@ -188,6 +209,10 @@ export class ModelLoader {
   private readonly texturesAsked = new Map<string, Promise<boolean>>();
   private readonly whole = new Set<string>(); // keys of the textures loaded whole
   private readonly normalsOf = new Map<string, Promise<string | null>>(); // by tex1's key
+  private readonly unreadNormals = new Set<string>(); // tex1's keys: normalsOf them failed for now
+  private readonly heldOf = new Map<number, Held>(); // by definition: of its levels' textures
+  private lost: Lost[] = [];
+  private probing = false; // the first of the lost is on its way
   private readonly tasks: [Task[], Task[], Task[], Task[], Task[]] = [[], [], [], [], []]; // IN_VIEW .. LAST
   private readonly running = [0, 0, 0, 0, 0]; // by priority
   private normalsWanted = false;
@@ -233,12 +258,77 @@ export class ModelLoader {
     this.expected.delete(def);
     const load = (priority: number) => {
       this.waitingModels.delete(def);
-      return this.loadModel(def, modelName, surface, priority).catch((error: unknown) => {
-        this.stats.failed.push({ def, file: modelName, reason: String(error) });
-      });
+      return this.wantedModel(def, modelName, surface, priority);
     };
     if (inView) this.push(IN_VIEW, () => load(IN_VIEW));
     else this.pushModel(def, load);
+  }
+
+  private async wantedModel(
+    def: number,
+    file: string,
+    surface: Surface,
+    priority: number,
+  ): Promise<void> {
+    await this.attempt({
+      def,
+      file,
+      failures: this.stats.failed,
+      load: () => this.loadModel(def, file, surface, priority),
+      lost: () => this.lose(NOW, () => this.wantedModel(def, file, surface, NOW)),
+    });
+  }
+
+  // Whether the job is done; its failure is told, in place of one told before.
+  private async attempt({ def, file, failures, load, lost }: Job): Promise<boolean> {
+    const told = failures.findIndex((f) => f.def === def && f.file === file);
+    if (told >= 0) failures.splice(told, 1);
+    try {
+      await load();
+      return true;
+    } catch (error) {
+      failures.push({ def, file, reason: String(error) });
+      if (error instanceof Unread) lost();
+      return false;
+    }
+  }
+
+  private lose(priority: number, task: Task): void {
+    this.lost.push({ priority, task });
+  }
+
+  /**
+   * Asks again for what could not be read for now: for one file, and once the host has answered for
+   * all the others, in their places in the queue. To be called now and then, and when the
+   * connection is back.
+   */
+  retryLost(): void {
+    if (this.probing) return;
+    this.forgetUnreadNormals();
+    const first = this.lost.shift();
+    if (!first) return;
+    this.probing = true;
+    this.push(SOON, () => this.probe(first));
+  }
+
+  private async probe({ task }: Lost): Promise<void> {
+    const others = this.lost;
+    this.lost = [];
+    await task();
+    this.probing = false;
+    const answered = this.lost.length === 0;
+    if (answered) this.reload(others);
+    else this.lost.unshift(...others);
+  }
+
+  private reload(lost: Lost[]): void {
+    this.forgetUnreadNormals();
+    for (const { priority, task } of lost) this.push(priority, task);
+  }
+
+  private forgetUnreadNormals(): void {
+    for (const key of this.unreadNormals) this.normalsOf.delete(key);
+    this.unreadNormals.clear();
   }
 
   private pushModel(def: number, load: Waiting["load"]): void {
@@ -368,25 +458,34 @@ export class ModelLoader {
     const key = name.toLowerCase();
     if (key === "") return null;
     if (!this.texturesAsked.has(key)) {
-      const drawable = new Promise<boolean>((resolve) =>
-        this.push(priority, () => this.loadTexture(def, name, key, priority, resolve, held)),
-      );
-      this.texturesAsked.set(key, drawable);
+      const drawable = this.askedTexture(key);
+      this.push(priority, () => this.loadTexture(def, name, key, priority, drawable, held));
     }
     return key;
   }
 
+  // To be told whether this texture, asked for from now on, can be drawn.
+  private askedTexture(key: string): (yes: boolean) => void {
+    let told: (yes: boolean) => void = () => {};
+    const drawable = new Promise<boolean>((resolve) => {
+      told = resolve;
+    });
+    this.texturesAsked.set(key, drawable);
+    return told;
+  }
+
   /**
    * These textures (of a model's levels of detail, level-loader.ts) once they can be drawn, if only
-   * by their previews; null when one of them cannot be read. The files of those with a preview
+   * by their previews; null when one of them cannot be read (now: ask again later). The files of those with a preview
    * are loaded when asked to sharpen them, in two steps if there is one between.
    */
   async dressed(def: number, textures: readonly [string, string]): Promise<Dressed | null> {
-    const held: Held = { half: [], whole: [] };
+    const held = this.heldFor(def);
     const keys = textures.map((name) => this.texture(def, name, NOW, held));
     const ready = await Promise.all(keys.map((key) => key && this.texturesAsked.get(key)));
     if (!ready.every(Boolean)) return null;
-    const normals = await this.normalsFor(textures[0], held);
+    const normals = await this.normalsFor(textures[0], held).catch(() => undefined);
+    if (normals === undefined) return null;
     const [tex1, tex2] = keys as [string, string];
     return {
       material: this.sink.material(tex1, tex2, normals, Surface.textured),
@@ -397,11 +496,17 @@ export class ModelLoader {
     };
   }
 
+  private heldFor(def: number): Held {
+    const held = this.heldOf.get(def) ?? { half: [], whole: [] };
+    this.heldOf.set(def, held);
+    return held;
+  }
+
   // Loads a texture's file, whose preview is drawn, after everything else, or when the holder of
   // `held` says so.
   private later(def: number, name: string, key: string, held?: Held): void {
     const task = async () => {
-      if (!this.whole.has(key)) await this.loadWhole(def, name, key);
+      if (!this.whole.has(key)) await this.loadWhole(def, name, key, () => this.lose(LATER, task));
     };
     if (!held) {
       this.push(LATER, task);
@@ -436,22 +541,23 @@ export class ModelLoader {
       this.later(def, name, key, held);
       return;
     }
-    const whole = () => this.loadWhole(def, name, key).then(drawable);
+    // a level's textures are asked for again with it (level-loader.ts)
+    const lost = held
+      ? () => this.texturesAsked.delete(key)
+      : () => this.lose(NOW, () => this.loadTexture(def, name, key, NOW, this.askedTexture(key)));
+    const whole = () => this.loadWhole(def, name, key, lost).then(drawable);
     if (priority === IN_VIEW) this.push(NOW, whole);
     else await whole();
   }
 
-  private async loadWhole(def: number, name: string, key: string): Promise<boolean> {
-    try {
-      const found = await this.find(texturePaths(name));
+  private loadWhole(def: number, file: string, key: string, lost: () => void): Promise<boolean> {
+    const load = async () => {
+      const found = await this.find(texturePaths(file));
       if (!found) throw new Error("not found");
       await this.upload(key, found, true);
       this.stats.textures++;
-      return true;
-    } catch (error) {
-      this.stats.textureFailures.push({ def, file: name, reason: String(error) });
-      return false;
-    }
+    };
+    return this.attempt({ def, file, failures: this.stats.textureFailures, load, lost });
   }
 
   // `whole`: the texture's file. A smaller copy that comes after it is not drawn.
@@ -470,20 +576,37 @@ export class ModelLoader {
 
   // The model drawn with its normal map too, once that is loaded (none: as it is).
   private async withNormals(shown: Shown, tex1: string): Promise<void> {
-    const found = await this.normalsFor(tex1);
-    if (found) this.show(shown, found);
+    await this.normalsFor(tex1).then(
+      (found) => found && this.show(shown, found),
+      () => this.lose(LAST, () => this.withNormals(shown, tex1)),
+    );
   }
 
+  // Null: there is none, or it is no good. Fails when it could not be read for now.
   private normalsFor(tex1: string, held?: Held): Promise<string | null> {
     const key = tex1.toLowerCase();
-    const normals =
-      this.normalsOf.get(key) ??
-      this.normalMap(tex1, held).catch((error: unknown) => {
-        this.stats.textureFailures.push({ def: -1, file: tex1, reason: String(error) });
-        return null;
-      });
+    const normals = this.normalsOf.get(key) ?? this.readNormals(key, tex1, held);
     this.normalsOf.set(key, normals);
     return normals;
+  }
+
+  private async readNormals(key: string, tex1: string, held?: Held): Promise<string | null> {
+    let found: string | null = null;
+    let unread = false;
+    await this.attempt({
+      def: -1,
+      file: tex1,
+      failures: this.stats.textureFailures,
+      load: async () => {
+        found = await this.normalMap(tex1, held);
+      },
+      lost: () => {
+        unread = true;
+      },
+    });
+    if (!unread) return found;
+    this.unreadNormals.add(key);
+    throw new Unread(`the normal map of ${tex1}`);
   }
 
   // The key of the normal map that goes with this colour texture, or
@@ -516,14 +639,15 @@ export class ModelLoader {
     return this.findSmaller(paths, this.assets.preview);
   }
 
-  // The first of the paths of which `read` (ModelAssets.preview or half) has a smaller copy.
+  // The first of the paths of which `read` (ModelAssets.preview or half) has a smaller copy. One
+  // that cannot be read is as none: the file itself is next.
   private async findSmaller(
     paths: string[],
     read: ModelAssets["preview"],
   ): Promise<{ path: string; bytes: Uint8Array } | null> {
     if (!read) return null;
     for (const path of paths) {
-      const found = await this.fetched(path, read.bind(this.assets), false);
+      const found = await this.fetched(path, read.bind(this.assets), false).catch(() => null);
       if (found) return found;
     }
     return null;
@@ -548,7 +672,7 @@ export class ModelLoader {
   ): Promise<{ path: string; bytes: Uint8Array } | null> {
     await this.budget?.ready(); // the frames' share of files to decode
     const started = now();
-    const bytes = await read(path);
+    const bytes = await orUnread(() => read(path));
     this.stats.fetchMs += now() - started;
     if (bytes || misses) this.stats.files++;
     if (!bytes) return null;

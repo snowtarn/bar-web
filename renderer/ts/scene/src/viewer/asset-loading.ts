@@ -183,6 +183,12 @@ export class AssetLoading implements FrameListener {
     for (const def of this.defsLoaded) this.addLevels(def);
   }
 
+  /** Asks again for the models and textures that could not be read for now (model-loader.ts). */
+  retryLost(): void {
+    this.loader?.retryLost();
+    this.levels?.retryLost();
+  }
+
   // Features and projectiles have keys beyond the unit definitions'.
   private modelLoaded(key: number): void {
     if (!this.builder.unitDefs[key]) return;

@@ -580,6 +580,11 @@ export class Viewer {
     this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, ...limits });
   }
 
+  /** Asks again for models and textures that could not be read: now and then, and when the connection is back. */
+  retryLost(): void {
+    this.loading.retryLost();
+  }
+
   /** Draws units at the levels of detail their models have in `assets`, before or after enableModels. */
   enableLevels(assets: LevelAssets): void {
     this.loading.enableLevels(assets);

@@ -4,10 +4,12 @@
 // it (level-choice.ts). What nothing has needed for a while is dropped again. A model's levels
 // have textures of their own, so none is fetched before those can be drawn: first their previews,
 // then a middle step once a unit is so near that it shows, and the whole files once that shows too.
+// What could not be read for now (unread.ts) is asked for again, if still needed, after retryLost().
 
 import { type LevelChoice, levelBit } from "../units/level-choice.ts";
 import type { LevelEntry, LevelIndex, LevelledModel } from "./level-index.ts";
 import type { LevelMesh } from "./model-mesh.ts";
+import { orUnread, Unread } from "./unread.ts";
 
 export interface LevelAssets {
   index: LevelIndex;
@@ -52,6 +54,7 @@ interface Known {
   dressed: Dressed | null; // null: its textures are not asked for or not here yet
   loaded: number; // levels, as bits
   failed: number;
+  lost: number; // could not be read for now
   neededAt: number[]; // by level: when something last needed it
 }
 
@@ -84,6 +87,7 @@ export class LevelLoader {
       dressed: null,
       loaded: 0,
       failed: 0,
+      lost: 0,
       neededAt: model.levels.map(() => 0),
     });
   }
@@ -98,6 +102,11 @@ export class LevelLoader {
     const next = this.nearestLacking();
     if (next) void this.advance(next);
     else for (const resolve of this.waiting.splice(0)) resolve();
+  }
+
+  /** Levels and textures that could not be read are asked for again, once a frame needs them. */
+  retryLost(): void {
+    for (const known of this.known) known.lost = 0;
   }
 
   /** Resolves after the first frame that lacks no level. */
@@ -128,8 +137,8 @@ export class LevelLoader {
     this.stats.dropped++;
   }
 
-  private lacking({ def, loaded, failed }: Known): number {
-    return (this.choice.wanted[def] as number) & ~(loaded | failed);
+  private lacking({ def, loaded, failed, lost }: Known): number {
+    return (this.choice.wanted[def] as number) & ~(loaded | failed | lost);
   }
 
   private nearestLacking(): Known | null {
@@ -155,23 +164,28 @@ export class LevelLoader {
   private async dressUp(known: Known): Promise<void> {
     known.dressed = await this.dress(known.def, known.model.textures);
     if (known.dressed !== null) return;
-    known.failed = -1; // all of its levels: it stays its own model
-    this.stats.failed.push(...known.model.textures);
+    known.lost = -1; // all of its levels: it stays its own model
+    for (const texture of known.model.textures) this.tell(texture);
   }
 
   private async load(known: Known, level: number, material: number): Promise<void> {
     const entry = known.model.levels[level - 1] as LevelEntry;
     try {
-      const mesh = this.assets.parse(await this.assets.fetch(entry));
+      const mesh = this.assets.parse(await orUnread(() => this.assets.fetch(entry)));
       this.sink.setLevel(known.def, level, mesh, material);
       this.choice.setLoaded(known.def, level, true);
       known.loaded |= levelBit(level);
       this.stats.loaded++;
       this.stats.bytes += entry.bytes;
     } catch (error) {
-      known.failed |= levelBit(level);
-      this.stats.failed.push(`${entry.file}: ${error}`);
+      if (error instanceof Unread) known.lost |= levelBit(level);
+      else known.failed |= levelBit(level);
+      this.tell(`${entry.file}: ${error}`);
     }
+  }
+
+  private tell(failure: string): void {
+    if (!this.stats.failed.includes(failure)) this.stats.failed.push(failure);
   }
 }
 
