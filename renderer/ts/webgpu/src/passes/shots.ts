@@ -18,10 +18,10 @@ import {
   type TrailInstances,
   WEAPON_FLOATS,
 } from "../../../scene/dist/index.js";
-import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { SlotBuffer } from "../backend/slots.ts";
 import { EFFECT_SHADER, PROJECTILE_SHADER, TRAIL_SHADER } from "../shaders/wgsl.ts";
+import { LaterGroup } from "./later-group.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 // Added to what is behind (alpha 0: a glow); class mode writes alpha 1 and so replaces it.
@@ -44,14 +44,11 @@ export class Shots {
   private readonly effectBuffer: GPUBuffer;
   private readonly trailBuffer: GPUBuffer;
   private weaponBuffer: GPUBuffer;
-  private readonly projectilePipeline: GPURenderPipeline;
-  private readonly effectPipeline: GPURenderPipeline;
-  private readonly trailPipeline: GPURenderPipeline;
   private readonly uniformBuffer: GPUBuffer;
   private readonly viewGrid: GPUBuffer; // shots out of the view's sight are not drawn
-  private projectileGroup: GPUBindGroup;
-  private effectGroup: GPUBindGroup;
-  private trailGroup: GPUBindGroup;
+  private readonly projectileGroup: LaterGroup;
+  private readonly effectGroup: LaterGroup;
+  private readonly trailGroup: LaterGroup;
   private effectsDrawn = 0;
   private trailsDrawn = 0;
   private trailReads = 0;
@@ -62,23 +59,29 @@ export class Shots {
   constructor(
     device: GPUDevice,
     uniformBuffer: GPUBuffer,
-    pipelines: Record<keyof typeof SHOT_PIPELINES, GPURenderPipeline>,
+    made: Record<keyof typeof SHOT_PIPELINES, GPURenderPipeline | null>,
     viewGrid: GPUBuffer,
   ) {
     this.device = device;
     this.uniformBuffer = uniformBuffer;
     this.viewGrid = viewGrid;
-    this.projectilePipeline = pipelines.projectiles;
-    this.effectPipeline = pipelines.effects;
-    this.trailPipeline = pipelines.trails;
     const storage = GPUBufferUsage.STORAGE;
     this.projectileBuffer = new SlotBuffer(device, storage, PROJECTILE_FLOATS * 4);
     this.effectBuffer = gpuBuffer(device, EFFECT_CAPACITY * EFFECT_FLOATS * 4, storage);
     this.trailBuffer = gpuBuffer(device, TRAIL_CAPACITY * TRAIL_FLOATS * 4, storage);
     this.weaponBuffer = gpuBuffer(device, WEAPON_FLOATS * 4, storage);
-    this.projectileGroup = this.group(this.projectilePipeline, this.projectileBuffer.buffer);
-    this.effectGroup = this.group(this.effectPipeline, this.effectBuffer);
-    this.trailGroup = this.group(this.trailPipeline, this.trailBuffer);
+    this.projectileGroup = this.group(
+      () => made.projectiles,
+      () => this.projectileBuffer.buffer,
+    );
+    this.effectGroup = this.group(
+      () => made.effects,
+      () => this.effectBuffer,
+    );
+    this.trailGroup = this.group(
+      () => made.trails,
+      () => this.trailBuffer,
+    );
   }
 
   /** Colour and sizes per weapon definition (tables.ts weaponData). */
@@ -86,9 +89,8 @@ export class Shots {
     if (data.byteLength > this.weaponBuffer.size) {
       this.weaponBuffer.destroy();
       this.weaponBuffer = gpuBuffer(this.device, data.byteLength, GPUBufferUsage.STORAGE);
-      this.projectileGroup = this.group(this.projectilePipeline, this.projectileBuffer.buffer);
-      this.effectGroup = this.group(this.effectPipeline, this.effectBuffer);
-      this.trailGroup = this.group(this.trailPipeline, this.trailBuffer);
+      for (const group of [this.projectileGroup, this.effectGroup, this.trailGroup])
+        group.outdate();
     }
     this.device.queue.writeBuffer(this.weaponBuffer, 0, data);
   }
@@ -103,7 +105,7 @@ export class Shots {
    */
   upload(projectiles: ProjectileInstances, effects: EffectInstances, trails: TrailInstances): void {
     if (this.projectileBuffer.reserve(slotsOf(projectiles.data, PROJECTILE_FLOATS)))
-      this.projectileGroup = this.group(this.projectilePipeline, this.projectileBuffer.buffer);
+      this.projectileGroup.outdate();
     if (projectiles.reads !== this.projectileReads) this.uploadProjectiles(projectiles);
     if (effects.reads !== this.effectReads) this.uploadEffects(effects);
     if (trails.reads !== this.trailReads) this.uploadTrails(trails);
@@ -111,21 +113,9 @@ export class Shots {
 
   // Smoke first (it hides what is behind), then the flames and effects added over it.
   draw(pass: GPURenderPassEncoder): void {
-    if (this.trailsDrawn > 0) {
-      pass.setPipeline(this.trailPipeline);
-      pass.setBindGroup(0, this.trailGroup);
-      pass.draw(6, this.trailsDrawn);
-    }
-    if (this.slots > 0) {
-      pass.setPipeline(this.projectilePipeline);
-      pass.setBindGroup(0, this.projectileGroup);
-      pass.draw(12, this.slots);
-    }
-    if (this.effectsDrawn > 0) {
-      pass.setPipeline(this.effectPipeline);
-      pass.setBindGroup(0, this.effectGroup);
-      pass.draw(6, this.effectsDrawn);
-    }
+    if (this.trailsDrawn > 0 && this.trailGroup.set(pass)) pass.draw(6, this.trailsDrawn);
+    if (this.slots > 0 && this.projectileGroup.set(pass)) pass.draw(12, this.slots);
+    if (this.effectsDrawn > 0 && this.effectGroup.set(pass)) pass.draw(6, this.effectsDrawn);
   }
 
   private uploadProjectiles(instances: ProjectileInstances): void {
@@ -163,8 +153,12 @@ export class Shots {
     this.trailsDrawn = trails.drawn;
   }
 
-  private group(pipeline: GPURenderPipeline, records: GPUBuffer): GPUBindGroup {
-    const buffers = [this.uniformBuffer, this.weaponBuffer, records, this.viewGrid];
-    return bindGroup(this.device, pipeline, buffers);
+  private group(pipeline: () => GPURenderPipeline | null, records: () => GPUBuffer): LaterGroup {
+    return new LaterGroup(this.device, pipeline, () => [
+      this.uniformBuffer,
+      this.weaponBuffer,
+      records(),
+      this.viewGrid,
+    ]);
   }
 }

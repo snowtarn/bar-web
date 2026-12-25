@@ -11,9 +11,9 @@ import {
   PARTICLE_CAPACITY,
   PARTICLE_FLOATS,
 } from "../../../scene/dist/index.js";
-import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { CLOUD_SHADER } from "../shaders/wgsl.ts";
+import { LaterGroup } from "./later-group.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 const PARTICLES: PipelineSpec = {
@@ -31,16 +31,16 @@ export const CLOUD_PIPELINES = {
 class GroundGpu {
   private readonly device: GPUDevice;
   private readonly particles: GPUBuffer;
-  private readonly pipeline: GPURenderPipeline;
+  private readonly pipeline: () => GPURenderPipeline | null;
   private readonly uniforms: GPUBuffer;
   private readonly heights: GPUBuffer;
-  private group: GPUBindGroup | null = null;
+  private group: LaterGroup | null = null;
   private vertices = 0;
   private count = 0;
 
   constructor(
     device: GPUDevice,
-    pipeline: GPURenderPipeline,
+    pipeline: () => GPURenderPipeline | null,
     uniforms: GPUBuffer,
     heights: GPUBuffer,
   ) {
@@ -54,7 +54,8 @@ class GroundGpu {
 
   bind(map: GPUTextureView, sampler: GPUSampler): void {
     const { device, pipeline, uniforms, heights, particles } = this;
-    this.group = bindGroup(device, pipeline, [uniforms, heights, particles, map, sampler]);
+    const resources = [uniforms, heights, particles, map, sampler];
+    this.group = new LaterGroup(device, pipeline, () => resources);
   }
 
   get bytes(): number {
@@ -69,10 +70,7 @@ class GroundGpu {
   }
 
   draw(pass: GPURenderPassEncoder): void {
-    if (this.count === 0 || !this.group) return;
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.group);
-    pass.draw(this.vertices, this.count);
+    if (this.count > 0 && this.group?.set(pass)) pass.draw(this.vertices, this.count);
   }
 }
 
@@ -81,25 +79,26 @@ export class CloudGpu {
   private readonly particles: GPUBuffer;
   private readonly ground: GroundGpu;
   private readonly smallGround: GroundGpu;
-  private readonly pipeline: GPURenderPipeline;
+  private readonly pipeline: () => GPURenderPipeline | null;
   private readonly uniforms: GPUBuffer;
   private readonly heights: GPUBuffer;
-  private group: GPUBindGroup | null = null;
+  private group: LaterGroup | null = null;
   private count = 0;
   private builds = 0;
 
   constructor(
     device: GPUDevice,
-    pipelines: Record<keyof typeof CLOUD_PIPELINES, GPURenderPipeline>,
+    made: Record<keyof typeof CLOUD_PIPELINES, GPURenderPipeline | null>,
     uniforms: GPUBuffer,
     heights: GPUBuffer,
   ) {
     this.device = device;
     const storage = GPUBufferUsage.STORAGE;
     this.particles = gpuBuffer(device, PARTICLE_CAPACITY * PARTICLE_FLOATS * 4, storage);
-    this.ground = new GroundGpu(device, pipelines.cloudsOnGround, uniforms, heights);
-    this.smallGround = new GroundGpu(device, pipelines.cloudsOnGround, uniforms, heights);
-    this.pipeline = pipelines.clouds;
+    const onGround = () => made.cloudsOnGround;
+    this.ground = new GroundGpu(device, onGround, uniforms, heights);
+    this.smallGround = new GroundGpu(device, onGround, uniforms, heights);
+    this.pipeline = () => made.clouds;
     this.uniforms = uniforms;
     this.heights = heights;
   }
@@ -107,7 +106,8 @@ export class CloudGpu {
   /** The map's picture, whose colour the dust has. */
   bind(map: GPUTextureView, sampler: GPUSampler): void {
     const { device, pipeline, uniforms, heights, particles } = this;
-    this.group = bindGroup(device, pipeline, [uniforms, heights, particles, map, sampler]);
+    const resources = [uniforms, heights, particles, map, sampler];
+    this.group = new LaterGroup(device, pipeline, () => resources);
     this.ground.bind(map, sampler);
     this.smallGround.bind(map, sampler);
   }
@@ -129,10 +129,6 @@ export class CloudGpu {
   draw(pass: GPURenderPassEncoder): void {
     this.ground.draw(pass);
     this.smallGround.draw(pass);
-    if (this.count > 0 && this.group) {
-      pass.setPipeline(this.pipeline);
-      pass.setBindGroup(0, this.group);
-      pass.draw(6, this.count);
-    }
+    if (this.count > 0 && this.group?.set(pass)) pass.draw(6, this.count);
   }
 }

@@ -9,7 +9,7 @@ import {
 } from "../../../scene/dist/index.js";
 import { linearSampler, uploadTexture } from "../backend/textures.ts";
 import { GROUND_PLATE_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 import { DARKEN } from "./shadow-shapes.ts";
 
@@ -22,14 +22,14 @@ export const GROUND_PLATE_PIPELINE: PipelineSpec = {
 
 export class GroundPlateGpu {
   private readonly device: GPUDevice;
-  private readonly pipeline: GPURenderPipeline;
+  private readonly pipeline: () => GPURenderPipeline | null;
   private readonly buffers: { uniforms: GPUBuffer; heights: GPUBuffer };
   private atlas: GPUTexture | null = null;
-  private pass: InstancedPass | null = null;
+  private pass: LaterInstancedPass | null = null;
 
   constructor(
     device: GPUDevice,
-    pipeline: GPURenderPipeline,
+    pipeline: () => GPURenderPipeline | null,
     buffers: { uniforms: GPUBuffer; heights: GPUBuffer },
   ) {
     this.device = device;
@@ -48,7 +48,7 @@ export class GroundPlateGpu {
     const sampler = linearSampler(this.device);
     const { uniforms, heights } = this.buffers;
     this.atlas = atlas;
-    this.pass = new InstancedPass(this.device, this.pipeline, {
+    this.pass = new LaterInstancedPass(this.device, this.pipeline, {
       floats: PLATE_FLOATS,
       vertices: BUILDING_PLATE_CELLS ** 2 * 6,
       resources: (plates) => [uniforms, heights, plates, atlas.createView(), sampler],

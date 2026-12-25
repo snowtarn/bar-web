@@ -3,7 +3,7 @@
 
 import { SHADOW_SHAPE_CELLS, SHADOW_SHAPE_FLOATS } from "../../../scene/dist/index.js";
 import { SHADOW_SHAPE_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 
 /** Blended over what is under it, the target's alpha kept. */
@@ -21,10 +21,10 @@ export const SHADOW_SHAPE_PIPELINE: PipelineSpec = {
 
 export function shadowShapePass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   buffers: { uniforms: GPUBuffer; heights: GPUBuffer },
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: SHADOW_SHAPE_FLOATS,
     vertices: SHADOW_SHAPE_CELLS ** 2 * 6,
     resources: (shapes) => [buffers.uniforms, buffers.heights, shapes],

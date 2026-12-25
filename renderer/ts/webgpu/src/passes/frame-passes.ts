@@ -117,15 +117,15 @@ export class FramePasses {
   readonly icons: IconGpu;
   readonly ground: GroundGpu;
   private readonly shots: Shots;
-  private readonly builds: InstancedPass;
-  private readonly beams: InstancedPass;
+  private readonly builds: LaterInstancedPass;
+  private readonly beams: LaterInstancedPass;
   private readonly clouds: CloudGpu;
   private readonly fires: FireGpu;
   private readonly orders: OrdersGpu;
   private readonly view: ViewGpu;
   private readonly selection: InstancedPass;
-  private readonly ranges: InstancedPass;
-  private readonly shadowShapes: InstancedPass;
+  private readonly ranges: LaterInstancedPass;
+  private readonly shadowShapes: LaterInstancedPass;
   private readonly shadowMap: ShadowMap;
   private readonly shadowRange: ShadowRange;
   private readonly lightMap: LightMap;
@@ -138,13 +138,13 @@ export class FramePasses {
   private readonly wreckPlates: InstancedPass;
   private readonly groundContacts: GroundContactGpu;
   private readonly tracks: LaterInstancedPass;
-  private readonly jets: InstancedPass;
-  private readonly orbs: InstancedPass;
-  private readonly sparks: InstancedPass;
-  private readonly waterEffects: InstancedPass;
-  private readonly snow: InstancedPass;
-  private readonly shards: InstancedPass;
-  private readonly wreckBeams: InstancedPass;
+  private readonly jets: LaterInstancedPass;
+  private readonly orbs: LaterInstancedPass;
+  private readonly sparks: LaterInstancedPass;
+  private readonly waterEffects: LaterInstancedPass;
+  private readonly snow: LaterInstancedPass;
+  private readonly shards: LaterInstancedPass;
+  private readonly wreckBeams: LaterInstancedPass;
   private readonly fog: FogGpu;
   private readonly minimap: MinimapGpu;
   private readonly edge: EdgeGpu;
@@ -224,40 +224,40 @@ export class FramePasses {
     this.models = new UnitModels(device, layouts.material, () => this.wantModels());
     this.barPipeline = render.bars;
     this.barBindGroup = this.makeBarBindGroup();
-    this.builds = buildPass(device, render.builds, this.uniformBuffer, this.teamBuffer);
-    this.beams = beamPass(device, render.beams, this.uniformBuffer);
-    this.clouds = new CloudGpu(device, render, this.uniformBuffer, this.heightBuffer);
-    this.fires = new FireGpu(device, render.fires, this.uniformBuffer, this.view.buffer);
-    this.orders = new OrdersGpu(device, render.orders, this.uniformBuffer);
+    this.builds = buildPass(device, () => made.builds, this.uniformBuffer, this.teamBuffer);
+    this.beams = beamPass(device, () => made.beams, this.uniformBuffer);
+    this.clouds = new CloudGpu(device, made, this.uniformBuffer, this.heightBuffer);
+    this.fires = new FireGpu(device, () => made.fires, this.uniformBuffer, this.view.buffer);
+    this.orders = new OrdersGpu(device, () => made.orders, this.uniformBuffer);
     this.icons = new IconGpu(device, render.icons, this.uniformBuffer, this.teamBuffer);
     this.selection = selectionPass(device, render.selection, {
       uniforms: this.uniformBuffer,
       heights: this.heightBuffer,
       teams: this.teamBuffer,
     });
-    this.ranges = rangeRingsPass(device, render.ranges, {
+    this.ranges = rangeRingsPass(device, () => made.ranges, {
       uniforms: this.uniformBuffer,
       heights: this.heightBuffer,
     });
-    this.shadowShapes = shadowShapePass(device, render.shadowShapes, {
+    this.shadowShapes = shadowShapePass(device, () => made.shadowShapes, {
       uniforms: this.uniformBuffer,
       heights: this.heightBuffer,
     });
     const onGround = { uniforms: this.uniformBuffer, heights: this.heightBuffer };
-    this.craters = new CraterGpu(device, render.craters, onGround);
-    this.groundPlates = new GroundPlateGpu(device, render.groundPlates, onGround);
+    this.craters = new CraterGpu(device, () => made.craters, onGround);
+    this.groundPlates = new GroundPlateGpu(device, () => made.groundPlates, onGround);
     this.wreckPlates = wreckPlatePass(device, render.wreckPlates, onGround);
     this.groundContacts = new GroundContactGpu(device, () => made.groundContacts, onGround);
     this.tracks = trackPass(device, () => made.tracks, onGround);
-    this.jets = jetPass(device, render.jets, this.uniformBuffer);
-    this.orbs = orbPass(device, render.orbs, this.uniformBuffer);
-    this.sparks = sparkPass(device, render.sparks, this.uniformBuffer);
-    this.waterEffects = waterEffectPass(device, render.waterEffects, this.uniformBuffer);
-    this.snow = snowPass(device, render.snow, this.uniformBuffer);
-    this.shards = shardPass(device, render.shards, this.uniformBuffer);
-    this.wreckBeams = wreckBeamPass(device, render.wreckBeams, this.uniformBuffer);
+    this.jets = jetPass(device, () => made.jets, this.uniformBuffer);
+    this.orbs = orbPass(device, () => made.orbs, this.uniformBuffer);
+    this.sparks = sparkPass(device, () => made.sparks, this.uniformBuffer);
+    this.waterEffects = waterEffectPass(device, () => made.waterEffects, this.uniformBuffer);
+    this.snow = snowPass(device, () => made.snow, this.uniformBuffer);
+    this.shards = shardPass(device, () => made.shards, this.uniformBuffer);
+    this.wreckBeams = wreckBeamPass(device, () => made.wreckBeams, this.uniformBuffer);
     this.palette = new PiecePalette(device, frame.palette);
-    this.shots = new Shots(device, this.uniformBuffer, render, this.view.buffer);
+    this.shots = new Shots(device, this.uniformBuffer, made, this.view.buffer);
     this.sampler = linearSampler(device, "clamp-to-edge", 1);
     this.repeatSampler = linearSampler(device, "repeat", 4);
     this.mapTexture = placeholderTexture(device);
@@ -266,7 +266,7 @@ export class FramePasses {
     this.waveSampler = linearSampler(device, "repeat", 1);
     this.shadowMap = new ShadowMap(device);
     this.shadowRange = new ShadowRange(device, made);
-    this.lightMap = new LightMap(device, render.lights, this.uniformBuffer);
+    this.lightMap = new LightMap(device, () => made.lights, this.uniformBuffer);
     this.hills = new GroundShadeGpu(device);
     this.form = groundFormTexture(device, frame.heightmap).createView();
     this.matter = new GroundMatterGpu(device);

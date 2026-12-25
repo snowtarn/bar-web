@@ -3,7 +3,7 @@
 // (added to what is behind), depth tested, not written.
 import { STREAM_FLOATS, STREAM_PARTICLES } from "../../../scene/dist/index.js";
 import { BUILD_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 export const BUILD_PIPELINE: PipelineSpec = {
@@ -14,11 +14,11 @@ export const BUILD_PIPELINE: PipelineSpec = {
 
 export function buildPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   uniforms: GPUBuffer,
   teams: GPUBuffer,
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: STREAM_FLOATS,
     vertices: 6,
     instancesPer: STREAM_PARTICLES,

@@ -37,9 +37,11 @@ export class LaterInstancedPass {
     return this.pass?.bytes ?? 0;
   }
 
-  upload(data: Float32Array, count: number): void {
+  /** As InstancedPass.upload; false: nothing is kept yet, so that all of it is to be uploaded again. */
+  upload(data: Float32Array, count: number, first = 0): boolean {
     this.pass ??= this.make();
-    this.pass?.upload(data, count);
+    this.pass?.upload(data, count, first);
+    return this.pass !== null;
   }
 
   draw(pass: GPURenderPassEncoder): void {

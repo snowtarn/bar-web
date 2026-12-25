@@ -220,6 +220,15 @@ function seekToStart(player, start) {
   return trackedSeek(seek, { from: 0, to: (target - first) / perSecond, via });
 }
 
+// `drawn` resolves once `tell` is called.
+function firstPicture() {
+  let tell;
+  const drawn = new Promise((resolve) => {
+    tell = resolve;
+  });
+  return { drawn, tell };
+}
+
 // What is loaded after the first picture would be handed to the GPU before a slow one has shown it.
 function onScreen(viewer) {
   return Promise.race([viewer.gpuDone(), seconds(1)]);
@@ -361,7 +370,10 @@ export async function watch(page, params, measures = pageMeasures) {
   // Started at once: the renderer's device and pipelines (or context and programs), the map's
   // minimap and the recording.
   const rendererChoice = rendererStart(params);
-  const gpu = draw ? startRendering(page.canvas, rendererSetting(rendererChoice)) : null;
+  const picture = firstPicture();
+  const gpu = draw
+    ? startRendering(page.canvas, rendererSetting(rendererChoice), { firstPicture: picture.drawn })
+    : null;
   const gate = new LinkGate(fetch);
   const site = await readSite(location.href); // read already, for the addresses
   const finer = finerModels(gate.at("model"), finerModelsAt(site));
@@ -450,6 +462,7 @@ export async function watch(page, params, measures = pageMeasures) {
   await until(() => viewer.framesDrawn > drawn, 30_000);
   recovery.pictured();
   performance.mark("first-picture"); // the first-picture budget's end
+  picture.tell();
   player.reportTransfers(recordingTransfers(rec, transferOfEntry));
   player.firstPictureDrawn();
   loading.done();

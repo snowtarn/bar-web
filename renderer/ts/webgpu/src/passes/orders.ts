@@ -1,9 +1,9 @@
 // The order lines on the GPU (shaders/order.wgsl): a quad per
 // segment, alpha blended over everything (no depth test, none written).
 import { ORDER_SEGMENTS, type OrderLines, SEGMENT_FLOATS } from "../../../scene/dist/index.js";
-import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { ORDER_SHADER } from "../shaders/wgsl.ts";
+import { LaterGroup } from "./later-group.ts";
 import { ALPHA_BLEND, type PipelineSpec } from "./pipeline.ts";
 
 export const ORDER_PIPELINE: PipelineSpec = {
@@ -17,14 +17,12 @@ export class OrdersGpu {
   count = 0;
   private readonly device: GPUDevice;
   readonly segments: GPUBuffer;
-  private readonly pipeline: GPURenderPipeline;
-  private readonly group: GPUBindGroup;
+  private readonly group: LaterGroup;
 
-  constructor(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer) {
+  constructor(device: GPUDevice, pipeline: () => GPURenderPipeline | null, uniforms: GPUBuffer) {
     this.device = device;
     this.segments = gpuBuffer(device, ORDER_SEGMENTS * SEGMENT_FLOATS * 4, GPUBufferUsage.STORAGE);
-    this.pipeline = pipeline;
-    this.group = bindGroup(device, this.pipeline, [uniforms, this.segments]);
+    this.group = new LaterGroup(device, pipeline, () => [uniforms, this.segments]);
   }
 
   upload(orders: OrderLines): void {
@@ -34,9 +32,6 @@ export class OrdersGpu {
   }
 
   draw(pass: GPURenderPassEncoder): void {
-    if (this.count === 0) return;
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.group);
-    pass.draw(6, this.count);
+    if (this.count > 0 && this.group.set(pass)) pass.draw(6, this.count);
   }
 }

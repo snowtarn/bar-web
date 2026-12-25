@@ -2,7 +2,7 @@
 // scene's sparks.ts writes each frame: added to what is behind, depth tested, not written.
 import { SPARK_FLOATS, SPARK_PIECES, SPARK_STREAKS } from "../../../scene/dist/index.js";
 import { SPARKS_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 export const SPARK_PIPELINE: PipelineSpec = {
@@ -13,10 +13,10 @@ export const SPARK_PIPELINE: PipelineSpec = {
 
 export function sparkPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   uniforms: GPUBuffer,
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: SPARK_FLOATS,
     vertices: SPARK_STREAKS * SPARK_PIECES * 6,
     resources: (bursts) => [uniforms, bursts],

@@ -38,29 +38,11 @@ import { WRECK_PLATE_PIPELINE } from "./wreck-plates.ts";
 
 export const FIRST_PIPELINES = {
   ...FRAME_PIPELINES,
-  ...SHOT_PIPELINES,
-  ...CLOUD_PIPELINES,
   ...MINIMAP_PIPELINES,
   edge: EDGE_PIPELINE,
   sky: SKY_PIPELINE,
-  craters: CRATER_PIPELINE,
-  groundPlates: GROUND_PLATE_PIPELINE,
   wreckPlates: WRECK_PLATE_PIPELINE,
   selection: SELECTION_PIPELINE,
-  ranges: RANGE_RING_PIPELINE,
-  shadowShapes: SHADOW_SHAPE_PIPELINE,
-  jets: JET_PIPELINE,
-  orbs: ORB_PIPELINE,
-  sparks: SPARK_PIPELINE,
-  waterEffects: WATER_EFFECT_PIPELINE,
-  snow: SNOW_PIPELINE,
-  shards: SHARD_PIPELINE,
-  wreckBeams: WRECK_BEAM_PIPELINE,
-  beams: BEAM_PIPELINE,
-  lights: LIGHT_PIPELINE,
-  fires: FIRE_PIPELINE,
-  builds: BUILD_PIPELINE,
-  orders: ORDER_PIPELINE,
   icons: ICON_PIPELINE,
 } satisfies Record<string, PipelineSpec>;
 
@@ -68,6 +50,32 @@ export type FirstPipelines = Record<keyof typeof FIRST_PIPELINES, GPURenderPipel
 
 /** By what wants them. Each set is made in this order. */
 export const LATER_PIPELINES = {
+  /**
+   * Wanted always, before any other set (backend/device-pipelines.ts). A still picture of a battle
+   * looks whole without shots, glows and smoke. The others here have nothing to draw in a first
+   * picture: craters and ground plates wait for their atlases and shadow shapes for the models,
+   * and orders and ranges are of what the player selects.
+   */
+  effects: {
+    ...SHOT_PIPELINES,
+    ...CLOUD_PIPELINES,
+    craters: CRATER_PIPELINE,
+    groundPlates: GROUND_PLATE_PIPELINE,
+    ranges: RANGE_RING_PIPELINE,
+    shadowShapes: SHADOW_SHAPE_PIPELINE,
+    jets: JET_PIPELINE,
+    orbs: ORB_PIPELINE,
+    sparks: SPARK_PIPELINE,
+    waterEffects: WATER_EFFECT_PIPELINE,
+    snow: SNOW_PIPELINE,
+    shards: SHARD_PIPELINE,
+    wreckBeams: WRECK_BEAM_PIPELINE,
+    beams: BEAM_PIPELINE,
+    lights: LIGHT_PIPELINE,
+    fires: FIRE_PIPELINE,
+    builds: BUILD_PIPELINE,
+    orders: ORDER_PIPELINE,
+  },
   /** Wanted with the models, which a page loads after its first picture. */
   models: MODEL_PIPELINES,
   /** Wanted with the models at a quality that draws whole models apart. */

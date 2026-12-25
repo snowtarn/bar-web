@@ -2,7 +2,7 @@
 // scene's water-particles.ts writes each frame: right after the water, depth tested, not written.
 import { WATER_PARTICLE_FLOATS } from "../../../scene/dist/index.js";
 import { WATER_PARTICLE_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 export const WATER_EFFECT_PIPELINE: PipelineSpec = {
@@ -13,10 +13,10 @@ export const WATER_EFFECT_PIPELINE: PipelineSpec = {
 
 export function waterEffectPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   uniforms: GPUBuffer,
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: WATER_PARTICLE_FLOATS,
     vertices: 6,
     resources: (particles) => [uniforms, particles],

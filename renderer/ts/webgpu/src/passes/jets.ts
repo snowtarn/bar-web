@@ -2,7 +2,7 @@
 // added to what is behind, depth tested, not written.
 import { JET_FLOATS } from "../../../scene/dist/index.js";
 import { JET_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 export const JET_PIPELINE: PipelineSpec = {
@@ -13,10 +13,10 @@ export const JET_PIPELINE: PipelineSpec = {
 
 export function jetPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   uniforms: GPUBuffer,
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: JET_FLOATS,
     vertices: 6,
     resources: (jets) => [uniforms, jets],

@@ -5,7 +5,7 @@ import { type Frame, LIGHT_FLOATS } from "../../../scene/dist/index.js";
 import type { BindingResource } from "../backend/bind-groups.ts";
 import { linearSampler } from "../backend/textures.ts";
 import { LIGHT_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 
 const FORMAT: GPUTextureFormat = "rgba16float";
@@ -23,14 +23,14 @@ export const LIGHT_PIPELINE: PipelineSpec = {
 export class LightMap {
   private readonly device: GPUDevice;
   private readonly sampler: GPUSampler;
-  private readonly lights: InstancedPass;
+  private readonly lights: LaterInstancedPass;
   private textures: GPUTexture[]; // the colours, and where the light is from
   private views: GPUTextureView[] = [];
 
-  constructor(device: GPUDevice, pipeline: GPURenderPipeline, uniforms: GPUBuffer) {
+  constructor(device: GPUDevice, pipeline: () => GPURenderPipeline | null, uniforms: GPUBuffer) {
     this.device = device;
     this.sampler = linearSampler(device, "clamp-to-edge", 1);
-    this.lights = new InstancedPass(device, pipeline, {
+    this.lights = new LaterInstancedPass(device, pipeline, {
       floats: LIGHT_FLOATS,
       vertices: 6,
       resources: (instances) => [uniforms, instances],

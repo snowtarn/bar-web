@@ -2,7 +2,7 @@
 // shards.ts writes each frame: opaque.
 import { SHARD_FLOATS, SHARD_VERTICES } from "../../../scene/dist/index.js";
 import { SHARDS_SHADER } from "../shaders/wgsl.ts";
-import { InstancedPass } from "./instanced-pass.ts";
+import { LaterInstancedPass } from "./instanced-pass.ts";
 import type { PipelineSpec } from "./pipeline.ts";
 
 export const SHARD_PIPELINE: PipelineSpec = {
@@ -13,10 +13,10 @@ export const SHARD_PIPELINE: PipelineSpec = {
 
 export function shardPass(
   device: GPUDevice,
-  pipeline: GPURenderPipeline,
+  pipeline: () => GPURenderPipeline | null,
   uniforms: GPUBuffer,
-): InstancedPass {
-  return new InstancedPass(device, pipeline, {
+): LaterInstancedPass {
+  return new LaterInstancedPass(device, pipeline, {
     floats: SHARD_FLOATS,
     vertices: SHARD_VERTICES,
     resources: (shards) => [uniforms, shards],

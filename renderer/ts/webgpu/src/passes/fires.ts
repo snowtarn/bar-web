@@ -2,9 +2,9 @@
 // scene's fires.ts lays: each update writes the runs that changed.
 // Premultiplied over what is behind, depth tested, not written.
 import { FIRE_CAPACITY, FIRE_FLOATS, type Fires } from "../../../scene/dist/index.js";
-import { bindGroup } from "../backend/bind-groups.ts";
 import { gpuBuffer } from "../backend/buffers.ts";
 import { FIRE_SHADER } from "../shaders/wgsl.ts";
+import { LaterGroup } from "./later-group.ts";
 import { type PipelineSpec, PREMULTIPLIED_BLEND } from "./pipeline.ts";
 
 export const FIRE_PIPELINE: PipelineSpec = {
@@ -16,21 +16,19 @@ export const FIRE_PIPELINE: PipelineSpec = {
 export class FireGpu {
   private readonly device: GPUDevice;
   private readonly particles: GPUBuffer;
-  private readonly pipeline: GPURenderPipeline;
-  private readonly group: GPUBindGroup;
+  private readonly group: LaterGroup;
   private drawn = 0;
   private reads = 0;
 
   constructor(
     device: GPUDevice,
-    pipeline: GPURenderPipeline,
+    pipeline: () => GPURenderPipeline | null,
     uniforms: GPUBuffer,
     viewGrid: GPUBuffer,
   ) {
     this.device = device;
     this.particles = gpuBuffer(device, FIRE_CAPACITY * FIRE_FLOATS * 4, GPUBufferUsage.STORAGE);
-    this.pipeline = pipeline;
-    this.group = bindGroup(device, this.pipeline, [uniforms, this.particles, viewGrid]);
+    this.group = new LaterGroup(device, pipeline, () => [uniforms, this.particles, viewGrid]);
   }
 
   upload(fires: Fires): void {
@@ -45,9 +43,6 @@ export class FireGpu {
   }
 
   draw(pass: GPURenderPassEncoder): void {
-    if (this.drawn === 0) return;
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.group);
-    pass.draw(6, this.drawn);
+    if (this.drawn > 0 && this.group.set(pass)) pass.draw(6, this.drawn);
   }
 }

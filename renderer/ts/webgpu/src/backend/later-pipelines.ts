@@ -21,7 +21,7 @@ const SPECS = Object.assign({}, ...Object.values(LATER_PIPELINES)) as Record<
 >;
 
 /** Time for the page to give the GPU a frame. */
-const FRAME_MS = 34;
+export const FRAME_MS = 34;
 
 const namesOf = (set: LaterSet) => Object.keys(LATER_PIPELINES[set]) as LaterName[];
 
@@ -35,7 +35,7 @@ export class LaterPipelines {
   private readonly untold: LaterName[] = []; // failed before a renderer took these
   private taken = false;
 
-  /** first: the pipelines made before any of these. */
+  /** first: what comes before any of these, the first pipelines among it. */
   constructor(maker: PipelineMaker, first: Promise<unknown>) {
     this.maker = maker;
     this.last = first;

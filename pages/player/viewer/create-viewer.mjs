@@ -11,9 +11,15 @@ import { gameWebGl2 } from "./webgl2-context.mjs";
 // and programs) for a page to begin early and hand to createViewer as options.started, with the
 // same canvas. samples: as createViewer will be given them. models: what draws the models is made
 // too, for a page whose first picture is far off (else once they are loaded: it would hold it up).
-export async function startRendering(canvas, renderer, { samples, models = false } = {}) {
+// firstPicture: resolves once the page has drawn it, for one whose first picture waits for the
+// pipelines: those it can do without are made after it.
+export async function startRendering(
+  canvas,
+  renderer,
+  { samples, models = false, firstPicture } = {},
+) {
   const start = await startRenderer(renderer ?? null);
-  start.pipelines?.start(samples, models ? ["models"] : []);
+  start.pipelines?.start(samples, models ? ["models"] : [], firstPicture);
   waveTexture(); // kept for the renderer, which would hold up a frame with it
   if (start.choice.renderer !== "webgl2") return start;
   canvas.style.visibility = "hidden"; // black once it has its context: what is behind it stays seen
