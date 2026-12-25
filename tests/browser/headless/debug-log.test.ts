@@ -84,17 +84,17 @@ test("errors on the page and in a worker reach the session's file, and nothing l
     const id = await session.page.evaluate(() => (window as { session?: string }).session);
     const has = (kind: string, text: string) => (e: Entry) =>
       e.kind === kind && `${e.message ?? e.text}`.includes(text);
-    await waitFor(() => loggedEntries(root).some(has("worker", "worker boom")));
-    await waitFor(() => loggedEntries(root).some(has("error", "page boom")));
-    const entries = loggedEntries(root);
-    assert.ok(entries.some(has("error", "page boom")), "the page's exception");
-    assert.ok(entries.some(has("rejection", "page rejection")), "the page's rejection");
-    assert.ok(entries.some(has("worker", "worker boom")), "the worker's exception");
-    assert.ok(entries.some(has("console", "page warning")), "console.warn");
-    assert.ok(
-      entries.some((e) => e.kind === "device"),
-      "the device",
-    );
+    const expected: [string, (e: Entry) => boolean][] = [
+      ["the page's exception", has("error", "page boom")],
+      ["the page's rejection", has("rejection", "page rejection")],
+      ["the worker's exception", has("worker", "worker boom")],
+      ["console.warn", has("console", "page warning")],
+      ["the device", (e) => e.kind === "device"],
+    ];
+    for (const [what, logged] of expected) {
+      await waitFor(() => loggedEntries(root).some(logged));
+      assert.ok(loggedEntries(root).some(logged), what);
+    }
     assert.ok(readdirSync(join(root, LOGS_FOLDER)).every((n) => n.endsWith(`-${id}.jsonl`)));
     assert.deepEqual(outside, []);
   } finally {
