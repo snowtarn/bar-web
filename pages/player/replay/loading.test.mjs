@@ -74,7 +74,7 @@ test("the size is the whole load's from the plan on, whatever batch is under way
   receive(model, planOf(145 * MB), 2 * SECOND);
   const content = batch({ batch: 2, plannedBytes: 47 * MB, receivedBytes: 28 * MB });
   receive(model, { progress: content }, 12 * SECOND);
-  assert.match(detailAt(model, 12 * SECOND), /received 29 of about 146 MB \(19%\)/);
+  assert.match(detailAt(model, 12 * SECOND), /received 29 of about 146 MB, 19%/);
 });
 
 test("the models that come while the engine loads are told, and move the load", () => {
@@ -84,7 +84,7 @@ test("the models that come while the engine loads are told, and move the load", 
   const models = (receivedBytes) =>
     batch({ batch: "models", plannedBytes: 90 * MB, receivedBytes });
   receive(model, { progress: models(30 * MB) }, 21 * SECOND);
-  assert.match(detailAt(model, 22 * SECOND), /received 30 of about 100 MB \(30%\)/);
+  assert.match(detailAt(model, 22 * SECOND), /received 30 of about 100 MB, 30%/);
   receive(model, { progress: { ...models(90 * MB), finished: true } }, 23 * SECOND);
   assert.equal(detailAt(model, 24 * SECOND), "");
 });
@@ -180,7 +180,7 @@ test("the screen's snapshot has the stages, the step and the download's lines", 
   assert.equal(snap.step, "downloading");
   assert.equal(snap.elapsed, "11.0 s");
   assert.deepEqual(snap.stages.map((s) => s.state).slice(0, 2), ["active", "waiting"]);
-  assert.match(snap.detail.join("\n"), /received 20 of about 100 MB \(20%\)/);
+  assert.match(snap.detail.join("\n"), /received 20 of about 100 MB, 20%/);
   assert.equal(snap.error, null);
 });
 
@@ -283,5 +283,5 @@ test("more received than estimated raises the size to download", () => {
   const model = downloading();
   receive(model, planOf(3 * MB), 1 * SECOND);
   receive(model, { progress: batch({ plannedBytes: 0, receivedBytes: 4 * MB }) }, 2 * SECOND);
-  assert.match(render(model, 2 * SECOND), /received 4\.0 of about 4\.0 MB \(100%\)/);
+  assert.match(render(model, 2 * SECOND), /received 4\.0 of about 4\.0 MB, 100%/);
 });

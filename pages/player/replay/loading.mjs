@@ -126,7 +126,7 @@ function receivedLine(model, t) {
   const received = `received ${megabytes(t.receivedBytes)}`;
   if (!model.plan) return `${received} MB`;
   const share = Math.min(100, Math.floor((t.receivedBytes / t.plannedBytes) * 100));
-  return `${received} of about ${megabytes(t.plannedBytes)} MB (${share}%)`;
+  return `${received} of about ${megabytes(t.plannedBytes)} MB, ${share}%`;
 }
 
 // Rounded up, to ten seconds or to minutes.
