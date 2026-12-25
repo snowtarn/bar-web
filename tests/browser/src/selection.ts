@@ -235,7 +235,7 @@ async function waitForSeekEnd(page: Page): Promise<void> {
 function unitSpots(margin: number): Spot[] {
   const { viewer } = (globalThis as unknown as { ui: Ui }).ui;
   const canvas = (
-    document.querySelector("canvas.view") as HTMLCanvasElement
+    document.querySelector("canvas.battle-canvas") as HTMLCanvasElement
   ).getBoundingClientRect();
   const spots: Spot[] = [];
   for (let i = 0; i < viewer.units.count; i++) {
@@ -278,7 +278,8 @@ export function dragsAround(spots: Spot[], margin: number): Drag[] {
 
 // The first drag that starts on the picture itself: a panel over it would take the press.
 function onPicture(drags: Drag[]): Drag | null {
-  const starts = ([[x, y]]: Drag) => document.elementFromPoint(x, y)?.matches("canvas.view");
+  const starts = ([[x, y]]: Drag) =>
+    document.elementFromPoint(x, y)?.matches("canvas.battle-canvas");
   return drags.find(starts) ?? null;
 }
 

@@ -2003,7 +2003,7 @@
    a z-index, so the panels after them in the page stay above. As high as the larger of the two
    heights the browser tells: on some phones 100dvh leaves out the strip behind the phone's own
    buttons, which then stays bare. */
-canvas.view,
+canvas.battle-canvas,
 canvas.cursor-layer {
   position: fixed;
   top: 0;
