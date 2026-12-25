@@ -367,17 +367,18 @@ test("a normal map that cannot be fetched holds up no other file", async () => {
   assert.equal(loader.stats.textureFailures.length, 1);
 });
 
-test("of the whole textures no more than the limit are in flight, models go beside them", async () => {
+test("large files alone: a whole texture starts once nothing that shows more is under way", async () => {
   const { assets } = fakeAssets({ ...ARM, ...COR }, PREVIEWS, 3);
-  let whole = 0;
+  let others = 0;
   const fetch = async (path: string) => {
     const large = path.endsWith("_color.dds");
-    if (large) assert.equal(++whole, 1);
+    if (large) assert.equal(others, 0);
+    others++;
     const bytes = await assets.fetch(path);
-    if (large) whole--;
+    others--;
     return bytes;
   };
-  const limits = { concurrency: 3, largeAtOnce: 1 };
+  const limits = { concurrency: 3, largeAlone: true };
   const loader = new ModelLoader({ ...assets, fetch }, fakeSink().sink, () => {}, null, limits);
   loader.want(5, "units/armpw.s3o");
   loader.want(6, "units/corak.s3o");

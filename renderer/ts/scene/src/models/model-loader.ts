@@ -71,8 +71,11 @@ export interface ModelSink {
 export interface LoaderLimits {
   /** Files fetched at a time. */
   concurrency?: number;
-  /** Of them, whole textures whose previews are drawn, and as many normal maps. */
-  largeAtOnce?: number;
+  /**
+   * Whole textures whose previews are drawn, and normal maps, come one at a time, and none is
+   * begun while a file that shows more is under way (for a page that shares a slow line).
+   */
+  largeAlone?: boolean;
 }
 
 export interface Failure {
@@ -177,7 +180,7 @@ export class ModelLoader {
   private readonly loaded: (def: number, mesh: ModelMesh) => void;
   private readonly budget: LoadBudget | null;
   private readonly concurrency: number;
-  private readonly largeAtOnce: number;
+  private readonly largeAlone: boolean;
   private readonly asked = new Set<number>();
   private readonly waitingModels = new Map<number, Waiting>(); // by definition
   private readonly expected = new Set<number>(); // asked for ahead, not wanted yet
@@ -199,14 +202,14 @@ export class ModelLoader {
     sink: ModelSink,
     loaded: (def: number, mesh: ModelMesh) => void,
     budget: LoadBudget | null = null,
-    { concurrency = 1, largeAtOnce = concurrency }: LoaderLimits = {},
+    { concurrency = 1, largeAlone = false }: LoaderLimits = {},
   ) {
     this.assets = assets;
     this.sink = sink;
     this.loaded = loaded;
     this.budget = budget;
     this.concurrency = Math.max(1, concurrency);
-    this.largeAtOnce = Math.max(1, largeAtOnce);
+    this.largeAlone = largeAlone;
   }
 
   /** Whether to load each model's normal map (normalTextureNames) too, when there is one. */
@@ -304,9 +307,12 @@ export class ModelLoader {
 
   // The first priority with a task that may start now; -1: none.
   private nextPriority(): number {
-    const mayStart = (priority: number) =>
-      priority < LATER || (this.running[priority] as number) < this.largeAtOnce;
-    return this.tasks.findIndex((queue, priority) => queue.length > 0 && mayStart(priority));
+    return this.tasks.findIndex((queue, priority) => queue.length > 0 && this.mayStart(priority));
+  }
+
+  private mayStart(priority: number): boolean {
+    if (!this.largeAlone || priority < LATER) return true;
+    return this.running.every((count, other) => other > priority || count === 0);
   }
 
   private next(): Task | undefined {

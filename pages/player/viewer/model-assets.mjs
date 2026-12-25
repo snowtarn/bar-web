@@ -62,11 +62,11 @@ export function modelAssets(fetch, { bc, preview }) {
   };
 }
 
-// The second argument: page-reads.mjs pageReads. Of the whole textures, which are large, one comes at a time, so
-// that a new unit's model finds the line half free at worst.
+// The second argument: page-reads.mjs pageReads. The whole textures, which are large, come one at a time and
+// after the rest, so that a new unit's model finds the line half free at worst.
 export function enableModels(viewer, { readModel, preview, atOnce }, { bc = true } = {}) {
   const assets = modelAssets(readModel, { bc: bc && viewer.supportsBc, preview });
-  viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAtOnce: 1 });
+  viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAlone: true });
 }
 
 // BAR's decal atlas is 4096 texels a side; the publish step stores this level and below
