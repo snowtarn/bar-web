@@ -334,3 +334,24 @@ test("the page reads the smaller copy of a file that has one", () => {
   assert.equal(copies.get(A).path, `pool/11/${"1".repeat(30)}.gz`);
   assert.equal(copies.get(A).unpackedSize, 2);
 });
+
+test("a version without a pack list, or with a broken one, comes in today's bundles", async () => {
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  for (const packs of [null, { format: PACKS_FORMAT, code: "?" }]) {
+    const content = await gameContent(hostWith(bundleList, [], packs).source, setup, {
+      lazy: true,
+    });
+    assert.deepEqual(packPaths(content.background), [`bundles/${"b".repeat(64)}.pack`]);
+    assert.deepEqual([content.later, content.copies.size], [[], 0]);
+  }
+});
+
+test("a visitor who has the files of the old bundles downloads no pack", async () => {
+  const stored = [POOL_A, POOL_B];
+  const setup = { game: info.gameVersion, map: info.map, ais: [] };
+  const { fetched } = await startEntries(hostWith(bundleList, stored, packList).source, setup);
+  assert.deepEqual(
+    packPaths(fetched).filter((path) => !stored.includes(path)),
+    [MAP],
+  );
+});
