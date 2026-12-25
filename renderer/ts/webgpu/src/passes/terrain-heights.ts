@@ -3,8 +3,11 @@
 // rg8snorm texture (ground-normals.ts), kept current with the frame's terrain:
 // each upload writes what changed since the revision uploaded last (a
 // rectangle's rows of heights, and the normals of the rectangle and the
-// vertices around it), or everything when it fell further behind.
+// vertices around it), or everything when it fell further behind. Changes that fill most of the
+// ground they lie on, as after a jump in a replay, go in one write: each is a message to the GPU's
+// process, and tens of thousands of them hold up the picture.
 import {
+  boundsOf,
   type Frame,
   groundNormalsIn,
   grownRect,
@@ -15,6 +18,15 @@ import {
 import { gpuBuffer } from "../backend/buffers.ts";
 
 const UNCHANGED: readonly TerrainRect[] = [];
+
+const areaOf = (r: TerrainRect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
+
+/** What to upload for `rects`: the ground around them all where they fill half of it or more. */
+export function uploadsOf(rects: readonly TerrainRect[]): readonly TerrainRect[] {
+  const bounds = boundsOf(rects);
+  const changed = rects.reduce((sum, r) => sum + areaOf(r), 0);
+  return changed * 2 >= areaOf(bounds) ? [bounds] : rects;
+}
 
 export class TerrainHeightsGpu {
   readonly heights: GPUBuffer;
@@ -42,7 +54,7 @@ export class TerrainHeightsGpu {
     if (terrain.revision === this.revision) return UNCHANGED;
     const rects = terrain.since(this.revision) ?? [this.whole()];
     this.revision = terrain.revision;
-    for (const r of rects) this.write(r);
+    for (const r of uploadsOf(rects)) this.write(r);
     return rects;
   }
 
@@ -51,21 +63,33 @@ export class TerrainHeightsGpu {
   }
 
   private write(r: TerrainRect): void {
-    const { heights, width, height } = this.map;
-    const queue = this.device.queue;
+    this.writeHeights(r);
+    this.writeNormals(grownRect(r, 1, this.map.width, this.map.height));
+  }
+
+  // Rows that take half the map's width or more go in one write, with the heights between them.
+  private writeHeights(r: TerrainRect): void {
+    const { width } = this.map;
     const across = r.x2 - r.x1 + 1;
-    for (let z = r.z1; z <= r.z2; z++) {
-      const from = z * width + r.x1;
-      queue.writeBuffer(this.heights, from * 4, heights, from, across);
-    }
-    const n = grownRect(r, 1, width, height);
-    const nAcross = n.x2 - n.x1 + 1;
-    const rows = n.z2 - n.z1 + 1;
-    queue.writeTexture(
-      { texture: this.normals, origin: [n.x1, n.z1] },
-      groundNormalsIn(this.map, n),
-      { bytesPerRow: nAcross * 2, rowsPerImage: rows },
-      [nAcross, rows],
+    const step = across * 2 >= width ? r.z2 - r.z1 : 0; // rows to a write, beyond the first
+    for (let z = r.z1; z <= r.z2; z += step + 1)
+      this.writeSpan(z * width + r.x1, (z + step) * width + r.x2);
+  }
+
+  // The heights from index `first` to `last`.
+  private writeSpan(first: number, last: number): void {
+    const { heights } = this.map;
+    this.device.queue.writeBuffer(this.heights, first * 4, heights, first, last - first + 1);
+  }
+
+  private writeNormals(r: TerrainRect): void {
+    const across = r.x2 - r.x1 + 1;
+    const rows = r.z2 - r.z1 + 1;
+    this.device.queue.writeTexture(
+      { texture: this.normals, origin: [r.x1, r.z1] },
+      groundNormalsIn(this.map, r),
+      { bytesPerRow: across * 2, rowsPerImage: rows },
+      [across, rows],
     );
   }
 }
