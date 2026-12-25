@@ -328,7 +328,7 @@ export const SKIRMISH = {
     fields: { seconds: "int", desync: "bool", memory_mb: "int?" },
   },
   skirmish_first: {
-    when: "what a player has done or met so far in a game, each with the game's time in seconds at its first time, looked at once a second from the game's start; what is left out has not happened. Sent with a batch (each minute, as the page is hidden or left) when there is something new, and once with nothing: a game's last one holds all. select_s: units selected (with the pointer), order_s: an order given with the pointer other than to build (a factory's orders and a stop from BAR's menus are not seen), choose_s: a building chosen to be placed, place_s: one placed, built_s: a unit or building of theirs finished, camera_s: the camera moved by a tenth, loss_s: a unit of theirs gone (also taken, or a building site given up), enemy_s: an enemy's unit in sight",
+    when: "what a player has done or met so far in a game, each with the game's time in seconds at its first time, looked at once a second from the game's start; what is left out has not happened. Sent with a batch (each minute, as the page is hidden or left) when there is something new, and once with nothing: a game's last one holds all. select_s: units selected (with the pointer), order_s: an order given with the pointer other than to build (a factory's orders and a stop from BAR's menus are not seen), choose_s: a building chosen to be placed, place_s: one placed, built_s: a unit or building of theirs finished, camera_s: the camera moved by a tenth, loss_s: a unit of theirs gone (also taken, or a building site given up; the loss that ended the game may be missing), enemy_s: an enemy's unit in sight",
     fields: {
       select_s: "int?",
       order_s: "int?",
