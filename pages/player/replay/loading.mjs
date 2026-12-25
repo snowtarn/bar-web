@@ -129,18 +129,26 @@ function receivedLine(model, t) {
   return `${received} of about ${megabytes(t.plannedBytes)} MB (${share}%)`;
 }
 
+// Rounded up, to ten seconds or to minutes.
+function roughly(ms) {
+  const tens = Math.ceil(ms / 10_000) * 10;
+  return tens < 60 ? `${tens} s` : `${Math.ceil(ms / 60_000)} min`;
+}
+
 function timeLeft(model, t, now) {
   const elapsed = now - model.startedAt;
   const left = t.plannedBytes - t.receivedBytes;
   const told = t.receivedBytes >= ETA_MIN_SHARE * t.plannedBytes && elapsed >= ETA_MIN_MS;
   if (!model.plan || !told || left <= 0) return null;
   const ms = (left * elapsed) / t.receivedBytes;
-  return `about ${duration(Math.ceil(ms / 10_000) * 10_000)} left`;
+  return `about ${roughly(ms)} left`;
 }
 
+// While nothing comes there is no telling when the rest will.
 function speedLine(model, t, now) {
-  const speed = `${megabytes(speedOf(model.samples, now))} MB/s`;
-  return [speed, timeLeft(model, t, now)].filter(Boolean).join(", ");
+  const speed = speedOf(model.samples, now);
+  const left = speed > 0 ? timeLeft(model, t, now) : null;
+  return [`${megabytes(speed)} MB/s`, left].filter(Boolean).join(", ");
 }
 
 const isComing = (p) => !p.finished && p.plannedFiles > p.downloadedFiles;

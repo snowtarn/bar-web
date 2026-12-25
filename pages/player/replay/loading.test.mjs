@@ -96,7 +96,8 @@ test("speed is shown, with the time left once enough has come", () => {
   receive(model, { progress: batch({ receivedBytes: 10 * MB }) }, 12 * SECOND);
   assert.doesNotMatch(render(model, 12 * SECOND), /left/); // two seconds say little
   receive(model, { progress: batch({ receivedBytes: 40 * MB }) }, 20 * SECOND);
-  assert.match(render(model, 20 * SECOND), /^3\.8 MB\/s, about 20\.0 s left$/m);
+  assert.match(render(model, 20 * SECOND), /^3\.8 MB\/s, about 20 s left$/m);
+  assert.match(render(model, 60 * SECOND), /^0\.0 MB\/s$/m); // nothing comes: no telling
 });
 
 test("the engine's own log lines move the steps along, and playing shows the frame", () => {
