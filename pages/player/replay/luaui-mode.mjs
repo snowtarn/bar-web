@@ -71,6 +71,7 @@ function whitelist(own, extra = []) {
 
 // The page's own files for BAR's settings window (barui/bar-config.mjs `files`).
 function barUi(own, uiOptions) {
+  const logger = uiOptions.logger ? [LOGGER_FILE] : [];
   const standIns = uiOptions.settingFiles
     ? [...RANGE_WIDGETS.map(rangeWidgetFile), OVERLAY_WIDGET_FILE, RESET_WIDGET_FILE]
     : [];
@@ -78,7 +79,7 @@ function barUi(own, uiOptions) {
     entry: WHITELIST_ENTRY,
     handler: {
       path: WHITELIST_PATH,
-      text: barUiHandler([...WHITELISTED, ...standIns], uiOptions.panels),
+      text: barUiHandler([...WHITELISTED, ...logger, ...standIns], uiOptions.panels),
     },
     files: [...own, ...barUiFiles(uiOptions), ...(uiOptions.settingFiles ?? [])],
   };
@@ -92,6 +93,7 @@ function barUi(own, uiOptions) {
 // (startpostype 2) at once; the skirmish, where the player places it, leaves it out.
 // `netPlayer`: a net game's player (luaui-net-player.mjs), readied as `autoReady` says,
 // measuring the orders' round trip unless `probes` is false.
+// `logger`: the replay logger runs beside BAR's panels.
 export function luaUIReplacement(mode, settings, uiOptions = {}) {
   if (luaUIIsOff(settings) || mode === "stub" || !LUAUI_MODES.includes(mode))
     return { entry: ENTRY_STUB, handler: { path: HANDLER_PATH, text: HANDLER }, files: [] };

@@ -47,7 +47,7 @@ export function traceScript(game: string, setup: TraceSetup, port: number): stri
   return script.replace(/hostport=\d+/, `hostport=${port}`);
 }
 
-const luaUI = luaUIReplacement("barui", SETTINGS, { autoReady: true });
+const luaUI = luaUIReplacement("barui", SETTINGS, { autoReady: true, logger: true });
 
 const textAt = (url: string | URL) => readFileSync(fileURLToPath(url), "utf8");
 const LOGGER = pathToFileURL(join(REPO, "engine", "widgets", "sync_logger.lua"));
