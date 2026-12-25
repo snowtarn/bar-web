@@ -68,6 +68,18 @@ test("a file that cannot be read rejects with its path", async () => {
   files.close();
 });
 
+test("a file that the host does not have is told from one that did not come", async () => {
+  const failing = (reason) => () => Promise.reject(Object.assign(new Error("no"), { reason }));
+  for (const [reason, missing] of [
+    ["missing", true],
+    ["network", false],
+  ]) {
+    const files = connected(failing(reason));
+    await assert.rejects(files.read("sounds/shot.wav"), { missing });
+    files.close();
+  }
+});
+
 test("no more than the limit run at once; the others wait their turn", async () => {
   const limited = limiter(2);
   let running = 0;

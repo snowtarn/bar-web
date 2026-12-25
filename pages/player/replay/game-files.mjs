@@ -31,7 +31,8 @@ export function serveGameFiles(port, index, get) {
         : null;
       port.postMessage({ id, bytes }, bytes ? [bytes.buffer] : []);
     } catch (error) {
-      port.postMessage({ id, error: `${path}: ${error?.message ?? error}` });
+      const missing = error?.reason === "missing"; // load-error.mjs
+      port.postMessage({ id, error: `${path}: ${error?.message ?? error}`, missing });
     }
   };
 }
@@ -58,15 +59,15 @@ export function limiter(limit) {
 }
 
 // read(path) resolves with the bytes, or null when the game has no such file (a map's, say);
-// it rejects when the file cannot be read.
+// it rejects when the file cannot be read, with `missing` when the host has none.
 export function gameFileReader(port, { concurrency = PAGE_CONCURRENCY } = {}) {
   const pending = new Map(); // id -> {resolve, reject}
   const stats = { files: 0, bytes: 0 };
   let nextId = 0;
-  port.onmessage = ({ data: { id, bytes, error } }) => {
+  port.onmessage = ({ data: { id, bytes, error, missing } }) => {
     const { resolve, reject } = pending.get(id);
     pending.delete(id);
-    if (error) return reject(new Error(error));
+    if (error) return reject(Object.assign(new Error(error), { missing }));
     if (bytes) {
       stats.files++;
       stats.bytes += bytes.byteLength;

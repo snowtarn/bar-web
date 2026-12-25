@@ -13,6 +13,9 @@ export const PREVIEW_MIN_BYTES = 256 * 1024;
 
 const PREVIEW_FOLDER = `preview/${PREVIEW_SIZE}/`;
 
+/** Where the preview of the content store's file at `url` is, if it has one. */
+export const previewPath = (url: string): string => `${PREVIEW_FOLDER}${url}`;
+
 /** An asset list's entry, as far as previews go. */
 export interface PreviewSource {
   path: string;
@@ -25,5 +28,5 @@ export interface PreviewSource {
 export function previewUrl(entry: PreviewSource): string | null {
   const large = entry.bytes >= PREVIEW_MIN_BYTES;
   const unitDds = entry.group === "models" && entry.path.toLowerCase().endsWith(".dds");
-  return large && unitDds ? `${PREVIEW_FOLDER}${entry.url}` : null;
+  return large && unitDds ? previewPath(entry.url) : null;
 }

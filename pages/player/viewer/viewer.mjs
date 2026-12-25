@@ -60,7 +60,7 @@ import { pageMs } from "./load-timeline.mjs";
 import { backdropAddress, showMapBackdrop } from "./map-backdrop.mjs";
 import { firstFound } from "./map-files.mjs";
 import { loadMapTexture } from "./map-texture.mjs";
-import { enableDecals, iconAssets, modelAssets } from "./model-assets.mjs";
+import { enableDecals, enableModels, iconAssets } from "./model-assets.mjs";
 import { judgedRun, viewerSettings } from "./options.mjs";
 import { rendererLabel, rendererOption, viewerQuality } from "./page-shell.mjs";
 import { rendererMissing, stopUndrawn } from "./renderer-missing.mjs";
@@ -71,6 +71,7 @@ import { sleepSwitch } from "./sleep-switch.mjs";
 import { nextFrame, until } from "./waits.mjs";
 
 const STATUS_MS = 250;
+const MODEL_FILES_AT_ONCE = 8;
 const OPENING_FRAMES = 10 * 30; // a replay shows the start boxes this long
 const LAST_FRAME_WAIT_MS = 10_000; // the interface waits this long for the replay's length
 const CONSOLE_TAG = "[RenderInterface]"; // engine log lines also shown in the console as they come
@@ -258,11 +259,20 @@ function qualityPreset(name, coarse = matchMedia("(pointer: coarse)").matches) {
 
 // The page reads game files itself where the worker offers them: the engine would wait for
 // each download on its simulation thread (game-files.mjs). The rest goes through the engine.
+// `preview`: a texture's small copy, or null (game-previews.mjs); `atOnce`: how many files the
+// model loader may ask for at a time (the engine answers one).
 export function pageReads(viewer, gameFiles) {
   const engineRead = (path) => viewer.findAsset(path);
-  if (!gameFiles) return { read: engineRead, stats: null };
+  if (!gameFiles) return { read: engineRead, stats: null, atOnce: 1 };
   const files = gameFileReader(gameFiles);
-  return { read: firstFound(files.read, engineRead), stats: files.stats };
+  const read = (path, options) => patiently(() => files.read(path, options));
+  const preview = (path) => files.read(previewName(path)).catch(() => null);
+  return {
+    read: firstFound(read, engineRead),
+    preview,
+    stats: files.stats,
+    atOnce: MODEL_FILES_AT_ONCE,
+  };
 }
 
 // globalThis.skirmish: the checks' handle for scripts.
@@ -342,10 +352,7 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
   run.reads = pageReads(viewer, engine.gameFiles);
   const { read } = run.reads;
   if (run.liveChat) readChatStrings(run, read);
-  if (options.models)
-    viewer.enableModels(modelAssets(read, { bc: options.bc && viewer.supportsBc }), {
-      normals: quality.effects.normalMaps,
-    });
+  if (options.models) enableModels(viewer, run.reads, { bc: options.bc });
   if (options.icons) viewer.enableIcons(iconAssets(read));
   enableDecals(viewer, read, { bc: options.bc });
   run.mapMetal = createMapMetal();

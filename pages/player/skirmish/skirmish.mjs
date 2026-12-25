@@ -42,7 +42,7 @@ import { endLoadScreen } from "../viewer/load-end.mjs";
 import { loadTimeline, markOnce } from "../viewer/load-timeline.mjs";
 import { showMapBackdrop } from "../viewer/map-backdrop.mjs";
 import { loadMapTexture } from "../viewer/map-texture.mjs";
-import { enableDecals, iconAssets, modelAssets } from "../viewer/model-assets.mjs";
+import { enableDecals, enableModels, iconAssets } from "../viewer/model-assets.mjs";
 import { viewerSettings } from "../viewer/options.mjs";
 import { rendererMissing, stopUndrawn } from "../viewer/renderer-missing.mjs";
 import { checkOrder } from "../viewer/skirmish-check.mjs";
@@ -137,7 +137,7 @@ async function drawGame(page, reader, engine, run, allyTeam) {
   const device = profileAndScale(viewer, gpu, new URLSearchParams(location.search));
   viewer.requestView(allyTeam); // the team tables are not read yet
   const reads = pageReads(viewer, engine.gameFiles);
-  viewer.enableModels(modelAssets(reads.read, { bc: viewer.supportsBc }), { normals: true });
+  enableModels(viewer, reads);
   viewer.enableIcons(iconAssets(reads.read));
   enableDecals(viewer, reads.read, { bc: true });
   const metal = createMapMetal();

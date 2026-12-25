@@ -47,6 +47,7 @@ import { enginePhaseOf } from "./engine-phase.mjs";
 import { errorText } from "./error-text.mjs";
 import { fallbackSummary, installFallback } from "./fallback.mjs";
 import { fileIndex } from "./game-files.mjs";
+import { previewEntries } from "./game-previews.mjs";
 import { helperSummary } from "./helper-summary.mjs";
 import { createLine } from "./line.mjs";
 import { LoadError } from "./load-error.mjs";
@@ -255,6 +256,11 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
   });
   const fallback = lazy ? fallbackEntries(content.packageEntries, sourceSpec.base) : null;
   const copies = withUrls(content.copies, sourceSpec.base);
+  const gameFiles = () =>
+    new Map([
+      ...fileIndex(content.sdpFiles, new Map([...fallback, ...copies])),
+      ...withUrls(previewEntries(content.sdpFiles), sourceSpec.base),
+    ]);
   const whenIdle = (e) => ({ ...e, url: entryUrl(sourceSpec.base, e), priority: "low" });
   files.mounts[CONTENT_MOUNT] = content.blobs;
   files.content = {
@@ -274,7 +280,7 @@ async function broughtInputs(manifest, sourceSpec, { dir, content: contentDir },
     cache: content.cache,
     archives: [packageArchive(content.game.package)],
     fallback,
-    gameFiles: fallback && fileIndex(content.sdpFiles, new Map([...fallback, ...copies])),
+    gameFiles: fallback && gameFiles(),
     // after the program, and the files that the engine waits for
     background: content.background.map(whenIdle),
     later: content.later.map(whenIdle),
@@ -454,7 +460,7 @@ const luaUIModeOf = (request) =>
   request.play && request.luaUI !== "barui" ? "whitelist" : request.luaUI;
 
 const withUrls = (entries, base) =>
-  new Map(Array.from(entries, ([md5, e]) => [md5, { ...e, url: entryUrl(base, e) }]));
+  new Map(Array.from(entries, ([key, e]) => [key, { ...e, url: entryUrl(base, e) }]));
 
 function fallbackEntries(packageEntries, base) {
   return withUrls(

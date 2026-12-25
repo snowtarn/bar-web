@@ -62,6 +62,13 @@ export function modelAssets(fetch, { bc, preview }) {
   };
 }
 
+// `reads`: viewer.mjs pageReads. Of the whole textures, which are large, one comes at a time, so
+// that a new unit's model finds the line half free at worst.
+export function enableModels(viewer, { read, preview, atOnce }, { bc = true } = {}) {
+  const assets = modelAssets(read, { bc: bc && viewer.supportsBc, preview });
+  viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAtOnce: 1 });
+}
+
 // BAR's decal atlas is 4096 texels a side; the publish step stores this level and below
 // (tools/replay asset-set.ts).
 export const DECAL_ATLAS_SIZE = 1024;

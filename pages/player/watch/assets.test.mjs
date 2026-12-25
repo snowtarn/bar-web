@@ -53,8 +53,8 @@ test("a file the browser has unpacked (Content-Encoding) is not unpacked again",
 function readerOf(answers) {
   const waits = [];
   const fetchFn = async () => answers.shift()();
-  const sleep = async (ms) => waits.push(ms);
-  const { read } = assetReader(LIST, "http://x/content", { fetchFn, sleep });
+  const wait = async (ms) => waits.push(ms);
+  const { read } = assetReader(LIST, "http://x/content", { fetchFn, wait });
   return { waits, read: () => read("objects3d/armpw.s3o") };
 }
 const broken = () => {
