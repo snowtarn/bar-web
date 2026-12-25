@@ -294,6 +294,18 @@ test("a model in view and its textures' previews come before the other models, n
   assert.equal(loader.stats.textures, 4);
 });
 
+test("a model that waits comes before the others once it is in view", async () => {
+  const { assets, fetched } = fakeAssets({ ...ARM, ...COR });
+  const loader = new ModelLoader(assets, fakeSink().sink, () => {});
+  loader.want(5, "units/armpw.s3o");
+  loader.want(7, "units/armck.s3o");
+  loader.want(6, "units/corak.s3o");
+  loader.want(6, "units/corak.s3o", undefined, true);
+  await loader.settled();
+  assert.deepEqual(fetched.slice(0, 2), ["objects3d/units/armpw.s3o", "objects3d/units/corak.s3o"]);
+  assert.equal(loader.stats.models, 3);
+});
+
 test("a preview that cannot be read: the texture is loaded whole at once", async () => {
   const run = load(ARM, [[5, "units/armpw.s3o"]], {
     previews: { "unittextures/arm_color.dds": "bad" },

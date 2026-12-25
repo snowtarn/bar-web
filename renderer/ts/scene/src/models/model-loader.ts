@@ -143,6 +143,12 @@ interface Held {
   whole: Task[];
 }
 
+// A model asked for that is not in view, and its place in the queue.
+interface Waiting {
+  task: Task;
+  load(priority: number): Promise<void>;
+}
+
 interface Shown {
   def: number;
   mesh: ModelMesh;
@@ -173,6 +179,7 @@ export class ModelLoader {
   private readonly concurrency: number;
   private readonly largeAtOnce: number;
   private readonly asked = new Set<number>();
+  private readonly waitingModels = new Map<number, Waiting>(); // by definition
   private readonly expected = new Set<number>(); // asked for ahead, not wanted yet
   // by key: whether it can be drawn, once it was read or failed
   private readonly texturesAsked = new Map<string, Promise<boolean>>();
@@ -209,21 +216,42 @@ export class ModelLoader {
   }
 
   /**
-   * Asks for a definition's model (once; later calls are ignored), drawn with `surface`;
-   * `inView`: before those that are not.
+   * Asks for a definition's model (once), drawn with `surface`; `inView`: before those that are
+   * not, also when it was asked for already and still waits.
    */
   want(def: number, modelName: string, surface: Surface = Surface.textured, inView = false): void {
-    if (this.asked.has(def)) return;
+    if (this.asked.has(def)) {
+      if (inView) this.hurry(def);
+      return;
+    }
     this.asked.add(def);
     this.stats.wanted++;
     this.stats.firstWantedAt ??= now();
     this.expected.delete(def);
-    const priority = inView ? IN_VIEW : NOW;
-    this.push(priority, () =>
-      this.loadModel(def, modelName, surface, priority).catch((error: unknown) => {
+    const load = (priority: number) => {
+      this.waitingModels.delete(def);
+      return this.loadModel(def, modelName, surface, priority).catch((error: unknown) => {
         this.stats.failed.push({ def, file: modelName, reason: String(error) });
-      }),
-    );
+      });
+    };
+    if (inView) this.push(IN_VIEW, () => load(IN_VIEW));
+    else this.pushModel(def, load);
+  }
+
+  private pushModel(def: number, load: Waiting["load"]): void {
+    const task = () => load(NOW);
+    this.waitingModels.set(def, { task, load });
+    this.push(NOW, task);
+  }
+
+  // A model that waits among those not in view goes before them.
+  private hurry(def: number): void {
+    const waiting = this.waitingModels.get(def);
+    if (!waiting) return;
+    this.waitingModels.delete(def);
+    const queue = this.tasks[NOW];
+    queue.splice(queue.indexOf(waiting.task), 1);
+    this.push(IN_VIEW, () => waiting.load(IN_VIEW));
   }
 
   /**

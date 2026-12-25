@@ -324,10 +324,13 @@ export class AssetLoading implements FrameListener {
   }
 
   private askForModel(loader: ModelLoader, def: number, inView: boolean): void {
-    if (def >= this.defsSeen.length || this.defsSeen[def] === 1) return;
+    if (def >= this.defsSeen.length) return;
+    const seen = this.defsSeen[def] === 1;
+    if (!seen || inView)
+      loader.want(def, this.builder.unitDefs[def]?.model ?? "", Surface.textured, inView);
+    if (seen) return;
     this.defsSeen[def] = 1;
     this.definitionsSeen++;
-    loader.want(def, this.builder.unitDefs[def]?.model ?? "", Surface.textured, inView);
     this.expectShotModels(loader, this.builder.unitDefs[def]?.name ?? "");
   }
 
