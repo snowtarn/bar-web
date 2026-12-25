@@ -54,7 +54,7 @@ export const LATER_PIPELINES = {
    * Wanted always, before any other set (backend/device-pipelines.ts). A still picture of a battle
    * looks whole without shots, glows and smoke. The others here have nothing to draw in a first
    * picture: craters and ground plates wait for their atlases and shadow shapes for the models,
-   * and orders and ranges are of what the player selects.
+   * and orders and ranges come with the page's interface, which is there after it.
    */
   effects: {
     ...SHOT_PIPELINES,
