@@ -9,7 +9,7 @@
   },
   "scripts": {
     "lint": "biome check . && tsc --noEmit",
-    "test": "node --test \"**/*.test.mjs\" \"**/*.test.ts\"",
+    "test": "node --no-concurrent-recompilation --test \"**/*.test.mjs\" \"**/*.test.ts\"",
     "format": "biome check --write ."
   },
   "devDependencies": {
