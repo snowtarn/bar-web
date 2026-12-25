@@ -40,7 +40,7 @@ test("a pack is its files unpacked, end to end, sent as Brotli", async () => {
   const to = store();
   const list = await makePacks(groupsWith([tank, plane]), sizes, null, to);
   const [pack] = list.models as [GamePack];
-  const sent = to.kept.get(`packs/${pack.sha256}.pack`) as Uint8Array;
+  const sent = to.kept.get(`packs/${pack.sha256}.pack.br`) as Uint8Array;
   const bytes = brotliDecompressSync(sent);
   assert.deepEqual(bytes, Buffer.concat([TANK, PLANE]));
   assert.equal(pack.sha256, hash("sha256", bytes));

@@ -58,7 +58,7 @@ const packList = (pack) => JSON.stringify({ format: PACKS_FORMAT, ...packs(pack)
 
 test("a pack list and a pack are found by hash", () => {
   assert.equal(packListPath(MD5), `packs/${MD5}.json`);
-  assert.equal(packPath(SHA), `packs/${SHA}.pack`);
+  assert.equal(packPath(SHA), `packs/${SHA}.pack.br`);
 });
 
 test("a pack list is read when each pack says its size packed and unpacked", () => {

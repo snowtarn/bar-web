@@ -60,7 +60,7 @@ export const PACKS_FORMAT = "bar-packs-1";
 export const PACK_GROUPS = ["code", "models", "legion", "rest", "others"];
 
 export const packListPath = (packageMd5) => `packs/${packageMd5}.json`;
-export const packPath = (sha256) => `packs/${sha256}.pack`;
+export const packPath = (sha256) => `packs/${sha256}.pack.br`;
 
 const isPack = (pack) => isBundle(pack) && Number.isInteger(pack.packed) && pack.packed > 0;
 

@@ -9,7 +9,7 @@
 //               scripts are opened before the first)
 //   --opened    the --work folder of an earlier run, to take what it traced
 //   --work      a new folder for the engine's runs
-//   --out       the content folder written to: packs/<package>.json, packs/<sha256>.pack
+//   --out       the content folder written to: packs/<package>.json, packs/<sha256>.pack.br
 //               (Brotli: to be served with Content-Encoding: br), and pool/ with the smaller
 //               copies of the decal atlases (packs/copies.ts)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

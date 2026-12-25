@@ -310,8 +310,8 @@ test("packs are taken before bundles", async () => {
   const host = hostWith(bundleList, [], packList);
   const setup = { game: info.gameVersion, map: info.map };
   const content = await gameContent(host.source, setup, { lazy: true });
-  assert.deepEqual(packPaths(content.background), [`packs/${"e".repeat(64)}.pack`]);
-  assert.ok(host.calls.flat().includes(`packs/${"d".repeat(64)}.pack`));
+  assert.deepEqual(packPaths(content.background), [`packs/${"e".repeat(64)}.pack.br`]);
+  assert.ok(host.calls.flat().includes(`packs/${"d".repeat(64)}.pack.br`));
   assert.equal(
     host.calls.flat().some((path) => path.startsWith("bundles/") && path.endsWith(".pack")),
     false,
@@ -323,7 +323,7 @@ test("an engine that cannot ask for a file gets every pack before it starts", as
   const setup = { game: info.gameVersion, map: info.map, ais: [] };
   const content = await gameContent(host.source, setup, { lazy: false });
   assert.deepEqual([content.background, content.later], [[], []]);
-  assert.ok(host.calls.flat().includes(`packs/${"e".repeat(64)}.pack`));
+  assert.ok(host.calls.flat().includes(`packs/${"e".repeat(64)}.pack.br`));
 });
 
 test("the page reads the smaller copy of a file that has one", () => {

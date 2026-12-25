@@ -61,5 +61,5 @@ test("a pack whose files are all stored is not fetched, and stored files are the
 
 test("a pack is stored by its unpacked size and downloaded by its packed one", () => {
   const [entry] = planFor(SKIRMISH).bundles;
-  assert.deepEqual([entry.path, entry.size, entry.packed], ["packs/code.pack", 10, 4]);
+  assert.deepEqual([entry.path, entry.size, entry.packed], ["packs/code.pack.br", 10, 4]);
 });
