@@ -17,7 +17,8 @@ export interface TraceSetup {
   ais: Player[];
 }
 
-const COMET = { name: "Comet Catcher Remake 1.8", fileName: "comet_catcher_remake_1.8" };
+// It ships textures for the game's rocks of the map's own kind, whose models only such maps open.
+const GLITTERS = { name: "All That Glitters v2.2.3", fileName: "all_that_glitters_v2.2.3" };
 const COAST = { name: "Coast To Coast BAR v1.0", fileName: "coast_to_coast_bar_v1.0" };
 
 const against = (ai: string, faction: string, allyTeam = 1): Player => ({ ai, faction, allyTeam });
@@ -32,7 +33,7 @@ export const TRACE_SETUPS: TraceSetup[] = [
   },
   {
     name: "barb",
-    map: COMET,
+    map: GLITTERS,
     faction: "Cortex",
     playerAi: { ai: "BARb" },
     ais: [against("BARb", "Armada")],
