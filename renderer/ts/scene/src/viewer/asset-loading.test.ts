@@ -8,7 +8,12 @@ import { FrameBuilder } from "../frame/frame-builder.ts";
 import type { LevelAssets } from "../models/level-loader.ts";
 import type { ModelAssets } from "../models/model-loader.ts";
 import { InterfaceReader } from "../reader/interface-reader.ts";
-import { AssetLoading, type AssetSinks } from "./asset-loading.ts";
+import {
+  AssetLoading,
+  type AssetSinks,
+  type CraterAssets,
+  type IconAssets,
+} from "./asset-loading.ts";
 
 const DUMP = new URL("../../../../../tests/fixtures/conformance/cbb8.block.gz", import.meta.url);
 
@@ -90,4 +95,62 @@ test("what a unit seen may fire is loaded after the units, before anything was f
   loading.enableModels({ ...trianglesOnly, fetch }, false, { bytesPerFrame: 0 });
   await loading.modelsSettled();
   assert.equal(fetched.at(-1), `objects3d/${weapons.names[last]}`);
+});
+
+// A host that refuses every file until it is `reached`; without `file` it has none.
+function hostWith(file: Uint8Array | null, reached = false) {
+  const host = { reached, asked: 0 };
+  const fetch = async () => {
+    host.asked++;
+    if (!host.reached) throw new Error("no connection");
+    return file;
+  };
+  return { host, fetch };
+}
+
+const soon = () => new Promise((resolve) => setImmediate(resolve));
+
+function iconsFrom({ host, fetch }: ReturnType<typeof hostWith>) {
+  const builder = closeUp();
+  const loading = new AssetLoading(builder, { setIconCell: () => {} } as unknown as AssetSinks);
+  const decode = async () => ({ width: 1, height: 1, data: new Uint8Array(4) });
+  loading.enableIcons({ fetch, decode } as IconAssets);
+  return { host, loading, icons: builder.icons };
+}
+
+test("icons that could not be read are loaded once the host is back", async () => {
+  const { host, loading, icons } = iconsFrom(hostWith(new Uint8Array(1)));
+  await loading.iconsSettled();
+  const wanted = loading.iconsFailed;
+  assert.ok(wanted > 1);
+  host.reached = true;
+  loading.retryLost();
+  await soon();
+  assert.equal(icons.loaded, wanted);
+  assert.equal(loading.iconsFailed, 0);
+});
+
+test("icons the host does not have are not asked for again", async () => {
+  const { host, loading } = iconsFrom(hostWith(null, true));
+  await loading.iconsSettled();
+  const { asked } = host;
+  loading.retryLost();
+  await soon();
+  assert.equal(host.asked, asked);
+});
+
+test("the atlases that could not be read are loaded once the host is back", async () => {
+  const { host, fetch } = hostWith(new Uint8Array(1));
+  const set: string[] = [];
+  const loading = new AssetLoading(closeUp(), {
+    setCraterAtlas: () => set.push("craters"),
+    setPlateAtlas: () => set.push("plates"),
+  } as unknown as AssetSinks);
+  const assets = { fetch, parseAtlas: async () => ({}) } as unknown as CraterAssets;
+  await Promise.all([loading.enableCraters(assets), loading.enableGroundPlates(assets, {})]);
+  assert.deepEqual(set, []);
+  host.reached = true;
+  loading.retryLost();
+  await soon();
+  assert.deepEqual(set, ["craters", "plates"]);
 });

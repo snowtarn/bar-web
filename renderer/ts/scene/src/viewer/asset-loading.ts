@@ -22,6 +22,7 @@ import {
   type ModelSink,
   modelPaths,
 } from "../models/model-loader.ts";
+import { orUnread, Unread } from "../models/unread.ts";
 import { digitImage } from "../overlays/digit-image.ts";
 import {
   PLATE_ATLAS,
@@ -34,14 +35,18 @@ import { digitPicture, pictureOf, type UnitMark } from "../overlays/unit-marks.t
 import type { TextureData } from "../terrain/texture-data.ts";
 import type { IconImage } from "../units/icon-atlas.ts";
 import { LoadBudget } from "./load-budget.ts";
+import { LostLoads } from "./lost-loads.ts";
 
-/** How icon images are read: fetch(path) gives a file's bytes or null; decode makes RGBA8 of them. */
+/**
+ * How icon images are read: fetch(path) gives a file's bytes or null; decode makes RGBA8 of them. A
+ * failure of fetch that says `missing` is final, any other is tried again (retryLost).
+ */
 export interface IconAssets {
   fetch(path: string): Promise<Uint8Array | null>;
   decode(bytes: Uint8Array, path: string): Promise<IconImage>;
 }
 
-/** How a decal atlas (the craters', the ground plates') is read: fetch(path) gives a file's bytes or null; parse makes a texture of the atlas. */
+/** How a decal atlas (the craters', the ground plates') is read: fetch as IconAssets'; parse makes a texture of the atlas. */
 export interface CraterAssets {
   fetch(path: string): Promise<Uint8Array | null>;
   parseAtlas(bytes: Uint8Array): Promise<TextureData>;
@@ -95,8 +100,10 @@ export function levelsUntil(levels: LevelSink, disposed: () => boolean): LevelSi
   };
 }
 
+const fetchAll = (assets: CraterAssets, paths: readonly string[]) =>
+  Promise.all(paths.map((path) => orUnread(() => assets.fetch(path))));
+
 export class AssetLoading implements FrameListener {
-  iconsFailed = 0;
   definitionsSeen = 0; // definitions with a unit seen so far
   private readonly builder: FrameBuilder;
   private readonly sinks: AssetSinks;
@@ -112,6 +119,8 @@ export class AssetLoading implements FrameListener {
   private readonly featureDefsSeen: Uint8Array;
   private iconAssets: IconAssets | null = null;
   private readonly iconsAsked = new Set<string>();
+  private readonly iconsLacking = new Set<string>(); // that could not be loaded
+  private readonly lost = new LostLoads(); // of the icons and the atlases
   private iconLoads: Promise<void> = Promise.resolve();
 
   constructor(builder: FrameBuilder, sinks: AssetSinks) {
@@ -183,10 +192,11 @@ export class AssetLoading implements FrameListener {
     for (const def of this.defsLoaded) this.addLevels(def);
   }
 
-  /** Asks again for the models and textures that could not be read for now (model-loader.ts). */
+  /** Asks again for what could not be read for now (model-loader.ts, lost-loads.ts). */
   retryLost(): void {
     this.loader?.retryLost();
     this.levels?.retryLost();
+    void this.lost.retry();
   }
 
   // Features and projectiles have keys beyond the unit definitions'.
@@ -230,6 +240,10 @@ export class AssetLoading implements FrameListener {
     return this.levels?.stats ?? null;
   }
 
+  get iconsFailed(): number {
+    return this.iconsLacking.size;
+  }
+
   // Whether every icon image asked for so far is loaded (or failed).
   async iconsSettled(): Promise<void> {
     await this.iconLoads;
@@ -237,12 +251,25 @@ export class AssetLoading implements FrameListener {
 
   /**
    * Loads the crater atlas and its table through `assets`; the craters are drawn
-   * once both are in. Resolves when they are (or failed: then none are drawn).
+   * once both are in. Resolves when they are (or could not be read: then none are drawn
+   * before retryLost() loads them).
    */
-  async enableCraters(assets: CraterAssets): Promise<void> {
-    const [table, atlas, normals] = await Promise.all(
-      [DECAL_ATLAS_TABLE, DECAL_ATLAS, DECAL_NORMALS].map((path) => assets.fetch(path)),
-    );
+  enableCraters(assets: CraterAssets): Promise<void> {
+    return this.loadAtlas(() => this.loadCraters(assets));
+  }
+
+  private loadAtlas(load: () => Promise<void>): Promise<void> {
+    return this.lost.run(load).catch((error) => {
+      if (!(error instanceof Unread)) throw error;
+    });
+  }
+
+  private async loadCraters(assets: CraterAssets): Promise<void> {
+    const [table, atlas, normals] = await fetchAll(assets, [
+      DECAL_ATLAS_TABLE,
+      DECAL_ATLAS,
+      DECAL_NORMALS,
+    ]);
     if (!table || !atlas || !normals) return;
     const textures = await Promise.all([assets.parseAtlas(atlas), assets.parseAtlas(normals)]);
     if (this.disposed) return;
@@ -252,12 +279,14 @@ export class AssetLoading implements FrameListener {
 
   /**
    * Loads the ground plates' atlas and its table through `assets`; the buildings' plates (`table`)
-   * are drawn once both are in. Resolves when they are (or failed: then none are drawn).
+   * are drawn once both are in. Resolves as enableCraters.
    */
-  async enableGroundPlates(assets: CraterAssets, table: PlateTable): Promise<void> {
-    const [rects, file] = await Promise.all(
-      [PLATE_ATLAS_TABLE, PLATE_ATLAS].map((path) => assets.fetch(path)),
-    );
+  enableGroundPlates(assets: CraterAssets, table: PlateTable): Promise<void> {
+    return this.loadAtlas(() => this.loadGroundPlates(assets, table));
+  }
+
+  private async loadGroundPlates(assets: CraterAssets, table: PlateTable): Promise<void> {
+    const [rects, file] = await fetchAll(assets, [PLATE_ATLAS_TABLE, PLATE_ATLAS]);
     if (!rects || !file) return;
     const atlas = await assets.parseAtlas(file);
     if (this.disposed) return;
@@ -285,11 +314,10 @@ export class AssetLoading implements FrameListener {
 
   private askForOrderPicture(assets: IconAssets, pictures: OrderPictures, kind: number): void {
     const path = OrderPictures.path(kind);
-    const load = this.loadIcon(assets, path).then(
-      () => pictures.setCell(kind, this.builder.icons.cellOf(path)),
-      () => {},
-    );
-    this.iconLoads = Promise.all([this.iconLoads, load]).then(() => undefined);
+    this.startIcon(async () => {
+      await this.loadIcon(assets, path);
+      pictures.setCell(kind, this.builder.icons.cellOf(path));
+    });
   }
 
   frameRead(): void {
@@ -430,14 +458,26 @@ export class AssetLoading implements FrameListener {
   private askForIcon(assets: IconAssets, bitmap: string | null): void {
     if (bitmap === null || this.iconsAsked.has(bitmap)) return;
     this.iconsAsked.add(bitmap);
-    const load = this.loadIcon(assets, bitmap).catch(() => {
-      this.iconsFailed++;
-    });
-    this.iconLoads = Promise.all([this.iconLoads, load]).then(() => undefined);
+    this.startIcon(() => this.loadUnitIcon(assets, bitmap));
+  }
+
+  private startIcon(load: () => Promise<void>): void {
+    const loaded = this.lost.run(load).catch(() => {});
+    this.iconLoads = Promise.all([this.iconLoads, loaded]).then(() => undefined);
+  }
+
+  private async loadUnitIcon(assets: IconAssets, bitmap: string): Promise<void> {
+    this.iconsLacking.delete(bitmap);
+    try {
+      await this.loadIcon(assets, bitmap);
+    } catch (error) {
+      this.iconsLacking.add(bitmap);
+      throw error;
+    }
   }
 
   private async loadIcon(assets: IconAssets, bitmap: string): Promise<void> {
-    const bytes = await assets.fetch(bitmap);
+    const bytes = await orUnread(() => assets.fetch(bitmap));
     if (!bytes) throw new Error(`icon ${bitmap}: not found`);
     this.place(bitmap, await assets.decode(bytes, bitmap));
   }

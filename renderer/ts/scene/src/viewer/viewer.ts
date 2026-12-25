@@ -580,7 +580,7 @@ export class Viewer {
     this.loading.enableModels(assets, normals, { bytesPerFrame: loadBytesPerFrame, ...limits });
   }
 
-  /** Asks again for models and textures that could not be read: now and then, and when the connection is back. */
+  /** Asks again for files (models, textures, icons, atlases) that could not be read: now and then, and when the connection is back. */
   retryLost(): void {
     this.loading.retryLost();
   }
