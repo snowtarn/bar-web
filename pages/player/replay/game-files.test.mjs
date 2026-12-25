@@ -68,6 +68,21 @@ test("a file that cannot be read rejects with its path", async () => {
   files.close();
 });
 
+test("a read that waits for no other is answered while the rest take their turns", async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const get = async (e) => {
+    if (e.md5 === "bb02") await held;
+    return gzipped(e);
+  };
+  const files = connected(get, { concurrency: 1 });
+  const sound = files.read("sounds/shot.wav");
+  assert.equal(text(await files.readNow("unitpics/armcom.dds")), "picture");
+  release();
+  assert.equal(text(await sound), "sound");
+  files.close();
+});
+
 test("a file that the host does not have is told from one that did not come", async () => {
   const failing = (reason) => () => Promise.reject(Object.assign(new Error("no"), { reason }));
   for (const [reason, missing] of [

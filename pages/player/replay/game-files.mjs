@@ -5,8 +5,9 @@
 //
 //   fileIndex(sdpFiles, entries) -> Map(lower-case game path -> pool entry)
 //   serveGameFiles(port, index, get)      the helper's side: get(entry) -> the File, gzipped or not
-//   gameFileReader(port, {concurrency}) -> {read(path, {priority}) -> Uint8Array | null, stats}
-// A read may ask for the download priority ("low": fetched after what the page needs first).
+//   gameFileReader(port, {concurrency}) -> {read(path, {priority}), readNow(path), stats}
+// A read gives a Uint8Array or null. It may ask for the download priority ("low": fetched after what
+// the page needs first). readNow waits for no other read: the caller limits its own.
 
 import { poolContent } from "../data/gzip.mjs";
 
@@ -81,5 +82,9 @@ export function gameFileReader(port, { concurrency = PAGE_CONCURRENCY } = {}) {
       port.postMessage(priority ? { id, path, priority } : { id, path });
     });
   const limited = limiter(concurrency);
-  return { read: (path, { priority } = {}) => limited(() => ask(path, priority)), stats };
+  return {
+    read: (path, { priority } = {}) => limited(() => ask(path, priority)),
+    readNow: (path) => ask(path),
+    stats,
+  };
 }
