@@ -8,11 +8,14 @@ import {
   preset,
   UiChannelReader,
 } from "../../../renderer/ts/scene/dist/index.js";
+import { finerModelsAt } from "../../shared/finer-models.mjs";
+import { readSite } from "../../shared/site-config.mjs";
 import { clock } from "../../ui/clock.mjs";
 import { noteStep, sampling, track } from "../../usage/track.mjs";
 import { startOfBarConfig, watchBarConfig } from "../barui/bar-config.mjs";
 import { detectLayout } from "../barui/keyboard-layout.mjs";
 import { ADMITTED_PANELS } from "../barui/luaui-barui.mjs";
+import { startQuality } from "../barui/option-settings.mjs";
 import { resetPageSettings } from "../barui/reset-settings.mjs";
 import { mirrorToWindow } from "../barui/window-mirror.mjs";
 import { createDataSource } from "../features/data-source.mjs";
@@ -36,6 +39,7 @@ import { MENU_BUTTONS, phoneBarSettings, phonePanels, startPreset } from "../ui/
 import { focusClear } from "../viewer/clear-view.mjs";
 import { createViewer, startRendering } from "../viewer/create-viewer.mjs";
 import { deadline } from "../viewer/deadline.mjs";
+import { finerModels } from "../viewer/finer-models.mjs";
 import { markFirstPicture } from "../viewer/first-picture.mjs";
 import { mountHud } from "../viewer/hud.mjs";
 import { endLoadScreen } from "../viewer/load-end.mjs";
@@ -128,24 +132,30 @@ function showLoading(status, run) {
 }
 
 async function drawGame(page, reader, engine, run, allyTeam) {
+  const quality = startQuality(run.barStart.config, presetNow());
   const { viewer, gpu } = await createViewer(page.canvas, reader, {
-    samples: preset(presetNow()).samples,
+    samples: preset(quality).samples,
     started: run.rendering,
     onLost: run.onGpuLost,
   });
-  viewer.setQuality(preset(presetNow()));
+  const finer = finerModels(fetch, finerModelsAt(await readSite(location.href)));
+  const setQuality = (name) => {
+    viewer.setQuality(preset(name));
+    void finer.qualityIs(name, viewer);
+  };
+  setQuality(quality);
   // the quality preset stays BAR's graphics setting's, see barConfig
   const device = profileAndScale(viewer, gpu, new URLSearchParams(location.search));
   viewer.requestView(allyTeam); // the team tables are not read yet
   const reads = pageReads(viewer, engine.gameFiles);
-  enableModels(viewer, reads);
+  enableModels(viewer, reads, { finer });
   viewer.enableIcons(iconAssets(reads.read));
   enableDecals(viewer, reads.read, { bc: true });
   const metal = createMapMetal();
   loadMapTexture(viewer, { bc: true, metal }).catch((e) =>
     console.warn(`[skirmish] map texture: ${e}`),
   );
-  return { viewer, read: reads.read, mapMetal: metal.promise, device };
+  return { viewer, setQuality, read: reads.read, mapMetal: metal.promise, device };
 }
 
 async function lookAtCommander(viewer, team) {
@@ -295,7 +305,7 @@ async function play(run, page, worker, options) {
     ? await sideOfPlayer(source)
     : { team: PLAYER_TEAM, allyTeam: PLAYER_ALLY_TEAM };
   run.team = side.team;
-  const { viewer, read, mapMetal, device } = await drawGame(
+  const { viewer, setQuality, read, mapMetal, device } = await drawGame(
     page,
     reader,
     engine,
@@ -336,7 +346,7 @@ async function play(run, page, worker, options) {
       minimapPanel: run.hud.minimap,
       input: inputSettings,
       viewer,
-      quality: (name) => viewer.setQuality(preset(name)),
+      quality: setQuality,
       reset: () => resetPageSettings({ ranges, sound: run.sound }),
     },
     start: run.barStart,

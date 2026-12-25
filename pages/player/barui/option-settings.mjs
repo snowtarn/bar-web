@@ -15,7 +15,7 @@ export const QUALITY_OF_PRESET = Object.freeze({
   low: "low",
   medium: "medium",
   high: "high",
-  ultra: "high",
+  ultra: "ultra",
 });
 
 // What the settings window starts from: the values the page draws and plays with. `version` tells
@@ -195,6 +195,13 @@ function applyInput(config, previous, input) {
 function applyMinimize(config, previous, minimap) {
   if (changed(config, previous, "MinimapMinimize")) minimap?.show(!isOn(config.MinimapMinimize));
 }
+
+/**
+ * The preset a game is first drawn with, before BAR's settings are applied: `normal`, but ultra
+ * from the start, since the samples of a pixel stay what they are when the page starts.
+ */
+export const startQuality = ({ graphicsPreset }, normal) =>
+  QUALITY_OF_PRESET[graphicsPreset] === "ultra" ? "ultra" : normal;
 
 function applyQuality(config, previous, quality) {
   const name = QUALITY_OF_PRESET[config.graphicsPreset];

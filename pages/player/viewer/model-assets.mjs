@@ -18,6 +18,7 @@ import {
   readTga,
   tgaForUpload,
 } from "../../../renderer/ts/assets/dist/index.js";
+import { withFinerModels } from "./finer-models.mjs";
 import { JET_TABLE } from "./jet-table.mjs";
 import { ORB_TABLE } from "./orb-table.mjs";
 import { PLATE_TABLE } from "./plate-table.mjs";
@@ -64,8 +65,10 @@ export function modelAssets(fetch, { bc, preview }) {
 
 // The second argument: page-reads.mjs pageReads. The whole textures, which are large, come one at a
 // time and after the rest, so that a new unit's model finds the line half free at worst.
-export function enableModels(viewer, { readModel, preview, atOnce }, { bc = true } = {}) {
-  const assets = modelAssets(readModel, { bc: bc && viewer.supportsBc, preview });
+// `finer`: models that go before the game's own (finer-models.mjs).
+export function enableModels(viewer, { readModel, preview, atOnce }, { bc = true, finer } = {}) {
+  const own = modelAssets(readModel, { bc: bc && viewer.supportsBc, preview });
+  const assets = finer ? withFinerModels(own, finer) : own;
   viewer.enableModels(assets, { normals: true, concurrency: atOnce, largeAlone: true });
 }
 

@@ -8,6 +8,7 @@ import {
   rangeWidgetFiles,
   rangeWidgetText,
   seedConfig,
+  startQuality,
 } from "./option-settings.mjs";
 
 // A page to apply to: the range toggles on (those named off are off), and what was set.
@@ -139,7 +140,12 @@ test("the Graphics tab's preset picks the renderer's preset", () => {
   for (const name of ["lowest", "low", "medium", "high", "ultra", "custom"]) {
     applyConfig({ graphicsPreset: name }, {}, target);
   }
-  assert.deepEqual(qualities, ["low", "low", "medium", "high", "high"]);
+  assert.deepEqual(qualities, ["low", "low", "medium", "high", "ultra"]);
+});
+
+test("a game starts with ultra where it was chosen, else with the page's own preset", () => {
+  assert.equal(startQuality({ graphicsPreset: "ultra" }, "medium"), "ultra");
+  assert.equal(startQuality({ graphicsPreset: "high" }, "medium"), "medium");
 });
 
 const dataOf = (entries) => `return { data = { ${entries} } }`;
