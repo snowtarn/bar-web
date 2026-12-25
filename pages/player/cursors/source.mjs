@@ -14,7 +14,11 @@ import {
 } from "../data/track.mjs";
 import { CursorTimeline } from "./timeline.mjs";
 
-// A part that failed is asked for again at the next want.
+const RETRY_MS = 5000;
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A part that failed is asked for again at the first want after a pause: wants come many times a second.
 class PartLoader {
   constructor(load) {
     this.load = load; // (k) -> Promise<decoded part k>
@@ -27,7 +31,7 @@ class PartLoader {
       this.pending.add(k);
       this.load(k)
         .then((part) => timeline.add(k, part))
-        .catch(() => {}) // asked again at the next want
+        .catch(() => pause(RETRY_MS))
         .finally(() => this.pending.delete(k));
     }
   }
