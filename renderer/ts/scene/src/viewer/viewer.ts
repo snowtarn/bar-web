@@ -65,6 +65,7 @@ import {
 import { type Benchmark, benchmark } from "./benchmark.ts";
 import { CameraWatch, DrawRest } from "./draw-rest.ts";
 import { type GpuMemory, gpuMemory } from "./gpu-memory.ts";
+import { GpuWait } from "./gpu-wait.ts";
 import { DEFAULT_PRESET, preset, type Quality } from "./quality.ts";
 import type { RenderScale } from "./render-scale.ts";
 import { type Drawn, drawnBy, FeaturesView, SightView, UnitsView } from "./viewer-state.ts";
@@ -122,6 +123,7 @@ export class Viewer {
   private lastNow = 0;
   private lastDrawn = false; // the last animation frame was drawn, not left out
   private running = false;
+  private readonly gpuWait = new GpuWait();
   private capture: PendingCapture | null = null;
   private lostReport: ((lost: Lost) => void) | null = null;
   private scale: RenderScale | null = null; // null: the screen's own pixel ratio
@@ -590,9 +592,9 @@ export class Viewer {
     this.loading.enableLevels(assets);
   }
 
-  /** Resolves once the GPU has drawn the frames so far. */
-  gpuDone(): Promise<void> {
-    return this.backend.idle();
+  /** Resolves once the GPU has drawn the frames so far, after `limitMs` at the latest; none is drawn meanwhile. */
+  shown(limitMs: number): Promise<void> {
+    return this.gpuWait.until(this.backend.idle(), limitMs);
   }
 
   /** Resolves once a drawn frame lacks no level of detail of a model. */
@@ -1029,6 +1031,11 @@ export class Viewer {
 
   private readonly tick = (now: number): void => {
     if (!this.running) return;
+    if (!this.gpuWait.on) this.step(now);
+    requestAnimationFrame(this.tick);
+  };
+
+  private step(now: number): void {
     const started = performance.now();
     const interval = this.lastNow > 0 ? now - this.lastNow : 0;
     this.lastNow = now;
@@ -1036,8 +1043,7 @@ export class Viewer {
     if (this.resize() || this.changed()) this.rest.stir(now);
     if (this.rest.due(now, this.playback.paused)) this.draw(now, interval, started);
     else this.lastDrawn = false;
-    requestAnimationFrame(this.tick);
-  };
+  }
 
   // Whether there is something new to draw that no input told of: the camera moved, a simulation
   // frame came (a seek), a picture is asked for, models are loading (each frame takes a share) or the
