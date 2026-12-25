@@ -144,11 +144,14 @@ function timeLeft(model, t, now) {
   return `about ${roughly(ms)} left`;
 }
 
+const KB = 1000;
+
 // While nothing comes there is no telling when the rest will.
 function speedLine(model, t, now) {
-  const speed = megabytes(speedOf(model.samples, now));
-  const left = Number(speed) > 0 ? timeLeft(model, t, now) : null;
-  return [`${speed} MB/s`, left].filter(Boolean).join(", ");
+  const speed = Math.round(speedOf(model.samples, now) / KB);
+  const left = speed > 0 ? timeLeft(model, t, now) : null;
+  const told = speed < 100 ? `${speed} KB/s` : `${megabytes(speed * KB)} MB/s`;
+  return [told, left].filter(Boolean).join(", ");
 }
 
 const isComing = (p) => !p.finished && p.plannedFiles > p.downloadedFiles;
