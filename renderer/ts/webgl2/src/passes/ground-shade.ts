@@ -1,6 +1,6 @@
 // The shade of the hills on WebGL2 (webgpu's passes/ground-shade.ts): a filtered half-float
 // texture, which the ground and the models read.
-import { type Frame, GroundShade, type TerrainRect } from "../../../scene/dist/index.js";
+import { type Frame, GroundShade, type TerrainRect, uploadsOf } from "../../../scene/dist/index.js";
 import { bindTexture, type Program } from "../backend/program.ts";
 
 const NO_SHADE = -65504;
@@ -23,7 +23,7 @@ export class GroundShadeGl {
   upload({ groundShaded, heightmap, terrain, uniforms }: Frame): void {
     const current = groundShaded ? this.shade?.sun === uniforms.shadowSun : this.shade === null;
     if (current) {
-      for (const r of this.shade?.update(terrain) ?? []) this.write(r);
+      for (const r of uploadsOf(this.shade?.update(terrain) ?? [])) this.write(r);
       return;
     }
     this.dispose();

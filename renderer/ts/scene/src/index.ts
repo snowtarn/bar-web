@@ -164,7 +164,13 @@ export { groundNormals, groundNormalsIn } from "./terrain/ground-normals.ts";
 export { GroundShade } from "./terrain/ground-shade.ts";
 export { matterMapSize, matterPart, type Part as MatterPart } from "./terrain/matter-parts.ts";
 export { type TerrainPatches, TILE_LEVELS, TILE_WORDS, terrainPatches } from "./terrain/terrain.ts";
-export { boundsOf, grownRect, TerrainCopy, type TerrainRect } from "./terrain/terrain-copy.ts";
+export {
+  boundsOf,
+  grownRect,
+  TerrainCopy,
+  type TerrainRect,
+  uploadsOf,
+} from "./terrain/terrain-copy.ts";
 export { TerrainLod } from "./terrain/terrain-lod.ts";
 export { patchVertex } from "./terrain/terrain-patch.ts";
 export {

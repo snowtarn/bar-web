@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boundsOf, grownRect, TERRAIN_HISTORY, TerrainCopy } from "./terrain-copy.ts";
+import { boundsOf, grownRect, TERRAIN_HISTORY, TerrainCopy, uploadsOf } from "./terrain-copy.ts";
 
 const rect = (x1: number, z1: number, x2: number, z2: number) => ({ x1, z1, x2, z2 });
 
@@ -26,4 +26,15 @@ test("a rectangle grows within the map", () => {
 
 test("the bounds of rectangles hold them all", () => {
   assert.deepEqual(boundsOf([rect(2, 3, 4, 5), rect(0, 4, 3, 9)]), rect(0, 3, 4, 9));
+});
+
+test("changes that fill half the ground around them are uploaded as one", () => {
+  const halves = [rect(0, 0, 9, 4), rect(0, 5, 9, 9)];
+  assert.deepEqual(uploadsOf(halves), [rect(0, 0, 9, 9)]);
+});
+
+test("changes far apart, or none, are uploaded as they are", () => {
+  const corners = [rect(0, 0, 1, 1), rect(60, 60, 61, 61)];
+  assert.equal(uploadsOf(corners), corners);
+  assert.deepEqual(uploadsOf([]), []);
 });

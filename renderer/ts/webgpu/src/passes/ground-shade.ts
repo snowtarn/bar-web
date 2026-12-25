@@ -1,7 +1,7 @@
 // The shade of the hills (scene's ground-shade.ts) as a texture, which the ground and the models
 // read (shaders/include/ground-shade.wgsl): made when it is first asked for, then kept current with
 // the terrain.
-import { type Frame, GroundShade, type TerrainRect } from "../../../scene/dist/index.js";
+import { type Frame, GroundShade, type TerrainRect, uploadsOf } from "../../../scene/dist/index.js";
 import { halfFloat } from "../backend/half-floats.ts";
 
 const NO_SHADE = -65504;
@@ -27,7 +27,7 @@ export class GroundShadeGpu {
   upload({ groundShaded, heightmap, terrain, uniforms }: Frame): boolean {
     const current = groundShaded ? this.shade?.sun === uniforms.shadowSun : this.shade === null;
     if (current) {
-      for (const r of this.shade?.update(terrain) ?? []) this.write(r);
+      for (const r of uploadsOf(this.shade?.update(terrain) ?? [])) this.write(r);
       return false;
     }
     this.shade = groundShaded ? new GroundShade(heightmap, terrain, uniforms.shadowSun) : null;

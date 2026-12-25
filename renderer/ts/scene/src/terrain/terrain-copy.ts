@@ -81,3 +81,13 @@ export function boundsOf(rects: readonly TerrainRect[]): TerrainRect {
   }
   return out;
 }
+
+const areaOf = (r: TerrainRect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
+
+/** What to upload for `rects`: the ground around them all where they fill half of it or more. */
+export function uploadsOf(rects: readonly TerrainRect[]): readonly TerrainRect[] {
+  if (rects.length === 0) return rects;
+  const bounds = boundsOf(rects);
+  const changed = rects.reduce((sum, r) => sum + areaOf(r), 0);
+  return changed * 2 >= areaOf(bounds) ? [bounds] : rects;
+}

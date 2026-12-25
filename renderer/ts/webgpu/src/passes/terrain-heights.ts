@@ -7,26 +7,17 @@
 // ground they lie on, as after a jump in a replay, go in one write: each is a message to the GPU's
 // process, and tens of thousands of them hold up the picture.
 import {
-  boundsOf,
   type Frame,
   groundNormalsIn,
   grownRect,
   type Heightmap,
   type TerrainCopy,
   type TerrainRect,
+  uploadsOf,
 } from "../../../scene/dist/index.js";
 import { gpuBuffer } from "../backend/buffers.ts";
 
 const UNCHANGED: readonly TerrainRect[] = [];
-
-const areaOf = (r: TerrainRect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
-
-/** What to upload for `rects`: the ground around them all where they fill half of it or more. */
-export function uploadsOf(rects: readonly TerrainRect[]): readonly TerrainRect[] {
-  const bounds = boundsOf(rects);
-  const changed = rects.reduce((sum, r) => sum + areaOf(r), 0);
-  return changed * 2 >= areaOf(bounds) ? [bounds] : rects;
-}
 
 export class TerrainHeightsGpu {
   readonly heights: GPUBuffer;

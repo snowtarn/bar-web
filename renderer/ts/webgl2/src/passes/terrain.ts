@@ -21,6 +21,7 @@ import {
   TILE_LEVELS,
   TILE_WORDS,
   terrainPatches,
+  uploadsOf,
   waveTexture,
 } from "../../../scene/dist/index.js";
 import { mayDraw } from "../backend/first-draws.ts";
@@ -134,7 +135,7 @@ export class TerrainGl {
     if (terrain.revision === this.revision) return;
     const rects = terrain.since(this.revision) ?? [this.whole()];
     this.revision = terrain.revision;
-    for (const r of rects) this.write(r);
+    for (const r of uploadsOf(rects)) this.write(r);
     this.matterMap.reshape(rects);
   }
 
