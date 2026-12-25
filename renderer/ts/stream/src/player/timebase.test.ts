@@ -83,9 +83,14 @@ class Session {
     }
   }
 
-  // While playing: the simulated time stands still until the decoder has a frame ready.
-  async decoded(): Promise<void> {
-    while (this.player.stats.queued === 0) await later();
+  // As `seconds` while playing, but the simulated time stands still until the decoder has a frame
+  // ready: a busy machine changes nothing.
+  async decodedSeconds(s: number, each: () => void): Promise<void> {
+    for (let i = 0; i < s * 60; i++) {
+      while (this.player.stats.queued === 0) await later();
+      this.tick();
+      each();
+    }
   }
 
   async seek(frame: number): Promise<void> {
@@ -205,7 +210,7 @@ test("a speed changed mid-interpolation goes on from the time drawn, at the new 
   s.tick();
   const from = s.drawn().time;
   let last = from;
-  await s.seconds(2, () => {
+  await s.decodedSeconds(2, () => {
     const { time } = s.drawn();
     assert.ok(time >= last && time - last <= step60(0.25) + 1, `${last} to ${time}`);
     last = time;
@@ -217,12 +222,10 @@ test("while playing at speed 1, most frames drawn are between two simulation fra
   const s = await Session.open();
   await s.seconds(0.5);
   let between = 0;
-  for (let i = 0; i < 120; i++) {
-    await s.decoded();
-    s.tick();
+  await s.decodedSeconds(2, () => {
     const alpha = s.builder.clock.alpha(s.now);
     if (alpha > 0 && alpha < 1) between++;
-  }
+  });
   assert.ok(between >= 50, `${between} of 120`);
 });
 
