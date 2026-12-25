@@ -88,6 +88,7 @@ export class Reporter {
     this.stops = [];
     this.player = null;
     this.pictured = false;
+    this.over = false; // the load or the game failed: only its card is left
     this.engine = {}; // the skirmish's engine: {arch, build}
     this.seeks = 0; // the player's seek count at the last heartbeat
     this.downloaded = 0; // the playback buffer's bytes at the last heartbeat
@@ -260,6 +261,7 @@ export class Reporter {
   }
 
   failed(error) {
+    this.over = true;
     this.mark.end();
     this.errors.report("load", error);
   }
@@ -270,6 +272,7 @@ export class Reporter {
     const { env } = this;
     try {
       const observer = env.observe((list) => {
+        if (this.over) return;
         for (const entry of list.getEntries()) {
           const stall = frameStall(entry);
           if (stall)
