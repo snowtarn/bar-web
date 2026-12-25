@@ -49,6 +49,7 @@ import { fallbackSummary, installFallback } from "./fallback.mjs";
 import { fileIndex } from "./game-files.mjs";
 import { helperSummary } from "./helper-summary.mjs";
 import { createLine } from "./line.mjs";
+import { LoadError } from "./load-error.mjs";
 import { luaUIReplacement } from "./luaui-mode.mjs";
 import { withLuaUIStub } from "./luaui-stub.mjs";
 import { downloadBytes, downloadText } from "./memory-store.mjs";
@@ -398,6 +399,13 @@ function startEngine(createEngine, setup) {
 
 const HELPER_STOP_MS = 5000;
 
+// A worker whose program did not come says so without a message.
+const helperFailure = (message) =>
+  new LoadError(`the download's helper did not start: ${message || "its program did not load"}`, {
+    step: "fallback",
+    reason: "network",
+  });
+
 // The helper (fallback-worker.mjs) serves the background files, the engine's blocking lookups
 // and the page's game-files reads (game-files.mjs). stop() resolves null if it does not answer in time.
 async function startFallbackHelper(limits, { background, later }, gameFiles, source, known) {
@@ -414,7 +422,8 @@ async function startFallbackHelper(limits, { background, later }, gameFiles, sou
     stopped = resolve;
   });
   const stored = new Map(); // path -> the File the helper holds (fallback.mjs reads it in place)
-  const ready = new Promise((resolve) => {
+  const ready = new Promise((resolve, reject) => {
+    helper.onerror = ({ message }) => reject(helperFailure(message)); // nothing once it is ready
     helper.onmessage = ({ data }) => {
       if (data.stored) for (const { path, file } of data.stored) stored.set(path, file);
       else if (data.ready) resolve();
