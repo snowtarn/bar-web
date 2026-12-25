@@ -78,3 +78,12 @@ test("a set is made though one before it failed", async () => {
   await later.want("looks");
   assert.ok(later.made.tracks);
 });
+
+test("a set is made a few pipelines at a time", async () => {
+  const { later, ahead } = setUp({});
+  const effects = later.want("effects");
+  await new Promise((resolve) => setTimeout(resolve, 50)); // one frame of the page has passed
+  assert.ok(ahead.length > 0 && ahead.length <= 4);
+  await effects;
+  assert.equal(ahead.length, countOf("effects"));
+});

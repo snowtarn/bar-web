@@ -1,7 +1,8 @@
 // The pipelines that the first picture does not need (passes/pipelines.ts LATER_PIPELINES),
 // made a set at a time once something wants to draw with it: all of them ahead would hold up
-// the first picture. The pipelines of a set are made side by side, and the sets one after another with
-// a frame of the page before each, since a browser may draw nothing while it makes them (Firefox).
+// the first picture. The sets are made one after another, each a few pipelines at a time with a frame
+// of the page before them: a browser may draw nothing while it makes some (Firefox, Safari), and
+// Safari hands over none before all that were asked for together are made.
 //
 // A pass whose pipeline is not made yet is left out, or draws with another one that gives the
 // same picture. One that fails is made again at once, so that the device tells of its error
@@ -19,6 +20,9 @@ const SPECS = Object.assign({}, ...Object.values(LATER_PIPELINES)) as Record<
   LaterName,
   PipelineSpec
 >;
+
+/** Pipelines made side by side. */
+const GROUP = 2;
 
 /** Time for the page to give the GPU a frame. */
 export const FRAME_MS = 34;
@@ -77,11 +81,16 @@ export class LaterPipelines {
   }
 
   private async makeSet(names: readonly LaterName[]): Promise<void> {
-    await frameBetween(this.maker.device);
-    const missing = names.filter((name) => this.missing.has(name));
-    await Promise.all(missing.map((name) => this.make(name)));
+    for (let i = 0; i < names.length; i += GROUP) await this.makeGroup(names.slice(i, i + GROUP));
     const failed = names.filter((name) => !this.made[name]);
     if (failed.length > 0) throw new Error(`pipelines failed: ${failed.join(", ")}`);
+  }
+
+  private async makeGroup(names: readonly LaterName[]): Promise<void> {
+    const missing = () => names.filter((name) => this.missing.has(name));
+    if (missing().length === 0) return; // made at once meanwhile
+    await frameBetween(this.maker.device);
+    await Promise.all(missing().map((name) => this.make(name)));
   }
 
   private async make(name: LaterName): Promise<void> {
