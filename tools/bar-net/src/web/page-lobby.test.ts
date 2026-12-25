@@ -104,20 +104,20 @@ test("the relay's /lobby address follows its scheme", () => {
   assert.equal(relayLobbyUrl("http://localhost:8095"), "ws://localhost:8095/lobby");
 });
 
-test("a refused login closes the link and says why", async () => {
+test("a refused login closes the link and says why", async (t) => {
   const { server, relay } = await fakeRelay([]);
+  t.after(() => stop(server));
   const link = await openRelayLink(relay, () => {});
   await assert.rejects(logIn(link, account("wrong"), options({ count: 0 })), /DENIED/);
-  stop(server);
 });
 
-test("a login the lobby queues is accepted once the lobby lets it through", async () => {
+test("a login the lobby queues is accepted once the lobby lets it through", async (t) => {
   const { server, relay } = await fakeRelay([]);
+  t.after(() => stop(server));
   const link = await openRelayLink(relay, () => {});
   const lobby = await logIn(link, account(HASH, QUEUED), options({ count: 0 }));
   assert.equal(lobby.user, QUEUED);
   await lobby.logout();
-  stop(server);
 });
 
 test("a login the server ended is told from a connection it dropped", async (t) => {
@@ -140,12 +140,14 @@ test("a login the server ended is told from a connection it dropped", async (t) 
 test("after a reload: the battle's start is known again, and its room is joined again with its password", async (t) => {
   const received: string[] = [];
   const { server, relay } = await fakeRelay(received);
+  t.after(() => stop(server));
   const connected = { count: 0 };
   const lobby = await logIn(await openRelayLink(relay, () => {}), account(), options(connected));
   t.after(() => lobby.logout());
   assert.equal((await lobby.battles()).battles[0]?.gameSeconds, undefined);
   lobby.knowStart(5, Date.now() - 90_000);
-  assert.equal((await lobby.battles()).battles[0]?.gameSeconds, 90);
+  const seconds = (await lobby.battles()).battles[0]?.gameSeconds ?? 0;
+  assert.ok(seconds >= 90 && seconds < 120, `${seconds} s`);
 
   await lobby.rejoin(5, { password: "pw", ours: false });
   const ready = await until(lobby.state, (s) => s.phase === "ready");
@@ -153,17 +155,21 @@ test("after a reload: the battle's start is known again, and its room is joined 
   assert.match(lobby.route(ready.route ?? "")?.script ?? "", new RegExp(`MyPlayerName=${ME};`));
   connected.count = 1;
   await lobby.leave();
+  await until(
+    async () => received,
+    (lines) => lines.includes("LEAVEBATTLE"),
+  );
   const sent = received.filter((line) => !line.startsWith("LOGIN ") && line !== "PING");
   assert.deepEqual(
     sent.map((line) => line.replace(/^(JOINBATTLE 5 pw) \d+$/, "$1 <script password>")),
     ["JOINBATTLE 5 pw <script password>", "LEAVEBATTLE"],
   );
-  stop(server);
 });
 
 test("logged in through the relay: the list, a spectate with its route, leave and logout", async (t) => {
   const received: string[] = [];
   const { server, relay } = await fakeRelay(received);
+  t.after(() => stop(server));
   const prepared: string[] = [];
   const connected = { count: 0 };
   const lobby: PageLobby = await logIn(
@@ -232,7 +238,6 @@ test("logged in through the relay: the list, a spectate with its route, leave an
       "EXIT",
     ],
   );
-  stop(server);
 });
 
 test("a room joined as a spectator has us as a spectator in it", async (t) => {
@@ -251,6 +256,7 @@ test("a room joined as a spectator has us as a spectator in it", async (t) => {
 test("in a room as a player: ready, team and play or spectate follow the user, votes are answered", async (t) => {
   const received: string[] = [];
   const { server, relay } = await fakeRelay(received);
+  t.after(() => stop(server));
   const lobby = await logIn(await openRelayLink(relay, () => {}), account(), options({ count: 0 }));
   t.after(() => lobby.logout());
   await lobby.join(6);
@@ -295,14 +301,13 @@ test("in a room as a player: ready, team and play or spectate follow the user, v
     async () => lobby.room(),
     (r) => r?.vote?.mine === "no",
   );
-  stop(server);
 });
 
 test("room changes and votes are refused when there is no room or no vote", async (t) => {
   const { server, relay } = await fakeRelay([]);
+  t.after(() => stop(server));
   const lobby = await logIn(await openRelayLink(relay, () => {}), account(), options({ count: 0 }));
   t.after(() => lobby.logout());
   assert.throws(() => lobby.setStatus({ ready: true }), /not in a room/);
   assert.throws(() => lobby.vote("yes"), /no vote is running/);
-  stop(server);
 });

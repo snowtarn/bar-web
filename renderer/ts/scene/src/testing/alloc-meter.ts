@@ -5,12 +5,12 @@
 // under a byte per call; the function is run until it is optimised first and
 // the least of a few rounds is kept.
 //
-// V8 optimises in threads of its own, which a busy machine may leave waiting past all rounds.
-// Here it does so at once, in the test's own thread.
-import { getHeapStatistics, setFlagsFromString } from "node:v8";
+// V8 optimises in threads of its own, which a busy machine may leave waiting past all rounds, and
+// what it then makes differs from run to run. It must do so in the test's own thread, which only a
+// flag at Node's start can set: `npm test` gives it.
+import { getHeapStatistics } from "node:v8";
 
-setFlagsFromString("--no-concurrent-recompilation");
-setFlagsFromString("--no-concurrent-sparkplug");
+const FLAG = "--no-concurrent-recompilation";
 
 const WARM_ROUNDS = 3;
 const ROUNDS = 5;
@@ -31,6 +31,7 @@ export const FRAME_CALLS = 20_000;
 
 /** The heap bytes one call of `fn` allocates (the least over a few rounds of `calls` calls). */
 export function bytesPerCall(fn: () => void, calls = CALLS): number {
+  if (!process.execArgv.includes(FLAG)) throw new Error(`measure with npm test or node ${FLAG}`);
   for (let i = 0; i < WARM_ROUNDS; i++) round(fn, calls);
   return Math.min(...Array.from({ length: ROUNDS }, () => round(fn, calls)));
 }
