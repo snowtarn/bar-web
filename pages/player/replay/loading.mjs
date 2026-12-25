@@ -146,9 +146,9 @@ function timeLeft(model, t, now) {
 
 // While nothing comes there is no telling when the rest will.
 function speedLine(model, t, now) {
-  const speed = speedOf(model.samples, now);
-  const left = speed > 0 ? timeLeft(model, t, now) : null;
-  return [`${megabytes(speed)} MB/s`, left].filter(Boolean).join(", ");
+  const speed = megabytes(speedOf(model.samples, now));
+  const left = Number(speed) > 0 ? timeLeft(model, t, now) : null;
+  return [`${speed} MB/s`, left].filter(Boolean).join(", ");
 }
 
 const isComing = (p) => !p.finished && p.plannedFiles > p.downloadedFiles;
