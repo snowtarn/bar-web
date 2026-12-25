@@ -77,18 +77,23 @@ test("every event name and field key has the form the endpoint takes", () => {
 });
 
 test("skirmish and online events carry coarse values only", () => {
-  assert.deepEqual(checkedEvent("login", { ok: false, kept: true }), {
+  assert.deepEqual(checkedEvent("login", { ok: false, kept: true, reason: "full" }), {
     name: "login",
     ok: false,
     kept: true,
+    reason: "full",
   });
+  assert.equal(checkedEvent("login", { ok: false, kept: true, reason: "No user Ann" }), null);
   assert.ok(checkedEvent("battle", { action: "rejoin", result: "left", seconds: 4 }));
   assert.equal(checkedEvent("battle", { action: "watch", result: "ready" }), null);
   assert.equal(
     checkedEvent("battle", { action: "Some battle title", result: "ready", seconds: 1 }),
     null,
   );
-  assert.equal(checkedEvent("login", { ok: true, kept: false, user: "someone" }).user, undefined);
+  assert.equal(
+    "user" in checkedEvent("login", { ok: true, kept: false, reason: "none", user: "someone" }),
+    false,
+  );
   assert.equal(
     checkedEvent("skirmish_start", { mode: "local", ai: "Some Player", side: "x" }),
     null,

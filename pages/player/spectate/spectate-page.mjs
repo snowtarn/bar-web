@@ -40,7 +40,10 @@ import {
   forgetLogin,
   forgetSessionLogin,
   keepSessionLogin,
+  loginProblem,
+  loginReason,
   loginRetryMs,
+  refusedForGood,
   rememberedLogin,
   rememberLogin,
   sessionLogin,
@@ -641,15 +644,24 @@ function showLogin(relay, reason = null) {
   const form = view.login;
   form.onsubmit = async (event) => {
     event.preventDefault();
+    let typed;
     try {
-      const typed = checkedLogin(form.elements.username.value, form.elements.password.value);
-      const hash = passwordHash(typed.password);
-      form.elements.password.value = "";
-      await logIn(relay, { user: typed.user, hash }, byId("login-remember").checked);
+      typed = checkedLogin(form.elements.username.value, form.elements.password.value);
     } catch (error) {
-      showLogin(relay, sentence(error.message));
+      return showLogin(relay, error.message);
     }
+    const account = { user: typed.user, hash: passwordHash(typed.password) };
+    form.elements.password.value = "";
+    await logIn(relay, account, byId("login-remember").checked).catch((error) =>
+      loginFailed(relay, error),
+    );
   };
+}
+
+// The form's words are ours, so an error of the page itself goes to the console.
+function loginFailed(relay, error) {
+  if (loginReason(error) === "page_error") console.error(error);
+  showLogin(relay, loginProblem(error));
 }
 
 // Retries a login refused for a while, such as BAR's flood protection after a reload, after the
@@ -697,14 +709,14 @@ async function logIn(relay, account, remember, kept = false) {
     connection = await connected(relay, account, waiting, wanted);
   } catch (error) {
     if (loginEvent({ type: "failed", attempt, reason: error.message })) return;
-    track("login", { ok: false, kept });
+    track("login", { ok: false, kept, reason: loginReason(error) });
     throw error;
   } finally {
     byId("login-submit").disabled = false;
   }
   if (loginEvent({ type: "done", attempt })) return connection.logout();
   lobby = connection;
-  track("login", { ok: true, kept });
+  track("login", { ok: true, kept, reason: "none" });
   if (remember) rememberLogin(account.user, account.hash);
   keepSessionLogin(account.user, account.hash);
   view.login.hidden = true;
@@ -790,7 +802,7 @@ function comeBackWhenShown(relay) {
     if (login.name !== "out") return;
     showRelogin(relay, kept.user);
     logIn(relay, kept, rememberedLogin() !== null, true).catch((error) =>
-      showLogin(relay, sentence(error.message)),
+      loginFailed(relay, error),
     );
   };
   document.addEventListener("visibilitychange", back);
@@ -825,11 +837,11 @@ async function startRelay() {
   view.login.onsubmit = (event) => event.preventDefault();
   showRelogin(relay, kept.user);
   await logIn(relay, kept, remembered !== null, true).catch((error) => {
-    if (/login failed/.test(error.message) && loginRetryMs(error.message) === null) {
-      forgetLogin(); // the kept login is refused for good
+    if (refusedForGood(error)) {
+      forgetLogin();
       forgetSessionLogin();
     }
-    showLogin(relay, sentence(error.message));
+    loginFailed(relay, error);
   });
 }
 

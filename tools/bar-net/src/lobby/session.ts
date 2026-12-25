@@ -8,6 +8,7 @@
 
 import { type BattleEvent, Battles } from "./battles.ts";
 import type { LineLink } from "./link.ts";
+import { LobbyError, refusedLogin } from "./lobby-error.ts";
 import { People } from "./people.ts";
 import {
   changeStatus,
@@ -108,8 +109,7 @@ export class LobbySession {
       loginCommand(options.user, options.passwordHash, options.lobbyName, options.clientId),
     );
     const reply = await this.#loginReply();
-    if (reply.command !== "ACCEPTED")
-      throw new Error(`login failed: ${reply.command} ${reply.args}`);
+    if (reply.command !== "ACCEPTED") throw refusedLogin(reply.command, reply.args);
     this.#me = reply.args.trim();
     await this.#expect((line) => line.command === "LOGININFOEND", "initial state");
     // Battles already running at login were not seen to start.
@@ -279,7 +279,8 @@ export class LobbySession {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const line = await this.#read(deadline - Date.now());
-      if (line === undefined || line === "timeout") throw new Error(`no ${what} from the lobby`);
+      if (line === undefined) throw new LobbyError("no_connection", `no ${what} from the lobby`);
+      if (line === "timeout") throw new LobbyError("timeout", `no ${what} from the lobby`);
       if (match(line)) return line;
     }
   }

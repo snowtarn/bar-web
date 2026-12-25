@@ -211,7 +211,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 
 | Event | Fields | When |
 | --- | --- | --- |
-| `login` | ok (bool), kept (bool) | a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used) |
+| `login` | ok (bool), kept (bool), reason (none | wrong_details | unverified | inactive | banned | too_many | full | denied_other | no_connection | timeout | page_error) | a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used), and why it failed (none when it did not) |
 | `ping` | link (lobby | room | game), via (relay | own_relay | room), median_ms (int), p95_ms (int), max_ms (int), samples (int) | once a minute while a connection is open, its round trips in that minute: the lobby on BAR's server (PING to PONG), a room by link's socket (ping to pong), and an online game, a room game or a battle watched live (the engine's own ping of this client). via: the hosted relay, a relay of one's own, or the room's socket |
 | `battle` | action (watch | join | spectate | play | rejoin), result (ready | failed | left), seconds (int) | a battle was entered (watching, joining a room as a player or spectator, a game against an AI, a rejoin): how it ended and how long it took |
 | `quick_match` | shape (1v1), result (joined | merged | met | skirmish | cancelled | failed), waited_s (int) | a press of Quick match on the Open games page ended: a game started with someone (joined: in their waiting room, merged: our waiting room gave way to theirs, met: they came to ours), the skirmish link was followed, it was cancelled (also by leaving the page), or it failed; the seconds since the press |

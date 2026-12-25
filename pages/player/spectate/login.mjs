@@ -31,11 +31,45 @@ export function endOfLogin(reason, byServer) {
   };
 }
 
-// Throws the problem as a sentence's end.
+const TRY_LATER = "This is not about your name or password. Try again in a few minutes.";
+
+// What the login form says for each reason a login failed (tools/bar-net lobby-error.ts, and
+// page_error for a failure of the page itself).
+export const LOGIN_PROBLEMS = {
+  wrong_details:
+    "The account name or the password is wrong. Use your name in the game, not your email address. Capital letters count.",
+  unverified:
+    "This account is not verified yet. Log in once in the game and enter the code from the email you got. Then log in here.",
+  inactive:
+    "This account is not active. Log in once on the Beyond All Reason website to turn it on. Then log in here.",
+  banned:
+    "This account is not allowed to log in. It may be suspended, banned or seen as a second account. Ask for help on the Beyond All Reason Discord.",
+  too_many: "There were too many tries in a short time. Wait a minute, then try again.",
+  full: "The game server is full right now. Try again in a few minutes.",
+  denied_other:
+    "The game server refused this login. Check that you can log in with this account in the game.",
+  no_connection: `The game server cannot be reached. ${TRY_LATER}`,
+  timeout: `The game server did not answer. ${TRY_LATER}`,
+  page_error: "Something went wrong on this page. Reload it, then log in again.",
+};
+
+export const loginReason = (error) =>
+  Object.hasOwn(LOGIN_PROBLEMS, error.reason ?? "") ? error.reason : "page_error";
+
+export const loginProblem = (error) => LOGIN_PROBLEMS[loginReason(error)];
+
+// Refusals that stay until the user does something: the page does not keep such a login.
+const FOR_GOOD = new Set(["wrong_details", "unverified", "inactive", "banned", "denied_other"]);
+
+export const refusedForGood = (error) =>
+  FOR_GOOD.has(loginReason(error)) && loginRetryMs(error.message) === null;
+
+// Throws the problem as the login form says it.
 export function checkedLogin(user, password) {
   const name = String(user ?? "").trim();
-  if (!NAME.test(name)) throw new Error("the name is one word, as BAR's lobby shows it");
-  if (!password) throw new Error("the password is missing");
+  if (!NAME.test(name)) throw new Error("The account name is one word without spaces.");
+  if (name.includes("@")) throw new Error("Use your name in the game, not your email address.");
+  if (!password) throw new Error("Enter your password.");
   return { user: name, password };
 }
 

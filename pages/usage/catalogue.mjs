@@ -364,11 +364,26 @@ export const SKIRMISH = {
   },
 };
 
+// Why a login to BAR's lobby failed: codes of ours, never the server's text, which may hold a name.
+const LOGIN_REASONS = [
+  "none",
+  "wrong_details",
+  "unverified",
+  "inactive",
+  "banned",
+  "too_many",
+  "full",
+  "denied_other",
+  "no_connection",
+  "timeout",
+  "page_error",
+];
+
 // BAR online: the lobby page. Names, passwords and battle titles have no field.
 export const ONLINE = {
   login: {
-    when: "a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used)",
-    fields: { ok: "bool", kept: "bool" },
+    when: "a login to BAR's lobby succeeded or was refused (kept: the remembered or tab's login was used), and why it failed (none when it did not)",
+    fields: { ok: "bool", kept: "bool", reason: LOGIN_REASONS },
   },
   ping: {
     when: "once a minute while a connection is open, its round trips in that minute: the lobby on BAR's server (PING to PONG), a room by link's socket (ping to pong), and an online game, a room game or a battle watched live (the engine's own ping of this client). via: the hosted relay, a relay of one's own, or the room's socket",

@@ -51,8 +51,8 @@ function timeLobby(link, relay) {
   link.onRoundTrip = (ms) => lobbyPings.add(ms);
 }
 
-// Rejects with the lobby's answer, such as "login failed: DENIED ...". `onPrepared` runs once the
-// relay has a battle's game and map.
+// Rejects with the lobby's answer, such as "login failed: DENIED ...", and its `reason` (login.mjs
+// LOGIN_PROBLEMS). `onPrepared` runs once the relay has a battle's game and map.
 export async function connectLobby(
   relay,
   { user, hash },

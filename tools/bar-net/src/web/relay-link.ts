@@ -4,6 +4,7 @@
 // sets; the page sends binary messages, as Node's ws stream does.
 
 import { LineLink } from "../lobby/link.ts";
+import { LobbyError } from "../lobby/lobby-error.ts";
 
 // The relay's /lobby address for its base address (http(s)://host[:port]).
 export function relayLobbyUrl(relay: string): string {
@@ -19,7 +20,8 @@ export function openRelayLink(relay: string, log: (message: string) => void): Pr
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(relayLobbyUrl(relay));
     ws.binaryType = "arraybuffer";
-    ws.onerror = () => reject(new Error(`the relay at ${relay} did not let this page in`));
+    ws.onerror = () =>
+      reject(new LobbyError("no_connection", `the relay at ${relay} did not let this page in`));
     ws.onopen = () => {
       log(`connected to the relay ${relay}`);
       resolve(linkOver(ws, log));

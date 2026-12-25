@@ -7,6 +7,7 @@ import { openRelayLink, relayLobbyUrl } from "./relay-link.ts";
 
 const ME = "tester";
 const QUEUED = "waiter"; // an account the lobby's login throttle holds back a while
+const SILENT = "nobody"; // an account whose login the lobby never answers
 const HASH = passwordHash("pw");
 const RUNNING = `5 0 0 Host[EU2][1] 1.2.3.4 8452 16 0 0 -1\tRecoil\t2026.09.03\tSome Map 1.0\t8v8\tBeyond All Reason test-1-abc`;
 
@@ -49,7 +50,8 @@ function answer(line: string, say: (line: string) => void): void {
       say(reply);
   else if (line.startsWith(`LOGIN ${QUEUED} ${HASH} `))
     for (const reply of ["QUEUED", `ACCEPTED ${QUEUED}`, "LOGININFOEND"]) say(reply);
-  else if (line.startsWith("LOGIN ")) say("DENIED bad password");
+  else if (line.startsWith(`LOGIN ${SILENT} `)) return;
+  else if (line.startsWith("LOGIN ")) say("DENIED Invalid password");
   else if (line.startsWith("JOINBATTLE 5 pw ")) say("JOINBATTLE 5 -1");
   else if (line.startsWith("JOINBATTLE 5 empty ")) {
     say("JOINBATTLE 5 -1");
@@ -108,7 +110,22 @@ test("a refused login closes the link and says why", async (t) => {
   const { server, relay } = await fakeRelay([]);
   t.after(() => stop(server));
   const link = await openRelayLink(relay, () => {});
-  await assert.rejects(logIn(link, account("wrong"), options({ count: 0 })), /DENIED/);
+  await assert.rejects(logIn(link, account("wrong"), options({ count: 0 })), {
+    reason: "wrong_details",
+  });
+});
+
+test("a relay that is gone, or that closes before the lobby answers, is no connection", async (t) => {
+  const { server, relay } = await fakeRelay([]);
+  t.after(() => stop(server));
+  const link = await openRelayLink(relay, () => {});
+  const login = logIn(link, account(HASH, SILENT), options({ count: 0 }));
+  stop(server);
+  await assert.rejects(login, { reason: "no_connection" });
+  await assert.rejects(
+    openRelayLink(relay, () => {}),
+    { reason: "no_connection" },
+  );
 });
 
 test("a login the lobby queues is accepted once the lobby lets it through", async (t) => {
