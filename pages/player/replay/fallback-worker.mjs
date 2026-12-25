@@ -48,16 +48,17 @@ async function tidyStore(dir) {
   if (removed > 0) note(`${Math.round(removed / 1e6)} MB of content not used lately removed`);
 }
 
-// Once, when the game has started: the packs left for then (start-packs.mjs), the loose pool files
-// of before packs (opfs-cache.mjs), and the content used longest ago when the store has grown past
-// what it keeps.
+// Once, when the game has started: the loose pool files of before packs (opfs-cache.mjs) go, and
+// the content used longest ago when the store has grown past what it keeps. Then the packs left for
+// later come (start-packs.mjs).
 function tidier(dir, fetchLater) {
   let started = false;
   return () => {
     if (started) return;
     started = true;
-    fetchLater()
-      .then(() => tidyStore(dir))
+    tidyStore(dir)
+      .catch(() => {})
+      .then(fetchLater)
       .catch(() => {});
   };
 }
