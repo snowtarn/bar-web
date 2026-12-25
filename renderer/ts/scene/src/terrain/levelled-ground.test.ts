@@ -89,6 +89,17 @@ for (const [what, unit, raised] of [
     assert.equal(terrain.revision, 0);
   });
 
+test("a building carried close over the ground levels it only where it is put down", () => {
+  const { terrain, ground } = hillside();
+  const mirror = mirrorOf(lab({ y: 90 }));
+  mirror.apply(frameOf(2, [lab({ y: 40 })]));
+  ground.update(mirror, everywhere, []);
+  assert.equal(terrain.revision, 0);
+  mirror.apply(frameOf(3, [lab({ y: 40 })]));
+  ground.update(mirror, everywhere, []);
+  assert.deepEqual(row(terrain, 20, 18, 22), [40, 40, 40, 40, 40]);
+});
+
 test("a building out of sight changes the ground once it is seen", () => {
   const { terrain, ground } = hillside();
   const mirror = mirrorOf(lab());
@@ -127,4 +138,14 @@ test("walls, mines and the like follow the slope", () => {
     assert.ok(!levelled(name), name);
   for (const name of ["armlab", "armvp", "coravp", "armrad", "armsolar_scav"])
     assert.ok(levelled(name), name);
+});
+
+test("what commanders wear levels no ground", () => {
+  for (const name of [
+    "cor_hat_xmas_reindeer",
+    "cor_leftshoulder_nationwars_eec",
+    "arm_necklace_xmas_santabag",
+    "armpw_wings",
+  ])
+    assert.ok(!levelsGround(def(name, true)), name);
 });

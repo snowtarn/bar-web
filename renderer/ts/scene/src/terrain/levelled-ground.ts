@@ -6,6 +6,8 @@
 // building's height, and the squares around it sloping to the ground beyond (CBuilder::Update).
 // The simulation leaves the slope under vehicle plants too, where it covers the pad they build on;
 // they are drawn on level ground as the other plants are.
+// What is carried levels nothing: neither a building on its way through the air nor the hats and
+// shoulder pieces that commanders wear, which the game defines as buildings.
 import type { Heightmap } from "../frame/frame-uniforms.ts";
 import { type Growable, grown } from "../frame/growth.ts";
 import type { UnitDefInfo } from "../reader/records.ts";
@@ -28,13 +30,22 @@ const FLOATING = 8;
 const FOLLOWS_GROUND =
   /^(arm|cor|leg)(claw|maw|drag|dtr|eyes|vision|fort|forti|fmg|[lmr]wall|mine\d|sd|scav.*)(_scav)?$|^(raptor|loot|scav|meteor|nuketest)/;
 
-export function levelsGround(def: UnitDefInfo): boolean {
-  return def.building && !FOLLOWS_GROUND.test(def.name);
+/** What other units wear. */
+const WORN = /_(hat|necklace|(left|right)shoulder|wings)(_|$)/;
+
+export function levelsGround({ building, name }: UnitDefInfo): boolean {
+  return building && !FOLLOWS_GROUND.test(name) && !WORN.test(name);
 }
 
 /** A footprint in heightmap vertices, and its building's height. */
 interface Place extends TerrainRect {
   y: number;
+}
+
+/** Whether a unit is elsewhere than in the frame before. */
+function moves({ previous, current }: UnitMirror, id: number): boolean {
+  const at = id * 4;
+  return [at, at + 1, at + 2].some((i) => previous[i] !== current[i]);
 }
 
 const NOWHERE: readonly Place[] = [];
@@ -126,7 +137,9 @@ export class LevelledGround implements Growable {
   }
 
   // Whether building `id` is seen, and neither floats nor is carried through the air.
-  private stands({ current }: UnitMirror, id: number, sight: Sight): boolean {
+  private stands(mirror: UnitMirror, id: number, sight: Sight): boolean {
+    if (moves(mirror, id)) return false;
+    const { current } = mirror;
     const x = current[id * 4] as number;
     const z = current[id * 4 + 2] as number;
     const ground = heightAt(this.map, x, z);
