@@ -1,7 +1,7 @@
 // The pipelines that the first picture does not need (passes/pipelines.ts LATER_PIPELINES),
 // made a set at a time once something wants to draw with it: all of them ahead would hold up
-// the first picture. They are made one after another, with a frame of the page in between, since a
-// browser may draw nothing while it makes one (Firefox).
+// the first picture. The pipelines of a set are made side by side, and the sets one after another with
+// a frame of the page before each, since a browser may draw nothing while it makes them (Firefox).
 //
 // A pass whose pipeline is not made yet is left out, or draws with another one that gives the
 // same picture. One that fails is made again at once, so that the device tells of its error
@@ -71,16 +71,15 @@ export class LaterPipelines {
   private start(set: LaterSet): Promise<void> {
     const names = namesOf(set);
     for (const name of names) this.missing.add(name);
-    const made = this.last.then(() => this.makeEach(names));
+    const made = this.last.then(() => this.makeSet(names));
     this.last = made.catch(() => {});
     return made;
   }
 
-  private async makeEach(names: readonly LaterName[]): Promise<void> {
-    for (const name of names) {
-      await frameBetween(this.maker.device);
-      if (this.missing.has(name)) await this.make(name);
-    }
+  private async makeSet(names: readonly LaterName[]): Promise<void> {
+    await frameBetween(this.maker.device);
+    const missing = names.filter((name) => this.missing.has(name));
+    await Promise.all(missing.map((name) => this.make(name)));
     const failed = names.filter((name) => !this.made[name]);
     if (failed.length > 0) throw new Error(`pipelines failed: ${failed.join(", ")}`);
   }
