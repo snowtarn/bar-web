@@ -28,6 +28,8 @@ const SLOW_MS = 1000;
 
 /** Time for the page to give the GPU a frame. */
 export const FRAME_MS = 34;
+/** The longest wait for the GPU to finish its frames: a busy one always has more. */
+const FRAMES_MS = 500;
 
 const namesOf = (set: LaterSet) => Object.keys(LATER_PIPELINES[set]) as LaterName[];
 
@@ -120,8 +122,11 @@ export class LaterPipelines {
   }
 }
 
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 // Not an animation frame: a hidden page has none.
 async function frameBetween({ queue }: GPUDevice): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, FRAME_MS));
-  await queue.onSubmittedWorkDone().catch(() => {}); // a lost device
+  await pause(FRAME_MS);
+  const drawn = queue.onSubmittedWorkDone().catch(() => {}); // a lost device
+  await Promise.race([drawn, pause(FRAMES_MS)]);
 }
