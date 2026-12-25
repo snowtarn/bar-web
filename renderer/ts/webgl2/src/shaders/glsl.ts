@@ -71,7 +71,8 @@ export const MODEL_SAMPLERS = [
 
 /**
  * What a model program draws: units, features, or ghosts (buildings being placed, translucent);
- * units and features into the shadow map. The whole ones are units without holes that are wholly shown.
+ * units and features into the shadow map. The whole ones are units without holes that are wholly shown,
+ * whose depth is drawn alone too, before the picture.
  */
 export type ModelKind =
   | "units"
@@ -80,6 +81,7 @@ export type ModelKind =
   | "ghosts"
   | "unitShadows"
   | "wholeUnitShadows"
+  | "wholeUnitDepths"
   | "featureShadows";
 
 const MODEL_DEFINES: Record<ModelKind, string[]> = {
@@ -89,13 +91,15 @@ const MODEL_DEFINES: Record<ModelKind, string[]> = {
   ghosts: ["GHOST"],
   unitShadows: ["SHADOW"],
   wholeUnitShadows: ["SHADOW", "WHOLE"],
+  wholeUnitDepths: ["DEPTH", "WHOLE"],
   featureShadows: ["FEATURES", "SHADOW"],
 };
 
 /** The model program's sources for a kind. */
 export function modelSources(kind: ModelKind): [string, string] {
   const names = MODEL_DEFINES[kind];
-  const fragment = names.includes("SHADOW") ? glsl.MODEL_SHADOW_FRAG : glsl.MODEL_FRAG;
+  const depthAlone = names.includes("SHADOW") || names.includes("DEPTH");
+  const fragment = depthAlone ? glsl.MODEL_SHADOW_FRAG : glsl.MODEL_FRAG;
   return [shader(glsl.MODEL_VERT, names), shader(fragment, names)];
 }
 

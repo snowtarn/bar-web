@@ -559,6 +559,11 @@ export class GlBackend implements Backend {
   ): void {
     const { units, features } = frame;
     const teams = this.teams.texture;
+    const settled = !this.unfinished; // with every other program in place
+    this.models.drawDepths(
+      this.refresh(this.unitInputs),
+      settled && this.drawn("units") ? units : null,
+    );
     if (this.drawn("ground"))
       this.terrain.draw(
         frame.terrainLod,

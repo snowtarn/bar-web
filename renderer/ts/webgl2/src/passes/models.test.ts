@@ -78,3 +78,37 @@ test("a texture with holes keeps its models from the program for whole ones", ()
   models.draw("units", INPUTS, { ...at, partly: Uint8Array.of(0) });
   assert.deepEqual(argsOf(calls, "useProgram"), [["units"]]);
 });
+
+test("the depth of whole units is drawn first, then of the picture only what is in front", () => {
+  const { models, calls } = withLevel();
+  const ranges = Uint32Array.of(DEF, 0, 1, DEF, 1, 1);
+  const units = { ranges, rangeCount: 2, partly: Uint8Array.of(0, 1) };
+  models.drawDepths(INPUTS, units);
+  assert.deepEqual(argsOf(calls, "useProgram"), [["wholeUnitDepths"]]);
+  assert.equal(argsOf(calls, "drawElementsInstanced").length, 1);
+  calls.length = 0;
+  models.draw("units", INPUTS, units);
+  assert.deepEqual(argsOf(calls, "useProgram"), [["wholeUnits"], ["units"]]);
+  assert.deepEqual(argsOf(calls, "depthMask").slice(-2), [[false], [true]]);
+});
+
+test("units whose depth was not drawn, such as rockets' bodies, write it themselves", () => {
+  const { models, calls } = withLevel();
+  const whole = () => ({
+    ranges: Uint32Array.of(DEF, 0, 1),
+    rangeCount: 1,
+    partly: Uint8Array.of(0),
+  });
+  models.drawDepths(INPUTS, whole());
+  models.draw("units", INPUTS, whole());
+  assert.deepEqual(argsOf(calls, "depthMask").at(-1), [true]);
+});
+
+test("a frame without the depths draws all units as if there never were any", () => {
+  const { models, calls } = withLevel();
+  const units = { ranges: Uint32Array.of(DEF, 0, 1), rangeCount: 1, partly: Uint8Array.of(0) };
+  models.drawDepths(INPUTS, units);
+  models.drawDepths(INPUTS, null);
+  models.draw("units", INPUTS, units);
+  assert.deepEqual(argsOf(calls, "depthMask").at(-1), [true]);
+});

@@ -94,6 +94,11 @@ export const MODEL_PROGRAMS = {
     samplers: MODEL_SAMPLERS,
     looks: "only",
   },
+  wholeUnitDepths: {
+    sources: modelSources("wholeUnitDepths"),
+    samplers: MODEL_SAMPLERS,
+    looks: "only",
+  },
   featureShadows: { sources: modelSources("featureShadows"), samplers: MODEL_SAMPLERS },
 } satisfies Record<ModelKind, ProgramSpec>;
 
@@ -121,6 +126,7 @@ export class ModelsGl implements ModelSink, LevelSink {
   private readonly materials: GlMaterial[] = [];
   private readonly materialIds = new Map<string, number>();
   private readonly missing: WebGLTexture[];
+  private withDepths: InstanceRanges | null = null; // whose whole models have their depth there already
   private noise: WebGLTexture | null = null; // made for the first draw with looks
 
   constructor(gl: WebGL2RenderingContext, caps: GlCaps, programs: Record<ModelKind, Program>) {
@@ -192,34 +198,76 @@ export class ModelsGl implements ModelSink, LevelSink {
     return this.byDef[def] !== undefined;
   }
 
+  /**
+   * Draws the depth alone of the whole ones of `units`, before anything else in the picture: then only
+   * what is in front is shaded, of the ground and of them. Measured on Metal: without this the looks cost
+   * much more than with WebGPU. The likely reason: the browser has every WebGL shader write the mask
+   * of a multisampled picture's samples, which may keep the GPU from leaving out what is hidden.
+   * null: of none in this frame.
+   */
+  drawDepths(inputs: ModelInputs, units: InstanceRanges | null): void {
+    const { gl, programs } = this;
+    const program = programs.wholeUnitDepths;
+    this.withDepths = null;
+    if (!units || !mayDraw(program) || !mayDraw(programs.units) || !this.wholeProgram("units"))
+      return;
+    this.withDepths = units;
+    applyState(gl, STATES.models);
+    gl.colorMask(false, false, false, false);
+    gl.useProgram(program.program);
+    bindTexture(gl, program, "palette", inputs.palette);
+    for (let r = 0; r < units.rangeCount; r++) {
+      const model = this.modelOf(units, r);
+      if (model && this.isWhole(units, r, model)) this.drawRange(model, inputs, units, r);
+    }
+    gl.colorMask(true, true, true, true);
+    gl.bindVertexArray(null);
+  }
+
   /** Draws the instances of `drawn` as `kind`. */
   draw(kind: ModelKind, inputs: ModelInputs, drawn: InstanceRanges): void {
-    const { ranges, rangeCount, levels, partly } = drawn;
+    const { rangeCount } = drawn;
     const any = this.programs[kind];
     if (rangeCount === 0 || !mayDraw(any)) return;
     const whole = this.wholeProgram(kind);
     const { gl } = this;
     applyState(gl, kind === "ghosts" ? STATES.ghosts : STATES.models);
     this.bindFrame(any, inputs);
+    const depths = this.withDepths === drawn && kind === "units";
     let program: Program | null = null;
     let material = -1;
     for (let r = 0; r < rangeCount; r++) {
-      const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
-      if (!model || model.indexCount === 0) continue;
-      const next = whole && partly?.[r] === 0 && !this.hasHoles(model.material) ? whole : any;
+      const model = this.modelOf(drawn, r);
+      if (!model) continue;
+      const next = whole && this.isWhole(drawn, r, model) ? whole : any;
       if (next !== program || model.material !== material) {
         if (next !== program) gl.useProgram(next.program);
+        if (next !== program && depths)
+          applyState(gl, next === whole ? STATES.modelsInFront : STATES.models);
         program = next;
         material = model.material;
         this.bindMaterial(program, material, inputs.sampler);
       }
-      this.drawInstances(model, inputs, ranges[r * 3 + 1] as number, ranges[r * 3 + 2] as number);
+      this.drawRange(model, inputs, drawn, r);
     }
     gl.bindVertexArray(null);
   }
 
-  private drawInstances(model: GlModel, inputs: ModelInputs, first: number, count: number): void {
+  // The model of range r, if there is anything of it to draw.
+  private modelOf({ ranges, levels }: InstanceRanges, r: number): GlModel | null {
+    const model = this.modelAt(ranges[r * 3] as number, levels?.[r] ?? OWN_MODEL);
+    return model && model.indexCount > 0 ? model : null;
+  }
+
+  // Whether the units of range r are wholly shown and their model has no holes.
+  private isWhole({ partly }: InstanceRanges, r: number, model: GlModel): boolean {
+    return partly?.[r] === 0 && !this.hasHoles(model.material);
+  }
+
+  private drawRange(model: GlModel, inputs: ModelInputs, drawn: InstanceRanges, r: number): void {
     const { gl } = this;
+    const first = drawn.ranges[r * 3 + 1] as number;
+    const count = drawn.ranges[r * 3 + 2] as number;
     gl.bindVertexArray(model.vao);
     pointAttributes(gl, inputs.instances, MODEL_INSTANCE, INSTANCE_BYTES, first);
     gl.drawElementsInstanced(gl.TRIANGLES, model.indexCount, model.indexType, 0, count);

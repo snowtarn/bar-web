@@ -1,5 +1,5 @@
 // Unit and feature models (webgpu's model.wgsl); features with FEATURES defined.
-// SHADOW: seen from the sun, for the shadow map.
+// SHADOW: seen from the sun, for the shadow map. DEPTH: for the depth alone, before the picture.
 // Instances come from three vec4 attributes (unit-batches.ts INSTANCE_FLOATS);
 // the piece palette, team colours and definition sizes from data textures.
 //
@@ -20,6 +20,9 @@ layout(location = 3) in uint piece;
 layout(location = 4) in vec4 place; // x y z team (and wear)
 layout(location = 5) in vec4 turn;  // orientation
 layout(location = 6) in vec4 extra; // fade, draw height, first piece, build progress
+#ifdef LOOKS
+invariant gl_Position; // the depth drawn first is the picture's own
+#endif
 out vec3 vWorld;
 out vec3 vNormal;
 out vec2 vUv;
