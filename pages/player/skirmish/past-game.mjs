@@ -30,6 +30,13 @@ export function pastGameText(record, { running, date }) {
   return { title, lines: [...about, endLine(record)], again: true };
 }
 
+// Whether a reload cut the game's loading short: it then loads again by itself. A tab that died
+// wrote no "closed", so a device the load is too much for does not try it for ever.
+export function reloadedInLoad(record, { running, navigation }) {
+  const left = record?.result === "closed" && record.frame === 0;
+  return left && !running && navigation === "reload";
+}
+
 function endLine({ result, frame }) {
   if (frame === 0) return "Left before it began.";
   const end = ENDS[result] ?? ((time) => `Left at ${time} game time.`);
