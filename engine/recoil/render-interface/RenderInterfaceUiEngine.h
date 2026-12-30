@@ -11,6 +11,7 @@ namespace RenderInterface {
 
 // Binds `bridge` to LuaUI, if LuaUI runs and does not have it yet.
 void BindUiBridge(UiBridge& bridge);
+void UnbindUiBridge();
 // The command the engine's GUI has chosen for the next click (a build: −its unit definition), 0 for none.
 std::int32_t ActiveGuiCommand();
 

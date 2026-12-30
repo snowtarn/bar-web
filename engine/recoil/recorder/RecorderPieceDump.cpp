@@ -15,6 +15,7 @@
 #include "System/Transform.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <sstream>
 
 CONFIG(std::string, BarRecordPieceDump)
@@ -150,6 +151,8 @@ private:
 	std::vector<int> frames; // ascending
 };
 
+std::unique_ptr<PieceDumpClient> pieceDump;
+
 } // namespace
 
 std::vector<int> ParseFrames(const std::string& text)
@@ -172,7 +175,12 @@ void StartPieceDump()
 	if (frames.empty())
 		return;
 	LOG("[Recorder] piece dump at %zu frames", frames.size());
-	new PieceDumpClient(std::move(frames)); // lives as long as the game, like the recorder
+	pieceDump = std::make_unique<PieceDumpClient>(std::move(frames));
+}
+
+void StopPieceDump()
+{
+	pieceDump.reset();
 }
 
 } // namespace Recorder

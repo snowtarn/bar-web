@@ -18,6 +18,7 @@ namespace Recorder {
 
 // Starts the dump when the setting names frames.
 void StartPieceDump();
+void StopPieceDump();
 
 // "120,4500" -> {120, 4500}, sorted; anything not a whole number is skipped.
 std::vector<int> ParseFrames(const std::string& text);

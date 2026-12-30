@@ -58,6 +58,8 @@ In the wasm build the engine module exports `bar_render_interface()`, which retu
 
 The page's worker calls the export once and passes the number, with the engine's `WebAssembly.Memory`, to whoever reads (the renderer: the page's main thread). A native build would expose the same locator to a dump writer. The locator carries the live version, not the layout version: it and the command ring are never recorded, so they change without making recordings again.
 
+The locator stays at the same address across games in one process. Its pointers are valid only for the current game. Stop readers before reloading. Game teardown clears the locator's addresses and sizes. After the new game loads, wait for a nonzero `blockAddress` and read all addresses again.
+
 ## Header (256 bytes at offset 0)
 
 <!-- generated: Header (interface/src/definition; do not edit) -->

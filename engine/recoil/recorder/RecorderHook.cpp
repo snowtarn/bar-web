@@ -82,6 +82,12 @@ public:
 		eventHandler.AddClient(this);
 	}
 
+	~RecorderClient() override
+	{
+		if (checksums != nullptr)
+			std::fclose(checksums);
+	}
+
 	bool WantsEvent(const std::string& eventName) override
 	{
 		return eventName == "GameFramePost" || eventName == "GameOver" || eventName == "Update";
@@ -223,6 +229,9 @@ std::FILE* OpenChecksumFile()
 	return file;
 }
 
+std::unique_ptr<RecorderClient> recorder;
+std::atomic<std::uint32_t>* skipSleep = nullptr;
+
 // Sets the first word of SleepSkip.cpp's control, as a page does.
 void SkipSleepWhenBehind()
 {
@@ -232,7 +241,8 @@ void SkipSleepWhenBehind()
 		LOG_L(L_WARNING, "[Recorder] this build cannot skip the engine's sleep (BarRecordCatchUp)");
 		return;
 	}
-	static_cast<std::atomic<std::uint32_t>*>(bar_sleep_control())->store(1, std::memory_order_relaxed);
+	skipSleep = static_cast<std::atomic<std::uint32_t>*>(bar_sleep_control());
+	skipSleep->store(1, std::memory_order_relaxed);
 	LOG("[Recorder] no sleep between frames while behind the game");
 }
 
@@ -251,5 +261,15 @@ void BarRecorderStart()
 	}
 	LOG("[Recorder] recording to %s", path.c_str());
 	SkipSleepWhenBehind();
-	new RecorderClient(std::move(sink), path, OpenChecksumFile()); // lives as long as the game, like the exporter
+	recorder = std::make_unique<RecorderClient>(std::move(sink), path, OpenChecksumFile());
+}
+
+void BarRecorderStop()
+{
+	Recorder::StopPieceDump();
+	recorder.reset(); // joins the writer and closes the gzip stream, even without GameOver
+	if (skipSleep != nullptr) {
+		skipSleep->store(0, std::memory_order_relaxed);
+		skipSleep = nullptr;
+	}
 }

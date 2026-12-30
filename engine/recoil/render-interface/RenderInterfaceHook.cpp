@@ -2,6 +2,7 @@
 // - BarRenderInterfaceStart(), called once by the engine's registration seam at
 //   the end of CGame::LoadFinalize (a weak reference there: a build without this
 //   file does nothing);
+// - BarRenderInterfaceStop(), called at the start of CGame's destructor, also on reload;
 // - BarRenderInterfaceHeightMapChanged(), called by the engine's seam in
 //   CReadMap::UpdateHeightMapSynced with each rectangle of the heightmap the
 //   simulation changed (a weak reference there too);
@@ -12,9 +13,12 @@
 //   Locator through which a reader finds the block.
 #include "RenderInterfaceHook.h"
 #include "RenderInterfaceExporter.h"
+#include "RenderInterfaceUiEngine.h"
 
 #include "System/Config/ConfigHandler.h"
 #include "System/Log/ILog.h"
+
+#include <memory>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -41,10 +45,9 @@ CONFIG(bool, RenderInterfaceSkipLobby)
 
 namespace {
 
-RenderInterface::Locator locator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};
-
-// Never deleted: it lives as long as the game, and the engine exits with it.
-RenderInterface::Exporter* exporter = nullptr;
+constexpr RenderInterface::Locator emptyLocator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};
+RenderInterface::Locator locator = emptyLocator;
+std::unique_ptr<RenderInterface::Exporter> exporter;
 
 } // namespace
 
@@ -56,8 +59,20 @@ void BarRenderInterfaceStart()
 		LOG("[RenderInterface] off (RenderInterface = 0)");
 		return;
 	}
-	exporter = new RenderInterface::Exporter(locator);
+	exporter = std::make_unique<RenderInterface::Exporter>(locator);
 	{ void BarRecorderStart() __attribute__((weak)); if (BarRecorderStart) BarRecorderStart(); } // the recorder (engine/recorder/), if linked
+}
+
+void BarRenderInterfaceStop()
+{
+	if (!exporter)
+		return;
+	// A reload can end a game without GameOver. Finish its recording before
+	// releasing the exporter and the block its readers point into.
+	{ void BarRecorderStop() __attribute__((weak)); if (BarRecorderStop) BarRecorderStop(); }
+	RenderInterface::UnbindUiBridge();
+	locator = emptyLocator;
+	exporter.reset();
 }
 
 void BarRenderInterfaceHeightMapChanged(int x1, int z1, int x2, int z2)

@@ -81,6 +81,11 @@ void BindUiBridge(UiBridge& bridge)
 	lua_setfield(L, LUA_GLOBALSINDEX, BRIDGE_TABLE);
 }
 
+void UnbindUiBridge()
+{
+	bound = nullptr;
+}
+
 std::int32_t ActiveGuiCommand()
 {
 	if (guihandler == nullptr)
