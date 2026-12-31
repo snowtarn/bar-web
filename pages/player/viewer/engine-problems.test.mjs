@@ -9,6 +9,7 @@ import {
   engineThere,
   keepsFiles,
   otherVersion,
+  requireEngine,
   startProblem,
 } from "./engine-problems.mjs";
 
@@ -20,6 +21,19 @@ test("a browser without 64-bit memory, or a page that is not isolated, is told b
   assert.equal(deviceProblem({ ...DESKTOP, coarse: true }), null); // a phone is judged as a computer is
   assert.equal(deviceProblem({ ...DESKTOP, memory64: false }).detail, ENGINE_NEEDS.memory64);
   assert.equal(deviceProblem({ ...DESKTOP, isolated: false }).kind, "engineMissing");
+});
+
+// A site whose release now is `release` and whose engine manifest answers with `status`.
+const siteNow = (release, status) => async (address, options) =>
+  options?.method === "HEAD" ? { status } : { ok: true, json: async () => ({ release }) };
+const engineAt = (fetchFn, own = "OLD") =>
+  requireEngine("/engine/a/manifest.json", { own, here: "https://site.example/play", fetchFn });
+
+test("a page left open over a release says that the site was updated, not that it has no engine", async () => {
+  await assert.rejects(engineAt(siteNow("NEW", 404)), { kind: "updated" });
+  await assert.rejects(engineAt(siteNow("OLD", 404)), { kind: "engineOff" });
+  await assert.rejects(engineAt(siteNow("NEW", 404), null), { kind: "engineOff" });
+  await engineAt(siteNow("NEW", 200));
 });
 
 test("a visitor who chose to try anyway is not refused", () => {

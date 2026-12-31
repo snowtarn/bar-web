@@ -29,9 +29,9 @@ import { asksForLink, viewerArch, watchesLive } from "./engine-build.mjs";
 import {
   askedEngineOrProblem,
   deviceProblem,
-  engineThere,
   keepsFiles,
   otherVersion,
+  requireEngine,
   startProblem,
 } from "./engine-problems.mjs";
 import { viewerOptions } from "./options.mjs";
@@ -77,7 +77,7 @@ function reloadWithEngine(version) {
   location.replace(url.href);
 }
 
-async function checkStart(manifest, arch, light) {
+async function checkStart(manifest, arch, { release, light }) {
   const cannot = deviceProblem(
     engineDevice(globalThis, { withIsolation: true }),
     undefined,
@@ -86,7 +86,7 @@ async function checkStart(manifest, arch, light) {
   );
   if (cannot) throw cannot;
   const filesKept = await keepsFiles(engineDevice());
-  if (!(await engineThere(manifest))) throw new PageProblem("engineOff");
+  await requireEngine(manifest, { own: release });
   await askDownload(manifest, watchesLive(params) ? "battle" : "replay", { light });
   return { filesKept };
 }
@@ -130,7 +130,10 @@ async function startPage(page, elements, harness) {
   const { site, engine, manifest, origins, content, fallbacks, index, indexFallbacks, thumbs } =
     await pageAddresses();
   const arch = viewerArch(params, engineDevice());
-  const { filesKept } = await checkStart(manifest, arch, engine?.light === true);
+  const { filesKept } = await checkStart(manifest, arch, {
+    release: site.release,
+    light: engine?.light === true,
+  });
   const request = await replayRequest(params, elements, {
     origins,
     content,

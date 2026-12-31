@@ -3,6 +3,7 @@
 
 import { engineOf } from "../../shared/site-engines.mjs";
 import { engineMissing, needOf } from "../../ui/engine-support.mjs";
+import { deployedRelease, isNewer } from "../../ui/release-watch.mjs";
 import { STEPS } from "../replay/loading.mjs";
 import { shortageIn } from "../replay/storage-full.mjs";
 import { downloadProblem } from "../replay/told-failure.mjs";
@@ -36,6 +37,14 @@ export async function engineThere(manifest, fetchFn = fetch) {
   } catch {
     return true;
   }
+}
+
+// Throws where the engine is gone. Its address holds the release, so a page opened before a later
+// one (`own`: this page's) finds it gone too: then a reload helps.
+export async function requireEngine(manifest, { own, here = globalThis.location?.href, fetchFn }) {
+  if (await engineThere(manifest, fetchFn)) return;
+  const updated = isNewer(own, own ? await deployedRelease(here, fetchFn) : null);
+  throw new PageProblem(updated ? "updated" : "engineOff");
 }
 
 export function askedEngineOrProblem(site, asked, engine) {

@@ -36,7 +36,12 @@ import { homeAddress } from "../ui/home-link.mjs";
 import { PageProblem, refusalProblem, showPageProblem } from "../ui/page-problem.mjs";
 import { navigationType } from "../ui/resume.mjs";
 import { askDownload, asksFirst } from "../viewer/download-ask.mjs";
-import { deviceProblem, engineThere, keepsFiles } from "../viewer/engine-problems.mjs";
+import {
+  deviceProblem,
+  engineThere,
+  keepsFiles,
+  requireEngine,
+} from "../viewer/engine-problems.mjs";
 import { barbListed, barbManifestOf, gameEngine } from "./barb-engine.mjs";
 import {
   addressChoicesFrom,
@@ -103,6 +108,7 @@ async function pageAddresses(here = location.href) {
     home: homeAddress(site, here),
     version: engine?.version ?? null,
     light: engine?.light === true,
+    release: site.release,
   };
 }
 
@@ -117,8 +123,8 @@ function checkDevice(arch) {
 const archSetup = (setup, arch) =>
   arch === WASM32 ? { ...setup, maxUnits: WASM32_MAX_UNITS } : setup;
 
-async function checkEngine({ manifest, light, ...request }) {
-  if (!(await engineThere(manifest))) throw new PageProblem("engineOff");
+async function checkEngine({ manifest, light, release, ...request }) {
+  await requireEngine(manifest, { own: release });
   // a phone is told the download size first
   const content = request.source.kind === "http" && request.setup ? request : undefined;
   await askDownload(manifest, "game", { content, light });
@@ -255,7 +261,7 @@ function recordFor({ chosen, hosted, net }, options) {
 
 async function playGame(options) {
   if (inRoom(params)) requireSameRelease((await readSite(location.href)).release);
-  const { manifest, barbManifest, listed, origins, source, thumbs, home, version, light } =
+  const { manifest, barbManifest, listed, origins, source, thumbs, home, version, light, release } =
     await pageAddresses();
   const arch = pageArch();
   checkDevice(arch);
@@ -279,7 +285,7 @@ async function playGame(options) {
   const engine = gameEngine({ barb, barbManifest, manifest, withBarb });
   const hostRoom = hosted?.socket;
   const request = { source, setup, arch, hostRoom, ...startRequest(options) };
-  await checkEngine({ manifest: engine, light, ...request });
+  await checkEngine({ manifest: engine, light, release, ...request });
   const record = recordFor({ chosen, hosted, net }, options);
   const game = {
     setup,
@@ -314,9 +320,9 @@ async function playGame(options) {
   throw gameFailure(window.result, { hosting: hosted !== null });
 }
 
-// Tried again, a game whose files did not come starts anew: a reload shows it as a past game.
+// Tried again, a game whose files did not come, or whose page is of an older release, starts anew: a reload shows it as a past game.
 function waysAgain({ kind }) {
-  if (inRoom(params) || !["downloadFailed", "storageShort"].includes(kind)) return {};
+  if (inRoom(params) || !["downloadFailed", "storageShort", "updated"].includes(kind)) return {};
   return { reload: () => location.assign(againAddress(location.href, { start: true })) };
 }
 
