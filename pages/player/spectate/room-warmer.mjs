@@ -20,7 +20,7 @@ export function createRoomWarmer(site, options = {}) {
     onShare = () => {},
   } = options;
   const { lobby = true } = options;
-  const engine = engineBuild(defaultEngine(site), { lobby });
+  const engine = engineBuild(defaultEngine(site), { lobbyPlayer: lobby });
   const manifest = new URL(engine?.manifest ?? "/manifest.json", here).href;
   const arch = engineArch(null, engineDevice(), true);
   const origins = allowedOrigins(here, site);

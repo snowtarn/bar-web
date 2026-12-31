@@ -60,7 +60,7 @@ export interface BuildEngineVersion {
 }
 
 // One stored engine per supported version, and beside some the build with BARb linked, which only
-// a game against BARb loads, and the light engine, which the games outside BAR's lobby run.
+// a game against BARb loads, and the light engine, which every game but a player's on BAR's lobby runs.
 export interface EngineBuilds {
   builds?: string[];
   barbs?: string[];

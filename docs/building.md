@@ -52,7 +52,7 @@ WASM_LTO=1 WASM_ARCH=wasm32 WASM_ENV=web WASM_AIS=barb RECOIL_DIR=<export> WASM_
 BARB_WASM_BUILD_DIR=<barb dir> scripts/package-engine.sh --barb --wasm32 <barb dir32> --out <dir> # the one it names with --engine-barb
 ```
 
-The light engine, which the games outside BAR's lobby run ([engine/light](../engine/light/README.md)), is the BARb build of a checkout patched with `ENGINE_EDITION=light scripts/engine-patches.sh apply "$SRC"`, packaged the same way: the package a site build names with `--engine-light`. `scripts/build-site-engine.sh --light` does all of it.
+The light engine, which every game runs but a player's on BAR's lobby ([engine/light](../engine/light/README.md)), is the BARb build of a checkout patched with `ENGINE_EDITION=light scripts/engine-patches.sh apply "$SRC"`, packaged the same way: the package a site build names with `--engine-light`. `scripts/build-site-engine.sh --light` does all of it.
 
 A package carries both architectures: the wasm64 build, and the wasm32 build of the same engine (its script and wasm under `wasm32/`, the manifest's `wasm32`) for browsers without 64-bit WebAssembly memory, such as Safari; the engine's data files are shared ([engine-port.md](engine-port.md), "The 32-bit build").
 

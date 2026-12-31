@@ -12,7 +12,7 @@ import { compareVersions } from "./site-engines.mjs";
  * @property {{build: string, manifest: string}} [barb]  the engine build with BARb linked,
  *                             which a game against BARb loads instead
  * @property {{build: string, manifest: string}} [light]  the light engine of the version, which
- *                             every game outside BAR's lobby runs (shared/site-engines.mjs)
+ *                             every game but a player's on BAR's lobby runs (shared/site-engines.mjs)
  */
 
 /**

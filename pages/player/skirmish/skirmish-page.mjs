@@ -76,7 +76,7 @@ async function pageAddresses(here = location.href) {
   const site = await readSite(here);
   const own = (what) => ({ origins: ownOrigin(here), shape: "json", what });
   const asked = params.get("engine");
-  const engine = engineBuild(askedEngine(site, asked), { lobby: onLobby(params) });
+  const engine = engineBuild(askedEngine(site, asked), { lobbyPlayer: onLobby(params) });
   if (site.engine && !engine) throw new PageProblem("engineVersion", { detail: asked });
   const manifest = allowedAddress(
     params.get("manifest") ?? engine?.manifest ?? "/manifest.json",

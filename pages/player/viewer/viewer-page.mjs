@@ -22,7 +22,7 @@ import { useReplayDefaults } from "../features/range-settings.mjs";
 import { replayRequest, requestAddresses } from "../replay/entry.mjs";
 import { NotListed } from "../replay/replay-link.mjs";
 import { sourceFromParams } from "../replay/source-param.mjs";
-import { onLobby, requireSameRelease } from "../spectate/handover.mjs";
+import { requireSameRelease } from "../spectate/handover.mjs";
 import { PageProblem, refusalProblem, showPageProblem } from "../ui/page-problem.mjs";
 import { askDownload } from "./download-ask.mjs";
 import { asksForLink, viewerArch, watchesLive } from "./engine-build.mjs";
@@ -56,7 +56,7 @@ async function pageAddresses(here = location.href) {
   const own = { origins: ownOrigin(here), shape: "json", what: "manifest=" };
   const asked = params.get("engine");
   const version = askedEngineOrProblem(site, asked, askedEngine(site, asked));
-  const engine = engineBuild(version, { lobby: onLobby(params) });
+  const engine = engineBuild(version);
   const fallback = engine?.manifest ?? "manifest.json";
   const manifest = allowedAddress(params.get("manifest") ?? fallback, here, own);
   const origins = allowedOrigins(here, site);

@@ -19,7 +19,7 @@ The engine versions we support: one folder per upstream release tag, `versions/<
 
 ## light/
 
-The light engine, which every game outside BAR's lobby runs: a patch on top of a version's own series that leaves out what only drawing needs and sizes tables to their use. See [light/README.md](light/README.md).
+The light engine, which every game but a player's on BAR's lobby runs: a patch on top of a version's own series that leaves out what only drawing needs and sizes tables to their use. See [light/README.md](light/README.md).
 
 ## RecoilModule.cmake
 

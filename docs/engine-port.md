@@ -123,7 +123,7 @@ The seam (`AnimInfoHash.h`, the only one under `rts/Sim/`) hashes a zeroed copy 
 - With them, a 1v1 peaks at about 3 GB and a late-game 8v8 and the sync test at about 4.5 to 5 GB of linear memory. Most of it is the footprint at load; a long game grows by well under a gigabyte. A large share of what remains is likely render-side state the headless engine still allocates (model staging, the terrain mesh, render buffers); that was inferred from allocation sites and never tested.
 - An engine run under Node therefore needs about 5 GB of free memory; scripts run engines one at a time.
 
-- The light engine ([engine/light](../engine/light/README.md)), which the games outside BAR's lobby run, leaves most of that out.
+- The light engine ([engine/light](../engine/light/README.md)), which every game runs but a player's on BAR's lobby, leaves most of that out.
 
 ## The 32-bit build
 

@@ -1,6 +1,6 @@
 # engine/light
 
-The light engine: the third engine a site serves, for every game outside BAR's lobby (engine replays, skirmishes and rooms by link). Games and battles on BAR's lobby run the version's own engine. One patch per engine version, `<tag>/recoil.patch`, on top of that version's own series in `../versions/<tag>/`, which stays as it is. It has BARb linked, so one package plays every game.
+The light engine: the third engine a site serves, for every game but a player's on BAR's lobby (engine replays, skirmishes, rooms by link and battles watched on the lobby). Who plays on BAR's lobby runs the version's own engine. One patch per engine version, `<tag>/recoil.patch`, on top of that version's own series in `../versions/<tag>/`, which stays as it is. It has BARb linked, so one package plays every game.
 
 It must stay in sync with the version's own engine and with upstream's: replays recorded elsewhere play on it, and a room's players may run either.
 

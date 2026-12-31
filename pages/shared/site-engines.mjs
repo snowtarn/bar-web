@@ -25,13 +25,13 @@ export const defaultEngine = (site) =>
 export const engineOf = (site, version) =>
   siteEngines(site).find((engine) => engine.version === version) ?? null;
 
-// The build a page runs of a version: the light engine where the site has one, but on BAR's lobby,
-// whose games keep the version's own engine. The light engine has BARb linked, so it is its own
+// The build a page runs of a version: the light engine where the site has one, but for a player on
+// BAR's lobby, who keeps the version's own. The light engine has BARb linked, so it is its own
 // BARb build. `light` on a build: whether it is that one.
-export function engineBuild(engine, { lobby = false } = {}) {
+export function engineBuild(engine, { lobbyPlayer = false } = {}) {
   if (!engine?.light) return engine;
   const { light, ...own } = engine;
-  return lobby ? own : { version: engine.version, ...light, barb: light, light: true };
+  return lobbyPlayer ? own : { version: engine.version, ...light, barb: light, light: true };
 }
 
 // `version` from the page's engine= parameter.

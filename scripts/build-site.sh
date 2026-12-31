@@ -15,7 +15,7 @@
 #                          engine replays (without it: recorded replays only)
 #   --engine-barb URL      the BARb build for an --engine's version, at most one per version
 #   --engine-light URL     the light engine for an --engine's version, at most one per version: the
-#                          games outside BAR's lobby run it
+#                          every game but a player's on BAR's lobby runs it
 #   --out DIR              the site (must not exist)
 #   --maps DIR             source maps, never served (must not exist; default DIR.maps)
 #   --feedback URL         feedback form endpoint (site path or https); off without it
