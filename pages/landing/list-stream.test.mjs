@@ -8,7 +8,8 @@ import { compareShown, takeUpTo, viewStream, WATCHED_MOST } from "./list-stream.
 
 const NOW = Date.parse("2026-11-28T00:00:00Z");
 const RECORDED = madeUpEntries(10_000, 1);
-const ENGINE = madeUpEntries(600, 2).map((e) => ({ ...e, enhanced: false, interest: 0 }));
+const withoutRecording = (e) => ({ ...e, enhanced: false, interest: 0 });
+const ENGINE = madeUpEntries(600, 2).map(withoutRecording);
 
 // A list as the page holds it, its pages served from memory; `fetched` counts the pages asked for.
 function listOf(entries) {
@@ -187,6 +188,23 @@ test("most watched over the whole list ends with every replay once", async () =>
   const ids = await watchedStream(counts).ids(Number.POSITIVE_INFINITY);
   assert.equal(ids.length, RECORDED.length);
   assert.equal(new Set(ids).size, RECORDED.length);
+});
+
+test("most watched: a long list without details beside it gives no replay of the first again", async () => {
+  const [recorded, engine] = [
+    RECORDED.slice(0, 600),
+    madeUpEntries(3_000, 5).map(withoutRecording),
+  ];
+  const lists = [listOf(recorded), { ...listOf(engine), withoutDetails: true }];
+  const counts = new Map(recorded.slice(0, 20).map((e, i) => [e.id, 20 - i]));
+  const { fetchPage } = fetcher();
+  const fetchEntry = async (_list, id) => recorded.find((e) => e.id === id);
+  const sort = { ...SORTS.watched, counts };
+  const stream = viewStream(lists, filters({ all: true }), sort, NOW, { fetchPage, fetchEntry });
+  const ids = (await takeUpTo(stream, Number.POSITIVE_INFINITY)).map((e) => e.id);
+  assert.deepEqual(ids.slice(0, 20), [...counts.keys()]);
+  assert.equal(ids.length, recorded.length + engine.length);
+  assert.equal(new Set(ids).size, ids.length);
 });
 
 // The most pages asked for at the same time, and how many in all, while a view gives `n` cards.

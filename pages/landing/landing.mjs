@@ -159,15 +159,19 @@ function listShown(urls, fetchPage) {
 const sourceLists = async (urls, fetchPage, options) =>
   withRepeats(await loadLists(urls, options), fetchPage);
 
+// The replays without a recording have no details files.
+const engineLists = async ({ pages, fetchPage }, options) =>
+  (await sourceLists(pages.engineLists, fetchPage, options)).map((list) => ({
+    ...list,
+    withoutDetails: true,
+  }));
+
 // Fetched only when the visitor asks for replays without a recording.
 async function withEngineList(state) {
   if (!state.engine || !state.filters.all || state.lists.engine) return;
   state.engineFailed = false;
   try {
-    state.lists.engine = await withRetries(
-      () => sourceLists(state.pages.engineLists, state.fetchPage),
-      { retryable: isRetryable },
-    );
+    state.lists.engine = await withRetries(() => engineLists(state), { retryable: isRetryable });
   } catch {
     state.engineFailed = true;
   }
@@ -402,8 +406,7 @@ async function openView(state, n = LIST_STEP) {
 async function reopen(state, shown) {
   const reload = { reload: true };
   state.lists.recorded = await sourceLists(state.pages.lists, state.fetchPage, reload);
-  if (state.lists.engine)
-    state.lists.engine = await sourceLists(state.pages.engineLists, state.fetchPage, reload);
+  if (state.lists.engine) state.lists.engine = await engineLists(state, reload);
   await openView(state, Math.max(LIST_STEP, shown));
 }
 

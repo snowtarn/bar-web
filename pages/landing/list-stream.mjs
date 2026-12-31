@@ -212,7 +212,7 @@ function candidatesOf(list, filters, nowMs) {
   return out;
 }
 
-// "Most watched" over a list too large to fetch whole: the most watched replays, then the others in
+// "Most watched" over a list too large to fetch whole, whose replays have details files: the most watched replays, then the others in
 // the "best" order. One whose details are gone, or did not come, has its place among the others.
 function watchedStream(common, sort, fetchEntry) {
   const shown = new Set();
@@ -233,7 +233,7 @@ function listStream(list, filters, sort, nowMs, { atOnce, fetchPage, fetchEntry 
   const small = plan.entries <= COLLECT_LIMIT;
   if (plan.kind === "collect" || (sort.counts && small))
     return new CollectedStream({ ...common, compare: compareShown(sort) });
-  if (sort.counts) return watchedStream(common, sort, fetchEntry);
+  if (sort.counts && !list.withoutDetails) return watchedStream(common, sort, fetchEntry);
   return new PageStream({ ...common, reverse: Boolean(sort.reverse) });
 }
 
