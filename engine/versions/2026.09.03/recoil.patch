@@ -176,6 +176,32 @@ index c8b58bd50db679c76a5b2026dbfc8ad8ec28a841..45a4d5aca26ddd495dad3e9ec72c5437
  
  	if (newSimFrame) {
  		projectileDrawer->UpdateTextures();
+diff --git a/rts/Sim/MoveTypes/GroundMoveType.cpp b/rts/Sim/MoveTypes/GroundMoveType.cpp
+index f74a1b92e859287a27d4b9f9c64e474f51bf8837..dcf40ce9d8617c46fa92c60f6ad7d5a9923f4ead 100644
+--- a/rts/Sim/MoveTypes/GroundMoveType.cpp
++++ b/rts/Sim/MoveTypes/GroundMoveType.cpp
+@@ -313,15 +313,19 @@ static void HandleUnitCollisionsAux(
+ 			if (collidee->IsMoving() || UNIT_CMD_QUE_SIZE(collidee) != 0)
+ 				return;
+ 
++			// A unit moved by a script has a CScriptMoveType, which has no radius: reading one there reads
++			// the memory behind it. In a 64-bit engine that is always 0, in a 32-bit one a pointer.
++			const float collideeRadius = collidee->UsingScriptMoveType() ? 0.0f : gmtCollidee->GetOwnerRadius();
++
+ 			float separationDist = std::max(collider->unitDef->separationDistance, collidee->unitDef->separationDistance);
+-			const bool triggerArrived = gmtCollider->IsAtGoalPos(collidee->pos, gmtCollidee->GetOwnerRadius() + separationDist);
++			const bool triggerArrived = gmtCollider->IsAtGoalPos(collidee->pos, collideeRadius + separationDist);
+ 			if (triggerArrived) {
+ 				gmtCollider->TriggerCallArrived();
+ 			} else {
+ 				// if the collidee is touching the waypoint, then also switch to the next waypoint.
+ 				const float3& currWaypoint = gmtCollider->GetCurrWayPoint();
+ 				const float collideeToCurrDistSq = currWaypoint.SqDistance2D(collidee->pos);
+-				const float collideeGoalRadius = gmtCollidee->GetOwnerRadius();
++				const float collideeGoalRadius = collideeRadius;
+ 
+ 				if (collideeToCurrDistSq <= Square(collideeGoalRadius+separationDist)) {
+ 					gmtCollider->TriggerSkipWayPoint();
 diff --git a/rts/Sim/Units/Scripts/AnimInfoHash.h b/rts/Sim/Units/Scripts/AnimInfoHash.h
 new file mode 100644
 index 0000000000000000000000000000000000000000..98ab87b5d0e30700a3263f8e56fe183253e501e8
