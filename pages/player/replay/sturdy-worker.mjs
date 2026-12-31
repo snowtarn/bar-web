@@ -35,11 +35,12 @@ export function sturdyWorker(make, { wait = later } = {}) {
     worker.onerror = (event) => {
       if (!sent || !didNotLoad(event)) return facade.onerror?.(event);
       event.preventDefault?.();
-      wait(again);
+      wait(() => again(event));
     };
   };
-  const again = () => {
+  const again = (failure) => {
     if (ended) return;
+    if (!sent) return facade.onerror?.(failure); // the first got a port during the pause
     start();
     for (const message of sent) worker.postMessage(message);
     sent = null;

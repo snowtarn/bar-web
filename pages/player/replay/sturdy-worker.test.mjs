@@ -62,14 +62,28 @@ test("a worker that got a port cannot be made again", () => {
   assert.deepEqual(heard, [NOT_LOADED]);
 });
 
-test("one that was ended during the pause is not made again", () => {
+// What a sturdy worker is while it waits to be made again, and `pass`, which ends the pause.
+function madeInPause() {
   let pass;
   const wait = (fn) => {
     pass = fn;
   };
-  const { worker, workers } = made({ wait });
-  workers[0].onerror(NOT_LOADED);
+  const all = made({ wait });
+  all.workers[0].onerror(NOT_LOADED);
+  return { ...all, pass: () => pass() };
+}
+
+test("one that was ended during the pause is not made again", () => {
+  const { worker, workers, pass } = madeInPause();
   worker.terminate();
   pass();
   assert.equal(workers.length, 1);
+});
+
+test("one that got a port during the pause cannot be made again either", () => {
+  const { worker, workers, heard, pass } = madeInPause();
+  worker.postMessage("port", ["a port"]);
+  pass();
+  assert.equal(workers.length, 1);
+  assert.deepEqual(heard, [NOT_LOADED]);
 });
