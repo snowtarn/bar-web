@@ -46,8 +46,8 @@ while this file is out of date: regenerate the tables with
 - **Errors.** An error's class, its whole message, its stack frames (the site's own origin and
   every query string taken out; at most 30 frames, 4 kB), its causes, a signature (kind, message
   without numbers, first frame), for a load or engine failure the engine's last 20 log lines
-  (2 kB), and the page's state: loading or shown, the load step, the play head, the seconds since
-  the page opened, the engine build. No scrubber: the text is the program's own. Safeguards
+  (2 kB; chat, players' names and network addresses taken out, `pages/player/spectate/log-lines.mjs`), and the page's state: loading or shown, the load step, the play head, the seconds since
+  the page opened, the engine build. The message itself is not scrubbed: it is the program's own. Safeguards
   against spam (`pages/usage/error-limit.mjs`): only the first error of a signature is sent in
   full, at most 10 a page load and 3 a minute; every other one is counted and the counts go with
   the next batch (`error_repeat`); an error thrown every frame is one event and one count a

@@ -54,7 +54,7 @@ import { pageReads } from "../viewer/page-reads.mjs";
 import { rendererMissing, stopUndrawn } from "../viewer/renderer-missing.mjs";
 import { checkOrder } from "../viewer/skirmish-check.mjs";
 import { sleepSwitch } from "../viewer/sleep-switch.mjs";
-import { openInterface, watchWorker } from "../viewer/viewer.mjs";
+import { namesOf, openInterface, watchWorker } from "../viewer/viewer.mjs";
 import { until } from "../viewer/waits.mjs";
 import { profileAndScale } from "../watch/device.mjs";
 import { watchCatchUp } from "./catch-up.mjs";
@@ -507,7 +507,7 @@ function watchNetSync(run, manifest) {
       manifest,
       battle: run.net.request.handover?.battle,
       log: run.log,
-      names: (run.viewer?.players() ?? []).map((player) => player.name),
+      names: namesOf(run),
     }),
   });
   run.onLog = reportConnect(run.net.online, run.sync.lines);
@@ -589,6 +589,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   if (lobby?.setLoading) run.loadScreen = reportingLoad(run.loadScreen, lobby.setLoading);
   const picture = loadingPicture(game.thumbs, game);
   if (picture) run.removeBackdrop = showMapBackdrop(page.canvas, picture);
+  run.handover = run.net?.request.handover;
   if (run.net) watchNetSync(run, manifestUrl);
   const stopPing = watchHandoverPing(run.net?.request.handover, () => run.viewer?.players?.());
   if (options.memory) {

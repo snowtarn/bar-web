@@ -36,6 +36,7 @@ import { trackEngineLoaded } from "../skirmish/usage-events.mjs";
 import { createEngineWatch, logButton, statusLine } from "../spectate/engine-watch.mjs";
 import { watchHandoverPing } from "../spectate/game-ping.mjs";
 import { reportConnect } from "../spectate/handover.mjs";
+import { logWithoutPeople, namesInGame } from "../spectate/log-lines.mjs";
 import { nameIn, nameOfGame, watchSync } from "../spectate/sync-warning.mjs";
 import { inWords, NOTICE_STRINGS } from "../ui/bar-notice.mjs";
 import { liveChatLine, sayLine, spectatorNames } from "../ui/engine-chat.mjs";
@@ -136,9 +137,13 @@ export function watchWorker(worker, run) {
     loading.receive(failure);
     finished(failure);
   };
-  usageHandle()?.attachLog(() => run.log); // the engine's last lines go with a failure's error
+  // the engine's last lines go with a failure's error
+  usageHandle()?.attachLog(() => logWithoutPeople(run.log, namesOf(run)));
   return { engineReady, done };
 }
+
+// run.handover: a game handed over by the lobby or a room.
+export const namesOf = ({ handover, viewer }) => namesInGame({ self: nameIn(handover), viewer });
 
 const workerFailure = (event) =>
   didNotLoad(event)
@@ -525,6 +530,7 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
   const worker = makeSimWorker();
   const run = { log: [], phases: [], status: "starting", viewer: null, measured: {} };
   run.frames = request.frames;
+  run.handover = request.handover;
   run.desynced = desyncNotice(() => run.ui?.ui.toasts);
   run.panelFiles = panelFilesOf(request);
   run.loadScreen = mountLoadScreen(document.body, headingOfReplay(request.info), {
@@ -542,7 +548,7 @@ export async function startViewer(manifestUrl, page, options, request = {}, harn
         manifest: manifestUrl,
         battle: request.handover?.battle,
         log: run.log,
-        names: (run.viewer?.players() ?? []).map((player) => player.name),
+        names: namesOf(run),
       }),
     });
     run.onLog = reportConnect(run.live.online, run.sync.lines);
