@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contentFallbacks, fallbackFetch, sourceFetch, storesFor } from "./data-sources.mjs";
+import { LIVE_CONTENT } from "./online-use.mjs";
 
 // A fetch that answers 200 with the address for each address in `held`, else 404, and keeps
 // what it was asked.
@@ -30,6 +31,21 @@ test("a file the first store lacks is read from the next that has it", async () 
   const answer = await fallbackFetch(DEV, [PROD], fetchFn)(`${DEV}/maps/m.sd7`);
   assert.equal(await answer.text(), `${PROD}/maps/m.sd7`);
   assert.deepEqual(asked, [`${DEV}/maps/m.sd7`, `${PROD}/maps/m.sd7`]);
+});
+
+test("BAR's live store is not asked for what is made for the site's stores", async () => {
+  const { fetchFn, asked } = storage([`${PROD}/packs/a.pack.br`, `${PROD}/preview/512/pool/b`]);
+  const get = fallbackFetch(LIVE_CONTENT, [PROD], fetchFn);
+  assert.equal((await get(`${LIVE_CONTENT}packs/a.pack.br`)).status, 200);
+  assert.equal((await get(`${LIVE_CONTENT}preview/512/pool/b`)).status, 200);
+  assert.deepEqual(asked, [`${PROD}/packs/a.pack.br`, `${PROD}/preview/512/pool/b`]);
+});
+
+test("the live store is asked first for the game's own files, and a site's store for its packs", async () => {
+  const { fetchFn, asked } = storage([`${LIVE_CONTENT}pool/a`, `${DEV}/packs/a.pack.br`]);
+  await fallbackFetch(LIVE_CONTENT, [PROD], fetchFn)(`${LIVE_CONTENT}pool/a`);
+  await fallbackFetch(DEV, [PROD], fetchFn)(`${DEV}/packs/a.pack.br`);
+  assert.deepEqual(asked, [`${LIVE_CONTENT}pool/a`, `${DEV}/packs/a.pack.br`]);
 });
 
 test("a file no store has answers the last 404", async () => {
