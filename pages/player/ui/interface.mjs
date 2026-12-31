@@ -49,7 +49,7 @@ import { mountPlayers, updatePlayers } from "./player-wiring.mjs";
 import { wireResume } from "./resume.mjs";
 import { fullscreenSupported, installedApp, offersFullscreen } from "./screen.mjs";
 import { seekByToggle, seekToFight, stepBy } from "./seeks.mjs";
-import { applyTeamColours, isOn, ordersStart } from "./settings.mjs";
+import { applyTeamColours, isOn, ordersStart, resourcesStart } from "./settings.mjs";
 import { linkTo, readLink } from "./share-link.mjs";
 import { mountShareMenu } from "./share-menu.mjs";
 import { shortcutOf, shortcutsFor } from "./shortcuts.mjs";
@@ -436,6 +436,7 @@ export function mountInterface(root, options) {
     graphToggle: new Toggle(),
     undo: new UndoStack(),
     keepBar: isOn("keepbar", new URLSearchParams(location.search)),
+    resources: resourcesStart(new URLSearchParams(location.search)),
     ...options,
   };
   ctx.toasts ??= mountToasts(root);

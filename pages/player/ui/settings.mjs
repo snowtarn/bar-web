@@ -174,6 +174,16 @@ export const SETTINGS = {
       item: "keep_bar",
     },
   },
+  // no choice: shown, but not on a phone (resourcesOn)
+  resources: {
+    values: ["0", "1"],
+    fallback: null,
+    toggle: {
+      label: "Chosen player's resources",
+      hint: "Metal and energy of the followed or opened player, at the top",
+      item: "resource_bars",
+    },
+  },
   cursors: { values: ["0", "1"], fallback: "1" },
   cursornames: { values: ["0", "1"], fallback: "1" },
 };
@@ -401,6 +411,15 @@ export function soundCostSetting({
 }
 
 export const ordersStart = (params) => isOn("orders", params);
+
+// on: null without a choice; asked: the address has resources=1, which shows the bars from the
+// start, before a player is chosen.
+export function resourcesStart(params, storage) {
+  const setting = readSetting("resources", params, storage);
+  return { on: setting === null ? null : setting === "1", asked: params.get("resources") === "1" };
+}
+
+export const resourcesOn = ({ resources, layout }) => resources.on ?? layout !== "phone";
 
 export function applyTeamColours(viewer, params) {
   if (viewer?.setOneColourPerAllyTeam && isOn("teamcolours", params))

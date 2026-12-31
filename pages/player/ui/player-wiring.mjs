@@ -4,6 +4,7 @@
 import { track } from "../../usage/track.mjs";
 import { mountPlayerView } from "./player-view.mjs";
 import { playerOverview } from "./player-view-model.mjs";
+import { resourcesOn } from "./settings.mjs";
 
 function overviewOf(ctx) {
   const world = {
@@ -39,6 +40,7 @@ export function mountPlayers(root, ctx) {
 export function leavePlayersToBar(ctx) {
   ctx.panels?.players.set(false);
   if (ctx.playerView) ctx.playerView.view.hidden = true;
+  ctx.refillMenu?.(); // the setting of the resource bars goes with them
 }
 
 export function updatePlayers(ctx) {
@@ -46,5 +48,7 @@ export function updatePlayers(ctx) {
   ctx.playerView.update(overviewOf(ctx), {
     expanded: ctx.players.expanded,
     followed: ctx.followed,
+    shown: resourcesOn(ctx),
+    asked: ctx.resources.asked,
   });
 }

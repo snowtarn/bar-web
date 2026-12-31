@@ -92,28 +92,40 @@ export function rowOf(overview, team) {
   return null;
 }
 
-// A camera identifies one player. In free camera use the expanded row within
-// the chosen fog, then the first living player on that side.
-export function resourcePlayer(overview, { followed, expanded }) {
+// `asked`: the link has resources=1, so the first living player's until one is chosen.
+function chosenRow(rows, { followed, expanded, asked = false }) {
+  if (followed !== null) return rows.find((r) => r.cameraPlayer === followed);
+  const open = rows.find((r) => r.team === expanded);
+  return open ?? (asked ? rows.find((r) => !r.dead) : undefined);
+}
+
+// The row whose metal and energy the bars at the top show: the followed player's, or else the
+// expanded one's within the chosen fog. Null when neither viewer nor link chose, so that no one's
+// numbers are taken for another's, for a player who is out or whose numbers are not known, and
+// where the bars are off (`shown`: settings.mjs resourcesOn).
+export function resourcePlayer(overview, { shown, ...choice }) {
+  if (!shown) return null;
   const rows = overview.allyTeams
     .filter((group) => overview.viewingAll || group.viewing)
     .flatMap((group) => group.rows);
-  return (
-    rows.find((r) => r.cameraPlayer !== null && r.cameraPlayer === followed) ??
-    rows.find((r) => r.team === expanded) ??
-    rows.find((r) => !r.dead) ??
-    rows[0] ??
-    null
-  );
+  const row = chosenRow(rows, choice);
+  return row && !row.dead && row.units !== null ? row : null;
 }
 
 // Keep four-digit storage capacities and small differences in early-game rates visible.
-const stored = (n) => (n < 10000 ? Math.round(n) : amount(n));
-const rate = (n) => (n < 100 ? Math.round(n * 10) / 10 : amount(n));
+const stored = (n) => (n < 9999.5 ? `${Math.round(n)}` : amount(n));
+const rate = (n) => (n < 99.95 ? n.toFixed(1) : amount(n));
+
+// The amount stored takes its capacity's width, so that a digit more or less moves nothing.
+const FIGURE_SPACE = "\u2007";
+function storedOf(current, storage) {
+  const capacity = stored(storage);
+  return `${stored(current).padStart(capacity.length, FIGURE_SPACE)} / ${capacity}`;
+}
 
 export function resourceFigures({ current, storage, income, expense }) {
   return {
-    stored: `${stored(current)} / ${stored(storage)}`,
+    stored: storedOf(current, storage),
     income: `+${rate(income)}/s`,
     expense: `−${rate(expense)}/s`,
   };

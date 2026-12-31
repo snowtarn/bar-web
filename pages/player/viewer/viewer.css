@@ -72,6 +72,10 @@ canvas {
   top: calc(var(--safe-t) + 48px);
   max-height: calc(100dvh - var(--bar-space) - 48px - var(--gap));
 }
+/* and so do its resource bars, whose end the button would cover */
+:root:has(#leave-battle) #resources {
+  top: calc(var(--safe-t) + 48px);
+}
 /* saves the engine's log when it has stopped (spectate/engine-watch.mjs), below the leave button */
 #engine-log {
   position: fixed;

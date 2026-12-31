@@ -12,8 +12,9 @@ import { NO_FOG } from "./camera-fog-model.mjs";
 import { followList, markCameraFogMenu } from "./camera-fog-wiring.mjs";
 import { markMetricChoices, metricChoices } from "./graph/wiring.mjs";
 import { iconSizeSlider, markIconSize } from "./icon-size.mjs";
+import { updatePlayers } from "./player-wiring.mjs";
 import { rangeMenu } from "./range-menu-model.mjs";
-import { isOn, SETTINGS } from "./settings.mjs";
+import { isOn, resourcesOn, SETTINGS } from "./settings.mjs";
 
 function choice(text, title, onclick) {
   return element("button", { type: "button", textContent: text, title, onclick });
@@ -123,6 +124,16 @@ export function teamColourChoices(viewer, params, choice) {
 export function keepBarChoice(ctx, choice) {
   if (ctx.layout !== "laptop") return [];
   return [settingToggle("keepbar", choice, { on: () => ctx.keepBar, set: ctx.setKeepBar })];
+}
+
+// Not where BAR's own top bar shows them (player-wiring.mjs leavePlayersToBar).
+export function resourcesChoice(ctx, choice) {
+  if (!ctx.playerView || ctx.playerView.view.hidden) return [];
+  const set = (on) => {
+    ctx.resources.on = on;
+    updatePlayers(ctx);
+  };
+  return [settingToggle("resources", choice, { on: () => resourcesOn(ctx), set })];
 }
 
 const ALL_RANGES = { fog: true, metalSpots: true };
@@ -268,6 +279,7 @@ export function fillMenu(menu, ctx) {
       ...cursorChoices(ctx.cursorView, choice),
       ...teamColourChoices(ctx.viewer, new URLSearchParams(location.search), choice),
       spoilers,
+      ...resourcesChoice(ctx, choice),
       ...keepBarChoice(ctx, choice),
       ...(touchScreen() ? [rotate] : []), // fingers only
       ...frameRate(ctx),

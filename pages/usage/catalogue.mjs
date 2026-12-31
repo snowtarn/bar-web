@@ -38,6 +38,7 @@ const SETTINGS = [
   "cursor_names",
   "team_colours",
   "keep_bar",
+  "resource_bars",
   "frame_rate",
   "overlay",
   "renderer",

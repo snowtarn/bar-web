@@ -2,6 +2,8 @@
 import { DomWriter, element } from "../../ui/dom.mjs";
 import { resourceFigures } from "./player-view-model.mjs";
 
+const GAP = 8; // CSS px (--gap)
+
 function meter(kind, label, writer) {
   const stored = element("strong");
   const income = element("span", { className: "in" });
@@ -26,6 +28,11 @@ function meter(kind, label, writer) {
   };
 }
 
+// Where the bars end, for what is under them, 0 while they are hidden.
+function noteBottom(bottom) {
+  document.documentElement.style.setProperty("--resources-bottom", `${bottom}px`);
+}
+
 export function mountResources(root, players) {
   const writer = new DomWriter();
   const name = element("strong", { className: "owner" });
@@ -35,7 +42,8 @@ export function mountResources(root, players) {
   const view = element("div", { id: "resources", className: "ui", hidden: true }, [bar]);
   root.append(view);
 
-  // The list can collapse to its handle and the meters can wrap on a phone.
+  // The list can collapse to its handle and the meters can wrap on a phone. What lies below the
+  // meters keeps clear of them (interface.css, connection.css).
   const layout = new ResizeObserver((entries) => {
     for (const {
       target,
@@ -43,7 +51,7 @@ export function mountResources(root, players) {
     } of entries) {
       if (target === players)
         view.style.right = `calc(var(--safe-r) + 2 * var(--gap) + ${size.inlineSize}px)`;
-      else document.documentElement.style.setProperty("--resources-h", `${size.blockSize}px`);
+      else noteBottom(size.blockSize > 0 ? bar.getBoundingClientRect().bottom + GAP : 0);
     }
   });
   layout.observe(players);
@@ -51,7 +59,7 @@ export function mountResources(root, players) {
   return {
     stop() {
       layout.disconnect();
-      document.documentElement.style.removeProperty("--resources-h");
+      noteBottom(0);
       view.remove();
     },
     update(row) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { keepBarChoice, teamColourChoices } from "./gear-menu.mjs";
+import { keepBarChoice, resourcesChoice, teamColourChoices } from "./gear-menu.mjs";
 import { applyTeamColours, isOn } from "./settings.mjs";
 
 const params = (query) => new URLSearchParams(query);
@@ -53,4 +53,26 @@ test("keeping the bar shown is offered on a laptop alone", () => {
   assert.deepEqual(labels("laptop"), ["Keep the bar shown"]);
   assert.deepEqual(labels("phone"), []);
   assert.deepEqual(labels("large"), []);
+});
+
+// A page on a phone whose player overview is `hidden` where BAR draws its own panels.
+const phonePage = (hidden) => ({
+  layout: "phone",
+  resources: { on: null, asked: false },
+  players: { expanded: null },
+  world: () => ({ teams: [], players: [], states: null }),
+  playerView: { view: { hidden }, update() {} },
+});
+
+test("the resource bars' setting is off on a phone until it is pressed", () => {
+  const page = phonePage(false);
+  const [button] = resourcesChoice(page, choice);
+  assert.equal(button.on, false);
+  button.onclick();
+  assert.equal(button.on, true);
+  assert.equal(page.resources.on, true);
+});
+
+test("no setting for the resource bars where BAR draws its own", () => {
+  assert.deepEqual(resourcesChoice(phonePage(true), choice), []);
 });

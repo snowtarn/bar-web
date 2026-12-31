@@ -14,12 +14,12 @@
    only when the connection is not healthy */
 #connection,
 #connection-view {
-  --connection-top: max(52px, var(--resources-h, 0px) + 2 * var(--gap));
+  --connection-top: max(calc(var(--safe-t) + 52px), var(--resources-bottom, 0px));
 }
 #connection {
   left: 50%;
   transform: translateX(-50%);
-  top: calc(var(--safe-t) + var(--connection-top));
+  top: var(--connection-top);
   max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--gap));
   display: flex;
   align-items: center;
@@ -74,8 +74,8 @@
 #connection-view {
   left: 50%;
   transform: translateX(-50%);
-  top: calc(var(--safe-t) + var(--connection-top));
-  max-height: calc(100dvh - var(--bar-space) - var(--safe-t) - var(--connection-top) - var(--gap));
+  top: var(--connection-top);
+  max-height: calc(100dvh - var(--bar-space) - var(--connection-top) - var(--gap));
   overflow: auto;
   touch-action: pan-y;
   overscroll-behavior: contain;

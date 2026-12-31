@@ -19,6 +19,8 @@ import {
   rendererStart,
   rendererWhy,
   resolutionSetting,
+  resourcesOn,
+  resourcesStart,
   SETTINGS,
   scaleChoices,
   soundCostSetting,
@@ -46,6 +48,7 @@ test("every setting keeps its address parameter, values and default", () => {
     orders: "1",
     teamcolours: "0",
     keepbar: "0",
+    resources: null,
     cursors: "1",
     cursornames: "1",
   });
@@ -56,6 +59,22 @@ test("a setting: the address, else this device's choice, else the default", () =
   assert.equal(rendererStart(params("renderer=webgpu"), kept), "webgpu");
   assert.equal(rendererStart(params(), kept), "webgl2");
   assert.equal(rendererStart(params(), memoryStorage()), "auto");
+});
+
+test("the resource bars: off on a phone and on elsewhere, until the device or the address says", () => {
+  const on = (layout, query, kept) =>
+    resourcesOn({ layout, resources: resourcesStart(params(query), memoryStorage(kept)) });
+  assert.deepEqual([on("phone"), on("laptop"), on("large")], [false, true, true]);
+  assert.equal(on("phone", "follow=0"), false);
+  assert.equal(on("phone", "", { "bar-web.resources": "1" }), true);
+  assert.equal(on("laptop", "", { "bar-web.resources": "0" }), false);
+  assert.equal(on("phone", "resources=1", { "bar-web.resources": "0" }), true);
+});
+
+test("only the address asks for the resource bars before a player is chosen", () => {
+  const kept = memoryStorage({ "bar-web.resources": "1" });
+  assert.equal(resourcesStart(params(), kept).asked, false);
+  assert.equal(resourcesStart(params("resources=1"), memoryStorage()).asked, true);
 });
 
 test("a value that is not a choice counts as absent; scale takes any value", () => {

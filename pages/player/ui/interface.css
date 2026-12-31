@@ -1275,7 +1275,7 @@
   --row-h: 24px;
 }
 
-/* The replay's resource bars fit between the minimap and the players list. */
+/* the chosen player's resource bars (resource-view.mjs): between the minimap and the overview */
 #resources {
   container-type: inline-size;
   top: calc(var(--safe-t) + var(--gap));
@@ -1361,6 +1361,12 @@
     display: none;
   }
 }
+/* the open chat view takes the left column of a phone held sideways, the bars' place */
+@media (orientation: landscape) {
+  :root[data-layout="phone"][data-chat-open] #resources {
+    display: none;
+  }
+}
 
 /* ---- chat captions ---- */
 
@@ -1368,7 +1374,7 @@
    can be tapped (it opens the chat view at its line) */
 #captions {
   left: 50%;
-  top: calc(var(--safe-t) + max(40px, var(--resources-h, 0px) + 2 * var(--gap)));
+  top: max(calc(var(--safe-t) + 40px), var(--resources-bottom, 0px));
   transform: translateX(-50%);
   max-width: min(640px, 44vw);
   text-align: center;
@@ -1410,7 +1416,7 @@
   background: rgba(0, 0, 0, 0.8);
 }
 :root[data-layout="phone"] #captions {
-  top: calc(var(--safe-t) + var(--gap) + var(--resources-h, 0px));
+  top: max(calc(var(--safe-t) + var(--gap)), var(--resources-bottom, 0px));
 }
 :root[data-layout="phone"] #captions .line {
   font-size: 11px;

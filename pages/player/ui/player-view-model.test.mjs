@@ -102,27 +102,59 @@ test("a team's number is written in black on light colours and white on dark one
   assert.equal(inkOn([0, 0, 1]), "#fff");
 });
 
+const nameOnBars = (overview, choice) =>
+  resourcePlayer(overview, { shown: true, followed: null, expanded: null, ...choice })?.name ??
+  null;
+
 test("the top bars follow the camera, then the expanded row, within the chosen fog", () => {
   const all = playerOverview(world);
-  assert.equal(resourcePlayer(all, { followed: 7, expanded: 2 }).name, "Bob");
-  assert.equal(resourcePlayer(all, { followed: null, expanded: 2 }).name, "Carol");
-  const fog = playerOverview(world, 1);
-  assert.equal(resourcePlayer(fog, { followed: null, expanded: 2 }).name, "Alice");
+  assert.equal(nameOnBars(all, { followed: 7, expanded: 2 }), "Bob");
+  assert.equal(nameOnBars(all, { expanded: 2 }), "Carol");
+  assert.equal(nameOnBars(playerOverview(world, 1), { expanded: 2 }), null);
 });
 
-test("in free camera the bars start with a living player and skip Gaia", () => {
+test("no top bars for a player the viewer did not choose", () => {
+  assert.equal(nameOnBars(playerOverview(world), {}), null);
+});
+
+test("no top bars where they are off, for a followed player neither", () => {
+  assert.equal(nameOnBars(playerOverview(world), { shown: false, followed: 7 }), null);
+});
+
+test("a link that asks for the top bars has them before a player is chosen, a living one's", () => {
   const states = structuredClone(world.states);
   states.teams[1].dead = true;
   const overview = playerOverview({ ...world, states });
-  const free = { followed: null, expanded: null };
-  assert.equal(resourcePlayer(overview, free).name, "Carol");
-  assert.equal(resourcePlayer(playerOverview({ teams: [world.teams[3]] }), free), null);
+  const asked = { asked: true };
+  assert.equal(nameOnBars(overview, asked), "Carol");
+  assert.equal(nameOnBars(overview, { ...asked, expanded: 0 }), "Alice");
+  assert.equal(nameOnBars(playerOverview({ teams: [world.teams[3]] }), asked), null);
+});
+
+test("no top bars for a player who is out or whose numbers are not known", () => {
+  const states = structuredClone(world.states);
+  states.teams[2].dead = true;
+  assert.equal(nameOnBars(playerOverview({ ...world, states }), { expanded: 2 }), null);
+  assert.equal(nameOnBars(playerOverview({ ...world, states: null }), { expanded: 2 }), null);
 });
 
 test("the top bars distinguish income and expense even when their net rounds to zero", () => {
-  assert.deepEqual(resourceFigures(stock(517.5, 1151, 8.4375, 8.125)), {
-    stored: "518 / 1151",
-    income: "+8.4/s",
-    expense: "−8.1/s",
-  });
+  const { income, expense } = resourceFigures(stock(517.5, 1151, 8.4375, 8.125));
+  assert.deepEqual([income, expense], ["+8.4/s", "−8.1/s"]);
+});
+
+test("the top bars keep the first minutes' rates to a tenth, whole ones too", () => {
+  const { income, expense } = resourceFigures(stock(0, 1000, 2, 1.31));
+  assert.deepEqual([income, expense], ["+2.0/s", "−1.3/s"]);
+  assert.equal(resourceFigures(stock(0, 1000, 99.96)).income, "+100/s");
+});
+
+test("the amount stored keeps its width as its digits change", () => {
+  const texts = [7, 98, 517.5, 1000].map((n) => resourceFigures(stock(n, 1000)).stored);
+  assert.deepEqual(texts, [
+    "\u2007\u2007\u20077 / 1000",
+    "\u2007\u200798 / 1000",
+    "\u2007518 / 1000",
+    "1000 / 1000",
+  ]);
 });

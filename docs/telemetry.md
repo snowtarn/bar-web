@@ -183,7 +183,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `player_row` | slot (int) | a player's row in the overview was opened |
 | `select` | count (int) | units were selected (how many; none: cleared) |
 | `graph` | metric (word) | the graph's measure was changed |
-| `setting` | item (spoilers | rotate | orders | cursors | cursor_names | team_colours | keep_bar | frame_rate | overlay | renderer | quality | resolution | specular | voices | sound_rate | icon_size), value (word) | a setting was changed (which, and to what) |
+| `setting` | item (spoilers | rotate | orders | cursors | cursor_names | team_colours | keep_bar | resource_bars | frame_rate | overlay | renderer | quality | resolution | specular | voices | sound_rate | icon_size), value (word) | a setting was changed (which, and to what) |
 | `chat` | action (line | sender | audience | search | now), length (int?) | the chat view was used (a line chosen, a player's or an audience's lines, a search: its length, jump to now) |
 | `feedback` | step (open | send | close), kind (bug | request | none) | the feedback form was opened, sent or closed |
 | `link` | item (word) | a link of the page was followed |
