@@ -51,6 +51,12 @@ export function requestAddresses(params, source, { here, origins, index, indexFa
   };
 }
 
+// The live store has the game's own files, the site's stores beside them the packs and the smaller copies of textures.
+function liveStores(handed, content, fallbacks = []) {
+  if (!handed?.content) return { content, fallbacks };
+  return { content: handed.content, fallbacks: [content, ...fallbacks].filter(Boolean) };
+}
+
 function spectateRequest(common, params, { here, origins, content, fallbacks }) {
   const linked = sourceFromParams(params, content, fallbacks);
   const { source } = requestAddresses(params, linked, { here, origins });
@@ -88,8 +94,7 @@ export async function replayRequest(
       : spectateRequest(common, params, {
           here,
           origins: withContentOrigin(origins, handed),
-          content: handed?.content ?? content,
-          fallbacks: handed?.content ? [] : fallbacks,
+          ...liveStores(handed, content, fallbacks),
         });
   if (replay === "") {
     askForLink(elements.form, elements.status, params);

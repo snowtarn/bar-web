@@ -109,23 +109,40 @@ async function inOnlineFrame(game, run) {
   }
 }
 
+const HANDED = {
+  socket: "wss://relay.example/game?host=1.2.3.4&port=8452",
+  script: "[GAME]{}",
+  battle: { game: "g", map: "m" },
+  content: "https://live.example/content/",
+};
+
 test("a game the online page hands over takes its content from the relay's store", async () => {
-  const game = {
-    socket: "wss://relay.example/game?host=1.2.3.4&port=8452",
-    script: "[GAME]{}",
-    battle: { game: "g", map: "m" },
-    content: "https://live.example/content/",
-  };
-  const request = await inOnlineFrame(game, () =>
+  const request = await inOnlineFrame(HANDED, () =>
     replayRequest(new URLSearchParams("net=parent&play=1"), elements()),
   );
   assert.deepEqual(request, {
     origins: ORIGINS,
-    spectate: game.socket,
+    spectate: HANDED.socket,
     handover: { script: "[GAME]{}", battle: { game: "g", map: "m" } },
     source: { kind: "http", base: "https://live.example/content" },
     play: true,
   });
+});
+
+test("a game handed over asks the site's stores for what the relay's lacks", async () => {
+  const { source } = await inOnlineFrame(HANDED, () =>
+    requestAt(new URLSearchParams("net=parent"), elements(), {
+      here: HERE,
+      origins: ORIGINS,
+      content: "https://site.example/content",
+      fallbacks: ["https://data.example/content/"],
+    }),
+  );
+  assert.equal(source.base, "https://live.example/content");
+  assert.deepEqual(source.fallbacks, [
+    "https://site.example/content",
+    "https://data.example/content",
+  ]);
 });
 
 test("the content stores of the site's other data sources go with the source, by the site's rule", async () => {
