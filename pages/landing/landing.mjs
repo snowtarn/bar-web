@@ -61,13 +61,14 @@ import { linkAction, listedEntry, searchAtStart, splitSearch } from "./link-box.
 import { convertingParts, convertParts, failedParts, submittedParts } from "./link-convert.mjs";
 import {
   countOf,
+  entryFetcher,
   loadLists,
   pageFetcher,
   tagsOf,
   withRepeats,
   withSearchText,
 } from "./list-source.mjs";
-import { takeUpTo, viewStream } from "./list-stream.mjs";
+import { LIST_STEP, takeUpTo, viewStream } from "./list-stream.mjs";
 import { openedAs } from "./opened.mjs";
 import { mountOrderMenu } from "./order-menu.mjs";
 import { previewFiles } from "./preview-files.mjs";
@@ -84,7 +85,6 @@ function idOf(link) {
   }
 }
 
-const LIST_STEP = 24; // cards added at a time
 // Batches added by scrolling alone before "More" must be pressed, so the page's foot is reachable.
 const AUTO_STEPS = 5;
 const NEAR_END_PX = 900; // how close to the list's end scrolling adds the next cards
@@ -392,7 +392,7 @@ async function openView(state, n = LIST_STEP) {
   const lists = listsOf(state);
   if (state.filters.q) await Promise.all(lists.map((list) => withSearchText(list, state.pages)));
   const sort = sortOf(state);
-  const stream = viewStream(lists, state.filters, sort, state.now, state.fetchPage);
+  const stream = viewStream(lists, state.filters, sort, state.now, state);
   state.view = { stream, shown: [], done: false, loading: false, failed: false };
   state.autoSteps = AUTO_STEPS;
   $("list").replaceChildren();
@@ -805,6 +805,7 @@ export async function landing(params) {
     filters: { ...readFilters(params), ...(choiceOf(engine).disabled ? { all: false } : {}) },
     now: Date.now(),
     fetchPage,
+    fetchEntry: entryFetcher(pages),
     view: null,
     autoSteps: AUTO_STEPS,
     filling: false,

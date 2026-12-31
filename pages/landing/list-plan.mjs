@@ -66,7 +66,8 @@ export function searchPages(head, text, q) {
 
 // "stream" reads in the chosen order and filters as it goes. "collect" fetches whole and sorts here.
 export function planOf(head, sort, candidates) {
-  const all = { kind: "stream", order: sort.order, pages: allPages(head.orders[sort.order]) };
+  const pages = head.orders[sort.order];
+  const all = { kind: "stream", ...candidate(head, sort.order, allPages(pages)) };
   if (candidates.length === 0) return all;
   const smallest = candidates.reduce((a, b) => (b.entries < a.entries ? b : a));
   if (smallest.order === sort.order) return { kind: "stream", ...smallest };

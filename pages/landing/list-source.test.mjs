@@ -4,6 +4,7 @@ import { AddressRefused } from "../shared/own-address.mjs";
 import { pagesOf } from "../shared/page-addresses.mjs";
 import {
   countOf,
+  entryFetcher,
   loadList,
   loadLists,
   pageFetcher,
@@ -80,6 +81,25 @@ test("a malformed tag is left out; a head without tags has none", async () => {
   const read = async (body) => (await loadList(URL_HEAD, { fetchFn: answer(200, body) })).head;
   assert.deepEqual((await read({ ...HEAD, tags })).tags, [["knockout", 2]]);
   assert.deepEqual((await read({ ...HEAD, tags: undefined })).tags, []);
+});
+
+test("a replay's entry is read from its details file, beside the head", async () => {
+  const asked = [];
+  const fetchEntry = entryFetcher(SITE, async (url) => {
+    asked.push(url);
+    return Response.json({ id: "a", entry: entry("a") });
+  });
+  const list = { url: URL_HEAD, head: HEAD };
+  assert.equal((await fetchEntry(list, "a")).rec, "https://data.example/recordings/a/e/k/");
+  assert.deepEqual(asked, ["https://data.example/replays/a.json"]);
+});
+
+test("a replay whose details are gone or carry no entry has none; a failure is no such answer", async () => {
+  const list = { url: URL_HEAD, head: HEAD };
+  const read = (fetchFn) => entryFetcher(SITE, fetchFn)(list, "a");
+  assert.equal(await read(answer(404, "")), null);
+  assert.equal(await read(answer(200, { id: "a" })), null);
+  await assert.rejects(read(answer(503, "")), (e) => e.status === 503);
 });
 
 test("a page is fetched once, from beside the head; a failed one is asked again", async () => {

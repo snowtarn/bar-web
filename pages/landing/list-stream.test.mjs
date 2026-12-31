@@ -4,7 +4,7 @@ import { buildList } from "../../tools/replay/src/index/list.ts";
 import { madeUpEntries } from "../../tools/replay/src/index/made-up-entries.ts";
 import { matches, readFilters, SORTS } from "./filter.mjs";
 import { countOf, withRepeats } from "./list-source.mjs";
-import { compareShown, takeUpTo, viewStream } from "./list-stream.mjs";
+import { compareShown, takeUpTo, viewStream, WATCHED_MOST } from "./list-stream.mjs";
 
 const NOW = Date.parse("2026-11-28T00:00:00Z");
 const RECORDED = madeUpEntries(10_000, 1);
@@ -43,7 +43,7 @@ function expected(entries, f, sortName) {
 async function view(f, sortName, n = Number.POSITIVE_INFINITY) {
   const { fetched, fetchPage } = fetcher();
   const lists = f.all ? [LISTS.recorded, LISTS.engine] : [LISTS.recorded];
-  const stream = viewStream(lists, f, SORTS[sortName], NOW, fetchPage);
+  const stream = viewStream(lists, f, SORTS[sortName], NOW, { fetchPage });
   const ids = (await takeUpTo(stream, n)).map((e) => e.id);
   return { ids, fetched, stream };
 }
@@ -97,29 +97,148 @@ test("a stream says how much it has looked at and how much there is", async () =
   assert.ok(wide.stream.looked > 0 && wide.stream.looked <= wide.stream.total);
 });
 
-// "Most watched" over the 10,000 replays: more than a collected lead holds.
-async function watchedView(counts, n) {
-  const { fetchPage } = fetcher();
-  const sort = { ...SORTS.watched, counts };
-  const stream = viewStream([LISTS.recorded], filters(), sort, NOW, fetchPage);
-  return (await takeUpTo(stream, n)).map((e) => e.id);
+// "Most watched" over a list too long to fetch whole: `gone` have no details, `failing` cannot be read.
+function watchedStream(counts, { over = {}, gone = [], failing = [] } = {}) {
+  const { fetched, fetchPage } = fetcher();
+  const asked = [];
+  const fetchEntry = async (_list, id) => {
+    asked.push(id);
+    if (failing.includes(id)) throw new Error("no answer");
+    return gone.includes(id) ? null : RECORDED.find((e) => e.id === id);
+  };
+  const sort = { ...SORTS.watched, counts: new Map(counts) };
+  const lists = [LISTS.recorded];
+  const stream = viewStream(lists, filters(over), sort, NOW, { fetchPage, fetchEntry });
+  const ids = async (n) => (await takeUpTo(stream, n)).map((e) => e.id);
+  return { asked, fetched, ids };
 }
 
-test("most watched: the counted replays of the first pages lead by count, then the best", async () => {
-  const best = (await view(filters(), "best", 60)).ids;
-  const counts = new Map([
-    [best[7], 40],
-    [best[3], 90],
-    [best[20], 5],
+const bestIds = async () => (await view(filters(), "best")).ids;
+
+test("most watched: the counted replays by count, wherever they are, then the best", async () => {
+  const best = await bestIds();
+  const [first, second, third] = [best[9_990], best[3], best[5_000]];
+  const { ids, fetched } = watchedStream([
+    [third, 5],
+    [first, 90],
+    [second, 40],
   ]);
-  const ids = await watchedView(counts, 60);
-  assert.deepEqual(ids.slice(0, 3), [best[3], best[7], best[20]]);
-  assert.deepEqual(ids.slice(3), best.filter((id) => !counts.has(id)).slice(0, 57));
+  const others = best.filter((id) => ![first, second, third].includes(id));
+  assert.deepEqual(await ids(60), [first, second, third, ...others.slice(0, 57)]);
+  assert.equal(fetched.length, 1);
+});
+
+test("most watched: a replay that is gone is passed over", async () => {
+  const best = await bestIds();
+  const counts = [
+    ["gone", 90],
+    [best[700], 40],
+  ];
+  const { ids } = watchedStream(counts, { gone: ["gone"] });
+  assert.deepEqual(await ids(3), [best[700], best[0], best[1]]);
+});
+
+test("most watched: a replay whose details fail has its place among the others", async () => {
+  const best = await bestIds();
+  const counts = [
+    [best[1], 90],
+    [best[700], 40],
+  ];
+  const { ids } = watchedStream(counts, { failing: [best[1]] });
+  assert.deepEqual(await ids(3), [best[700], best[0], best[1]]);
+});
+
+test("most watched: when no details can be read the view fails and can be tried again", async () => {
+  const best = await bestIds();
+  const failing = [best[700]];
+  const { ids } = watchedStream([[best[700], 40]], { failing });
+  await assert.rejects(ids(1), /no answer/);
+  failing.pop();
+  assert.deepEqual(await ids(1), [best[700]]);
+});
+
+test("most watched: details are read a screen at a time and never more than the limit", async () => {
+  const counts = RECORDED.slice(0, 1_000).map((e, i) => [e.id, 1_000 - i]);
+  const { ids, asked } = watchedStream(counts);
+  await ids(24);
+  assert.equal(asked.length, 24);
+  await ids(Number.POSITIVE_INFINITY);
+  assert.equal(asked.length, WATCHED_MOST);
+});
+
+test("most watched: the filters hold for the watched replays too", async () => {
+  const over = { len: "long" };
+  const counted = RECORDED.slice(0, 50);
+  const passing = counted.filter((e) => matches(e, filters(over), NOW));
+  assert.ok(passing.length > 0 && passing.length < counted.length);
+  const { ids, asked } = watchedStream(
+    counted.map((e, i) => [e.id, 50 - i]),
+    { over },
+  );
+  assert.deepEqual(
+    await ids(passing.length),
+    passing.map((e) => e.id),
+  );
+  assert.ok(asked.length > 0);
 });
 
 test("most watched over the whole list ends with every replay once", async () => {
-  const ids = await watchedView(new Map(), Number.POSITIVE_INFINITY);
+  const counts = RECORDED.slice(0, 300).map((e) => [e.id, 1]);
+  const ids = await watchedStream(counts).ids(Number.POSITIVE_INFINITY);
+  assert.equal(ids.length, RECORDED.length);
   assert.equal(new Set(ids).size, RECORDED.length);
+});
+
+// The most pages asked for at the same time, and how many in all, while a view gives `n` cards.
+async function pagesAsked(lists, f, n) {
+  const { fetchPage } = fetcher();
+  const seen = { running: 0, most: 0, all: 0 };
+  const counting = async (list, file) => {
+    seen.all++;
+    seen.most = Math.max(seen.most, ++seen.running);
+    await new Promise((resolve) => setImmediate(resolve));
+    seen.running--;
+    return fetchPage(list, file);
+  };
+  const stream = viewStream(lists, f, SORTS.best, NOW, { fetchPage: counting });
+  await takeUpTo(stream, n);
+  return seen;
+}
+
+test("a filter that few replays pass reads four pages at once, two lists together too", async () => {
+  const f = filters({ tag: "no-such-tag" });
+  assert.equal((await pagesAsked([LISTS.recorded], f, 24)).most, 4);
+  assert.equal((await pagesAsked([LISTS.recorded, LISTS.engine], f, 24)).most, 4);
+});
+
+test("pages are read ahead by three at most, none once the screen is full", async () => {
+  const best = (await view(filters(), "best")).ids;
+  const rare = new Set(best.filter((_, i) => i % 30 === 0));
+  const list = listOf(RECORDED.map((e) => ({ ...e, tags: rare.has(e.id) ? ["rare"] : [] })));
+  const { counts } = list.head.orders.best;
+  const cards = 24;
+  let needed = 0;
+  for (let entries = 0; entries <= 30 * (cards - 1); needed++) entries += counts[needed];
+  const { all } = await pagesAsked([list], filters({ tag: "rare" }), cards);
+  assert.ok(all >= needed && all <= needed + 3, `${all} pages where ${needed} hold the cards`);
+});
+
+test("a page that failed is read when asked again", async () => {
+  const { fetchPage } = fetcher();
+  let failed = false;
+  const failingOnce = async (list, file) => {
+    if (failed) return fetchPage(list, file);
+    failed = true;
+    throw new Error("no answer");
+  };
+  const stream = viewStream([LISTS.recorded], filters(), SORTS.best, NOW, {
+    fetchPage: failingOnce,
+  });
+  await assert.rejects(takeUpTo(stream, 5), /no answer/);
+  assert.deepEqual(
+    (await takeUpTo(stream, 5)).map((e) => e.id),
+    (await bestIds()).slice(0, 5),
+  );
 });
 
 // Two data sources' lists: the second has its own replays and copies of some of the first's.
@@ -137,7 +256,7 @@ test("a replay in both sources counts once", async () => {
 async function sourcesView(sortName) {
   const { fetchPage } = fetcher();
   const lists = await sourceLists(fetchPage);
-  const stream = viewStream(lists, filters(), SORTS[sortName], NOW, fetchPage);
+  const stream = viewStream(lists, filters(), SORTS[sortName], NOW, { fetchPage });
   return takeUpTo(stream, Number.POSITIVE_INFINITY);
 }
 

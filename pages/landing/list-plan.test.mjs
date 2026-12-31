@@ -36,6 +36,7 @@ test("without filters the chosen order is streamed whole", () => {
     kind: "stream",
     order: "best",
     pages: [0, 1, 2, 3, 4],
+    entries: 500,
   });
 });
 

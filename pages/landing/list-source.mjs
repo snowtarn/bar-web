@@ -3,7 +3,7 @@
 // are merged and an id in two lists belongs to the first.
 
 import { allowedAddress } from "../shared/own-address.mjs";
-import { HttpError } from "../ui/problems.mjs";
+import { HttpError, isMissing } from "../ui/problems.mjs";
 import { shownTag, usableEntries } from "./entries.mjs";
 import { pagesInRange } from "./list-plan.mjs";
 import { ORDER_NAMES, primaryOf } from "./orders.mjs";
@@ -113,19 +113,33 @@ function listFile(list, file, site) {
   });
 }
 
-export function pageFetcher(site, fetchFn = fetch) {
-  const pages = new Map();
+// (list, file) => what `read` makes of the file, fetched once. A failure is fetched again next time.
+function fileFetcher(site, fetchFn, read) {
+  const files = new Map();
   return (list, file) => {
     const url = listFile(list, file, site);
-    if (!pages.has(url)) {
-      const entries = fetchJson(url, fetchFn).then((page) =>
-        usableEntries(page?.replays, site, list.url),
-      );
-      pages.set(url, entries);
-      entries.catch(() => pages.delete(url)); // retried next time
+    if (!files.has(url)) {
+      const content = fetchJson(url, fetchFn).then((body) => read(body, list));
+      files.set(url, content);
+      content.catch(() => files.delete(url));
     }
-    return pages.get(url);
+    return files.get(url);
   };
+}
+
+export const pageFetcher = (site, fetchFn = fetch) =>
+  fileFetcher(site, fetchFn, (page, list) => usableEntries(page?.replays, site, list.url));
+
+// (list, id) => the replay's entry, from its details file beside the list. Null when the file is
+// gone or carries no usable entry.
+export function entryFetcher(site, fetchFn = fetch) {
+  const entryOf = (details, list) => usableEntries([details?.entry], site, list.url)[0] ?? null;
+  const fetchFile = fileFetcher(site, fetchFn, entryOf);
+  return (list, id) =>
+    fetchFile(list, `${id}.json`).catch((error) => {
+      if (isMissing(error)) return null;
+      throw error;
+    });
 }
 
 // The search file is fetched on the list's first search.
