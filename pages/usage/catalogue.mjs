@@ -143,14 +143,18 @@ export const MEASURED = {
   },
   view: { when: "the replay has played for ten seconds (once per page load)", fields: {} },
   stall: {
-    when: "playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden): held-frame if tasks held the main thread for most of it, else late-frame (waiting for the GPU or the browser, or a covered window); older events call both main-thread. held: how long a long frame's tasks held the main thread (ms, less 50 for each task). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted",
+    when: "playback was held: waiting for data, retrying, offline, or a frame over a second (also while the page is hidden): held-frame if tasks held the main thread for most of it, else late-frame (waiting for the GPU or the browser, or a covered window); older events call both main-thread; question: the browser asked in it whether to leave the running game, and the time is the answer's (older events call it held-frame); file-wait: the game stood still for 200 ms or more while the engine waited for a file of the game (file), though the page may have gone on drawing. held: how long a long frame's tasks held the main thread (ms, less 50 for each task). hidden: the page was hidden when it began; shifts: how often the page was hidden or shown while it lasted. position: the play head, or a game's time. script, script_ms: a long frame's longest script, by its file, place and function (other: not ours), and its time; paused: how long scripts waited in a dialogue or for a synchronous request",
     fields: {
-      kind: ["network", "retrying", "offline", "held-frame", "late-frame"],
+      kind: ["network", "retrying", "offline", "held-frame", "late-frame", "question", "file-wait"],
       ms: "int",
       held: "int?",
       position: "int",
       hidden: "bool",
       shifts: "int",
+      script: "path?",
+      script_ms: "int?",
+      paused: "int?",
+      file: "path?",
     },
   },
   converted_open: {

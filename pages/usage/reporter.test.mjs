@@ -2,8 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fakeEnv, fakePlayer, REPLAY } from "./fake-page.mjs";
 import { toldTries } from "./file-tries.mjs";
-import { frameStall, HEARTBEAT_MS, Reporter } from "./reporter.mjs";
-import { noteCame, noteStep, sampling, track, trackError } from "./track.mjs";
+import { HEARTBEAT_MS, Reporter } from "./reporter.mjs";
+import {
+  noteCame,
+  noteLeaveQuestion,
+  noteStep,
+  sampling,
+  tellGameTime,
+  track,
+  trackError,
+} from "./track.mjs";
 import { BEACON } from "./web-analytics.mjs";
 
 const URL = "https://site.example/v1/logs";
@@ -398,19 +406,6 @@ test("the batches carry the visitor id the reporter was given, and none otherwis
   assert.equal("visitor" in (await none.sent())[0].context, false);
 });
 
-test("a frame of a second or more is a stall, held if tasks held the thread for most of it", () => {
-  const kind = (duration, blockingDuration) => frameStall({ duration, blockingDuration })?.kind;
-  assert.equal(kind(1000, 950), "held-frame"); // one task all through
-  assert.equal(kind(1200, 0), "late-frame");
-  assert.equal(kind(6000, 1100), "late-frame");
-  assert.equal(kind(900, 850), undefined);
-});
-
-test("a frame's stall says how long it was and how long tasks held it", () => {
-  const stall = frameStall({ duration: 1200.4, blockingDuration: 1100.2 });
-  assert.deepEqual(stall, { kind: "held-frame", ms: 1200, held: 1100 });
-});
-
 test("long frames count while hidden too, each saying how the page's visibility was", async () => {
   const { env, clock, sent, hide, show, tick, longFrame } = fakeEnv({ observes: true });
   const reporter = new Reporter(env, "landing", "0123456789abcdef");
@@ -431,6 +426,40 @@ test("long frames count while hidden too, each saying how the page's visibility 
       ["late-frame", 1010, true, 0],
       ["held-frame", 1500, false, 0],
     ],
+  );
+});
+
+// The stalls that a page with a game `seconds` old sends after `act`.
+async function stallsInGame(seconds, act) {
+  const page = fakeEnv({ observes: true });
+  const reporter = new Reporter(page.env, "engine", "0123456789abcdef");
+  reporter.send(URL);
+  tellGameTime(() => seconds);
+  act(page);
+  tellGameTime(null);
+  page.tick();
+  return (await page.sent()).flatMap((b) => b.events).filter((e) => e.name === "stall");
+}
+
+test("a stall in a game says the game's time", async () => {
+  const [frame, wait] = await stallsInGame(75, ({ longFrame }) => {
+    longFrame({ startTime: 1000, duration: 1500, blockingDuration: 1450 });
+    track("stall", { kind: "file-wait", ms: 700, file: "scripts/units/cormex.cob" });
+  });
+  assert.deepEqual([frame.kind, frame.position], ["held-frame", 75]);
+  assert.deepEqual([wait.kind, wait.position], ["file-wait", 75]);
+  assert.equal(wait.file, "scripts/units/cormex.cob");
+});
+
+test("the browser's question before leaving is told from a freeze", async () => {
+  const stalls = await stallsInGame(75, ({ longFrame }) => {
+    noteLeaveQuestion(1200);
+    longFrame({ startTime: 1000, duration: 1500, blockingDuration: 1450 });
+    longFrame({ startTime: 4000, duration: 1500, blockingDuration: 1450 });
+  });
+  assert.deepEqual(
+    stalls.map((s) => s.kind),
+    ["question", "held-frame"],
   );
 });
 

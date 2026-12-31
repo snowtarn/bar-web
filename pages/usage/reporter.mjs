@@ -21,11 +21,14 @@ import {
 } from "./events.mjs";
 import { toldTries } from "./file-tries.mjs";
 import { FrameMeter, meterFrames } from "./frame-meter.mjs";
+import { frameStall } from "./frame-stall.mjs";
 import { claimLost, LoadMark } from "./load-mark.mjs";
 import { Outbox } from "./outbox.mjs";
 import { PlaybackWatch } from "./playback-watch.mjs";
 import { listenForSeeks, SeekSource } from "./seek-source.mjs";
 import {
+  askedWithin,
+  gameTimeNow,
   listenTo,
   listenToErrors,
   listenToSteps,
@@ -38,16 +41,6 @@ import { VisibilityLog } from "./visibility-log.mjs";
 import { isBeacon } from "./web-analytics.mjs";
 
 export const HEARTBEAT_MS = 60_000;
-const LONG_FRAME_MS = 1000; // a frame this long is a stall the viewer saw
-
-// The stall a long-animation-frame entry is, or null. Its duration also covers waiting for the
-// next frame with the main thread free (a busy GPU process, a covered window): "held-frame" if
-// tasks held the thread for most of it (blockingDuration), else "late-frame".
-export function frameStall({ duration, blockingDuration }) {
-  if (duration < LONG_FRAME_MS) return null;
-  const kind = blockingDuration > duration / 2 ? "held-frame" : "late-frame";
-  return { kind, ms: Math.round(duration), held: Math.round(blockingDuration) };
-}
 // per page load
 const LIMITS = {
   blocked: 1,
@@ -152,6 +145,11 @@ export class Reporter {
     return { ...stall, ...this.visibility.during(now - stall.ms, now) };
   }
 
+  // A stall that the interface tells of as it ends.
+  withPlace(stall) {
+    return this.withVisibility({ ...stall, position: Math.round(this.position()) });
+  }
+
   // A view is sent at once: the count should not wait for the minute.
   add(name, fields) {
     const event = checkedEvent(name, fields);
@@ -170,6 +168,7 @@ export class Reporter {
   tracked(name, fields) {
     if (name === "seek" && fields.via === undefined)
       return this.add(name, { ...fields, via: this.seekSource.via() });
+    if (name === "stall") return this.add(name, this.withPlace(fields));
     if (name === "skirmish_start") this.engine = { arch: fields.arch, build: fields.build };
     if (LOADED.has(name)) this.pictured = true;
     this.markLoad(name, fields);
@@ -213,7 +212,8 @@ export class Reporter {
 
   position() {
     const frames = this.player?.manifest.frames;
-    return frames ? (this.player.frame - frames.first) / frames.perSecond : 0;
+    if (!frames) return gameTimeNow() ?? 0;
+    return (this.player.frame - frames.first) / frames.perSecond;
   }
 
   attachPlayer(player) {
@@ -284,12 +284,14 @@ export class Reporter {
       const observer = env.observe((list) => {
         if (this.over) return;
         for (const entry of list.getEntries()) {
-          const stall = frameStall(entry);
+          const end = entry.startTime + entry.duration;
+          const asked = askedWithin(entry.startTime, end);
+          const stall = frameStall(entry, { origin: env.location?.origin, asked });
           if (stall)
             this.add("stall", {
               ...stall,
               position: Math.round(this.position()),
-              ...this.visibility.during(entry.startTime, entry.startTime + entry.duration),
+              ...this.visibility.during(entry.startTime, end),
             });
         }
       });

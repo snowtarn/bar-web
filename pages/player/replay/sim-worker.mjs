@@ -593,7 +593,7 @@ const textureStandIn = (entry) =>
 // (spectate/engine-watch.mjs)
 function waitingNoted(call) {
   return (entry) => {
-    postMessage({ waitingFor: entry.path });
+    postMessage({ waitingFor: { path: entry.path, name: entry.name } });
     try {
       return call(entry);
     } finally {

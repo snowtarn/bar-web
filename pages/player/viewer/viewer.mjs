@@ -25,6 +25,7 @@ import { startOverlays } from "../features/overlays.mjs";
 import { gameClock } from "../history/game-log.mjs";
 import { keepWatched } from "../history/watch-record.mjs";
 import { errorText } from "../replay/error-text.mjs";
+import { createFileWaits } from "../replay/file-wait.mjs";
 import { loadMemory } from "../replay/load-memory.mjs";
 import { QUIET_MS } from "../replay/load-quiet.mjs";
 import { createLoading } from "../replay/loading.mjs";
@@ -109,6 +110,7 @@ export function watchWorker(worker, run) {
   run.snapshotThere = new Promise((resolve) => {
     snapshotThere = resolve;
   });
+  const fileWaits = createFileWaits();
   worker.onmessage = ({ data }) => {
     if (data.log) run.log.push(...data.log);
     if (data.log) run.onLog?.(data.log);
@@ -122,7 +124,10 @@ export function watchWorker(worker, run) {
     if (data.mapStored) mapStored();
     if (data.snapshotThere !== undefined) snapshotThere(data.snapshotThere);
     if (data.barConfig) run.barConfig?.(data.barConfig);
-    if (data.waitingFor !== undefined) run.engineWatch?.waitingFor(data.waitingFor);
+    if (data.waitingFor !== undefined) {
+      run.engineWatch?.waitingFor(data.waitingFor?.path ?? null);
+      fileWaits(data.waitingFor);
+    }
     if (data.gameSocketClosed) run.live?.socketClosed();
     if (data.gameSocketClosed) run.onSocketClosed?.();
     if (data.news) data.news.onmessage = ({ data: news }) => loading.receive(news);

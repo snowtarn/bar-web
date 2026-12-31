@@ -76,6 +76,24 @@ export function noteCame(bytes) {
 // To a tenth, or undefined where no load tells it.
 export const megabytesCame = () => (came === null ? undefined : Math.round(came / 1e5) / 10);
 
+// The browser's own question before the page is left holds the page still until it is answered.
+let asked = null;
+
+export function noteLeaveQuestion(now = performance.now()) {
+  asked = now;
+}
+
+export const askedWithin = (start, end) => asked !== null && asked >= start && asked <= end;
+
+// The running game's time in seconds, or null: a replay's player has its own.
+let gameTime = () => null;
+
+export function tellGameTime(fn) {
+  gameTime = fn ?? (() => null);
+}
+
+export const gameTimeNow = () => gameTime();
+
 // Things measured at each heartbeat, before the batch is sent (a game's length so far).
 const samples = new Set();
 

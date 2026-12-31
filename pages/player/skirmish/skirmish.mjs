@@ -11,7 +11,7 @@ import { finerModelsAt } from "../../shared/finer-models.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { browserStorage } from "../../shared/storage.mjs";
 import { clock } from "../../ui/clock.mjs";
-import { noteStep, sampling, track } from "../../usage/track.mjs";
+import { noteStep, sampling, tellGameTime, track } from "../../usage/track.mjs";
 import { startOfBarConfig, watchBarConfig } from "../barui/bar-config.mjs";
 import { startQuality } from "../barui/option-settings.mjs";
 import { resetPageSettings } from "../barui/reset-settings.mjs";
@@ -600,6 +600,7 @@ export async function startSkirmish(manifestUrl, page, options, game) {
   trackStart(game, manifestUrl);
   if (game.record) run.record = keepRecord(run, game.record, game.version);
   const stopSamples = sampleProgress(run);
+  tellGameTime(() => (run.finished ? null : gameSeconds(frameOf(run))));
   const stopBegun = game.onBegun ? onceBegun(() => frameOf(run), game.onBegun) : () => {};
   const stopGuard = runsCheck(options) ? () => {} : guardLeaving(() => runAtStake(run));
   const watched = watchWorker(worker, run);
