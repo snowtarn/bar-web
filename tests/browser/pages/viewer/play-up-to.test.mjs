@@ -8,6 +8,7 @@ globalThis.requestAnimationFrame = (callback) => {
   viewer.units.frame += viewer.playback.wantedSpeed;
   setImmediate(callback);
 };
+globalThis.cancelAnimationFrame = () => {};
 
 // A viewer at simulation frame `frame` that answers a playback request at once and records
 // the requests.
