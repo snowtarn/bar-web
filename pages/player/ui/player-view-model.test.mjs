@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inkOn, playerOverview, resourceBar, rowOf, sumBars } from "./player-view-model.mjs";
+import {
+  inkOn,
+  playerOverview,
+  resourceBar,
+  resourceFigures,
+  resourcePlayer,
+  rowOf,
+  sumBars,
+} from "./player-view-model.mjs";
 
 const stock = (current, storage, income = 0, expense = 0) => ({
   current,
@@ -92,4 +100,29 @@ test("bars never overflow and an empty storage is an empty bar", () => {
 test("a team's number is written in black on light colours and white on dark ones", () => {
   assert.equal(inkOn([1, 1, 0]), "#000");
   assert.equal(inkOn([0, 0, 1]), "#fff");
+});
+
+test("the top bars follow the camera, then the expanded row, within the chosen fog", () => {
+  const all = playerOverview(world);
+  assert.equal(resourcePlayer(all, { followed: 7, expanded: 2 }).name, "Bob");
+  assert.equal(resourcePlayer(all, { followed: null, expanded: 2 }).name, "Carol");
+  const fog = playerOverview(world, 1);
+  assert.equal(resourcePlayer(fog, { followed: null, expanded: 2 }).name, "Alice");
+});
+
+test("in free camera the bars start with a living player and skip Gaia", () => {
+  const states = structuredClone(world.states);
+  states.teams[1].dead = true;
+  const overview = playerOverview({ ...world, states });
+  const free = { followed: null, expanded: null };
+  assert.equal(resourcePlayer(overview, free).name, "Carol");
+  assert.equal(resourcePlayer(playerOverview({ teams: [world.teams[3]] }), free), null);
+});
+
+test("the top bars distinguish income and expense even when their net rounds to zero", () => {
+  assert.deepEqual(resourceFigures(stock(517.5, 1151, 8.4375, 8.125)), {
+    stored: "518 / 1151",
+    income: "+8.4/s",
+    expense: "−8.1/s",
+  });
 });

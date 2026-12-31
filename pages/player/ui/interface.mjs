@@ -78,6 +78,8 @@ function minimapOf(ctx) {
 // Where the minimap ends, for the panels under it (interface.css: --minimap-bottom).
 function noteMinimap(ctx) {
   const m = minimapOf(ctx);
+  const right = m?.visible ? m.rect.x + m.rect.width : 0;
+  document.documentElement.style.setProperty("--minimap-right", `${right}px`);
   const bottom = m?.visible ? m.rect.y + m.rect.height + 8 : 0;
   document.documentElement.style.setProperty("--minimap-bottom", `${bottom}px`);
 }
@@ -579,6 +581,7 @@ export function mountInterface(root, options) {
     },
     stop() {
       running = false;
+      players.stop();
       clearInterval(panelTimer);
       clearInterval(linkTimer);
     },

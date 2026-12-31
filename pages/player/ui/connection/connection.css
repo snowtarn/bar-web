@@ -12,10 +12,14 @@
 
 /* the words at the top, in the middle (clear of the panels at the sides and the bar),
    only when the connection is not healthy */
+#connection,
+#connection-view {
+  --connection-top: max(52px, var(--resources-h, 0px) + 2 * var(--gap));
+}
 #connection {
   left: 50%;
   transform: translateX(-50%);
-  top: calc(var(--safe-t) + 52px);
+  top: calc(var(--safe-t) + var(--connection-top));
   max-width: calc(100vw - var(--safe-l) - var(--safe-r) - 2 * var(--gap));
   display: flex;
   align-items: center;
@@ -70,8 +74,8 @@
 #connection-view {
   left: 50%;
   transform: translateX(-50%);
-  top: calc(var(--safe-t) + 52px);
-  max-height: calc(100dvh - var(--bar-space) - var(--safe-t) - 52px - var(--gap));
+  top: calc(var(--safe-t) + var(--connection-top));
+  max-height: calc(100dvh - var(--bar-space) - var(--safe-t) - var(--connection-top) - var(--gap));
   overflow: auto;
   touch-action: pan-y;
   overscroll-behavior: contain;

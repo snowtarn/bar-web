@@ -84,6 +84,7 @@ It applies to the team views ("Their fog"), the fog switch, "Orders", "Cursors",
 
 ## Player overview and unit view
 
+- **Resource bars** at the top show the named player's metal and energy, each with the amount stored, capacity, income and expense per second. They follow the camera. With a free camera they show the expanded player in the current fog view, or the first living player there. Collapsing the overview keeps the bars. Where BAR draws its own top bar the page leaves it to BAR.
 - **Player overview** (`ui/player-view*.mjs`), top right: a header with the fog switch, a row per player with a number in team colour, the name, BAR's stacked energy and metal bars, and income on laptops, all named in one line over the rows. A team's heading is a framed button with an eye: its fog. A tap expands the row in place: storage, income, expense, units, killed and lost, with "Camera" (follow that player's camera; "No camera" and disabled when the replay has none of that player) and "Their fog". The followed player's row shows a camera in place of its number. Updated four times a second.
 
 ## Fog of war and the followed camera

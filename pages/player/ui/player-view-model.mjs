@@ -1,6 +1,7 @@
 // The player overview's values: one group per ally team, a row per team with resources, units
 // and a followable camera, spectators at the end. Plain values; player-view.mjs draws them.
 
+import { amount } from "../viewer/hud-model.mjs";
 import { cssColour } from "./colour.mjs";
 import { allyTeamName, unnamedTeamName } from "./team-name.mjs";
 
@@ -89,4 +90,31 @@ export function playerOverview(world, viewAllyTeam = -1) {
 export function rowOf(overview, team) {
   for (const g of overview.allyTeams) for (const r of g.rows) if (r.team === team) return r;
   return null;
+}
+
+// A camera identifies one player. In free camera use the expanded row within
+// the chosen fog, then the first living player on that side.
+export function resourcePlayer(overview, { followed, expanded }) {
+  const rows = overview.allyTeams
+    .filter((group) => overview.viewingAll || group.viewing)
+    .flatMap((group) => group.rows);
+  return (
+    rows.find((r) => r.cameraPlayer !== null && r.cameraPlayer === followed) ??
+    rows.find((r) => r.team === expanded) ??
+    rows.find((r) => !r.dead) ??
+    rows[0] ??
+    null
+  );
+}
+
+// Keep four-digit storage capacities and small differences in early-game rates visible.
+const stored = (n) => (n < 10000 ? Math.round(n) : amount(n));
+const rate = (n) => (n < 100 ? Math.round(n * 10) / 10 : amount(n));
+
+export function resourceFigures({ current, storage, income, expense }) {
+  return {
+    stored: `${stored(current)} / ${stored(storage)}`,
+    income: `+${rate(income)}/s`,
+    expense: `−${rate(expense)}/s`,
+  };
 }

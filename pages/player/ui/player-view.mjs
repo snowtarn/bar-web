@@ -5,6 +5,8 @@
 import { element } from "../../ui/dom.mjs";
 import { icon } from "../../ui/icons.mjs";
 import { amount } from "../viewer/hud-model.mjs";
+import { resourcePlayer } from "./player-view-model.mjs";
+import { mountResources } from "./resource-view.mjs";
 
 function bars() {
   const energy = element("i", { className: "energy" }, [element("b")]);
@@ -183,6 +185,7 @@ export function mountPlayerView(root, actions) {
   const body = element("div", { className: "body" });
   const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
   root.append(view);
+  const resources = mountResources(root, view);
   const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
 
   const rebuild = (overview, s) => {
@@ -245,7 +248,9 @@ export function mountPlayerView(root, actions) {
   return {
     view,
     handle,
+    stop: resources.stop,
     update(overview, s) {
+      resources.update(view.hidden ? null : resourcePlayer(overview, s));
       const key = structureKey(overview, s);
       if (key !== state.key) {
         state.key = key;

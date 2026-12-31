@@ -1212,9 +1212,11 @@
 #players .more .energy .k {
   color: var(--energy);
 }
+#resources .in,
 #players .more .in {
   color: #7cff7c;
 }
+#resources .out,
 #players .more .out {
   color: #ff8c8c;
 }
@@ -1273,13 +1275,100 @@
   --row-h: 24px;
 }
 
+/* The replay's resource bars fit between the minimap and the players list. */
+#resources {
+  container-type: inline-size;
+  top: calc(var(--safe-t) + var(--gap));
+  left: max(
+    calc(var(--minimap-right, 0px) + var(--gap)),
+    calc(var(--safe-l) + var(--handle) + 2 * var(--gap))
+  );
+  margin-inline: auto;
+  max-width: 580px;
+  pointer-events: none;
+  z-index: 9;
+}
+#resources .meters {
+  display: grid;
+  grid-template-columns: minmax(0, 0.6fr) repeat(2, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 5px 10px;
+}
+#resources .owner {
+  border-left: 4px solid;
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#resources :is(.metal, .energy) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+#resources .metal {
+  --resource: var(--metal);
+}
+#resources .energy {
+  --resource: var(--energy);
+}
+#resources .resource-name {
+  color: var(--resource);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#resources .gauge {
+  grid-column: 1 / -1;
+  background: var(--ov-line);
+  margin-top: 3px;
+}
+#resources .gauge-fill {
+  display: block;
+  background: var(--resource);
+  height: 7px;
+}
+#resources :is(.in, .out) {
+  text-align: right;
+}
+@container (width < 440px) {
+  #resources .meters {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px 10px;
+    padding: 4px 6px;
+  }
+  #resources .owner {
+    grid-column: 1 / -1;
+  }
+  #resources :is(.metal, .energy) {
+    font-size: 11px;
+  }
+}
+@container (width < 285px) {
+  #resources .meters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #resources .gauge-fill {
+    height: 4px;
+  }
+}
+@container (width < 130px) {
+  #resources .meters {
+    display: none;
+  }
+}
+
 /* ---- chat captions ---- */
 
 /* top centre, between the minimap and the player view; a caption
    can be tapped (it opens the chat view at its line) */
 #captions {
   left: 50%;
-  top: calc(var(--safe-t) + 40px);
+  top: calc(var(--safe-t) + max(40px, var(--resources-h, 0px) + 2 * var(--gap)));
   transform: translateX(-50%);
   max-width: min(640px, 44vw);
   text-align: center;
@@ -1321,7 +1410,7 @@
   background: rgba(0, 0, 0, 0.8);
 }
 :root[data-layout="phone"] #captions {
-  top: calc(var(--safe-t) + var(--gap));
+  top: calc(var(--safe-t) + var(--gap) + var(--resources-h, 0px));
 }
 :root[data-layout="phone"] #captions .line {
   font-size: 11px;
