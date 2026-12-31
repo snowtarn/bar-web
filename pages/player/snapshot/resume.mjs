@@ -10,7 +10,7 @@ import { until } from "./until.mjs";
 const UI_TIMEOUT_MS = 60_000;
 const PAGE_BYTES = 65536;
 
-// As the engine declares its memory, with the snapshot's size. device: {arch, phone}.
+// As the engine declares its memory, with the snapshot's size. device: {arch, small} (replay/engine-memory.mjs).
 export function snapshotMemory(memoryBytes, device, Memory = globalThis.WebAssembly.Memory) {
   const wide = device.arch === WASM64;
   const pages = (bytes) => (wide ? BigInt(bytes / PAGE_BYTES) : bytes / PAGE_BYTES);

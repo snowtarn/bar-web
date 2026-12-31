@@ -31,12 +31,11 @@
 // helper tells its downloads, {mapStored: true} once the map's whole archive is there, and {engine: {memory, renderInterface, gameFiles}} once the engine
 // runs.
 
-import { checkSplat } from "../../../engine/wasm/node/splat-check.mjs";
 import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
 import { holdItems } from "../../shared/content-store/content-items.mjs";
 import { heldInMemory } from "../../shared/content-store/storage-root.mjs";
 import { ownOrigin } from "../../shared/own-address.mjs";
-import { WASM32, WASM64 } from "../../ui/engine-support.mjs";
+import { WASM64 } from "../../ui/engine-support.mjs";
 import { configWatcher } from "../barui/config-watch.mjs";
 import { startScript } from "../data/demo.mjs";
 import { gunzip } from "../data/gzip.mjs";
@@ -118,6 +117,7 @@ import { missingBytes, withRoom } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
 import { expectedUntil, LiveSync, simSummary, verify } from "./sync-check.mjs";
 import { MODELS_BATCH } from "./warm-up.mjs";
+import { checkWideMemory, staysBelow } from "./wide-memory.mjs";
 import { poolThreads } from "./workers.mjs";
 
 const PACKAGE_FILE = /^packages\/([0-9a-f]{32})\.sdp$/;
@@ -178,18 +178,6 @@ const engineFetch = (url, options) => watched({ base: url })(fetch)(url, options
 
 const fetchText = (url) => downloadText(url, { line });
 const fetchJson = async (url) => JSON.parse(await fetchText(url));
-
-// The bug is on 64-bit memory only, and wasm32's browser may have no 64-bit memory to check with.
-async function requireSplatFix(arch) {
-  if (arch === WASM32) return { ok: true, skipped: WASM32 };
-  const splat = await checkSplat();
-  if (!splat.ok) {
-    throw new Error(
-      `this browser reads ${splat.value} instead of 0.75 with v128.load32_splat above 4 GiB (V8 Liftoff bug); it would desync`,
-    );
-  }
-  return splat;
-}
 
 // `onPlanned(stats)` hears what is missing before the first of it comes.
 async function prepareFiles(
@@ -656,6 +644,12 @@ const failingAsRead =
 
 const archOf = (request) => request.arch ?? WASM64;
 
+const wideMemory = remembered((arch) => checkWideMemory(arch)); // once: the check takes 4 GiB
+
+// Whether the engine's memory may grow to 4 GB only (engine-memory.mjs).
+const hasSmallMemory = async (request) =>
+  request.phone || staysBelow(await wideMemory(archOf(request)));
+
 const manifestOf = remembered(
   async (request) => {
     const resolved = resolvedManifest(await fetchJson(request.manifest), request.manifest, {
@@ -805,7 +799,7 @@ function snapshotReport(manifest, onRead) {
 // where there is none, or none in time, what a load takes. Nothing more than the manifest on a site without an engine, whose policy lets nothing be compiled, or in a browser that cannot run it.
 async function startAhead(request, signals) {
   const manifest = await manifestOf(request);
-  await requireSplatFix(archOf(request));
+  await wideMemory(archOf(request));
   engineAhead(manifest);
   tellCompiled(manifest);
   const load = remembered(() => inputsAhead(manifest, request, signals));
@@ -895,7 +889,7 @@ async function snapshotStart(manifest, request, { signal, onRead } = {}) {
   const { snapshot: wanted, others } = await findSnapshotOf(manifest, request, fetchFn);
   if (!wanted) return others ? lostTo("none-fits") : NOTHING_FOUND;
   const onFailure = (error) => note(`no start from the snapshot: ${errorText(error)}`);
-  const options = { phone: request.phone, line, signal, onRead };
+  const options = { small: await hasSmallMemory(request), line, signal, onRead };
   const [snapshot, inputs] = await Promise.all([
     readSnapshotApart(wanted, onFailure, options),
     resumedInputs(manifest, request, signal),
@@ -917,7 +911,7 @@ async function run(asked) {
   const arch = archOf(request);
   outbox.release();
   postMessage({ snapshotThere: snapshotThere(request) });
-  const splat = await requireSplatFix(arch);
+  const splat = await wideMemory(arch);
   const manifest = await retried(() => manifestOf(request));
   log(`[engine] ${arch} build`);
   const ahead = engineAhead(manifest);
@@ -995,10 +989,11 @@ async function run(asked) {
   const written = { files: runFiles, settings };
   const carried = (entry) => snapshot && carriedFile(snapshot.state.pieces, entry);
   const blockCache = manifest.blockCache ? createBlockCache(manifest.blockCache) : null;
+  const small = await hasSmallMemory(request);
   const engine = startEngine(createEngine, {
     wasm: manifest.wasm,
     program: program(manifest, ahead.compiled, files.programBytes),
-    memory: snapshot ? snapshotConfig(snapshot) : engineMemory({ arch, phone: request.phone }),
+    memory: snapshot ? snapshotConfig(snapshot) : engineMemory({ arch, small }),
     arguments: argumentsOf(manifest, request),
     websocket: request.spectate,
     initialized: request.takeSnapshot ? planSnapshot : undefined,

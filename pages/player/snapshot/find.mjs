@@ -26,17 +26,17 @@ export const describeRun = ({ enginePackage, arch, ...inputs }) =>
   describeGame({ engine: { package: enginePackage ?? null, arch }, ...inputs });
 
 // The image names what it was made from too, so a wrong index starts no wrong game.
-// options: `phone`, onRead(came, all) with the bytes of its download, and fetchSnapshot's.
+// options: `small` (replay/engine-memory.mjs), onRead(came, all) with the bytes of its download, and fetchSnapshot's.
 export async function bringSnapshot(
   { url, bytes, description },
   onFailure,
-  { phone = false, onRead = () => {}, ...options } = {},
+  { small = false, onRead = () => {}, ...options } = {},
 ) {
   const accept = (head) => {
     if (!sameGame(head.description, description)) throw new Error("it was made from another game");
   };
   try {
-    const device = { arch: description.engine.arch, phone };
+    const device = { arch: description.engine.arch, small };
     const reading = { onRead: (share) => onRead(share * bytes, bytes), downloadBytes: bytes };
     return await fetchSnapshot(url, device, { ...options, ...reading, accept });
   } catch (error) {

@@ -1,5 +1,5 @@
 // Reads one snapshot and ends (snapshot-reader.mjs).
-//   {wanted, phone}          in: snapshot/find.mjs snapshotFor's snapshot, and whether this is a phone
+//   {wanted, small}          in: snapshot/find.mjs snapshotFor's snapshot, and whether the memory has to stay small
 //   {came, all}              out, with each piece of the download: what had come before it, in bytes
 //   {snapshot} or {failure}  out, last: {memory, state} (snapshot/resume.mjs), or why there is none
 
@@ -14,12 +14,12 @@ const onRead = (came, all) => {
   read = { came, all };
 };
 
-self.onmessage = async ({ data: { wanted, phone } }) => {
+self.onmessage = async ({ data: { wanted, small } }) => {
   let failure = null;
   const onFailure = (error) => {
     failure = errorText(error);
   };
-  const snapshot = await bringSnapshot(wanted, onFailure, { phone, line, onRead });
+  const snapshot = await bringSnapshot(wanted, onFailure, { small, line, onRead });
   tell();
   postMessage(failure === null ? { snapshot } : { failure });
 };

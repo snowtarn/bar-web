@@ -4,7 +4,7 @@ import { createLine } from "../replay/line.mjs";
 import { copyMemory, imageParts } from "./image.mjs";
 import { fetchSnapshot, snapshotMemory } from "./resume.mjs";
 
-const DEVICE = { arch: "wasm32", phone: false };
+const DEVICE = { arch: "wasm32", small: false };
 const IMAGE = new Blob(await imageParts(copyMemory(new Uint8Array(65536).fill(1)), {}));
 
 // A host that sends `body`, and whether the page has ended the download.
@@ -57,16 +57,16 @@ test("a download that stands still is given up", async () => {
   assert.match(await fails(new ReadableStream({}), { line }), /no bytes/);
 });
 
-test("the memory may grow as far as the engine's own, on a phone less", () => {
+test("the memory may grow as far as the engine's own, less where it has to stay small", () => {
   class Memory {
     constructor(descriptor) {
       this.maximum = descriptor.maximum;
     }
   }
   const maximum = (device) => snapshotMemory(65536, device, Memory).maximum;
-  assert.equal(maximum({ arch: "wasm64", phone: false }), 262144n);
-  assert.equal(maximum({ arch: "wasm64", phone: true }), 65536n);
-  assert.equal(maximum({ arch: "wasm32", phone: true }), 65536);
+  assert.equal(maximum({ arch: "wasm64", small: false }), 262144n);
+  assert.equal(maximum({ arch: "wasm64", small: true }), 65536n);
+  assert.equal(maximum({ arch: "wasm32", small: true }), 65536);
 });
 
 test("a start that is no longer wanted ends its download", async () => {

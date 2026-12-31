@@ -36,13 +36,13 @@ function answerOf(reader, { line, signal, onRead }) {
 export async function readSnapshotApart(
   wanted,
   onFailure,
-  { phone = false, line, signal, onRead = () => {}, makeWorker = makeReader },
+  { small = false, line, signal, onRead = () => {}, makeWorker = makeReader },
 ) {
   const reader = makeWorker();
   const leave = line.enter();
   try {
     const answer = answerOf(reader, { line, signal, onRead });
-    reader.postMessage({ wanted, phone });
+    reader.postMessage({ wanted, small });
     return await line.within(answer);
   } catch (error) {
     onFailure(error);

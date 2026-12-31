@@ -40,14 +40,14 @@ async function readWith(reader, options = {}) {
 test("the snapshot comes from the worker, which then ends", async () => {
   const messages = [{}, { came: 4, all: 10 }, { came: 10, all: 10 }, { snapshot: "state" }];
   const reader = fakeReader({ messages });
-  const { snapshot, failures, came } = await readWith(reader, { phone: true });
+  const { snapshot, failures, came } = await readWith(reader, { small: true });
   assert.equal(snapshot, "state");
   assert.deepEqual(failures, []);
   assert.deepEqual(came, [
     [4, 10],
     [10, 10],
   ]);
-  assert.deepEqual(reader.asked, { wanted: WANTED, phone: true });
+  assert.deepEqual(reader.asked, { wanted: WANTED, small: true });
 });
 
 test("a snapshot that cannot be used is told and gives none", async () => {

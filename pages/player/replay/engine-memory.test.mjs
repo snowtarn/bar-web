@@ -9,8 +9,8 @@ class Memory {
   }
 }
 
-test("a phone's 64-bit engine gets a memory of at most 4 GB", () => {
-  const { wasmMemory } = engineMemory({ arch: WASM64, phone: true }, Memory);
+test("a 64-bit engine that has to stay small gets a memory of at most 4 GB", () => {
+  const { wasmMemory } = engineMemory({ arch: WASM64, small: true }, Memory);
   assert.deepEqual(wasmMemory.descriptor, {
     initial: 2048n,
     maximum: 65536n,
@@ -20,6 +20,6 @@ test("a phone's 64-bit engine gets a memory of at most 4 GB", () => {
 });
 
 test("every other engine makes its own memory", () => {
-  assert.deepEqual(engineMemory({ arch: WASM64, phone: false }, Memory), {});
-  assert.deepEqual(engineMemory({ arch: WASM32, phone: true }, Memory), {});
+  assert.deepEqual(engineMemory({ arch: WASM64, small: false }, Memory), {});
+  assert.deepEqual(engineMemory({ arch: WASM32, small: true }, Memory), {});
 });
