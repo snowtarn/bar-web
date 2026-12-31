@@ -150,6 +150,8 @@ private:
 	std::vector<int> frames; // ascending
 };
 
+PieceDumpClient* pieceDump = nullptr;
+
 } // namespace
 
 std::vector<int> ParseFrames(const std::string& text)
@@ -172,7 +174,13 @@ void StartPieceDump()
 	if (frames.empty())
 		return;
 	LOG("[Recorder] piece dump at %zu frames", frames.size());
-	new PieceDumpClient(std::move(frames)); // lives as long as the game, like the recorder
+	pieceDump = new PieceDumpClient(std::move(frames));
+}
+
+void StopPieceDump()
+{
+	delete pieceDump;
+	pieceDump = nullptr;
 }
 
 } // namespace Recorder

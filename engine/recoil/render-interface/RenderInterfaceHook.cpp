@@ -1,7 +1,7 @@
 // Entry points of the render interface:
 // - BarRenderInterfaceStart(), called once by the engine's registration seam at
 //   the end of CGame::LoadFinalize (a weak reference there: a build without this
-//   file does nothing);
+//   file does nothing); it first releases what a game before it in this process left;
 // - BarRenderInterfaceHeightMapChanged(), called by the engine's seam in
 //   CReadMap::UpdateHeightMapSynced with each rectangle of the heightmap the
 //   simulation changed (a weak reference there too);
@@ -41,17 +41,29 @@ CONFIG(bool, RenderInterfaceSkipLobby)
 
 namespace {
 
-RenderInterface::Locator locator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};
+constexpr RenderInterface::Locator emptyLocator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};
+RenderInterface::Locator locator = emptyLocator;
 
-// Never deleted: it lives as long as the game, and the engine exits with it.
+// Never deleted at a game's end, as the page still reads the block then: only when the process
+// starts another game.
 RenderInterface::Exporter* exporter = nullptr;
 
 } // namespace
 
+// Not in the namespace above: the weak reference would name a function of that namespace.
+static void ReleaseLastGame()
+{
+	if (exporter == nullptr)
+		return;
+	{ void BarRecorderStop() __attribute__((weak)); if (BarRecorderStop) BarRecorderStop(); }
+	locator = emptyLocator;
+	delete exporter;
+	exporter = nullptr;
+}
+
 void BarRenderInterfaceStart()
 {
-	if (exporter != nullptr)
-		return;
+	ReleaseLastGame();
 	if (!configHandler->GetBool("RenderInterface")) {
 		LOG("[RenderInterface] off (RenderInterface = 0)");
 		return;

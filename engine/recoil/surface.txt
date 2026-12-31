@@ -134,6 +134,8 @@ rts/Game/GameSetup.h
   type CGameSetup
 
 rts/Game/GlobalUnsynced.h
+  field CGlobalUnsynced::globalQuit: std::atomic<bool>
+  field CGlobalUnsynced::globalReload: std::atomic<bool>
   field CGlobalUnsynced::myAllyTeam: int
   field CGlobalUnsynced::myTeam: int
   field CGlobalUnsynced::spectatingFullSelect: bool
