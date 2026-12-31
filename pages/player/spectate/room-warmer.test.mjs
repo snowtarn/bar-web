@@ -27,7 +27,7 @@ test("a room's warm-up: the site's engine, the battle, the stores' addresses wit
   assert.ok(request.origins.includes("https://site.example"));
 });
 
-test("a room by link warms the light engine, a room on BAR's lobby the version's own", () => {
+test("only a player on BAR's lobby warms the version's own engine", () => {
   const [own] = SITE.engine.versions;
   const light = { ...own, light: { manifest: "/engine/light/manifest.json" } };
   const site = { ...SITE, engine: { versions: [light] } };
@@ -35,8 +35,12 @@ test("a room by link warms the light engine, a room on BAR's lobby the version's
   const makeWorker = () => ({ postMessage: (m) => posted.push(m.manifest), terminate() {} });
   const options = { here: "https://site.example/room", makeWorker };
   siteRoomWarmer(site, options).map("Hooked 1.1.1");
-  createRoomWarmer(site, options).warm({ game: "g", map: "m" }, { content: "https://c.example/" });
+  const warmLobby = (as) =>
+    createRoomWarmer(site, options).warm({ game: "g", map: "m" }, { content: "https://c/" }, as);
+  warmLobby({ lobbyPlayer: false });
+  warmLobby({ lobbyPlayer: true });
   assert.deepEqual(posted, [
+    "https://site.example/engine/light/manifest.json",
     "https://site.example/engine/light/manifest.json",
     "https://site.example/engine/e1/manifest.json",
   ]);

@@ -1,5 +1,5 @@
-// Downloads a room's game while its players wait, with the site's default engine: the light one
-// for a room by link, the version's own for a room on BAR's lobby.
+// Downloads a room's game while its people wait, with the build of the site's default engine that
+// they will run: the version's own for a player on BAR's lobby (`lobbyPlayer`), else the light one.
 // The plain build is enough there: the BARb build differs only in its own files.
 
 import { allowedOrigins } from "../../shared/own-address.mjs";
@@ -19,9 +19,6 @@ export function createRoomWarmer(site, options = {}) {
     makeWorker = makeSimWorker,
     onShare = () => {},
   } = options;
-  const { lobby = true } = options;
-  const engine = engineBuild(defaultEngine(site), { lobbyPlayer: lobby });
-  const manifest = new URL(engine?.manifest ?? "/manifest.json", here).href;
   const arch = engineArch(null, engineDevice(), true);
   const origins = allowedOrigins(here, site);
   const warmer = createWarmer(
@@ -30,7 +27,9 @@ export function createRoomWarmer(site, options = {}) {
     onShare,
   );
   return {
-    warm(battle, { content, fallbacks = [] }) {
+    warm(battle, { content, fallbacks = [] }, { lobbyPlayer = false } = {}) {
+      const engine = engineBuild(defaultEngine(site), { lobbyPlayer });
+      const manifest = new URL(engine?.manifest ?? "/manifest.json", here).href;
       const stores = { content: bare(content), fallbacks: fallbacks.map(bare) };
       warmer.warm(warmRequest({ manifest, arch, origins, ...stores, battle }));
     },
@@ -42,7 +41,7 @@ export function createRoomWarmer(site, options = {}) {
 export function siteRoomWarmer(site, options = {}) {
   const pages = pagesOf(new URLSearchParams(), options.here ?? globalThis.location.href, site);
   const store = { content: pages.content, fallbacks: pages.contentFallbacks ?? [] };
-  const warming = createRoomWarmer(site, { ...options, lobby: false });
+  const warming = createRoomWarmer(site, options);
   return {
     map: (name) => warming.warm({ game: FIXED_SETUP.game, map: name }, store),
     stop: warming.stop,

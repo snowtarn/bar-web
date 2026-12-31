@@ -74,6 +74,9 @@ export function recordOf(state, kept, now = Date.now()) {
   };
 }
 
+// Whether we watch the game of our battle, or are on the way there to watch.
+export const watches = (state) => state?.kind === "spectate" || watchesRoom(state ?? {});
+
 // In a room of others without playing, or on the way there to watch.
 function watchesRoom(state) {
   if (state.owner) return false;

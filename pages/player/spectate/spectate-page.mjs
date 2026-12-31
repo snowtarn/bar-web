@@ -50,7 +50,7 @@ import {
 } from "./login.mjs";
 import { initialLogin, loginStep } from "./login-flow.mjs";
 import { leaveOnGone } from "./page-gone.mjs";
-import { recordOf, rejoinOffer, rejoinPlan, rejoinStore, releaseWait } from "./rejoin.mjs";
+import { recordOf, rejoinOffer, rejoinPlan, rejoinStore, releaseWait, watches } from "./rejoin.mjs";
 import { connectionShown, LIVE_CONTENT, relayFromAddress, storedRelay } from "./relay-client.mjs";
 import { pictureOf } from "./room-minimap.mjs";
 import { mountRoom } from "./room-panel.mjs";
@@ -664,6 +664,13 @@ function loginFailed(relay, error) {
   showLogin(relay, loginProblem(error));
 }
 
+// Downloads a room's game while we wait in it: from BAR's live store, then the site's.
+async function warmGame(battle) {
+  const state = await lobby?.state().catch(() => null);
+  const fallbacks = [addresses.content, ...(addresses.contentFallbacks ?? [])];
+  warming.warm(battle, { content: LIVE_CONTENT, fallbacks }, { lobbyPlayer: !watches(state) });
+}
+
 // Retries a login refused for a while, such as BAR's flood protection after a reload, after the
 // wait the lobby asks for. `wanted()` turns false once the user stopped this login.
 async function connected(relay, account, waiting = () => {}, wanted = () => true) {
@@ -671,12 +678,7 @@ async function connected(relay, account, waiting = () => {}, wanted = () => true
     try {
       return await connectLobby(relay, account, frame, await engines, {
         ...(params.get("manager") ? { manager: params.get("manager") } : {}),
-        // download a room's game while we wait in it: BAR's live store, then the site's
-        onPrepared: (battle) =>
-          warming.warm(battle, {
-            content: LIVE_CONTENT,
-            fallbacks: [addresses.content, ...(addresses.contentFallbacks ?? [])],
-          }),
+        onPrepared: warmGame,
       });
     } catch (error) {
       const wait = loginRetryMs(error.message);

@@ -8,6 +8,7 @@ import {
   rejoinPlan,
   rejoinStore,
   releaseWait,
+  watches,
 } from "./rejoin.mjs";
 
 function storage() {
@@ -159,4 +160,13 @@ test("with blocked site data the battle is kept for the page", (t) => {
   kept.save({ user: "Ann", battle: 5, kind: "player" });
   assert.equal(kept.pending("Ann").battle, 5);
   kept.forget();
+});
+
+test("we watch a battle asked to be watched, and a room joined as a spectator", () => {
+  assert.equal(watches({ kind: "spectate" }), true);
+  assert.equal(watches({ kind: "join", spectator: true }), true);
+  assert.equal(watches({ kind: "join", room: { player: false } }), true);
+  assert.equal(watches({ kind: "join", room: { player: true } }), false);
+  assert.equal(watches({ kind: "join" }), false);
+  assert.equal(watches(null), false);
 });
