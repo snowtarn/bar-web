@@ -2,6 +2,8 @@
 // source's content store only when the one before answers 404. Any other answer, an error
 // included, stands, so a source that fails is not hidden by another.
 
+import { LIVE_CONTENT } from "./online-use.mjs";
+
 const NOT_FOUND = 404;
 
 const withoutSlash = (base) => base.replace(/\/$/, "");
@@ -11,19 +13,25 @@ export const otherSources = (site) => (Array.isArray(site?.fallbackData) ? site.
 export const contentFallbacks = (site) =>
   otherSources(site).map((data) => new URL("content/", data).href);
 
+// Packs and smaller copies of textures are made for the site's stores: BAR's live store has none.
+const MADE_FOR_SITE = /^(packs|preview)\//;
+const isLive = (base) => withoutSlash(base) === withoutSlash(LIVE_CONTENT);
+
 /** Addresses outside `base` are fetched as they are. */
 export function fallbackFetch(base, fallbacks = [], fetchFn = fetch) {
   if (fallbacks.length === 0) return fetchFn;
-  const prefix = `${withoutSlash(base)}/`;
-  const others = fallbacks.map((other) => `${withoutSlash(other)}/`);
+  const [first, ...others] = [base, ...fallbacks].map((store) => `${withoutSlash(store)}/`);
+  const storesOf = (path) =>
+    isLive(base) && MADE_FOR_SITE.test(path) ? others : [first, ...others];
   return async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
-    let answer = await fetchFn(input, init);
-    if (!url.startsWith(prefix)) return answer;
-    for (const other of others) {
-      if (answer.status !== NOT_FOUND) return answer;
-      await answer.body?.cancel();
-      answer = await fetchFn(other + url.slice(prefix.length), init);
+    if (!url.startsWith(first)) return fetchFn(input, init);
+    const path = url.slice(first.length);
+    let answer;
+    for (const store of storesOf(path)) {
+      await answer?.body?.cancel();
+      answer = await fetchFn(store === first ? input : store + path, init);
+      if (answer.status !== NOT_FOUND) break;
     }
     return answer;
   };
