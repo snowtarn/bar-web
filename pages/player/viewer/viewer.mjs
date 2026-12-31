@@ -32,6 +32,7 @@ import { makeSimWorker } from "../replay/make-sim-worker.mjs";
 import { requestInfo } from "../replay/replay-link.mjs";
 import { didNotLoad } from "../replay/sturdy-worker.mjs";
 import { startPlay } from "../skirmish/play.mjs";
+import { trackEngineLoaded } from "../skirmish/usage-events.mjs";
 import { createEngineWatch, logButton, statusLine } from "../spectate/engine-watch.mjs";
 import { watchHandoverPing } from "../spectate/game-ping.mjs";
 import { reportConnect } from "../spectate/handover.mjs";
@@ -58,7 +59,7 @@ import { mountHud } from "./hud.mjs";
 import { startLiveWatch } from "./live-watch.mjs";
 import { endLoadScreen, loadOver } from "./load-end.mjs";
 import { headingOfBattle, headingOfReplay } from "./load-heading.mjs";
-import { pageMs } from "./load-timeline.mjs";
+import { loadTimeline, pageMs } from "./load-timeline.mjs";
 import { backdropAddress, showMapBackdrop } from "./map-backdrop.mjs";
 import { loadMapTexture } from "./map-texture.mjs";
 import { enableDecals, enableModels, iconAssets } from "./model-assets.mjs";
@@ -338,7 +339,9 @@ async function drawAndMeasure(run, page, reader, options, info, engine, harness)
   viewer.setQuality(quality);
   run.resolution = renderResolution(viewer, new URLSearchParams(location.search));
   run.viewer = viewer;
-  markFirstPicture(run.phases, viewer);
+  markFirstPicture(run.phases, viewer, {
+    onPicture: (ms) => trackEngineLoaded(ms, loadTimeline(run.phases), run.loadBytes()),
+  });
   page.debug?.attachViewer(viewer, { adapter, choice, gpu });
   Object.assign(info, { adapter, gpu, devicePixelRatio, bc: viewer.supportsBc, gpuErrors });
   viewer.showPieces = options.pieces;

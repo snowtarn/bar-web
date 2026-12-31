@@ -5,8 +5,8 @@ import {
   CONNECTION_LOST,
   GPU_LOST,
   gameFailure,
-  triesWasm32,
   wasm32Address,
+  wasm32Reason,
 } from "./game-failure.mjs";
 
 test("a failure before the first picture stays an error: the loading screen tells it", () => {
@@ -53,16 +53,16 @@ const LIFTOFF = "this browser reads 0 instead of 0.75 (V8 Liftoff bug); it would
 const atStart = (error) => ({ error, firstPictureMs: null });
 
 test("wasm64 that cannot start for memory or the Liftoff bug is tried again on wasm32", () => {
-  assert.ok(triesWasm32(atStart(OOM), "wasm64", null));
-  assert.ok(triesWasm32(atStart(LIFTOFF), "wasm64", null));
+  assert.equal(wasm32Reason(atStart(OOM), "wasm64", null), "memory");
+  assert.equal(wasm32Reason(atStart(LIFTOFF), "wasm64", null), "wrong_reads");
 });
 
 test("no second try on wasm32 for other failures, later ones, or an arch the address asked for", () => {
-  assert.ok(!triesWasm32(atStart("Failed to fetch"), "wasm64", null));
-  assert.ok(!triesWasm32({ error: OOM, firstPictureMs: 2000 }, "wasm64", null));
-  assert.ok(!triesWasm32(atStart(OOM), "wasm32", null));
-  assert.ok(!triesWasm32(atStart(OOM), "wasm64", "wasm64"));
-  assert.ok(!triesWasm32({ firstPictureMs: null }, "wasm64", null));
+  assert.equal(wasm32Reason(atStart("Failed to fetch"), "wasm64", null), null);
+  assert.equal(wasm32Reason({ error: OOM, firstPictureMs: 2000 }, "wasm64", null), null);
+  assert.equal(wasm32Reason(atStart(OOM), "wasm32", null), null);
+  assert.equal(wasm32Reason(atStart(OOM), "wasm64", "wasm64"), null);
+  assert.equal(wasm32Reason({ firstPictureMs: null }, "wasm64", null), null);
 });
 
 test("the wasm32 address keeps the rest of the page's address", () => {

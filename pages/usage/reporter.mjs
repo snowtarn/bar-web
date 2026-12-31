@@ -65,6 +65,8 @@ const MAX_EVENTS = 1500; // and in all
 const MAX_BATCHES = 120; // requests per page load: two hours at a minute each
 const ZOOM_CHANGE = 0.1; // the camera's distance is told when it changed by this much
 
+const LOADED = new Set(["skirmish_loaded", "engine_loaded"]); // the end of an engine page's load
+
 const ERROR_KINDS = { error: "error", rejection: "rejection" };
 
 export class Reporter {
@@ -90,7 +92,7 @@ export class Reporter {
     this.zoomed = 0; // the camera distance last told
     this.muted = null; // the sound's state at the last change
     this.active = true;
-    this.hiddenAt = null;
+    this.hiddenAt = env.document.hidden ? this.opened : null; // a tab opened behind another
     this.url = null;
     this.delivery = null;
     this.stops = [];
@@ -169,7 +171,7 @@ export class Reporter {
     if (name === "seek" && fields.via === undefined)
       return this.add(name, { ...fields, via: this.seekSource.via() });
     if (name === "skirmish_start") this.engine = { arch: fields.arch, build: fields.build };
-    if (name === "skirmish_loaded") this.pictured = true;
+    if (LOADED.has(name)) this.pictured = true;
     this.markLoad(name, fields);
     this.add(name, fields);
     if (name === "ui_ready") this.flush(); // as the first picture: sent before a later failure

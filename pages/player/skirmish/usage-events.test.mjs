@@ -10,8 +10,10 @@ import {
   progressFields,
   startFields,
   trackEarlyMap,
+  trackEngineLoaded,
   trackHandedOver,
   trackKind,
+  trackWasm32Retry,
 } from "./usage-events.mjs";
 
 const MANIFEST = "https://site.example/engine/2026.09.03-i12-6e10ba20e646/manifest.json";
@@ -135,6 +137,30 @@ test("a load fetched ahead tells how much of its megabytes came before the start
 test("a load without its parts or bytes still has its time", () => {
   assert.deepEqual(loadedFields(21000, {}), { ms: 21000 });
   assert.ok(checkedEvent("skirmish_loaded", { ms: 21000 }));
+});
+
+// What the usage statistics hear, with the catalogue's checks, while `tell` runs.
+function heardWhile(tell) {
+  const events = [];
+  listenTo((name, fields) => events.push(checkedEvent(name, fields)));
+  tell();
+  listenTo(null);
+  return events;
+}
+
+test("an engine replay's load is told with its parts and bytes", () => {
+  const spans = { files_ms: 5000, game_ms: 11000 };
+  const events = heardWhile(() =>
+    trackEngineLoaded(21000, spans, { received: 89_100_000, reused: 0 }),
+  );
+  assert.deepEqual(events, [
+    { name: "engine_loaded", ms: 21000, files_ms: 5000, game_ms: 11000, mb: 89, stored_mb: 0 },
+  ]);
+});
+
+test("a start tried again on wasm32 tells why", () => {
+  const events = heardWhile(() => trackWasm32Retry("memory"));
+  assert.deepEqual(events, [{ name: "wasm32_retry", why: "memory" }]);
 });
 
 test("the early map and its hand-over are told with their times", () => {

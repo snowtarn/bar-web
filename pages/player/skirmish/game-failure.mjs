@@ -32,14 +32,15 @@ export function gameFailure(result, { hosting = false } = {}) {
 }
 
 // The 64-bit engine's own failures at the start, which its 32-bit build has not: the browser
-// could not give it its memory, or reads wrongly above 4 GiB (sim-worker.mjs requireSplatFix).
+// could not give it its memory, or reads wrongly above 4 GiB (replay/wide-memory.mjs).
 const WASM64_ONLY = /V8 Liftoff bug/;
 
-// Whether to try the game again on wasm32: only where the page chose wasm64 itself (`asked`:
+// Why to try the game again on wasm32, or null: only where the page chose wasm64 itself (`asked`:
 // wasm= in the address), so a second failure is told.
-export function triesWasm32(result, arch, asked) {
-  if (asked || arch !== WASM64 || !result.error || !noPicture(result)) return false;
-  return OUT_OF_MEMORY.test(result.error) || WASM64_ONLY.test(result.error);
+export function wasm32Reason(result, arch, asked) {
+  if (asked || arch !== WASM64 || !result.error || !noPicture(result)) return null;
+  if (OUT_OF_MEMORY.test(result.error)) return "memory";
+  return WASM64_ONLY.test(result.error) ? "wrong_reads" : null;
 }
 
 // This address on wasm32.

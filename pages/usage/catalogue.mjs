@@ -138,7 +138,7 @@ export const MEASURED = {
     },
   },
   back: {
-    when: "the page was shown again after being hidden (seconds away)",
+    when: "the page was shown again after being hidden, or for the first time if it opened hidden, in a tab behind another (seconds away)",
     fields: { away: "int" },
   },
   view: { when: "the replay has played for ten seconds (once per page load)", fields: {} },
@@ -353,6 +353,25 @@ export const SKIRMISH = {
       ahead_mb: "int?",
       snapshot: "word?",
     },
+  },
+  engine_loaded: {
+    when: "an engine replay or a battle watched live has loaded: its first picture is drawn once the game runs. Milliseconds since the page opened, a hidden tab's time included (back tells it), and the load's parts and megabytes as in skirmish_loaded",
+    fields: {
+      ms: "int",
+      files_ms: "int?",
+      program_ms: "int?",
+      boot_ms: "int?",
+      archive_ms: "int?",
+      map_ms: "int?",
+      game_ms: "int?",
+      ready_ms: "int?",
+      mb: "int?",
+      stored_mb: "int?",
+    },
+  },
+  wasm32_retry: {
+    when: "a skirmish that could not start on the 64-bit engine starts again by itself on the 32-bit one, on a new page load: for memory the browser would not give, or because the browser reads wrongly above 4 GiB (wrong_reads)",
+    fields: { why: ["memory", "wrong_reads"] },
   },
   skirmish_early_map: {
     when: "the page shows a skirmish's map before the engine has loaded, and the player can choose a start (milliseconds since the page opened); a load without this event has only its loading screen",

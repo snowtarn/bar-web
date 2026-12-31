@@ -47,7 +47,7 @@ import {
   setupOf,
   startsAtOnce,
 } from "./choices.mjs";
-import { gameFailure, triesWasm32, wasm32Address } from "./game-failure.mjs";
+import { gameFailure, wasm32Address, wasm32Reason } from "./game-failure.mjs";
 import { againAddress, GAME_PARAM, gameAddress, newGameId } from "./game-record.mjs";
 import { headingOfSetup } from "./load-heading.mjs";
 import { endRoomGame, inRoom, netGameFrom, roomHostFrom, wayOut } from "./net-game.mjs";
@@ -64,7 +64,7 @@ import { FIXED_SETUP, needsBarb, WASM32_MAX_UNITS } from "./setup.mjs";
 import { askSetup, runnableChoices } from "./setup-card.mjs";
 import { startSkirmish } from "./skirmish.mjs";
 import { createStartAhead, mayFetchAhead } from "./start-ahead.mjs";
-import { kindOf, trackKind } from "./usage-events.mjs";
+import { kindOf, trackKind, trackWasm32Retry } from "./usage-events.mjs";
 import { startRequest } from "./worker-request.mjs";
 
 const params = new URLSearchParams(location.search);
@@ -306,8 +306,11 @@ async function playGame(options) {
     playing = false;
   }
   if (!window.result.error) return;
-  if (!net && !hosted && triesWasm32(window.result, arch, archParam(params)))
+  const why = net || hosted ? null : wasm32Reason(window.result, arch, archParam(params));
+  if (why) {
+    trackWasm32Retry(why);
     return location.replace(wasm32Address(againAddress(location.href, { start: true })));
+  }
   throw gameFailure(window.result, { hosting: hosted !== null });
 }
 

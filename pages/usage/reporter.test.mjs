@@ -326,6 +326,20 @@ test("hiding says leave once with the time watched; showing again says how long 
   ]);
 });
 
+test("a tab opened behind another says how long it was until it was first shown", async () => {
+  const { env, sent, show, hide, clock } = fakeEnv();
+  env.document.hidden = true;
+  new Reporter(env, "engine", "0123456789abcdef").send(URL);
+  clock.now = 9000;
+  show();
+  hide();
+  const events = (await sent()).flatMap((b) => b.events);
+  assert.deepEqual(
+    events.filter((e) => e.name === "back"),
+    [{ name: "back", away: 9 }],
+  );
+});
+
 test("a seek says how it was asked for, from the input just before", async () => {
   const { sent, hide, env } = watching();
   const onTimeline = { closest: () => ({}) };

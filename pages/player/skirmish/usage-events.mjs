@@ -87,6 +87,14 @@ export function trackLoaded(ms, spans = {}, bytes = undefined, snapshot = undefi
   track("skirmish_loaded", loadedFields(ms, spans, bytes, snapshot));
 }
 
+// The same of an engine replay or a battle watched live.
+export function trackEngineLoaded(ms, spans, { received, reused } = {}) {
+  track("engine_loaded", loadedFields(ms, spans, { received, reused }));
+}
+
+// `why`: game-failure.mjs wasm32Reason's.
+export const trackWasm32Retry = (why) => track("wasm32_retry", { why });
+
 // The map shown before the engine has loaded (early/early-run.mjs), and its giving way to the game.
 export const trackEarlyMap = (now = performance.now()) =>
   track("skirmish_early_map", { ms: Math.round(now) });
