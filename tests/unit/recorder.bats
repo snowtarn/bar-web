@@ -13,11 +13,28 @@ setup_file() {
     "$src/RenderInterfaceFeatureTable.cpp" "$src/RenderInterfaceOrientation.cpp" "$src/RenderInterfaceTerrain.cpp" \
     "$recorder/RecorderBlockDiff.cpp" "$recorder/RecorderSink.cpp" "$recorder/RecorderTracks.cpp" \
     "$FIXTURES/recorder/block-diff-driver.cpp" -lz -pthread
+  export HOOK_DRIVER="$BATS_FILE_TMPDIR/hook-driver"
+  c++ -std=c++20 -Wall -Wextra -Werror -I"$FIXTURES/recorder/engine" -I"$SCRIPTS/../engine/recoil/recorder" \
+    -I"$recorder" -I"$src" -I"$src/generated" -o "$HOOK_DRIVER" \
+    "$src/RenderInterfaceBlock.cpp" "$recorder/RecorderBlockDiff.cpp" "$recorder/RecorderSink.cpp" \
+    "$recorder/RecorderTracks.cpp" "$SCRIPTS/../engine/recoil/recorder/RecorderHook.cpp" \
+    "$FIXTURES/recorder/hook-driver.cpp" -lz -pthread
 }
 
 driver() {
   run "$DRIVER" "$@"
   [ "$status" -eq 0 ]
+}
+
+# Plays the games of hook-driver.cpp's $1; they record into $BATS_TEST_TMPDIR.
+games() {
+  run "$HOOK_DRIVER" "$1" "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+}
+
+# Game $1's checksum log has the frames 0 to 3, each once: five were played.
+all_checksums() {
+  [ "$(cut -d ' ' -f 1 "$BATS_TEST_TMPDIR/$1.txt" | xargs)" = "0 1 2 3" ]
 }
 
 @test "the raw file's header names the format, the layout version, the block's size and what the block has more" {
@@ -99,4 +116,28 @@ driver() {
   mkfifo "$BATS_TEST_TMPDIR/raw.fifo"
   driver pipe-size "$BATS_TEST_TMPDIR/raw.fifo"
   [ "${lines[0]}" = "pipe 1048576 bytes" ]
+}
+
+@test "a game that is quit before its end leaves a whole recording and closed files" {
+  games quit
+  [ "${lines[0]}" = "0 open" ]
+  gzip -t "$BATS_TEST_TMPDIR/first.gz"
+  all_checksums first
+}
+
+@test "after a reload each game's files hold that game alone" {
+  games reload
+  [ "${lines[0]}" = "0 open" ]
+  [ "${lines[1]}" = "0 open" ]
+  cmp <(gzip -dc "$BATS_TEST_TMPDIR/first.gz") <(gzip -dc "$BATS_TEST_TMPDIR/second.gz")
+  all_checksums first
+  all_checksums second
+}
+
+@test "a team's death within the game does not end the recording" {
+  games quit
+  mv "$BATS_TEST_TMPDIR/first.gz" "$BATS_TEST_TMPDIR/quit.gz"
+  games death
+  cmp <(gzip -dc "$BATS_TEST_TMPDIR/quit.gz") <(gzip -dc "$BATS_TEST_TMPDIR/first.gz")
+  all_checksums first
 }

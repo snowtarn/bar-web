@@ -1,8 +1,7 @@
 // Entry points of the render interface:
 // - BarRenderInterfaceStart(), called once by the engine's registration seam at
 //   the end of CGame::LoadFinalize (a weak reference there: a build without this
-//   file does nothing);
-// - BarRenderInterfaceStop(), called at the start of CGame's destructor, also on reload;
+//   file does nothing); it first releases what a game before it in this process left;
 // - BarRenderInterfaceHeightMapChanged(), called by the engine's seam in
 //   CReadMap::UpdateHeightMapSynced with each rectangle of the heightmap the
 //   simulation changed (a weak reference there too);
@@ -13,12 +12,9 @@
 //   Locator through which a reader finds the block.
 #include "RenderInterfaceHook.h"
 #include "RenderInterfaceExporter.h"
-#include "RenderInterfaceUiEngine.h"
 
 #include "System/Config/ConfigHandler.h"
 #include "System/Log/ILog.h"
-
-#include <memory>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -47,32 +43,33 @@ namespace {
 
 constexpr RenderInterface::Locator emptyLocator{RenderInterface::MAGIC, RenderInterface::LIVE_VERSION, 0, 0, 0, 0};
 RenderInterface::Locator locator = emptyLocator;
-std::unique_ptr<RenderInterface::Exporter> exporter;
+
+// Never deleted at a game's end, as the page still reads the block then: only when the process
+// starts another game.
+RenderInterface::Exporter* exporter = nullptr;
 
 } // namespace
 
+// Not in the namespace above: the weak reference would name a function of that namespace.
+static void ReleaseLastGame()
+{
+	if (exporter == nullptr)
+		return;
+	{ void BarRecorderStop() __attribute__((weak)); if (BarRecorderStop) BarRecorderStop(); }
+	locator = emptyLocator;
+	delete exporter;
+	exporter = nullptr;
+}
+
 void BarRenderInterfaceStart()
 {
-	if (exporter != nullptr)
-		return;
+	ReleaseLastGame();
 	if (!configHandler->GetBool("RenderInterface")) {
 		LOG("[RenderInterface] off (RenderInterface = 0)");
 		return;
 	}
-	exporter = std::make_unique<RenderInterface::Exporter>(locator);
+	exporter = new RenderInterface::Exporter(locator);
 	{ void BarRecorderStart() __attribute__((weak)); if (BarRecorderStart) BarRecorderStart(); } // the recorder (engine/recorder/), if linked
-}
-
-void BarRenderInterfaceStop()
-{
-	if (!exporter)
-		return;
-	// A reload can end a game without GameOver. Finish its recording before
-	// releasing the exporter and the block its readers point into.
-	{ void BarRecorderStop() __attribute__((weak)); if (BarRecorderStop) BarRecorderStop(); }
-	RenderInterface::UnbindUiBridge();
-	locator = emptyLocator;
-	exporter.reset();
 }
 
 void BarRenderInterfaceHeightMapChanged(int x1, int z1, int x2, int z2)

@@ -15,7 +15,6 @@
 #include "System/Transform.hpp"
 
 #include <algorithm>
-#include <memory>
 #include <sstream>
 
 CONFIG(std::string, BarRecordPieceDump)
@@ -151,7 +150,7 @@ private:
 	std::vector<int> frames; // ascending
 };
 
-std::unique_ptr<PieceDumpClient> pieceDump;
+PieceDumpClient* pieceDump = nullptr;
 
 } // namespace
 
@@ -175,12 +174,13 @@ void StartPieceDump()
 	if (frames.empty())
 		return;
 	LOG("[Recorder] piece dump at %zu frames", frames.size());
-	pieceDump = std::make_unique<PieceDumpClient>(std::move(frames));
+	pieceDump = new PieceDumpClient(std::move(frames));
 }
 
 void StopPieceDump()
 {
-	pieceDump.reset();
+	delete pieceDump;
+	pieceDump = nullptr;
 }
 
 } // namespace Recorder

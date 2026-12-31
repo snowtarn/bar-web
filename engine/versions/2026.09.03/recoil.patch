@@ -105,7 +105,7 @@ index ae47f2aa4a84c52d838557c9629cac2bc99e6d82..4eaebd3d6e55b0f262c0cb900f5975ce
  	prefer_static_libs()
  	find_library(LZMA_LIBRARY lzma)
 diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
-index 63701b244911ba5ca60650489139eda698dd670f..9b6ea17197c6b09a2351b2bb2c53d27c12b32dbb 100644
+index 63701b244911ba5ca60650489139eda698dd670f..f24e1aac578b3cc6c59b8fd7406066257f61e50e 100644
 --- a/rts/Game/Game.cpp
 +++ b/rts/Game/Game.cpp
 @@ -137,6 +137,7 @@
@@ -116,15 +116,7 @@ index 63701b244911ba5ca60650489139eda698dd670f..9b6ea17197c6b09a2351b2bb2c53d27c
  
  
  #undef CreateDirectory
-@@ -288,6 +289,7 @@ CGame::CGame(const std::string& mapFileName, const std::string& modFileName, ILo
- 
- CGame::~CGame()
- {
-+	{ void BarRenderInterfaceStop() __attribute__((weak)); if (BarRenderInterfaceStop) BarRenderInterfaceStop(); } // render interface (bar-web), absent natively
- 	ENTER_SYNCED_CODE();
- 	LOG("[Game::%s][1]", __func__);
- 
-@@ -937,6 +939,7 @@ void CGame::LoadFinalize()
+@@ -937,6 +938,7 @@ void CGame::LoadFinalize()
  	lastSimFrameTime = lastReadNetTime;
  	lastDrawFrameTime = lastReadNetTime;
  	updateDeltaSeconds = 0.0f;
@@ -132,7 +124,7 @@ index 63701b244911ba5ca60650489139eda698dd670f..9b6ea17197c6b09a2351b2bb2c53d27c
  }
  
  
-@@ -1510,6 +1513,7 @@ bool CGame::Draw() {
+@@ -1510,6 +1512,7 @@ bool CGame::Draw() {
  
  	//FIXME move both to UpdateUnsynced?
  	CTeamHighlight::Enable(spring_tomsecs(currentTimePreDraw));
@@ -140,7 +132,7 @@ index 63701b244911ba5ca60650489139eda698dd670f..9b6ea17197c6b09a2351b2bb2c53d27c
  	{
  		minimap->Update();
  
-@@ -1530,6 +1534,7 @@ bool CGame::Draw() {
+@@ -1530,6 +1533,7 @@ bool CGame::Draw() {
  	{
  		SCOPED_TIMER("Draw::Screen");
  		SCOPED_GL_DEBUGGROUP("Draw::Screen");
