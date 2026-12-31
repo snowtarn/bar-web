@@ -971,8 +971,7 @@ async function run(asked) {
         resumed: snapshot !== null,
         gameFiles: inputs.gameFiles,
         onArrived: (path) => path === inputs.lazyMap?.entry.path && mapStored(),
-        // checked while the engine loads: LuaUI's few reads would wait for it
-        known: snapshot ? [] : notMounted(inputs.fallback, files.mounts[CONTENT_MOUNT]),
+        known: notMounted(inputs.fallback, files.mounts[CONTENT_MOUNT]),
       })
     : null;
   mark("helper");

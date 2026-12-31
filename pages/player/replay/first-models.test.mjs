@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIXED_SETUP } from "../skirmish/setup.mjs";
-import { firstModels } from "./first-models.mjs";
+import { firstModels, firstOpened } from "./first-models.mjs";
 
 const SETUP = { ...FIXED_SETUP, faction: "Cortex", ais: [{ ai: "SimpleAI", faction: "Armada" }] };
 
@@ -20,6 +20,13 @@ test("of the other models only those that the player's commander builds", () => 
   const built = firstModels(SETUP).slice(6);
   assert.ok(built.includes("objects3d/units/cormex.s3o"));
   assert.ok(built.every((name) => name.startsWith("objects3d/units/cor")));
+});
+
+test("the engine opens each side's first unit scripts, the player's before the others", () => {
+  const scripts = firstOpened(SETUP).filter((name) => name.endsWith(".cob"));
+  assert.equal(scripts[0], "scripts/units/corcom.cob");
+  assert.ok(scripts.includes("scripts/units/cormex.cob"));
+  assert.ok(scripts.includes("scripts/units/armcom.cob"));
 });
 
 test("a replay's sides are not known: nothing of theirs comes first", () => {

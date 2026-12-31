@@ -24,7 +24,7 @@ import {
 } from "../data/rapid.mjs";
 import { mapArchive } from "../data/replay-info.mjs";
 import { packageCache } from "./archive-cache.mjs";
-import { firstModels } from "./first-models.mjs";
+import { firstModels, firstOpened } from "./first-models.mjs";
 import { previewEntries } from "./game-previews.mjs";
 import { expectedBytes } from "./opfs-cache.mjs";
 import { fetchPlan, MODINFO } from "./prefetch.mjs";
@@ -267,8 +267,25 @@ export function shownFirst(setup, sdpFiles) {
   return names.flatMap((name) => entries.get(name) ?? []).map((e) => ({ ...e, priority: "auto" }));
 }
 
+// The entries of what the engine opens first in a game that goes on from a snapshot.
+function openedFirst(setup, sdpFiles) {
+  const names = new Set(firstOpened(setup));
+  return poolEntries(sdpFiles.filter(({ name }) => names.has(name.toLowerCase())));
+}
+
+// Their files with their entries, or none: without them the engine asks for each (fallback.mjs).
+async function filesIfThere(source, entries) {
+  try {
+    const files = await source.files(entries);
+    return entries.map((entry, i) => [entry, files[i]]);
+  } catch {
+    return [];
+  }
+}
+
 // What a game that goes on from a snapshot has of its content when it starts: the files stored on
-// this device. `lazyMap`: the map, where it is not stored yet. What is shown first comes before it.
+// this device, and what the engine opens first. `lazyMap`: the map, where it is not stored yet. What
+// is shown first and the game's code come before it.
 export async function resumedContent(source, setup) {
   const stored = await source.stored();
   const { game, packageEntries, ...started } = await gamePlan(source, setup, true);
@@ -276,16 +293,18 @@ export async function resumedContent(source, setup) {
   const map = mapEntry(setup);
   const mapIsStored = stored.has(map.path);
   const kept = mapIsStored ? [...plan.ahead, map] : plan.ahead;
-  const files = await source.files(kept);
+  const keptPaths = new Set(kept.map((e) => e.path));
+  const opened = openedFirst(setup, game.sdpFiles).filter((e) => !keptPaths.has(e.path));
+  const [files, first] = await Promise.all([source.files(kept), filesIfThere(source, opened)]);
   return {
-    blobs: [...game.read, ...kept.map((e, i) => [e, files[i]])].map(blob),
+    blobs: [...game.read, ...kept.map((e, i) => [e, files[i]]), ...first].map(blob),
     lazyMap: mapIsStored ? null : { entry: map },
     game: { package: game.md5, files: game.sdpFiles.length, poolFiles: plan.ahead.length },
     sdpFiles: game.sdpFiles,
     packageEntries,
     background: mapIsStored
-      ? plan.background
-      : [...shownFirst(setup, game.sdpFiles), map, ...plan.background],
+      ? [...plan.code, ...plan.background]
+      : [...shownFirst(setup, game.sdpFiles), ...plan.code, map, ...plan.background],
     later: plan.later ?? [],
     copies: copyEntries(game.sdpFiles, plan.smaller),
   };

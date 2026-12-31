@@ -23,6 +23,7 @@ import {
   mapEntry,
   poolEntries,
   replayContent,
+  resumedContent,
   shownFirst,
   startEntries,
 } from "./replay-content.mjs";
@@ -471,6 +472,43 @@ test("what a skirmish shows first is fetched in its order, without what the game
     ["3", "2", "1"],
   );
   assert.ok(entries.every(({ priority }) => priority === "auto"));
+});
+
+// The pinned host with a unit script the engine opens first, and packs of code and models. `fails`:
+// the script cannot be had.
+function resumedHost({ fails = false } = {}) {
+  const sdp = sdpBytes([
+    { name: "scripts/Units/corcom.cob", md5: A, size: 1 },
+    { name: "objects3d/b.s3o", md5: B, size: 1 },
+  ]);
+  const md5 = knownPackage(PINNED_GAME);
+  const folder = {
+    [`packages/${md5}.sdp`]: gzip(sdp),
+    [packListPath(md5)]: JSON.stringify(packList),
+    ...(fails ? {} : { [POOL_A]: gzip(text("SCRIPT")) }),
+  };
+  const source = folderSource(directoryHandle(folder));
+  return { ...source, kind: "http", stored: async () => new Set() };
+}
+
+const RESUMED = { ...PINNED, faction: "Armada", ais: [{ ai: "SimpleAI", faction: "Cortex" }] };
+
+test("a resumed game has the scripts that the engine opens first", async () => {
+  const content = await resumedContent(resumedHost(), RESUMED);
+  assert.deepEqual(poolBlobs(content), [POOL_A]);
+});
+
+test("a resumed game starts without them where they cannot be had", async () => {
+  const content = await resumedContent(resumedHost({ fails: true }), RESUMED);
+  assert.deepEqual(poolBlobs(content), []);
+});
+
+test("the code of a resumed game comes before its map, the models after", async () => {
+  const { background } = await resumedContent(resumedHost(), RESUMED);
+  const code = background.findIndex((e) => e.bundle?.sha256 === "d".repeat(64));
+  const map = background.findIndex((e) => e.path === PINNED_MAP);
+  const models = background.findIndex((e) => e.bundle?.sha256 === "e".repeat(64));
+  assert.ok(code >= 0 && code < map && map < models);
 });
 
 test("a host that gives no parts leaves the engine to wait for the whole map", async () => {

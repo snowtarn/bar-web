@@ -11,10 +11,10 @@
 // ({path, url, md5, crc32, unpackedSize}), for a game that goes on from a snapshot (`resumed`)
 // {begin: true} when the background may start, {tidy: true} once the game has
 // started (removes the store's leftovers), or {stop: true} -> {stopped}.
-// The files the engine may open that are already stored (of `known`) and each background file
-// once stored are posted as {stored: [{path, file}]}, so that the engine's lookup reads them in
-// place instead of asking here, one blocking round trip a file (fallback.mjs). {failed: path} for
-// a background file that could not be fetched.
+// The files the engine may open that are already stored (of `known`, not for a resumed game) and
+// each background file once stored are posted as {stored: [{path, file}]}, so that the engine's
+// lookup reads them in place instead of asking here, one blocking round trip a file (fallback.mjs).
+// {failed: path} for a background file that could not be fetched.
 
 import { CACHE_NAME } from "../../shared/content-store/cache-layout.mjs";
 import { noteItemsUsed, trim } from "../../shared/content-store/content-items.mjs";
@@ -158,7 +158,8 @@ async function serveRun(content, packs, run) {
   const reads = createQuietReads();
   const tidy = tidier(dir, () => fetchLater(store, later, reads, onStored));
   const others = known.filter(({ md5 }) => !packs?.has(md5));
-  store.storedFiles(others).then(postStored, () => {});
+  // a resumed game's few first reads would wait for the check
+  if (!resumed) store.storedFiles(others).then(postStored, () => {});
   const counts = createCounts();
   const readForPage = reads.counted((entry) => store.get(entry));
   if (gameFiles) serveGameFiles(gameFiles.port, gameFiles.index, readForPage);

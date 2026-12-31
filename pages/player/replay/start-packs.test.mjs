@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { packGroupsFor, planWithPacks } from "./start-packs.mjs";
+import { afterResume, packGroupsFor, planWithPacks } from "./start-packs.mjs";
 
 const file = (md5) => ({ path: `pool/${md5}`, md5 });
 const pack = (name, ...md5s) => ({
@@ -32,6 +32,15 @@ test("a skirmish starts with the files such a game opens, and fetches the rest o
   assert.deepEqual(packsOf(plan.bundles), ["code"]);
   assert.deepEqual(packsOf(plan.background), ["models"]);
   assert.deepEqual(packsOf(plan.later), ["rest"]);
+});
+
+test("after a snapshot the packs of the code are named apart, and nothing is fetched ahead", () => {
+  const stored = new Set(["pool/unlisted"]);
+  const plan = afterResume(planFor(SKIRMISH, [...stored]), stored);
+  assert.deepEqual(packsOf(plan.code), ["code"]);
+  assert.deepEqual(packsOf(plan.background), ["models"]);
+  assert.deepEqual(filesOf(plan.ahead), ["unlisted"]);
+  assert.deepEqual(plan.bundles, []);
 });
 
 test("Legion's models come with a skirmish that has Legion", () => {
