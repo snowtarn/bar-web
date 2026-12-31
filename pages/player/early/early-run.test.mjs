@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { beginEarly } from "./early-run.mjs";
 
 globalThis.requestAnimationFrame ??= (f) => setTimeout(f, 0);
+globalThis.cancelAnimationFrame ??= clearTimeout;
 
 const camera = () => ({ target: new Float64Array(3), yaw: 0, pitch: 1, distance: 100 });
 function fakeViewer() {

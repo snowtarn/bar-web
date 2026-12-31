@@ -70,7 +70,7 @@ import { replayFileBytes } from "./replay-file.mjs";
 import { panelsOf, showsBarPlayers, startReplayPanels } from "./replay-panels.mjs";
 import { createSpeedMeter, playingText } from "./sim-speed.mjs";
 import { sleepSwitch } from "./sleep-switch.mjs";
-import { nextFrame, until } from "./waits.mjs";
+import { nextLook, until } from "./waits.mjs";
 
 const STATUS_MS = 250;
 const OPENING_FRAMES = 10 * 30; // a replay shows the start boxes this long
@@ -168,7 +168,7 @@ export async function openInterface(memory, locator) {
           ui: found.ui,
         };
     }
-    await nextFrame();
+    await nextLook();
   }
 }
 
