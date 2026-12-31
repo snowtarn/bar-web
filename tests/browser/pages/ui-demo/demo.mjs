@@ -23,6 +23,12 @@ function standInHud(root) {
 function standInMinimap(e) {
   return {
     element: e,
+    get visible() {
+      return !e.hidden;
+    },
+    get rect() {
+      return e.getBoundingClientRect();
+    },
     place({ x, y, size }) {
       Object.assign(e.style, {
         left: `${x}px`,
