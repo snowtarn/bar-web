@@ -40,8 +40,9 @@ test("every checksum the players reported must match the run's", () => {
   assert.equal(wrong.ok, false);
   assert.deepEqual(wrong.lines, [
     "demo checksums: 3, matched: 1, missing: 1, mismatched: 1",
-    "first mismatch at frame 20",
+    "first mismatch at frame 20: recorded 000000ff, computed 000000bb",
   ]);
+  assert.deepEqual(wrong.desync, { frame: 20, recorded: "000000ff", computed: "000000bb" });
 });
 
 const PLAYED: [number, number, number] = [10, 0, 0xaa];

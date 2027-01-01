@@ -35,9 +35,25 @@ export function gameEnd(runDir: string): number {
   return found ? Number(found[1]) : Number.POSITIVE_INFINITY;
 }
 
+/** The first frame at which a run is not the recorded game, with both checksums (hex). */
+export interface Desync {
+  frame: number;
+  recorded: string;
+  computed: string;
+}
+
 export interface Verdict {
   ok: boolean;
   lines: string[];
+  desync?: Desync;
+}
+
+const hex = (checksum: number | undefined) => (checksum ?? 0).toString(16).padStart(8, "0");
+
+function firstDesync(ours: Map<number, number>, demo: ExpectedRun["demo"], frames: number[]) {
+  const frame = Math.min(...frames);
+  const reported = demo.find(([at, , checksum]) => at === frame && checksum !== ours.get(frame));
+  return { frame, recorded: hex(reported?.[2]), computed: hex(ours.get(frame)) };
 }
 
 // The players whose own game was out of sync, each with its reports most of the others outvote.
@@ -64,9 +80,12 @@ export function againstDemo(
   ];
   const late = expected.demo.length - due.length;
   if (late > 0) lines.push(`not played after the game's end at frame ${end}: ${late} checksums`);
-  if (c.mismatched.length > 0) lines.push(`first mismatch at frame ${Math.min(...c.mismatched)}`);
   lines.push(...ownDesyncs(c.outvoted));
-  return { ok: reproduces(c), lines };
+  if (c.mismatched.length === 0) return { ok: reproduces(c), lines };
+  const desync = firstDesync(ours, due, c.mismatched);
+  const { frame, recorded, computed } = desync;
+  lines.push(`first mismatch at frame ${frame}: recorded ${recorded}, computed ${computed}`);
+  return { ok: false, lines, desync };
 }
 
 /** The last frame two runs of a replay are compared at: a game that ends itself, as a benchmark

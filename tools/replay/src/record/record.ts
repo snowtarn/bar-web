@@ -14,8 +14,9 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import { sha256Hex } from "../common/hash.ts";
+import { replayIdentity } from "../encode/identity.ts";
 import { checkRawFile } from "../encode/raw.ts";
-import { againstDemo, expectedOf, gameEnd, readChecksums } from "./checksums.ts";
+import { againstDemo, type Desync, expectedOf, gameEnd, readChecksums } from "./checksums.ts";
 import { engineVersion, type RecordingEngine, requireSoundNode } from "./engine.ts";
 import { problems } from "./precheck.ts";
 import { checkMemory, runEngine } from "./run-engine.ts";
@@ -82,6 +83,15 @@ async function play(r: Recording, sink: string): Promise<void> {
   }).finally(() => placeChecksums(r));
 }
 
+// What a later look at the desync starts from: <work>/desync.json.
+function writeDesync(r: Recording, desync: Desync): void {
+  const { engineVersion: engine, gameVersion: game, map } = replayIdentity(r.replay);
+  writeFileSync(
+    join(r.work, "desync.json"),
+    `${JSON.stringify({ ...desync, engine, game, map })}\n`,
+  );
+}
+
 function verify(r: Recording): void {
   const run = join(r.work, "engine");
   const verdict = againstDemo(
@@ -90,6 +100,7 @@ function verify(r: Recording): void {
     gameEnd(run),
   );
   writeFileSync(join(r.work, "verify.txt"), `${verdict.lines.join("\n")}\n`);
+  if (verdict.desync) writeDesync(r, verdict.desync);
   for (const line of verdict.lines) process.stderr.write(`${line}\n`);
   if (!verdict.ok)
     throw new ExitError("the replay's checksums do not match: no recording written", DESYNC_CODE);
