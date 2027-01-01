@@ -13,7 +13,8 @@ const FIRSTS = {
 };
 const PER_SECOND = 30;
 
-const counted = (units, unit) => (units === 1 && unit ? unit.shown : `${units} units`);
+const unitCount = (units) => `${units} ${units === 1 ? "unit" : "units"}`;
+const counted = (units, unit) => (units === 1 && unit ? unit.shown : unitCount(units));
 
 /** Whether a unit went to the other side. `allyOf(team)` is a team's ally team. */
 export const isCapture = ({ team, to }, allyOf) => allyOf(team) !== allyOf(to);
@@ -44,11 +45,11 @@ function flightText({ by, frame, dropped }) {
 
 const TEXTS = {
   lost: (e, names) => ({ who: e.team, what: `lost ${e.unit.shown}`, detail: killerText(e, names) }),
-  fight: (e, names) => ({
-    who: null,
-    what: `Fight, ${e.units} units`,
-    detail: sidesText(e.shares, names),
-  }),
+  // with a team it is that player's part
+  fight: (e, names) =>
+    e.team === undefined
+      ? { who: null, what: `Fight, ${unitCount(e.units)}`, detail: sidesText(e.shares, names) }
+      : { who: e.team, what: `lost ${unitCount(e.units)}`, detail: "in a fight" },
   built: (e) => ({ who: e.team, what: `built ${e.unit.shown}`, detail: FIRSTS[e.first] ?? "" }),
   given: (e, names) => {
     const what = counted(e.units, e.unit);

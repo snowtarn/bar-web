@@ -75,6 +75,11 @@ test("a fight of one player has only their losses", () => {
   assert.deepEqual(itemsFor(losses, 2), []);
 });
 
+test("a small part in a fight is no row of a player's", () => {
+  const { losses } = listsOf({ fights: [[0, 90, 1, 1, [[1, 1, 90]]]] });
+  assert.deepEqual(itemsFor(losses, 1), []);
+});
+
 test("a fight is not told before it is over", () => {
   const { losses } = listsOf({ fights: [fight(300, 600, 2000)] });
   assert.equal(toldAt(losses, 599, { future: false }).length, 0);

@@ -111,7 +111,7 @@
   background: rgba(255, 255, 255, 0.1);
   border-left-color: #e33;
 }
-#events .rows .future button {
+#events .rows .future:not(.chosen) button {
   opacity: 0.5;
 }
 #events .rows .chosen button {

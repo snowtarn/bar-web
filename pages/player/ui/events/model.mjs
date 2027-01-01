@@ -24,6 +24,8 @@ const FIGHTS = 8; // the dearest ones of the game
 const GREAT_FIRSTS = new Set(["tier3-unit", "tier3-factory", "nuke"]); // every player's
 const GAME_FIRSTS = ["tier2-factory", "fusion"]; // only the game's first
 
+const SHARE_METAL = 300; // a player's part in a fight that is worth a row
+
 const PAGE = 100; // rows before and after the moment shown
 
 const placeOf = (x, z) => (typeof x === "number" && typeof z === "number" ? { x, z } : null);
@@ -117,7 +119,7 @@ const takesPart = (item, team) => item.team === team || item.to === team || item
 
 // A fight as one player saw it: their own losses.
 function shareOf(fight, team) {
-  const share = fight.shares.find((s) => s.team === team);
+  const share = fight.shares.find((s) => s.team === team && s.metal >= SHARE_METAL);
   return share ? [{ ...fight, key: `${fight.key}:${team}`, ...share, shares: [share] }] : [];
 }
 

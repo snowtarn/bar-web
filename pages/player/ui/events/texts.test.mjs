@@ -36,6 +36,11 @@ test("a fight says what each side lost, the harder hit first", () => {
   assert.equal(says({ ...fight, units: 5, shares: [shares[0]] }), "Fight, 5 units");
 });
 
+test("a player's part in a fight is their own losses", () => {
+  assert.equal(says({ kind: "fight", units: 1, shares: [] }), "Ann lost 1 unit in a fight");
+  assert.equal(says({ kind: "fight", units: 13, shares: [] }), "Ann lost 13 units in a fight");
+});
+
 test("a gift goes to a mate, a capture comes from an enemy", () => {
   assert.equal(says({ kind: "given", to: 1, units: 1, unit: TANK }), "Ann gave Tank to Ben");
   assert.equal(says({ kind: "given", to: 1, units: 4, unit: TANK }), "Ann gave 4 units to Ben");
