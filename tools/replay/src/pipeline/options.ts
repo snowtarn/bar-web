@@ -14,16 +14,27 @@ export interface PublishOptions {
   threads: number;
   draft: boolean;
   lowMemory: boolean; // the steps one after the other
+  engineThreads: number | null; // null: the engine decides, by the CPUs there are
   plan: boolean;
 }
 
 export const USAGE =
-  "usage: replay publish [--raw FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--low-memory] [--plan] <replay file | id> <out root>";
+  "usage: replay publish [--raw FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--low-memory] [--engine-threads N] [--plan] <replay file | id> <out root>";
 
 // A draft's chunk compressor and astcenc preset: about a quarter of the compressing time of
 // the default Brotli 9, for larger chunks; the phone textures several times faster.
 export const DRAFT_COMPRESSOR = "brotli-5";
 export const DRAFT_TEXTURE_QUALITY = "-fast";
+
+function countOf(option: string, text: string): number {
+  const count = Number(text);
+  if (!Number.isInteger(count) || count < 1) throw new ExitError(`${option} takes a count`);
+  return count;
+}
+
+/** The value of --engine-threads; null when it is not given. */
+export const engineThreadsOf = (text: string | undefined) =>
+  text === undefined ? null : countOf("--engine-threads", text);
 
 export function parsePublishArgs(args: string[]): PublishOptions {
   const { positionals, values } = parseArgs({
@@ -38,6 +49,7 @@ export function parsePublishArgs(args: string[]): PublishOptions {
       threads: { type: "string", default: "1" },
       draft: { type: "boolean", default: false },
       "low-memory": { type: "boolean", default: false },
+      "engine-threads": { type: "string" },
       plan: { type: "boolean", default: false },
     },
   });
@@ -45,8 +57,6 @@ export function parsePublishArgs(args: string[]): PublishOptions {
   if (positionals.length !== 2 || !input || !out) throw new ExitError(USAGE);
   if (values.raw && !existsSync(values.raw))
     throw new ExitError(`no such raw recording: ${values.raw}`);
-  const threads = Number(values.threads);
-  if (!Number.isInteger(threads) || threads < 1) throw new ExitError("--threads takes a count");
   return {
     input,
     out,
@@ -55,9 +65,10 @@ export function parsePublishArgs(args: string[]): PublishOptions {
     force: values.force,
     noGround: values["no-ground"],
     noTextures: values["no-textures"],
-    threads,
+    threads: countOf("--threads", values.threads),
     draft: values.draft,
     lowMemory: values["low-memory"],
+    engineThreads: engineThreadsOf(values["engine-threads"]),
     plan: values.plan,
   };
 }
@@ -65,6 +76,10 @@ export function parsePublishArgs(args: string[]): PublishOptions {
 /** The chunks' compressor option: none (the default) unless a draft. */
 export const compressorArgs = (o: PublishOptions) =>
   o.draft ? ["--compressor", DRAFT_COMPRESSOR] : [];
+
+/** The record step's option for the engine's threads: none (the default) unless given. */
+export const engineThreadArgs = (o: PublishOptions) =>
+  o.engineThreads === null ? [] : ["--engine-threads", String(o.engineThreads)];
 
 /** The phone textures' quality option: none (the default) unless a draft. */
 export const textureArgs = (o: PublishOptions) =>

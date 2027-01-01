@@ -43,7 +43,13 @@ import { replayIdentity } from "../encode/identity.ts";
 import { checkRawFile } from "../encode/raw.ts";
 import { keyFor, keyName, keyPath } from "../publish/key.ts";
 import { RAW_EXTENSION } from "../record/engine.ts";
-import { compressorArgs, DRAFT_COMPRESSOR, type PublishOptions, textureArgs } from "./options.ts";
+import {
+  compressorArgs,
+  DRAFT_COMPRESSOR,
+  engineThreadArgs,
+  type PublishOptions,
+  textureArgs,
+} from "./options.ts";
 import {
   marker,
   runInTurn,
@@ -139,6 +145,7 @@ async function record(p: Publish) {
     join(p.work, "record"),
     "--raw-file",
     p.raw,
+    ...engineThreadArgs(p.o),
     p.replay,
   ]);
 }

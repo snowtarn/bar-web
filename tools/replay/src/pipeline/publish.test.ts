@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { ExitError } from "../common/exit-error.ts";
 import { tempDir, writeReplay } from "../common/testing.ts";
-import { parsePublishArgs } from "./options.ts";
+import { engineThreadArgs, parsePublishArgs } from "./options.ts";
 import { plan } from "./plan.ts";
 import { earlyList, forgetEngineRun, identify, type Publish, readers } from "./publish.ts";
 import { runInTurn, runTogether, type Step } from "./steps.ts";
@@ -80,6 +80,15 @@ test("low memory keeps the key and every step but the early textures", () => {
   assert.equal(low.keyName, usual.keyName);
   assert.deepEqual(names(usual), ["encode", "assets", "stats", "early-textures"]);
   assert.deepEqual(names(low), ["encode", "assets", "stats"]);
+});
+
+test("the engine's threads are passed on only when given, and keep the key", () => {
+  const usual = publishOf();
+  const one = publishOf("--engine-threads", "1");
+  assert.deepEqual(engineThreadArgs(usual.o), []);
+  assert.deepEqual(engineThreadArgs(one.o), ["--engine-threads", "1"]);
+  assert.equal(one.keyName, usual.keyName);
+  assert.throws(() => publishOf("--engine-threads", "0"), /takes a count/);
 });
 
 test("steps in turn never overlap, and end at the first that fails", async () => {

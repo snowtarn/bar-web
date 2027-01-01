@@ -28,6 +28,7 @@ export interface Recording {
   engine: RecordingEngine;
   content: string;
   root: string; // the workspace, for the kept archive cache
+  threads?: number | null; // the engine's, its main thread among them; default: by the CPUs
   pieceDump?: string; // frames at which the engine logs its piece transforms (RecorderPieceDump.h)
 }
 
@@ -41,7 +42,8 @@ export function precheck(r: Pick<Recording, "replay" | "engine" | "content">): v
   if (found.length > 0) throw new Error(`not recording: ${found.join("; ")}`);
 }
 
-function settings(r: Recording, sink: string): Record<string, string> {
+/** The engine's settings for recording into `sink`. */
+export function settings(r: Recording, sink: string): Record<string, string> {
   return {
     RenderInterfaceLuaUI: "0",
     BarRecordSpeed: "1000",
@@ -51,6 +53,7 @@ function settings(r: Recording, sink: string): Record<string, string> {
     TextureMemPoolSize: "0",
     VFSCacheArchiveFiles: "0",
     BarRecordFile: sink,
+    ...(r.threads ? { WorkerThreadCount: String(r.threads) } : {}),
     ...(r.pieceDump ? { BarRecordPieceDump: r.pieceDump } : {}),
   };
 }

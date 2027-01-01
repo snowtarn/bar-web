@@ -1,4 +1,4 @@
-// replay record [--work DIR] [--raw-file FILE] [--piece-dump FRAMES] <replay file | id>
+// replay record [--work DIR] [--raw-file FILE] [--engine-threads N] [--piece-dump FRAMES] <replay file | id>
 // The engine plays the replay with the recorder on and writes the raw recording (record.ts);
 // the run's checksums must match the replay's own. A replay id (or a link holding one) names
 // a replay `replay fetch` fetched; its game and map come from $BAR_WEB_ROOT/data/content.
@@ -7,6 +7,7 @@
 //               default RECORDER, else WASM_BUILD_DIR, else the kept build (engine.ts)
 //   --work      the engine's run and the verdict (default: a dated folder under runs/)
 //   --raw-file  the raw recording (default <work>/raw.gz)
+//   --engine-threads  the engine's threads (default: by the CPUs there are); the recording is the same
 //   --piece-dump  comma-separated frames: at each, the engine's piece transforms go to the engine
 //               log (<work>/engine/write-dir/infolog.txt; the renderer's piece fixture, RecorderPieceDump.h)
 //   MIN_FREE_GB the memory a run needs available at its start (default 8)
@@ -16,6 +17,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { ExitError } from "../../common/exit-error.ts";
 import { barWebRoot, contentDir, resolveReplay } from "../../common/workspace.ts";
+import { engineThreadsOf } from "../../pipeline/options.ts";
 import { engineAt, RAW_EXTENSION, type RecordingEngine, recordingEngine } from "../engine.ts";
 import { record } from "../record.ts";
 import { recorderBuild } from "../recorder-location.ts";
@@ -51,11 +53,12 @@ export async function run(args: string[]): Promise<void> {
       "raw-file": { type: "string" },
       "piece-dump": { type: "string" },
       recorder: { type: "string" },
+      "engine-threads": { type: "string" },
     },
   });
   if (positionals.length !== 1)
     throw new ExitError(
-      "usage: replay record [--work DIR] [--raw-file FILE] [--recorder LOCATION] [--piece-dump FRAMES] <replay>",
+      "usage: replay record [--work DIR] [--raw-file FILE] [--recorder LOCATION] [--engine-threads N] [--piece-dump FRAMES] <replay>",
     );
   const root = barWebRoot();
   const engine = await engineOf(values.recorder ?? process.env.RECORDER, root);
@@ -69,6 +72,7 @@ export async function run(args: string[]): Promise<void> {
       engine,
       content: contentDir(root),
       root,
+      threads: engineThreadsOf(values["engine-threads"]),
       pieceDump: values["piece-dump"],
     },
     Number(process.env.MIN_FREE_GB ?? 8),

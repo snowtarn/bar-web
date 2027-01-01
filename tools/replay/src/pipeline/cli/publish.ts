@@ -14,6 +14,9 @@
 //                   (larger files, its own key) and phone textures at astcenc's fastest preset
 //   --low-memory    one step at a time, the engine first: the same files with a lower memory peak,
 //                   in more time
+//   --engine-threads N  threads of the engine while it records (default: by the CPUs there are);
+//                   1 takes the least CPU time in all, for several publishes side by side; the
+//                   files are the same
 //   --plan          print the key and the state of each step, do nothing
 import { parsePublishArgs } from "../options.ts";
 import { plan } from "../plan.ts";
