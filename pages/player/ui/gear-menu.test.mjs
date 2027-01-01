@@ -58,19 +58,20 @@ test("keeping the bar shown is offered on a laptop alone", () => {
 // A page on a phone whose player overview is `hidden` where BAR draws its own panels.
 const phonePage = (hidden) => ({
   layout: "phone",
-  resources: { on: null, asked: false },
+  resources: { on: true, asked: false },
+  settings: { spoilers: false },
   players: { expanded: null },
   world: () => ({ teams: [], players: [], states: null }),
   playerView: { view: { hidden }, update() {} },
 });
 
-test("the resource bars' setting is off on a phone until it is pressed", () => {
+test("the resource bars' setting is on, on a phone too, until it is pressed", () => {
   const page = phonePage(false);
   const [button] = resourcesChoice(page, choice);
-  assert.equal(button.on, false);
-  button.onclick();
   assert.equal(button.on, true);
-  assert.equal(page.resources.on, true);
+  button.onclick();
+  assert.equal(button.on, false);
+  assert.equal(page.resources.on, false);
 });
 
 test("no setting for the resource bars where BAR draws its own", () => {

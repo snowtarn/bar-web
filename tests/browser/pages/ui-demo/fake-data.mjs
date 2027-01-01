@@ -136,6 +136,7 @@ export function fakeWorld(count = 2) {
     })),
     players: ids.map((i) => ({ id: i, team: i, spectator: false, present: true, name: name(i) })),
     states: {
+      frame: 0,
       teams: ids.map((i) => ({
         present: true,
         dead: i === 3,

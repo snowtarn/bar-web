@@ -96,6 +96,10 @@ const captionsMoved = (page: Page, top: string) =>
     return captions !== null && getComputedStyle(captions).top !== was;
   }, top);
 
+// The line of the chosen player's bars: a press shows their details under it, or hides them.
+const pressLine = (page: Page) =>
+  page.locator("#resources .chosen").evaluate((line) => (line as HTMLElement).click());
+
 test("the resource bars show the player chosen, and leave their room when they go", async () => {
   await withDemo(async (page) => {
     const bars = page.locator("#resources");
@@ -103,6 +107,7 @@ test("the resource bars show the player chosen, and leave their room when they g
     const before = await captionsTop(page);
     await choose(page, 1);
     assert.equal(await bars.locator(".owner").textContent(), "Bob");
+    await pressLine(page);
     await captionsMoved(page, before);
     await choose(page, null);
     assert.equal(await captionsTop(page), before);
@@ -121,24 +126,57 @@ test("no resource bars where BAR draws its own panels", async () => {
   });
 });
 
-test("on a phone the resource bars wait for their setting, which the device remembers", async () => {
+// Turns the demo page into a phone's, upright or not, as a reload on one would.
+async function onPhone(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.evaluate(() => {
+    document.documentElement.dataset.layout = "phone";
+    // biome-ignore lint/suspicious/noExplicitAny: the demo page's handle
+    (globalThis as any).demoUi.ctx.layout = "phone";
+  });
+}
+
+const showSpoilers = (page: Page) =>
+  page.locator('[data-event-item="spoilers"]').evaluate((b) => (b as HTMLElement).click());
+
+const heightOf = async (page: Page, selector: string) =>
+  (await page.locator(selector).boundingBox())?.height ?? 0;
+
+test("on a phone the resource bars are one slim line, until their setting is switched off", async () => {
   await withDemo(async (page) => {
-    const bars = page.locator("#resources");
+    await onPhone(page, 844, 390);
     await choose(page, 1);
-    await page.evaluate(() => {
-      // biome-ignore lint/suspicious/noExplicitAny: the demo page's handle
-      (globalThis as any).demoUi.ctx.layout = "phone";
-    });
-    await bars.waitFor({ state: "hidden" });
-    await page.evaluate(() => {
-      // biome-ignore lint/suspicious/noExplicitAny: the demo page's handle
-      (globalThis as any).demoUi.ctx.refillMenu();
-    });
+    assert.ok((await heightOf(page, "#resources .meters")) <= 24);
     await page
       .locator('[data-event-item="resource_bars"]')
       .evaluate((b) => (b as HTMLElement).click());
-    await bars.waitFor({ state: "visible" });
-    assert.equal(await page.evaluate(() => localStorage.getItem("bar-web.resources")), "1");
+    await page.locator("#resources").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => localStorage.getItem("bar-web.resources")), "0");
+  });
+});
+
+test("a press on the resource bars shows their details, the next hides them", async () => {
+  await withDemo(async (page) => {
+    await choose(page, 1);
+    const details = page.locator("#resources .details");
+    assert.equal(await details.isVisible(), false);
+    await pressLine(page);
+    assert.match(await details.innerText(), /190 \/ 1200/);
+    await pressLine(page);
+    assert.equal(await details.isVisible(), false);
+  });
+});
+
+test("the teams' incomes are compared with spoilers on, with no player chosen too", async () => {
+  await withDemo(async (page) => {
+    const teams = page.locator("#resources .teams");
+    assert.equal(await teams.isVisible(), false);
+    await showSpoilers(page);
+    await teams.waitFor({ state: "visible" });
+    assert.equal(
+      await teams.locator(".metal").getAttribute("aria-label"),
+      "metal income: Team 1 43%, Team 2 57%",
+    );
   });
 });
 

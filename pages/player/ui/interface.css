@@ -1212,11 +1212,9 @@
 #players .more .energy .k {
   color: var(--energy);
 }
-#resources .in,
 #players .more .in {
   color: #7cff7c;
 }
-#resources .out,
 #players .more .out {
   color: #ff8c8c;
 }
@@ -1275,7 +1273,8 @@
   --row-h: 24px;
 }
 
-/* the chosen player's resource bars (resource-view.mjs): between the minimap and the overview */
+/* the chosen player's resources and the teams' shares of the income (resource-view.mjs), a slim
+   line each: between the minimap and the overview */
 #resources {
   container-type: inline-size;
   top: calc(var(--safe-t) + var(--gap));
@@ -1284,30 +1283,47 @@
     calc(var(--safe-l) + var(--handle) + 2 * var(--gap))
   );
   margin-inline: auto;
-  max-width: 580px;
+  max-width: 440px;
   pointer-events: none;
   z-index: 9;
 }
 #resources .meters {
-  display: grid;
-  grid-template-columns: minmax(0, 0.6fr) repeat(2, 1fr);
-  align-items: center;
-  gap: 14px;
-  padding: 5px 10px;
+  --cols: 96px repeat(2, minmax(0, 1fr));
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 14px;
 }
-#resources .owner {
-  border-left: 4px solid;
-  padding-left: 6px;
+#resources :is(.chosen, .teams, .details) {
+  display: grid;
+  grid-template-columns: var(--cols);
+  align-items: center;
+  column-gap: 12px;
+}
+#resources .meters > [hidden] {
+  display: none;
+}
+#resources .chosen {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  pointer-events: auto;
+}
+#resources :is(.owner, .title, .name) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#resources :is(.metal, .energy) {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  column-gap: 4px;
-  white-space: nowrap;
-  font-size: 13px;
+#resources .owner {
+  border-left: 3px solid;
+  padding-left: 5px;
+  font-weight: 600;
+}
+#resources .cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 #resources .metal {
   --resource: var(--metal);
@@ -1315,45 +1331,120 @@
 #resources .energy {
   --resource: var(--energy);
 }
-#resources .resource-name {
+#resources .letter {
   color: var(--resource);
-  font-size: 11px;
+  width: 9px;
+  font-size: 10px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 #resources .gauge {
-  grid-column: 1 / -1;
+  display: flex;
+  flex: 1;
+  gap: 1px;
+  height: 4px;
   background: var(--ov-line);
-  margin-top: 3px;
 }
 #resources .gauge-fill {
-  display: block;
   background: var(--resource);
-  height: 7px;
 }
-#resources :is(.in, .out) {
+/* as wide as its longest, so that the line keeps its length */
+#resources .net {
+  width: 5ch;
   text-align: right;
 }
-@container (width < 440px) {
-  #resources .meters {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 4px 10px;
-    padding: 4px 6px;
-  }
-  #resources .owner {
-    grid-column: 1 / -1;
-  }
-  #resources :is(.metal, .energy) {
-    font-size: 11px;
+#resources :is(.net, .in) {
+  color: #7cff7c;
+}
+#resources :is(.net.out, .out) {
+  color: #ff8c8c;
+}
+#resources .teams {
+  color: var(--ov-dim);
+  font-size: 10px;
+}
+#resources .teams .gauge {
+  background: none;
+}
+#resources .segment {
+  flex: 0 1 0;
+  min-width: 1px;
+}
+#resources .figure {
+  min-width: 4ch;
+}
+#resources .figure:last-child {
+  text-align: right;
+}
+#resources .figure.leads {
+  color: var(--ov-text);
+  font-weight: 600;
+}
+/* alone at the end of more than two teams' line: its colour says whose it is */
+#resources .gauge:nth-child(2) + .figure {
+  border-left: 3px solid;
+  padding-left: 3px;
+}
+#resources .details {
+  display: none;
+  margin-top: 2px;
+}
+#resources .chosen[aria-expanded="true"] ~ .details:not([hidden]) {
+  display: grid;
+}
+@media (hover: hover) {
+  #resources .chosen:hover ~ .details {
+    display: grid;
   }
 }
+#resources .detail {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  justify-content: space-between;
+}
+#resources .stored {
+  grid-column: 1 / -1;
+}
+/* the name is in the line itself where that has room */
+#resources .name {
+  visibility: hidden;
+}
+/* a finger needs more height than the line has: the button reaches over the strip's edges */
+@media (pointer: coarse) {
+  #resources .chosen {
+    height: 28px;
+    margin-block: -7px;
+  }
+}
+/* an upright phone: the colour stands for the name, which the details have */
 @container (width < 285px) {
   #resources .meters {
-    grid-template-columns: minmax(0, 1fr);
+    --cols: 3px repeat(2, minmax(0, 1fr));
   }
-  #resources .gauge-fill {
-    height: 4px;
+  #resources :is(.chosen, .teams, .details) {
+    column-gap: 6px;
+  }
+  #resources .cell {
+    gap: 3px;
+  }
+  #resources .owner {
+    height: 12px;
+    padding: 0;
+    color: transparent;
+  }
+  #resources .title {
+    visibility: hidden;
+  }
+  /* one percentage, the higher one's, leaves the line its length */
+  #resources .figure:not(.leads),
+  #resources .leads + .gauge + .figure {
+    display: none;
+  }
+  #resources .name {
+    grid-column: 1 / -1;
+    visibility: visible;
+  }
+  #resources .detail.metal {
+    grid-column: 2;
   }
 }
 @container (width < 130px) {

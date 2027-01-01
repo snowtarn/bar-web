@@ -17,4 +17,8 @@ export const NOT_ACTIONS = [
     selector: "#bar-share input",
     why: "a link shown to be copied by hand: the share button's press is the event",
   },
+  {
+    selector: "#resources .chosen",
+    why: "opens the figures that a mouse sees by pointing: counted on touch alone it would say little",
+  },
 ];

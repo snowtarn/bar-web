@@ -123,8 +123,15 @@ function storedOf(current, storage) {
   return `${stored(current).padStart(capacity.length, FIGURE_SPACE)} / ${capacity}`;
 }
 
+// Without "-0.0": a loss too small to show has no sign of its own.
+function netOf(income, expense) {
+  const size = rate(Math.abs(income - expense));
+  return `${income < expense && size !== "0.0" ? "−" : "+"}${size}`;
+}
+
 export function resourceFigures({ current, storage, income, expense }) {
   return {
+    net: netOf(income, expense),
     stored: storedOf(current, storage),
     income: `+${rate(income)}/s`,
     expense: `−${rate(expense)}/s`,

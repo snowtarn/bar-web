@@ -143,6 +143,13 @@ test("the top bars distinguish income and expense even when their net rounds to 
   assert.deepEqual([income, expense], ["+8.4/s", "−8.1/s"]);
 });
 
+test("the top bars' line has what is left of the income", () => {
+  const net = (income, expense) => resourceFigures(stock(0, 1000, income, expense)).net;
+  assert.equal(net(8.4, 5.1), "+3.3");
+  assert.equal(net(200, 1700), "−1.5k");
+  assert.equal(net(2, 2.01), "+0.0");
+});
+
 test("the top bars keep the first minutes' rates to a tenth, whole ones too", () => {
   const { income, expense } = resourceFigures(stock(0, 1000, 2, 1.31));
   assert.deepEqual([income, expense], ["+2.0/s", "−1.3/s"]);

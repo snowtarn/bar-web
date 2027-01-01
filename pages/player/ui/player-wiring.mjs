@@ -4,11 +4,10 @@
 import { track } from "../../usage/track.mjs";
 import { mountPlayerView } from "./player-view.mjs";
 import { playerOverview } from "./player-view-model.mjs";
-import { resourcesOn } from "./settings.mjs";
 
-function overviewOf(ctx) {
+function overviewOf(ctx, tables) {
   const world = {
-    ...ctx.world(),
+    ...tables,
     statistics: ctx.viewer?.teamStatistics?.() ?? null,
     cameras: ctx.cameras,
   };
@@ -45,10 +44,13 @@ export function leavePlayersToBar(ctx) {
 
 export function updatePlayers(ctx) {
   if (!ctx.playerView) return;
-  ctx.playerView.update(overviewOf(ctx), {
+  const world = ctx.world();
+  ctx.playerView.update(overviewOf(ctx, world), {
     expanded: ctx.players.expanded,
     followed: ctx.followed,
-    shown: resourcesOn(ctx),
+    shown: ctx.resources.on,
     asked: ctx.resources.asked,
+    spoilers: ctx.settings.spoilers,
+    frame: world.states?.frame ?? 0,
   });
 }

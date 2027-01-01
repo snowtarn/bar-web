@@ -19,7 +19,6 @@ import {
   rendererStart,
   rendererWhy,
   resolutionSetting,
-  resourcesOn,
   resourcesStart,
   SETTINGS,
   scaleChoices,
@@ -48,7 +47,7 @@ test("every setting keeps its address parameter, values and default", () => {
     orders: "1",
     teamcolours: "0",
     keepbar: "0",
-    resources: null,
+    resources: "1",
     cursors: "1",
     cursornames: "1",
   });
@@ -61,14 +60,11 @@ test("a setting: the address, else this device's choice, else the default", () =
   assert.equal(rendererStart(params(), memoryStorage()), "auto");
 });
 
-test("the resource bars: off on a phone and on elsewhere, until the device or the address says", () => {
-  const on = (layout, query, kept) =>
-    resourcesOn({ layout, resources: resourcesStart(params(query), memoryStorage(kept)) });
-  assert.deepEqual([on("phone"), on("laptop"), on("large")], [false, true, true]);
-  assert.equal(on("phone", "follow=0"), false);
-  assert.equal(on("phone", "", { "bar-web.resources": "1" }), true);
-  assert.equal(on("laptop", "", { "bar-web.resources": "0" }), false);
-  assert.equal(on("phone", "resources=1", { "bar-web.resources": "0" }), true);
+test("the resource bars are on until the device or the address says", () => {
+  const on = (query, kept) => resourcesStart(params(query), memoryStorage(kept)).on;
+  assert.equal(on(""), true);
+  assert.equal(on("", { "bar-web.resources": "0" }), false);
+  assert.equal(on("resources=1", { "bar-web.resources": "0" }), true);
 });
 
 test("only the address asks for the resource bars before a player is chosen", () => {

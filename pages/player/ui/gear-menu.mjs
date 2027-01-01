@@ -14,7 +14,7 @@ import { markMetricChoices, metricChoices } from "./graph/wiring.mjs";
 import { iconSizeSlider, markIconSize } from "./icon-size.mjs";
 import { updatePlayers } from "./player-wiring.mjs";
 import { rangeMenu } from "./range-menu-model.mjs";
-import { isOn, resourcesOn, SETTINGS } from "./settings.mjs";
+import { isOn, SETTINGS } from "./settings.mjs";
 
 function choice(text, title, onclick) {
   return element("button", { type: "button", textContent: text, title, onclick });
@@ -133,7 +133,7 @@ export function resourcesChoice(ctx, choice) {
     ctx.resources.on = on;
     updatePlayers(ctx);
   };
-  return [settingToggle("resources", choice, { on: () => resourcesOn(ctx), set })];
+  return [settingToggle("resources", choice, { on: () => ctx.resources.on, set })];
 }
 
 const ALL_RANGES = { fog: true, metalSpots: true };
@@ -197,7 +197,7 @@ export function fillMenu(menu, ctx) {
   const follow = followList(ctx);
   const spoilers = choice(
     "Show spoilers",
-    "Unit counts per team over time, and chat ahead of the play head",
+    "Unit counts and income per team, and chat ahead of the play head",
     () => {
       settings.spoilers = !settings.spoilers;
       spoilers.classList.toggle("on", settings.spoilers);
