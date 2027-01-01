@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { fakeServer, SILENT } from "../../../tests/fixtures/player/fake-line.mjs";
 import { createLine } from "./line.mjs";
 import { compileAhead, programBytesOf, programLoader, programRequest } from "./program.mjs";
 
@@ -29,6 +30,12 @@ test("a manifest's own program address is asked, as a built site's is on a data 
   const manifest = { engine: "spring.js", wasm: "https://data.example/e/spring.wasm.br" };
   const bytes = await programBytesOf(manifest, "http://h/engine/m.json", fetchFn);
   assert.equal([bytes, asked].join(" "), "4096 https://data.example/e/spring.wasm.br");
+});
+
+test("a size that does not come in time is not waited for", async () => {
+  const { fetchFn } = fakeServer(SILENT);
+  const manifest = { engine: "/x.js" };
+  assert.equal(await programBytesOf(manifest, "http://h/", fetchFn, { sizeMs: 1 }), 0);
 });
 
 const URL_ = "https://data/spring.wasm.br";
@@ -107,7 +114,8 @@ test("a program that did not come ahead is loaded as ever", async () => {
 async function requestsWith(request) {
   const asked = [];
   const fetchFn = async (_url, options) => {
-    asked.push(options);
+    const { signal: _, ...asking } = options;
+    asked.push(asking);
     return wasmAnswer();
   };
   const wasm = { compileStreaming: async () => null, instantiateStreaming: async () => PROGRAM };

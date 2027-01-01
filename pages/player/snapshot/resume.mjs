@@ -3,6 +3,7 @@
 import { WASM64 } from "../../ui/engine-support.mjs";
 import { maximumBytes } from "../replay/engine-memory.mjs";
 import { createLine } from "../replay/line.mjs";
+import { onLine } from "../replay/line-fetch.mjs";
 import { openStreams, putFiles } from "./files.mjs";
 import { readImage } from "./image.mjs";
 import { until } from "./until.mjs";
@@ -33,19 +34,6 @@ export async function readSnapshot(stream, device, { accept = () => {}, ...readi
   };
   const state = await readImage(stream, makeMemory, reading);
   return { memory, state };
-}
-
-// `body`, which fails once the line has been silent for too long (replay/line.mjs).
-function onLine(body, line) {
-  const reader = body.getReader();
-  return new ReadableStream({
-    async pull(controller) {
-      const { done, value } = await line.within(reader.read());
-      line.heard();
-      if (done) controller.close();
-      else controller.enqueue(value);
-    },
-  });
 }
 
 // The download ends as soon as the snapshot turns out not to be usable, or by `signal`.

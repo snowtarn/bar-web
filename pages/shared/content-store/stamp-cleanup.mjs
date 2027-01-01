@@ -6,6 +6,7 @@
 
 import { BY_STAMP, USES, WRITERS_LOCK } from "./cache-layout.mjs";
 import { withLock } from "./file-locks.mjs";
+import { openSyncAccess } from "./sync-access.mjs";
 
 export const KEEP_DAYS = 14;
 export const DAY_MS = 86_400_000;
@@ -27,9 +28,7 @@ export async function noteSet(dir, folder, set, now) {
   const name = `${await setName(set)}.${dayOf(now)}`;
   if (await exists(uses, name)) return;
   try {
-    const access = await (
-      await uses.getFileHandle(name, { create: true })
-    ).createSyncAccessHandle();
+    const access = await openSyncAccess(await uses.getFileHandle(name, { create: true }));
     try {
       access.write(new TextEncoder().encode(JSON.stringify([...set])), { at: 0 });
       access.flush();

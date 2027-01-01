@@ -39,6 +39,7 @@ import {
 import { BUSY, holdWhileAlive, withLock } from "../../shared/content-store/file-locks.mjs";
 import { noteStampsUsed, removeUnusedStamps } from "../../shared/content-store/stamp-cleanup.mjs";
 import { storageRoot } from "../../shared/content-store/storage-root.mjs";
+import { openSyncAccess } from "../../shared/content-store/sync-access.mjs";
 import { poolPath } from "../data/rapid.mjs";
 import { downloadFile } from "./download.mjs";
 import { limiter } from "./game-files.mjs";
@@ -257,7 +258,7 @@ async function opfsStore(dir, at, { full }) {
   if (inPlace) await removeFile({ base: at.base, path: at.path + MARK }).catch(() => {});
   return {
     async open() {
-      const access = await (await fileHandle(work.base, work.path, true)).createSyncAccessHandle();
+      const access = await openSyncAccess(await fileHandle(work.base, work.path, true));
       let end = 0;
       let open = true;
       access.truncate(0);
@@ -428,20 +429,23 @@ async function download(entry, at, run) {
   }
 }
 
-async function askedSize(url, fetchFn) {
+// A size is only for the progress shown: one that does not come in time is not waited for.
+const SIZE_MS = 20_000;
+
+async function askedSize(url, fetchFn, sizeMs) {
   try {
-    const answer = await fetchFn(url, { method: "HEAD" });
+    const answer = await fetchFn(url, { method: "HEAD", signal: AbortSignal.timeout(sizeMs) });
     return Number(answer.headers.get("content-length")) || undefined;
   } catch {
     return undefined;
   }
 }
 
-export async function withAskedSizes(missing, fetchFn = fetch) {
+export async function withAskedSizes(missing, fetchFn = fetch, { sizeMs = SIZE_MS } = {}) {
   return Promise.all(
     missing.map(async (entry) =>
       entry.askSize && expectedBytes(entry) === 0
-        ? { ...entry, estimate: await askedSize(entry.url, fetchFn) }
+        ? { ...entry, estimate: await askedSize(entry.url, fetchFn, sizeMs) }
         : entry,
     ),
   );

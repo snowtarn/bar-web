@@ -9,6 +9,7 @@
 
 import { INDEX, PACK, PACKS } from "../../shared/content-store/cache-layout.mjs";
 import { holdItems, packItem } from "../../shared/content-store/content-items.mjs";
+import { openSyncAccess } from "../../shared/content-store/sync-access.mjs";
 
 export const PACK_BYTES = 8 * 2 ** 20;
 
@@ -129,7 +130,7 @@ export function createPackIndex(dir) {
 }
 
 async function writeFile(at, name, bytes) {
-  const access = await (await at.getFileHandle(name, { create: true })).createSyncAccessHandle();
+  const access = await openSyncAccess(await at.getFileHandle(name, { create: true }));
   try {
     access.truncate(0);
     let written = 0;

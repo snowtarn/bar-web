@@ -3,6 +3,7 @@
 
 import { checkStatus, persist } from "./download.mjs";
 import { AttemptError, hostOf } from "./load-error.mjs";
+import { programAnswer } from "./program-answer.mjs";
 
 // The program's address: the manifest's `wasm` (a built site's is on a data host), else beside the
 // script.
@@ -14,9 +15,13 @@ export const programAddress = (manifest, base) =>
 export const programRequest = ({ wasmIntegrity }) =>
   wasmIntegrity ? { integrity: wasmIntegrity } : {};
 
-export async function programBytesOf(manifest, base, fetchFn = fetch) {
+// The size is only for the progress shown: one that does not come in time is not waited for.
+const SIZE_MS = 20_000;
+
+export async function programBytesOf(manifest, base, fetchFn = fetch, { sizeMs = SIZE_MS } = {}) {
   try {
-    const answer = await fetchFn(programAddress(manifest, base), { method: "HEAD" });
+    const signal = AbortSignal.timeout(sizeMs);
+    const answer = await fetchFn(programAddress(manifest, base), { method: "HEAD", signal });
     return Number(answer.headers.get("content-length")) || 0;
   } catch {
     return 0;
@@ -32,18 +37,30 @@ const isProgramsFault = (error) =>
 const sha256Of = async (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))));
 
-// The program's bytes. Those that are not the program say so, which the browser's own check does not.
-async function checkedBytes(response, integrity) {
-  const bytes = await response.arrayBuffer();
+// Bytes that are not the program's say so, which the browser's own check does not.
+async function checkBytes(bytes, integrity) {
   const actual = `sha256-${await sha256Of(bytes)}`;
-  if (actual === integrity) return bytes;
+  if (actual === integrity) return;
   const step = "verifying the engine program";
   throw new AttemptError(`content hash ${actual}`, { reason: "content", step });
 }
 
-async function instantiate(url, imports, { fetchFn, wasm, request, ownCheck }) {
+async function checkedBytes(response, integrity) {
+  const bytes = await response.arrayBuffer();
+  await checkBytes(bytes, integrity);
+  return bytes;
+}
+
+// The program's answer (program-answer.mjs).
+const answerOf = (url, options) =>
+  programAnswer(url, {
+    ...options,
+    check: (bytes) => checkBytes(bytes, options.request.integrity),
+  });
+
+async function instantiate(url, imports, { wasm, ownCheck, ...asking }) {
   try {
-    const response = await fetchFn(url, request);
+    const response = await answerOf(url, asking);
     checkStatus(response);
     if (ownCheck) return await wasm.instantiate(await checkedBytes(response, ownCheck), imports);
     // a server without the type: the browser refuses to compile it while it comes
@@ -70,10 +87,10 @@ function requestAfter(error, { request, ownCheck = request.integrity }) {
 // null when that did not work.
 export async function compileAhead(
   url,
-  { fetchFn = fetch, wasm = WebAssembly, request = {} } = {},
+  { fetchFn = fetch, wasm = WebAssembly, request = {}, line } = {},
 ) {
   try {
-    return await wasm.compileStreaming(await fetchFn(url, request));
+    return await wasm.compileStreaming(await answerOf(url, { fetchFn, line, request }));
   } catch {
     return null; // programLoader loads it itself, and tells what is wrong
   }
@@ -97,12 +114,16 @@ export function programLoader(url, options) {
   failed.catch(() => {}); // whoever waits for the engine hears it
   const instantiateWasm = (imports, receive) => {
     let asking = { request };
-    const once = () => instantiate(url, imports, { fetchFn, wasm, ...asking });
+    let received = 0; // in all tries: one that got further is the line's failure, not the program's
+    const onBytes = (n) => {
+      received += Math.max(n, 0);
+    };
+    const once = () => instantiate(url, imports, { ...others, fetchFn, onBytes, wasm, ...asking });
     const onRetry = (failure) => {
       asking = requestAfter(failure.error, asking);
       persisting.onRetry?.(failure);
     };
-    const load = () => persist(once, { ...persisting, onRetry });
+    const load = () => persist(once, { ...persisting, reach: () => received, onRetry });
     Promise.resolve(compiled)
       .then((module) => (module ? instantiateCompiled(module, imports, wasm) : load()))
       .then(({ instance, module }) => {

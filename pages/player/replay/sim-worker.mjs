@@ -723,6 +723,7 @@ const engineScript = remembered((manifest) => downloadBytes(manifest.engine, { l
 const compiledProgram = remembered((manifest) =>
   compileAhead(programAddress(manifest, location.href), {
     fetchFn: engineFetch,
+    line,
     request: programRequest(manifest),
   }),
 );

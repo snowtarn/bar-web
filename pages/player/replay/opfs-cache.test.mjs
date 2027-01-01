@@ -17,6 +17,7 @@ import {
   storedPaths,
   sweepDeadContexts,
   syncFiles,
+  withAskedSizes,
 } from "./opfs-cache.mjs";
 
 // A loaded machine must not turn a slow answer into a stall and a retry, which would add a
@@ -118,6 +119,14 @@ test("an entry that asks for its size has the server's answer as the plan's byte
   await syncFiles(dir, [entry], { limits: LIMITS, onProgress: (s) => reports.push({ ...s }) });
   assert.equal(reports[0].plannedBytes, files[0].bytes.length);
   assert.equal(reports[0].plannedEstimated, true);
+});
+
+test("a size that does not come in time is not waited for", async () => {
+  silent = new Set([`/${files[0].path}`]);
+  const entry = { ...entriesOf(files)[0], askSize: true };
+  const [asked] = await withAskedSizes([entry], fetch, { sizeMs: 1 });
+  silent = new Set();
+  assert.equal(asked.estimate, undefined);
 });
 
 test("the last report of a run says it is over, with everything received", async () => {

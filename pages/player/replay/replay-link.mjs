@@ -2,6 +2,7 @@
 // (replays/engine.json) so that a mirrored replay needs nothing from BAR's servers.
 
 import { replayId } from "../../shared/replay-id.mjs";
+import { lineFetch } from "./line-fetch.mjs";
 
 export const REPLAY_API = "https://api.bar-rts.com/replays/";
 
@@ -72,7 +73,7 @@ async function fetchIndexedInfo(id, index, fetchFn = fetch, others = []) {
 
 // The details of the replay a request names (player/replay/entry.mjs): request.info, else the
 // engine index (request.index, request.indexFallbacks), else BAR's replay API (request.api).
-export async function requestInfo(request, fetchFn = fetch) {
+export async function requestInfo(request, fetchFn = lineFetch()) {
   if (request.info) return request.info;
   const id = replayId(request.replay);
   return request.index
