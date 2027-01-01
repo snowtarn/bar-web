@@ -23,7 +23,15 @@
 // the index is always made again. An out root holds one version (key) of a replay: assemble removes
 // the replay's folders under other keys.
 // The same replay and options give the same bytes. One publish at a time per out root.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
@@ -116,8 +124,15 @@ function mapDir(p: Publish): string {
 
 const follow = (following: boolean) => (following ? ["--follow"] : []);
 
+/** The folder of an earlier recording that failed goes; its engine's log stays as failed-engine.log. */
+export function forgetEngineRun(work: string) {
+  const engineLog = join(work, "record", "engine", "engine.log");
+  if (existsSync(engineLog)) renameSync(engineLog, join(work, "failed-engine.log"));
+  rmSync(join(work, "record"), { recursive: true, force: true });
+}
+
 async function record(p: Publish) {
-  if (!stepDone(p, "record")) rmSync(join(p.work, "record"), { recursive: true, force: true });
+  if (!stepDone(p, "record")) forgetEngineRun(p.work);
   return runStep(p, "record", [
     "record",
     "--work",

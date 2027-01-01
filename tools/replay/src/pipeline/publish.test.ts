@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
@@ -7,7 +7,7 @@ import { ExitError } from "../common/exit-error.ts";
 import { tempDir, writeReplay } from "../common/testing.ts";
 import { parsePublishArgs } from "./options.ts";
 import { plan } from "./plan.ts";
-import { earlyList, identify, type Publish, readers } from "./publish.ts";
+import { earlyList, forgetEngineRun, identify, type Publish, readers } from "./publish.ts";
 import { runInTurn, runTogether, type Step } from "./steps.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -18,6 +18,15 @@ function publishOf(...options: string[]): Publish {
   const replay = writeReplay(dir);
   return identify(parsePublishArgs([...options, replay, join(dir, "out")]));
 }
+
+test("the engine's log of a failed recording is kept when the game is recorded again", () => {
+  const work = tempDir();
+  mkdirSync(join(work, "record", "engine"), { recursive: true });
+  writeFileSync(join(work, "record", "engine", "engine.log"), "the reason");
+  forgetEngineRun(work);
+  assert.equal(readFileSync(join(work, "failed-engine.log"), "utf8"), "the reason");
+  assert.equal(existsSync(join(work, "record")), false);
+});
 
 const lineOf = (text: string, start: string) => text.split("\n").find((l) => l.startsWith(start));
 
