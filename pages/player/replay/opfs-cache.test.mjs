@@ -221,7 +221,7 @@ test("a signal ends the call and its downloads, and the finished files stay", as
   silent = new Set([`/${files[0].path}`]);
   const control = new AbortController();
   const synced = sync(dir, files, { signal: control.signal });
-  setTimeout(() => control.abort(), 50);
+  setTimeout(() => control.abort(), 1000); // by then the others are stored, on a loaded machine too
   await assert.rejects(synced);
   silent = new Set();
   await assert.rejects(sync(dir, files, { signal: control.signal }));

@@ -34,6 +34,24 @@ const rawFetch: RawFetch = (url, acceptEncoding) =>
     }).on("error", reject);
   });
 
+const TRIES = 4;
+const PAUSE_MS = 1000;
+
+// `fetch` with further tries: a request without an answer says something about the line, not
+// about the site being checked.
+export function patient(fetch: RawFetch, pauseMs = PAUSE_MS): RawFetch {
+  const ask = async (url: string, encoding: string, left: number): Promise<Fetched> => {
+    try {
+      return await fetch(url, encoding);
+    } catch (error) {
+      if (left === 0) throw error;
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      return ask(url, encoding, left - 1);
+    }
+  };
+  return (url, encoding) => ask(url, encoding, TRIES - 1);
+}
+
 // What the local server sends for a path it does not have: the cached file to serve, or the
 // data host's answer to pass on.
 export type UpstreamAnswer =
@@ -52,7 +70,11 @@ export class Upstream {
   private readonly fetch: RawFetch;
 
   // `base`: the data host's address (ending in /); `cached(pathname)`: where a kept file goes.
-  constructor(base: string, cached: (pathname: string) => string, fetch: RawFetch = rawFetch) {
+  constructor(
+    base: string,
+    cached: (pathname: string) => string,
+    fetch: RawFetch = patient(rawFetch),
+  ) {
     this.base = base;
     this.cached = cached;
     this.fetch = fetch;

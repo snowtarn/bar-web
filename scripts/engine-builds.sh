@@ -9,8 +9,22 @@ engine_build_dir() {
   echo "$(bar_web_root)/cache/check-engine"
 }
 
+# Whether the engine's sources are as on the main branch, whose engine is built and released.
+engine_as_on_main() {
+  local main inputs
+  main=$(git -C "$REPO" merge-base origin/main HEAD 2>/dev/null) || return 1
+  mapfile -t inputs < <(engine_build_inputs)
+  git -C "$REPO" diff --quiet "$main" -- "${inputs[@]}" &&
+    [[ -z $(git -C "$REPO" ls-files --others --exclude-standard -- "${inputs[@]}") ]]
+}
+
 engine_builds() {
   local version
+  if [[ ${CHECK_FORCE:-} != 1 ]] && engine_as_on_main; then
+    log "engine builds left out: the engine's sources are as on the main branch"
+    TIMES+=("$(printf '%5s   %s' - "engine builds (left out: as on the main branch)")")
+    return
+  fi
   if [[ ${CHECK_ENGINE_BUILD:-1} == 0 ]]; then
     log "engine builds left out (CHECK_ENGINE_BUILD=0)"
     TIMES+=("$(printf '%5s   %s' - "engine builds (NOT CHECKED: CHECK_ENGINE_BUILD=0)")")

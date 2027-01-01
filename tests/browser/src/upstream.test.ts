@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { resolveUnder } from "./static-server.ts";
 import { tempDir, tempTree, withServer } from "./testing.ts";
-import { type Fetched, type RawFetch, Upstream } from "./upstream.ts";
+import { type Fetched, patient, type RawFetch, Upstream } from "./upstream.ts";
 
 const KEPT = "public, max-age=31536000, immutable";
 const DATA = "https://data.example/";
@@ -86,4 +86,16 @@ test("a server standing in for a data host serves its own files first, then the 
     },
     { isolation: false, cors: ["http://site.example"], upstream: upstream(host).upstream },
   );
+});
+
+test("a request without an answer is made again, a few times", async () => {
+  let asked = 0;
+  const line = (fails: number) => async () => {
+    if (asked++ < fails) throw new Error("no answer");
+    return { status: 200, headers: {}, body: Buffer.from("x") };
+  };
+  assert.equal((await patient(line(3), 0)("http://a.example/", "identity")).status, 200);
+  asked = 0;
+  await assert.rejects(patient(line(9), 0)("http://a.example/", "identity"), /no answer/);
+  assert.equal(asked, 4);
 });

@@ -28,6 +28,8 @@ scripts/lib.sh|shellcheck, $ALL_NODE, headless browser, conformance, engine view
 tests/unit/check-stamps.bats|shellcheck, $ALL_NODE, unit tests
 pages/landing/cards.mjs|node pages, $ALL_NODE, headless browser, built site, unit tests
 pages/player/viewer/session.mjs|node pages, $ALL_NODE, headless browser, conformance, engine viewer, built site, unit tests
+pages/player/ui/gear-menu.mjs|node pages, $ALL_NODE, headless browser, built site, unit tests
+pages/player/watch/watch.mjs|node pages, $ALL_NODE, headless browser, built site, unit tests
 pages/player/viewer/options.test.mjs|node pages, $ALL_NODE, unit tests
 tests/browser/headless/helpers.ts|$ALL_NODE, headless browser, unit tests
 tests/browser/headless/canvas.test.ts|$ALL_NODE, headless browser, unit tests

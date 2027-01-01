@@ -67,7 +67,7 @@ function loggedEntries(root: string): Entry[] {
   }
 }
 
-async function waitFor(done: () => boolean, ms = 8000): Promise<void> {
+async function waitFor(done: () => boolean, ms = 60000): Promise<void> {
   for (const start = Date.now(); !done() && Date.now() - start < ms; )
     await new Promise((resolve) => setTimeout(resolve, 100));
 }

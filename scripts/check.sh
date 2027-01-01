@@ -7,7 +7,8 @@
 #        scripts/check.sh --affected PATH...   which stamped steps an edit of each path runs
 #   CHECK_ENGINE_VIEWER=0   leave out the engine viewer's 1v1 (about 3 minutes)
 #   CHECK_BUILT_SITE=0      leave out the built site's pages (check-built-site.sh)
-#   CHECK_ENGINE_BUILD=0    leave out the engine builds (engine-builds.sh)
+#   CHECK_ENGINE_BUILD=0    leave out the engine builds (engine-builds.sh), which a branch without
+#                           a change to the engine leaves out by itself
 #   CHECK_FORCE=1           run every step, also those that passed on the same inputs (stamps.sh)
 #   CHECK_JOBS              Node packages checked side by side (default 4)
 #   CHECK_SILENCE           seconds a step may say nothing before it is ended and fails (default 900)
@@ -264,6 +265,10 @@ left_out() {
   TIMES+=("$(printf '%5s   %s (left out: passed on the same inputs)' - "$name")")
 }
 
+# What of the pages moves the engine, or puts the game's picture together.
+DRAWING_PAGES=(pages/player/viewer pages/player/data pages/player/replay pages/player/features
+  pages/player/snapshot pages/player/memory pages/player/cursors pages/player/early)
+
 # A stamped step's paths as git pathspecs. A missing path lets a change go unchecked:
 # when unsure, name the parent.
 step_paths() {
@@ -275,8 +280,8 @@ step_paths() {
       printf '%s\n' scripts tests/browser pages interface renderer tools/replay tools/bar-net \
         ':!pages/*.test.ts' ':!pages/*.test.mjs' ':!renderer/*.test.ts' ':!tools/*.test.ts' ':!*.md' ;;
     conformance)
-      printf '%s\n' scripts renderer pages interface tests/browser tests/fixtures/conformance \
-        ':!pages/landing' ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
+      printf '%s\n' scripts renderer interface tests/browser tests/fixtures/conformance \
+        "${DRAWING_PAGES[@]}" ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
     "engine surface")
       printf '%s\n' engine tools/engine-surface Cargo.toml Cargo.lock scripts/engine-surface.sh \
         scripts/engine-lib.sh ':!*.md' ;;
@@ -284,10 +289,11 @@ step_paths() {
     "engine unit tests")
       printf '%s\n' engine/spring engine/render-interface engine/recorder engine/tests \
         scripts/engine-unit-tests.sh ':!*.md' ;;
-    # Not the landing page: the player never imports it (pages/packages.json).
+    # Not the interface's panels and the other pages: the headless browser and the built site, which
+    # plays a replay with its checksums too, have those.
     "engine viewer")
-      printf '%s\n' scripts renderer pages interface engine tests/browser tools/replay tools/bar-net \
-        ':!pages/landing' ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
+      printf '%s\n' scripts renderer interface engine tests/browser tools/replay \
+        "${DRAWING_PAGES[@]}" ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;
     "built site")
       printf '%s\n' scripts renderer pages interface engine tests/browser tools/bar-net \
         ':!tests/browser/headless' ':!*.test.ts' ':!*.test.mjs' ':!*.md' ;;

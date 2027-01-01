@@ -99,6 +99,17 @@ change_series() {
   [ "${#FAILED[@]}" -eq 0 ]
 }
 
+@test "an engine as on the main branch is not built, a changed one is" {
+  git -C "$CHECKOUT" add -A
+  git -C "$CHECKOUT" -c user.name=t -c user.email=t@t commit -q --allow-empty -m main
+  git -C "$CHECKOUT" update-ref refs/remotes/origin/main HEAD
+  check_builds
+  [ -z "$(built)" ]
+  change_series $NEW
+  check_builds
+  [ "$(built)" = "$OLD,$NEW,$NEW barb" ]
+}
+
 @test "a change to a version that is not the default builds only that one" {
   check_builds
   change_series $NEW
