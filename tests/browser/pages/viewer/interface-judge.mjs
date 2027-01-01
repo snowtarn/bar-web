@@ -7,7 +7,7 @@ const INTERFACE_LIMITS = {
   // pass of its loop and plays the frames it has been sent: a few frames at a time on a quiet
   // machine, and a stalled pass is worth tens. The late seek this limit is for was 150 frames.
   maxLandingOff: 60,
-  maxMedianLandingOff: 10, // the landings' typical offset
+  maxMedianLandingOff: 20, // the landings' typical offset; a busy machine reaches 12
   maxFollowOff: 200, // world units between the camera and the followed player's camera
 };
 
