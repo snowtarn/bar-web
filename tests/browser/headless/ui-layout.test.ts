@@ -88,6 +88,14 @@ async function choose(page: Page, team: number | null): Promise<void> {
 const captionsTop = (page: Page) =>
   page.locator("#captions").evaluate((captions) => getComputedStyle(captions).top);
 
+// Waits until the captions are no longer at `top`: they move a moment after the bars come, in a
+// resize observer's callback.
+const captionsMoved = (page: Page, top: string) =>
+  page.waitForFunction((was) => {
+    const captions = document.querySelector("#captions");
+    return captions !== null && getComputedStyle(captions).top !== was;
+  }, top);
+
 test("the resource bars show the player chosen, and leave their room when they go", async () => {
   await withDemo(async (page) => {
     const bars = page.locator("#resources");
@@ -95,7 +103,7 @@ test("the resource bars show the player chosen, and leave their room when they g
     const before = await captionsTop(page);
     await choose(page, 1);
     assert.equal(await bars.locator(".owner").textContent(), "Bob");
-    assert.notEqual(await captionsTop(page), before);
+    await captionsMoved(page, before);
     await choose(page, null);
     assert.equal(await captionsTop(page), before);
   });
