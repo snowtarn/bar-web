@@ -84,11 +84,9 @@ test("a seek either way takes the income as it is there", () => {
   assert.equal(firstIncome(smooth(overviewOf(20, 10), 600)), 20);
 });
 
-test("teams are compared with spoilers on and no fog, where there are two or more", () => {
-  const both = { shown: true, spoilers: true };
-  assert.equal(comparesTeams(overviewOf(1, 1), both), true);
-  assert.equal(comparesTeams(overviewOf(1, 1), { ...both, spoilers: false }), false);
-  assert.equal(comparesTeams(overviewOf(1, 1), { ...both, shown: false }), false);
-  assert.equal(comparesTeams({ ...overviewOf(1, 1), viewingAll: false }, both), false);
-  assert.equal(comparesTeams(overviewOf(1), both), false);
+test("teams are compared without fog, where there are two or more", () => {
+  assert.equal(comparesTeams(overviewOf(1, 1), true), true);
+  assert.equal(comparesTeams(overviewOf(1, 1), false), false);
+  assert.equal(comparesTeams({ ...overviewOf(1, 1), viewingAll: false }, true), false);
+  assert.equal(comparesTeams(overviewOf(1), true), false);
 });

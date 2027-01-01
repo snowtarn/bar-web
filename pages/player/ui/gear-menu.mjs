@@ -197,7 +197,7 @@ export function fillMenu(menu, ctx) {
   const follow = followList(ctx);
   const spoilers = choice(
     "Show spoilers",
-    "Unit counts and income per team, and chat ahead of the play head",
+    "Unit counts per team over time, and chat ahead of the play head",
     () => {
       settings.spoilers = !settings.spoilers;
       spoilers.classList.toggle("on", settings.spoilers);

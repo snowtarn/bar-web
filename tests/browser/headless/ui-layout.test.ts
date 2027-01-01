@@ -82,7 +82,7 @@ async function choose(page: Page, team: number | null): Promise<void> {
     // biome-ignore lint/suspicious/noExplicitAny: the demo page's handle
     (globalThis as any).demoUi.ctx.players.expanded = team;
   }, team);
-  await page.locator("#resources").waitFor({ state: team === null ? "hidden" : "visible" });
+  await page.locator("#resources .chosen").waitFor({ state: team === null ? "hidden" : "visible" });
 }
 
 const captionsTop = (page: Page) =>
@@ -103,7 +103,7 @@ const pressLine = (page: Page) =>
 test("the resource bars show the player chosen, and leave their room when they go", async () => {
   await withDemo(async (page) => {
     const bars = page.locator("#resources");
-    assert.equal(await bars.isVisible(), false);
+    assert.equal(await bars.locator(".chosen").isVisible(), false);
     const before = await captionsTop(page);
     await choose(page, 1);
     assert.equal(await bars.locator(".owner").textContent(), "Bob");
@@ -136,9 +136,6 @@ async function onPhone(page: Page, width: number, height: number): Promise<void>
   });
 }
 
-const showSpoilers = (page: Page) =>
-  page.locator('[data-event-item="spoilers"]').evaluate((b) => (b as HTMLElement).click());
-
 const heightOf = async (page: Page, selector: string) =>
   (await page.locator(selector).boundingBox())?.height ?? 0;
 
@@ -146,7 +143,8 @@ test("on a phone the resource bars are one slim line, until their setting is swi
   await withDemo(async (page) => {
     await onPhone(page, 844, 390);
     await choose(page, 1);
-    assert.ok((await heightOf(page, "#resources .meters")) <= 24);
+    assert.ok((await heightOf(page, "#resources .chosen")) <= 24);
+    assert.ok((await heightOf(page, "#resources .meters")) <= 36);
     await page
       .locator('[data-event-item="resource_bars"]')
       .evaluate((b) => (b as HTMLElement).click());
@@ -167,11 +165,9 @@ test("a press on the resource bars shows their details, the next hides them", as
   });
 });
 
-test("the teams' incomes are compared with spoilers on, with no player chosen too", async () => {
+test("the teams' incomes are compared from the start, with no player chosen too", async () => {
   await withDemo(async (page) => {
     const teams = page.locator("#resources .teams");
-    assert.equal(await teams.isVisible(), false);
-    await showSpoilers(page);
     await teams.waitFor({ state: "visible" });
     assert.equal(
       await teams.locator(".metal").getAttribute("aria-label"),

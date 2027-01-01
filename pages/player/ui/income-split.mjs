@@ -76,7 +76,7 @@ export function splitOf(incomes, resource) {
   return { segments, figures: figuresOf(segments) };
 }
 
-// Who is ahead is a spoiler, and a team's fog hides the other side's numbers.
-export function comparesTeams(overview, { shown, spoilers }) {
-  return shown && spoilers && overview.viewingAll && overview.allyTeams.length > 1;
+// A team's fog hides the other side's numbers.
+export function comparesTeams(overview, shown) {
+  return shown && overview.viewingAll && overview.allyTeams.length > 1;
 }

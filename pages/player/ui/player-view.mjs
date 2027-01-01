@@ -164,7 +164,7 @@ function markHandle(handle, on) {
 // The ally teams' shares of all income, null where they are not compared.
 function teamSplits(overview, state, smooth) {
   const incomes = smooth(overview, state.frame);
-  if (!comparesTeams(overview, state)) return null;
+  if (!comparesTeams(overview, state.shown)) return null;
   const [metal, energy] = ["metal", "energy"].map((resource) => splitOf(incomes, resource));
   return metal || energy ? { metal, energy } : null;
 }

@@ -50,7 +50,6 @@ export function updatePlayers(ctx) {
     followed: ctx.followed,
     shown: ctx.resources.on,
     asked: ctx.resources.asked,
-    spoilers: ctx.settings.spoilers,
     frame: world.states?.frame ?? 0,
   });
 }

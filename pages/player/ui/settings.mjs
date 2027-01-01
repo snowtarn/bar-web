@@ -179,7 +179,7 @@ export const SETTINGS = {
     fallback: "1",
     toggle: {
       label: "Resource bars",
-      hint: "Metal and energy of the followed or opened player. With spoilers also each team's share of the income",
+      hint: "Metal and energy of the followed or opened player, and each team's share of the income",
       item: "resource_bars",
     },
   },
