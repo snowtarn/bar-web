@@ -37,6 +37,13 @@ test("a failed step's error names its error line and its log", () => {
   assert.equal(error.message, `record failed: Error: not recording: no map (log: ${log})`);
 });
 
+test("a step that was killed without a word is named with its exit code", () => {
+  const work = tempDir();
+  writeFileSync(join(work, "assemble.log"), "");
+  const error = stepFailed({ work, log: () => {}, ran: [] }, "assemble", 159);
+  assert.match(error.message, /^assemble failed: no output, exit code 159 \(log: /);
+});
+
 test("a replay that plays back differently keeps its exit code up to the publish", () => {
   const work = tempDir();
   writeFileSync(join(work, "record.log"), "error: the replay's checksums do not match\n");
