@@ -3,6 +3,9 @@
 // interface's own, from the made-up world), with the same
 // ids and classes, so the interface places them as it places the real ones.
 
+import { eventsFromGex } from "../../../../pages/player/data/gex-events.mjs";
+import { gexSample } from "../../../../pages/player/data/gex-sample.mjs";
+import { mountEvents } from "../../../../pages/player/ui/events/wiring.mjs";
 import { mountInterface } from "../../../../pages/player/ui/interface.mjs";
 import { element } from "../../../../pages/ui/dom.mjs";
 import { fakeConnection } from "./fake-connection.mjs";
@@ -43,9 +46,16 @@ function standInMinimap(e) {
   };
 }
 
+const CREDIT = { name: "a made-up game", url: "https://example.com/" };
+
+const fakeEvents = (minutes, players) =>
+  eventsFromGex(gexSample({ minutes, players }), { credit: CREDIT });
+
 export async function demo(root, params) {
-  const stats = fakeStats(Number(params.get("minutes") ?? 20));
-  const world = fakeWorld(Number(params.get("players") ?? 2));
+  const minutes = Number(params.get("minutes") ?? 20);
+  const players = Number(params.get("players") ?? 2);
+  const stats = fakeStats(minutes);
+  const world = fakeWorld(players);
   const hud = standInHud(root);
   const transport = fakeTransport(stats);
   const sound = fakeSound();
@@ -55,6 +65,7 @@ export async function demo(root, params) {
   if (params.get("view") === "1") ui.ctx.connection?.view.show(true);
   ui.setStats(stats);
   ui.setCameras(fakeCameras(stats));
+  if (params.has("events")) mountEvents(root, ui.ctx, fakeEvents(minutes, players));
   document.documentElement.setAttribute("data-has-selection", "");
   globalThis.demoUi = ui; // for the browser tests
   await ui.ctx.ready;

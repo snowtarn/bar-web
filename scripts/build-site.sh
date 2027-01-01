@@ -4,7 +4,7 @@
 # run apart: a build shared by every site (--build-only), then one site's configuration
 # (--from-build).
 #
-# Usage: scripts/build-site.sh --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]
+# Usage: scripts/build-site.sh --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--replay-events PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]
 #        scripts/build-site.sh --build-only --out DIR [--engine URL... [--engine-barb URL...] [--engine-light URL...]]
 #        scripts/build-site.sh --from-build DIR --data URL [--data URL...] --out DIR [the site's options]
 #   --build-only           a build only (DIR: build.json, site/, maps/); prints its id
@@ -20,6 +20,8 @@
 #   --maps DIR             source maps, never served (must not exist; default DIR.maps)
 #   --feedback URL         feedback form endpoint (site path or https); off without it
 #   --conversions PATH     where visitors ask for a replay to be converted (site path); off without it
+#   --replay-events PATH   where the watch page asks for a replay's events (site path, such as
+#                          /api/replays/events); no Events panel without it
 #   --finer-models URL     the Ultra quality's unit models (https, ending in /); without it the
 #                          site's own /finer-models/
 #   --source URL           source link in the landing page's foot (https)
@@ -40,6 +42,7 @@ MAPS=
 ENGINE=()
 FEEDBACK=()
 CONVERSIONS=()
+REPLAY_EVENTS=()
 FINER_MODELS=()
 SOURCE=()
 USAGE=()
@@ -47,7 +50,7 @@ INDEXABLE=()
 ONLINE=()
 
 usage() {
-  die "usage: $0 [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]"
+  die "usage: $0 [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--replay-events PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]"
 }
 
 parse_args() {
@@ -65,6 +68,7 @@ parse_args() {
       --engine-light) ENGINE+=(--engine-light "$(option_value "$@")") ;;
       --feedback) FEEDBACK=(--feedback "$(option_value "$@")") ;;
       --conversions) CONVERSIONS=(--conversions "$(option_value "$@")") ;;
+      --replay-events) REPLAY_EVENTS=(--replay-events "$(option_value "$@")") ;;
       --finer-models) FINER_MODELS=(--finer-models "$(option_value "$@")") ;;
       --source) SOURCE=(--source "$(option_value "$@")") ;;
       --indexable) INDEXABLE=(--indexable "$(option_value "$@")") ;;
@@ -92,7 +96,7 @@ parse_args() {
 run_build() {
   local maps=()
   [[ -z $MAPS ]] || maps=(--maps "$MAPS")
-  node "$REPO/pages/site/build-site.ts" "${MODE[@]}" "${DATA[@]}" --out "$OUT" "${maps[@]}" "${ENGINE[@]}" "${FEEDBACK[@]}" "${CONVERSIONS[@]}" "${FINER_MODELS[@]}" "${SOURCE[@]}" "${USAGE[@]}" "${INDEXABLE[@]}" "${ONLINE[@]}"
+  node "$REPO/pages/site/build-site.ts" "${MODE[@]}" "${DATA[@]}" --out "$OUT" "${maps[@]}" "${ENGINE[@]}" "${FEEDBACK[@]}" "${CONVERSIONS[@]}" "${REPLAY_EVENTS[@]}" "${FINER_MODELS[@]}" "${SOURCE[@]}" "${USAGE[@]}" "${INDEXABLE[@]}" "${ONLINE[@]}"
 }
 
 main() {

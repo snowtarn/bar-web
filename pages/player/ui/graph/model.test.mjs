@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   eventText,
   intensity,
+  legendKinds,
   linearHeights,
   markers,
   nextFight,
@@ -134,4 +135,17 @@ test("merged markers keep their events; an event's label names it, whose, when",
     eventText({ frame: 9, kind: "ally-eliminated", allyTeam: 0 }, names),
     "Team eliminated · Team 1 · 9f",
   );
+});
+
+test("the legend names an events file's marks only where there are some", () => {
+  const plain = legendKinds(stats()).length;
+  const marked = legendKinds(stats({ events: [{ kind: "dear-loss", frame: 0 }] }));
+  assert.equal(marked.length, plain + 1);
+  assert.deepEqual(marked.at(-1), ["dear-loss", "Expensive loss"]);
+});
+
+test("a mark's text says what it is about", () => {
+  const names = { teamName: () => "Ann", clock: () => "0:30" };
+  const text = eventText({ kind: "dear-loss", what: "Titan", team: 0, frame: 900 }, names);
+  assert.equal(text, "Expensive loss, Titan · Ann · 0:30");
 });

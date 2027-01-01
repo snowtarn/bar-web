@@ -9,7 +9,7 @@ import { dismissOnPress } from "../dismiss.mjs";
 import { shortcutSections } from "../shortcuts.mjs";
 import { drawGraph } from "./draw.mjs";
 import { availableMetrics, metricById, scaleTexts, valuesAt } from "./metrics.mjs";
-import { eventText, MARKER_LABELS, markers, writtenCounts } from "./model.mjs";
+import { eventText, legendKinds, markers, writtenCounts } from "./model.mjs";
 
 const MERGE_PX = 16; // markers of a kind closer than this on screen are one
 const COUNT_PX = 14; // the room a count takes
@@ -67,14 +67,14 @@ function legendContent(o) {
           ),
       ),
     );
-  parts.push(...marksPart());
+  parts.push(...marksPart(stats));
   parts.push(...keyboardPart(o.cameraKeys, o.shortcuts));
   return parts;
 }
 
-function marksPart() {
+function marksPart(stats) {
   const title = element("h3", { textContent: "Marks, press one to go there" });
-  const kinds = Object.entries(MARKER_LABELS).map(([kind, text]) =>
+  const kinds = legendKinds(stats).map(([kind, text]) =>
     element("li", {}, [element("span", { className: "marker-shape", dataset: { kind } }), text]),
   );
   return [title, element("ul", { className: "kinds" }, kinds)];

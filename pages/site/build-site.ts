@@ -161,6 +161,7 @@ export interface SiteOptions {
   usage?: UsageOptions;
   feedback?: string;
   conversions?: string;
+  replayEvents?: string;
   finerModels?: string;
   source?: string;
   indexable?: string; // the site's public origin, when search engines may index it
@@ -275,9 +276,10 @@ export async function configureSite(
   const build = readBuild(dir);
   const [data, ...fallbackData] = options.data;
   if (data === undefined) throw new Error("a site needs a data source");
-  const { usage, feedback, conversions, finerModels, source, online = false } = options;
+  const { usage, feedback, conversions, replayEvents, finerModels, source } = options;
+  const { online = false } = options;
   const origin = options.indexable === undefined ? undefined : checkedOrigin(options.indexable);
-  const site = { usage, feedback, conversions, finerModels, source, online };
+  const site = { usage, feedback, conversions, replayEvents, finerModels, source, online };
   const fields = { data, fallbackData, ...site, build: build.id };
   siteConfig(fields); // refused before anything is written
   if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
@@ -346,7 +348,7 @@ export function checkFileRules(root: string) {
 }
 
 const USAGE =
-  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
+  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--replay-events PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
 
 function parsed() {
   return parseArgs({
@@ -361,6 +363,7 @@ function parsed() {
       "engine-light": { type: "string", multiple: true },
       feedback: { type: "string" },
       conversions: { type: "string" },
+      "replay-events": { type: "string" },
       "finer-models": { type: "string" },
       source: { type: "string" },
       events: { type: "string" },
@@ -396,7 +399,18 @@ async function main() {
   };
   const { feedback, conversions, source, indexable, online } = values;
   const finerModels = values["finer-models"];
-  const options = { data, usage, feedback, conversions, finerModels, source, indexable, online };
+  const replayEvents = values["replay-events"];
+  const options = {
+    data,
+    usage,
+    feedback,
+    conversions,
+    replayEvents,
+    finerModels,
+    source,
+    indexable,
+    online,
+  };
   if (values["from-build"]) {
     const written = await configureSite(resolve(values["from-build"]), options, out);
     console.log(`site in ${values.out}: ${written.length} files; data at ${data.join(", ")}`);

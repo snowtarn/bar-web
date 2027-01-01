@@ -9,6 +9,20 @@ export const MARKER_LABELS = {
   "team-died": "Player out",
   "ally-eliminated": "Team eliminated",
 };
+// Markers only a replay with an events file has (events/marks.mjs).
+const EVENT_MARKER_LABELS = {
+  "dear-loss": "Expensive loss",
+  "commander-flown": "Commander flown",
+  "large-gift": "Large gift or capture",
+};
+const LABELS = { ...MARKER_LABELS, ...EVENT_MARKER_LABELS };
+
+/** The kinds the legend names, [kind, label]: every replay's, and those of its events it has. */
+export function legendKinds(stats) {
+  const there = new Set((stats?.events ?? []).map((e) => e.kind));
+  const ofEvents = Object.entries(EVENT_MARKER_LABELS).filter(([kind]) => there.has(kind));
+  return [...Object.entries(MARKER_LABELS), ...ofEvents];
+}
 
 // At least one bin per column.
 export function binsOf(i, columns, bins) {
@@ -70,7 +84,7 @@ export function markers(stats, { mergeWithin = 0 } = {}) {
       previous.count++;
       previous.lastAt = at;
       previous.events.push(e);
-      previous.label = `${MARKER_LABELS[e.kind] ?? e.kind} ×${previous.count}`;
+      previous.label = `${LABELS[e.kind] ?? e.kind} ×${previous.count}`;
       continue;
     }
     const marker = {
@@ -78,7 +92,7 @@ export function markers(stats, { mergeWithin = 0 } = {}) {
       at,
       lastAt: at,
       count: 1,
-      label: MARKER_LABELS[e.kind] ?? e.kind,
+      label: LABELS[e.kind] ?? e.kind,
       events: [e],
     };
     lastOfKind.set(e.kind, marker);
@@ -114,5 +128,6 @@ export function nextFight(stats, frame, share = 0.15) {
 
 export function eventText(e, { teamName, allyName, clock }) {
   const who = e.team !== undefined ? teamName(e.team) : allyName(e.allyTeam);
-  return `${MARKER_LABELS[e.kind] ?? e.kind} · ${who} · ${clock(e.frame)}`;
+  const what = [LABELS[e.kind] ?? e.kind, e.what].filter(Boolean).join(", ");
+  return `${what} · ${who} · ${clock(e.frame)}`;
 }

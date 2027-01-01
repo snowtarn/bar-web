@@ -1,4 +1,10 @@
-// Puts the viewer's camera at a pose ({x, z, distance, yaw?, pitch?}), looking at the ground there.
+// The viewer's camera as a pose ({x, z, distance, yaw?, pitch?}), and put at one, looking at the
+// ground there.
+
+export function cameraPose(viewer) {
+  const c = viewer.camera;
+  return { x: c.target[0], z: c.target[2], distance: c.distance, yaw: c.yaw, pitch: c.pitch };
+}
 
 export function moveCamera(viewer, pose) {
   const c = viewer.camera;

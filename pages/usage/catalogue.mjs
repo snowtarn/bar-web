@@ -22,6 +22,7 @@ const PANELS = [
   "players",
   "unit",
   "chat",
+  "events",
   "info",
   "connection",
   "advanced",
@@ -276,6 +277,13 @@ export const ACTIONS = {
   chat: {
     when: "the chat view was used (a line chosen, a player's or an audience's lines, a search: its length, jump to now)",
     fields: { action: ["line", "sender", "audience", "search", "now"], length: "int?" },
+  },
+  events: {
+    when: "the Events panel was used (a tab chosen, a player's events, a row pressed, more rows, jump to now, what comes shown or hidden)",
+    fields: {
+      action: ["tab", "player", "row", "more", "now", "future"],
+      tab: "word?",
+    },
   },
   feedback: {
     when: "the feedback form was opened, sent or closed",

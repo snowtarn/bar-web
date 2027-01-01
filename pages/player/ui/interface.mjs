@@ -41,7 +41,7 @@ import { barNames, goToEvent, rememberMetric, startMetric } from "./graph/wiring
 import { mountHelp } from "./help-view.mjs";
 import { mountHomeButton } from "./home-link.mjs";
 import { momentOf, restoreShown } from "./moment.mjs";
-import { moveCamera } from "./move-camera.mjs";
+import { cameraPose, moveCamera } from "./move-camera.mjs";
 import { collapsible, panelBody } from "./panels.mjs";
 import { mountPlaybackBar } from "./playback-bar.mjs";
 import { cameraAt, poseOnScreen } from "./player-model.mjs";
@@ -113,11 +113,6 @@ function wireLayout(ctx) {
     apply();
   };
   return apply();
-}
-
-function cameraPose(viewer) {
-  const c = viewer.camera;
-  return { x: c.target[0], z: c.target[2], distance: c.distance, yaw: c.yaw, pitch: c.pitch };
 }
 
 // The camera a link or a return starts with; null for the whole map, which each screen shows from
@@ -272,6 +267,7 @@ function updatePanels(ctx) {
   noteInfo();
   markMenu(ctx);
   ctx.chatView.update();
+  ctx.events?.update();
   updatePlayers(ctx);
   ctx.cursorView.update();
 }
@@ -310,6 +306,7 @@ function mountChat(root, ctx) {
       return !ctx.chatView.view.hidden;
     },
     set(on) {
+      if (on) ctx.events?.set(false); // they share the left column (events/wiring.mjs)
       ctx.chatView.view.hidden = !on;
       setFlag("chat-open", on);
       ctx.bar.ui.chat.classList.toggle("on", on);
@@ -561,7 +558,7 @@ export function mountInterface(root, options) {
     moment: () => momentOf(ctx, keptCamera(ctx)),
     setStats(stats) {
       ctx.stats = stats;
-      ctx.bar.setStats(stats);
+      ctx.bar.setStats(ctx.barStats?.(stats) ?? stats); // with the events' marks
       // the engine viewer's metrics grow as it runs
       const metrics = availableMetrics(stats)
         .map((m) => m.id)

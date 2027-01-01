@@ -55,6 +55,8 @@ import { compareVersions } from "./site-engines.mjs";
  * @property {string} [feedback]    where the feedback form posts: off when absent
  * @property {string} [conversions] where the pages ask for a replay to be converted (a path on
  *                                  the site): off when absent (shared/conversions.mjs)
+ * @property {string} [replayEvents] where the watch page asks for a replay's events (a path on the
+ *                                  site): no Events panel when absent (player/watch/replay-events.mjs)
  * @property {string} [finerModels] the folder of the Ultra quality's unit models (https): absent,
  *                                  the site's own /finer-models/ (shared/finer-models.mjs)
  * @property {string} [source]      where the site's source is published (https): the landing
@@ -193,6 +195,7 @@ const ADDRESSES = {
   "engine.light.manifest": sitePath,
   feedback: either(sitePath, https),
   conversions: sitePath,
+  replayEvents: sitePath,
   finerModels: folder(served),
   source: https,
   "usage.events": either(sitePath, served),
@@ -248,6 +251,7 @@ const FIELDS = object(
     ),
     feedback: ADDRESSES.feedback,
     conversions: ADDRESSES.conversions,
+    replayEvents: ADDRESSES.replayEvents,
     finerModels: ADDRESSES.finerModels,
     source: ADDRESSES.source,
     usage: object({

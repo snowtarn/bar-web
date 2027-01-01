@@ -97,6 +97,7 @@ import { fetchAhead, nextReplay } from "./next-replay.mjs";
 import { watchDecodeLimit } from "./notice.mjs";
 import { openRecording } from "./recording-open.mjs";
 import { endAddresses, watchReplayEnd, winnerOf } from "./replay-end.mjs";
+import { showReplayEvents } from "./replay-events.mjs";
 import { playerTransport, sideFile } from "./transport.mjs";
 import { recordedMusic } from "./watch-music.mjs";
 
@@ -555,6 +556,11 @@ export async function watch(page, params, measures = pageMeasures) {
   trackUiReady();
   const current = { id: pageReplayId(location.href), players: addresses.details.players };
   if (current.id) markOpened(current.id);
+  showReplayEvents(ui.ctx, {
+    path: site.replayEvents,
+    id: current.id,
+    fetchFn: gate.at("side"),
+  });
   endAddresses(location.href).then((pages) =>
     watchReplayEnd(document.body, playerTransport(player, viewer), {
       ...pages,

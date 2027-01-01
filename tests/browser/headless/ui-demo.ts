@@ -15,6 +15,7 @@ const PAGE = `<!doctype html><meta charset="utf-8">
 <link rel="stylesheet" href="/pages/ui/ui.css">
 <link rel="stylesheet" href="/pages/player/ui/interface.css">
 <link rel="stylesheet" href="/pages/player/ui/connection/connection.css">
+<link rel="stylesheet" href="/pages/player/ui/events/events.css">
 <script type="module">
   import { watchActions } from "/pages/usage/actions.mjs";
   import { checkedEvent, EVENTS } from "/pages/usage/catalogue.mjs";
@@ -22,7 +23,7 @@ const PAGE = `<!doctype html><meta charset="utf-8">
   window.events = EVENTS;
   window.seen = [];
   watchActions(document, (name, fields) => window.seen.push(checkedEvent(name, fields)));
-  window.result = await demo(document.body, new URLSearchParams("connection=playing"));
+  window.result = await demo(document.body, new URLSearchParams("connection=playing&events=1"));
 </script>`;
 
 export async function withDemo(fn: (page: Page) => Promise<void>): Promise<void> {

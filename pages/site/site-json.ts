@@ -34,6 +34,7 @@ export interface SiteFields {
   engine?: SiteEngine; // also adds the engine index, which switches the engine offers on
   feedback?: string; // a path on the site, or https
   conversions?: string; // where replays are asked to be converted (a path on the site)
+  replayEvents?: string; // where a replay's events are asked for (a path on the site)
   finerModels?: string; // the folder of the Ultra quality's unit models, when not the site's own
   source?: string; // the landing page's "Source" link (https)
   online?: boolean; // the site has the lobby
@@ -43,7 +44,7 @@ export interface SiteFields {
 
 export function siteConfig(fields: SiteFields): string {
   const { data, fallbackData = [], usage = {}, engine, online = false } = fields;
-  const { feedback, conversions, finerModels, source, build, release } = fields;
+  const { feedback, conversions, replayEvents, finerModels, source, build, release } = fields;
   const index = engine ? new URL(ENGINE_INDEX, checkedAddress("data", data)).href : undefined;
   return siteConfigText({
     data,
@@ -54,6 +55,7 @@ export function siteConfig(fields: SiteFields): string {
     ...(engine && index ? { engine: { ...engine, index } } : {}),
     ...(feedback === undefined ? {} : { feedback }),
     ...(conversions === undefined ? {} : { conversions }),
+    ...(replayEvents === undefined ? {} : { replayEvents }),
     ...(finerModels === undefined ? {} : { finerModels }),
     ...(source === undefined ? {} : { source }),
     ...usageFields(usage),

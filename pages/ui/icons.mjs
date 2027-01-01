@@ -19,6 +19,8 @@ const PATHS = {
   // sharing: three joined dots
   share:
     "M14.5 2.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM5.5 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM14.5 12.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM7.7 8.9l4.6-2.3M7.7 11.1l4.6 2.3",
+  // a flag: what happened in the game
+  flag: "M5 17.5v-15h10l-2.5 3.5l2.5 3.5H5",
   home: "M3 10l7-6l7 6M5 8.5V16h3.5v-4.5h3V16H15V8.5",
   // a funnel: the landing page's filters
   filter: "M3 4h14l-5.5 6.5V16l-3-1.5v-4z",

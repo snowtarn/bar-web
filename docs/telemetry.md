@@ -177,7 +177,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `volume` | channel (master | effects), level (int) | a volume slider was set |
 | `share` | via (bar | menu | card | waiting) | a link to a replay or moment was shared or copied |
 | `fullscreen` | on (bool) | fullscreen was entered or left |
-| `panel` | item (menu | minimap | players | unit | chat | info | connection | advanced | feedback | filters | share | submit), open (bool) | a panel, menu or dialogue was opened or closed |
+| `panel` | item (menu | minimap | players | unit | chat | events | info | connection | advanced | feedback | filters | share | submit), open (bool) | a panel, menu or dialogue was opened or closed |
 | `follow` | slot (int) | a player's camera was followed, or the camera was freed (slot -1) |
 | `fog` | team (int) | the fog of war changed: -1 off, else the team seen (counted from 0) |
 | `player_row` | slot (int) | a player's row in the overview was opened |
@@ -185,6 +185,7 @@ or more, refreshed at most every ten minutes) for the count on a card and the or
 | `graph` | metric (word) | the graph's measure was changed |
 | `setting` | item (spoilers | rotate | orders | cursors | cursor_names | team_colours | keep_bar | resource_bars | frame_rate | overlay | renderer | quality | resolution | specular | voices | sound_rate | icon_size), value (word) | a setting was changed (which, and to what) |
 | `chat` | action (line | sender | audience | search | now), length (int?) | the chat view was used (a line chosen, a player's or an audience's lines, a search: its length, jump to now) |
+| `events` | action (tab | player | row | more | now | future), tab (word?) | the Events panel was used (a tab chosen, a player's events, a row pressed, more rows, jump to now, what comes shown or hidden) |
 | `feedback` | step (open | send | close), kind (bug | request | none) | the feedback form was opened, sent or closed |
 | `link` | item (word) | a link of the page was followed |
 | `button` | item (word) | a minor button was pressed (copy information, retry, dismiss, restart) |

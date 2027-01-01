@@ -3,6 +3,7 @@
 
 import { remember, stored } from "../../../shared/settings-store.mjs";
 import { cssColour } from "../colour.mjs";
+import { goToMoment } from "../go-to-moment.mjs";
 import { seekByToggle } from "../seeks.mjs";
 import { readLink } from "../share-link.mjs";
 import { allyTeamName, unnamedTeamName } from "../team-name.mjs";
@@ -47,13 +48,15 @@ function cameraToUnit(ctx, id) {
   return true;
 }
 
+const eventKey = (e) => `event:${e.kind}:${e.frame}:${e.team ?? e.allyTeam}`;
+
 export async function goToEvent(ctx, e) {
+  if (e.place) return goToMoment(ctx, { key: eventKey(e), frame: e.frame, place: e.place });
   const target = Math.max(
     ctx.transport.first,
     e.frame - EVENT_LEAD_SECONDS * ctx.transport.perSecond,
   );
-  const key = `event:${e.kind}:${e.frame}:${e.team ?? e.allyTeam}`;
-  const { undo, done } = seekByToggle(ctx, key, target);
+  const { undo, done } = seekByToggle(ctx, eventKey(e), target);
   await done;
   if (!undo && e.unitId !== undefined) {
     ctx.followCamera(null);

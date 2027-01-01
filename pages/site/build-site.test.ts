@@ -36,6 +36,14 @@ test("a site with BAR online names its page", () => {
   assert.equal(config.pages.room, "/room");
 });
 
+test("a site names where a replay's events are only when asked to", () => {
+  const data = "https://data.example/";
+  const replayEvents = "/api/replays/events";
+  assert.equal(JSON.parse(siteConfig({ data })).replayEvents, undefined);
+  assert.equal(JSON.parse(siteConfig({ data, replayEvents })).replayEvents, replayEvents);
+  assert.throws(() => siteConfig({ data, replayEvents: "https://other.example/" }), /replayEvents/);
+});
+
 test("a site names where replays are converted only when asked to", () => {
   const data = "https://data.example/";
   const conversions = "/api/conversions";
