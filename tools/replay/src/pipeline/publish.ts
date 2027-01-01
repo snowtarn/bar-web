@@ -17,9 +17,11 @@
 //
 // record, encode, assets, stats and early-textures run at the same time: the readers follow the
 // raw file as it is recorded, and what they made counts only once the checksums matched; then
-// thumbnail and textures. A finished replay (its publish.json is there) is skipped unless
-// --force; its cursors are added if it has none, and the index is always made again. An out root
-// holds one version (key) of a replay: assemble removes the replay's folders under other keys.
+// thumbnail and textures. With --low-memory each step runs alone, the readers once the raw file is
+// complete, and early-textures is left out: the textures step makes them all. A finished replay
+// (its publish.json is there) is skipped unless --force; its cursors are added if it has none, and
+// the index is always made again. An out root holds one version (key) of a replay: assemble removes
+// the replay's folders under other keys.
 // The same replay and options give the same bytes. One publish at a time per out root.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -36,8 +38,10 @@ import { RAW_EXTENSION } from "../record/engine.ts";
 import { compressorArgs, DRAFT_COMPRESSOR, type PublishOptions, textureArgs } from "./options.ts";
 import {
   marker,
+  runInTurn,
   runStep,
   runTogether,
+  type Step,
   type StepRun,
   stepDone,
   stepTime,
@@ -220,16 +224,20 @@ async function earlyTextures(p: Publish) {
   ]);
 }
 
-/** The steps that read the raw file: early-textures with them when the texture set is made. */
-function readers(p: Publish, following: boolean): [string, () => Promise<void>][] {
-  const steps: [string, () => Promise<void>][] = [
+/** The steps that read the raw file: early-textures with them when the texture set is made and
+ * steps run at the same time. */
+export function readers(p: Publish, following: boolean): Step[] {
+  const steps: Step[] = [
     ["encode", () => encode(p, following)],
     ["assets", () => assets(p, following)],
     ["stats", () => stats(p, following)],
   ];
-  if (texturesMade(p)) steps.push(["early-textures", () => earlyTextures(p)]);
+  if (texturesMade(p) && !p.o.lowMemory) steps.push(["early-textures", () => earlyTextures(p)]);
   return steps;
 }
+
+const runSteps = (p: Publish, steps: Step[]) =>
+  p.o.lowMemory ? runInTurn(steps) : runTogether(p, steps);
 
 // A new asset step's list of the first frame is waited for, not an old one.
 function forgetEarlyList(p: Publish) {
@@ -247,12 +255,16 @@ export function nothingPublished(error: Error): Error {
   return error instanceof ExitError ? new ExitError(message, error.code) : new Error(message);
 }
 
-// Records, and encodes and lists the assets from the raw file as it grows; a failed recording
-// marks the raw file failed, which ends its readers.
-async function recordAndRead(p: Publish) {
+// Nothing of an earlier recording counts for a new one.
+function forgetRecording(p: Publish) {
   for (const s of ["record", "encode", "assets", "stats", "early-textures"])
     rmSync(marker(p, s, "done"), { force: true });
   for (const f of [p.raw, `${p.raw}.complete`, `${p.raw}.failed`]) rmSync(f, { force: true });
+}
+
+// Records, and encodes and lists the assets from the raw file as it grows; a failed recording
+// marks the raw file failed, which ends its readers.
+async function recordAndRead(p: Publish) {
   forgetEarlyList(p);
   // The readers' failure is held until the recording ended, as they may fail before it does.
   const reading = runTogether(p, readers(p, true)).then(
@@ -270,14 +282,23 @@ async function recordAndRead(p: Publish) {
   if (failed) throw failed;
 }
 
+const recordAlone = (p: Publish) =>
+  record(p).catch((error: Error) => {
+    throw nothingPublished(error);
+  });
+
 async function readRawFile(p: Publish) {
-  if (mustRecord(p)) return recordAndRead(p);
+  if (mustRecord(p)) {
+    forgetRecording(p);
+    if (!p.o.lowMemory) return recordAndRead(p);
+    await recordAlone(p);
+  }
   if (p.o.raw) {
     await checkRawFile(p.raw);
     log(`record: using ${p.raw}`);
   }
   forgetEarlyList(p);
-  await runTogether(p, readers(p, false));
+  await runSteps(p, readers(p, false));
 }
 
 // The asset list and the statistics join the recording once it is made.
@@ -324,7 +345,7 @@ async function textures(p: Publish) {
 
 async function sideFiles(p: Publish) {
   if (texturesMade(p))
-    return runTogether(p, [
+    return runSteps(p, [
       ["thumbnail", () => thumbnail(p)],
       ["textures", () => textures(p)],
     ]);

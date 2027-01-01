@@ -87,8 +87,16 @@ export async function runStep(r: StepRun, step: string, args: string[]): Promise
   writeFileSync(marker(r, step, "done"), "");
 }
 
+/** A step's name, and what runs it. */
+export type Step = [string, () => Promise<void>];
+
+/** Runs the steps one after the other, up to the first that fails. */
+export async function runInTurn(steps: Step[]) {
+  for (const [, run] of steps) await run();
+}
+
 /** Runs the steps at the same time; fails once all ended if one failed, naming each. */
-export async function runTogether(r: StepRun, steps: [string, () => Promise<void>][]) {
+export async function runTogether(r: StepRun, steps: Step[]) {
   const ended = await Promise.allSettled(steps.map(([, run]) => run()));
   const failed = steps.filter((_, i) => ended[i]?.status === "rejected");
   if (failed.length > 0)

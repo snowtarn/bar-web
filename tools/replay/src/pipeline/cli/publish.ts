@@ -12,6 +12,8 @@
 //   --threads N     threads compressing chunks (default 1)
 //   --draft         a quick recording for development: the same format, chunks compressed faster
 //                   (larger files, its own key) and phone textures at astcenc's fastest preset
+//   --low-memory    one step at a time, the engine first: the same files with a lower memory peak,
+//                   in more time
 //   --plan          print the key and the state of each step, do nothing
 import { parsePublishArgs } from "../options.ts";
 import { plan } from "../plan.ts";

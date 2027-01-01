@@ -13,11 +13,12 @@ export interface PublishOptions {
   noTextures: boolean;
   threads: number;
   draft: boolean;
+  lowMemory: boolean; // the steps one after the other
   plan: boolean;
 }
 
 export const USAGE =
-  "usage: replay publish [--raw FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--plan] <replay file | id> <out root>";
+  "usage: replay publish [--raw FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--low-memory] [--plan] <replay file | id> <out root>";
 
 // A draft's chunk compressor and astcenc preset: about a quarter of the compressing time of
 // the default Brotli 9, for larger chunks; the phone textures several times faster.
@@ -36,6 +37,7 @@ export function parsePublishArgs(args: string[]): PublishOptions {
       "no-textures": { type: "boolean", default: false },
       threads: { type: "string", default: "1" },
       draft: { type: "boolean", default: false },
+      "low-memory": { type: "boolean", default: false },
       plan: { type: "boolean", default: false },
     },
   });
@@ -55,6 +57,7 @@ export function parsePublishArgs(args: string[]): PublishOptions {
     noTextures: values["no-textures"],
     threads,
     draft: values.draft,
+    lowMemory: values["low-memory"],
     plan: values.plan,
   };
 }

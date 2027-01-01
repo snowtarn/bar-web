@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { ExitError } from "../common/exit-error.ts";
 import { tempDir, writeReplay } from "../common/testing.ts";
 import { parsePublishArgs } from "./options.ts";
 import { plan } from "./plan.ts";
-import { earlyList, identify, type Publish } from "./publish.ts";
-import { runTogether } from "./steps.ts";
+import { earlyList, identify, type Publish, readers } from "./publish.ts";
+import { runInTurn, runTogether, type Step } from "./steps.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
 
@@ -61,6 +62,32 @@ test("a draft has its own key and says so in the plan", () => {
   const draft = plan(publishOf("--draft"));
   assert.match(draft, /draft {2}chunks brotli-5, phone textures -fast/);
   assert.notEqual(lineOf(draft, "key"), lineOf(plan(publishOf()), "key"));
+});
+
+test("low memory keeps the key and every step but the early textures", () => {
+  const usual = publishOf();
+  const low = publishOf("--low-memory");
+  const names = (p: Publish) => readers(p, false).map(([step]) => step);
+  assert.equal(low.keyName, usual.keyName);
+  assert.deepEqual(names(usual), ["encode", "assets", "stats", "early-textures"]);
+  assert.deepEqual(names(low), ["encode", "assets", "stats"]);
+});
+
+test("steps in turn never overlap, and end at the first that fails", async () => {
+  const seen: string[] = [];
+  const step = (name: string, fails = false): Step => [
+    name,
+    async () => {
+      seen.push(`${name} starts`);
+      await setImmediate();
+      if (fails) throw new Error(`${name} failed`);
+      seen.push(`${name} ends`);
+    },
+  ];
+  await assert.rejects(runInTurn([step("encode"), step("assets", true), step("stats")]), {
+    message: "assets failed",
+  });
+  assert.deepEqual(seen, ["encode starts", "encode ends", "assets starts"]);
 });
 
 test("early textures wait for nothing once the asset step ended or the recording failed", async () => {
