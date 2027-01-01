@@ -54,7 +54,7 @@ export async function putOnce(from: string, to: string): Promise<boolean> {
     return false;
   }
   await mkdir(dirname(to), { recursive: true });
-  const partial = `${to}.partial`;
+  const partial = `${to}.${process.pid}.partial`; // several out roots may share their content folder
   await copyFile(from, partial);
   await rename(partial, to);
   return true;

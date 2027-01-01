@@ -57,7 +57,7 @@ export class TextureCache {
   put(key: string, texture: PhoneTexture): void {
     const entry = this.entryPath(key);
     mkdirSync(dirname(entry), { recursive: true });
-    const partial = `${entry}.partial`;
+    const partial = `${entry}.${process.pid}.partial`; // several out roots may share the cache
     writeFileSync(partial, `${JSON.stringify(texture)}\n`);
     renameSync(partial, entry);
   }
