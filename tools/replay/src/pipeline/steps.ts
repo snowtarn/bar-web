@@ -61,7 +61,7 @@ export function stepFailed(r: StepRun, step: string, code = 1): Error {
   const log = marker(r, step, "log");
   const text = readFileSync(log, "utf8");
   process.stderr.write(`${tailWithoutStack(text, STDERR_LINES)}\n`);
-  const message = `${step} failed: ${errorLine(text) || "no output"} (log: ${log})`;
+  const message = `${step} failed: ${errorLine(text) || `no output, exit code ${code}`} (log: ${log})`;
   return code === DESYNC_CODE ? new ExitError(message, code) : new Error(message);
 }
 

@@ -6,17 +6,10 @@
 // (by hash) and are found in the folders given (a published content folder),
 // so the cache holds no second copy of them. A hit whose files are gone is a
 // miss: the texture is made again.
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { PhoneTexture, TextureKind } from "../../../../renderer/ts/assets/src/index.ts";
+import { copyFileSync } from "../common/copy-file.ts";
 import { sha256Hex } from "../common/hash.ts";
 
 // One more whenever the made bytes change for the same key (kinds.ts plans, variants.ts, KTX2 writing).

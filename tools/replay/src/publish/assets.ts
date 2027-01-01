@@ -1,8 +1,9 @@
 // The files a recording lists in its assets.json, put into the shared content
 // folder (`<out root>/content/`): copied once by their names (a pool file's MD5,
 // a derived file's SHA-256), never changed afterwards.
-import { copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { copyFile } from "../common/copy-file.ts";
 import { sha256Hex } from "../common/hash.ts";
 import type { AssetSet } from "../encode/asset-set.ts";
 import { type FileEntry, fileEntry } from "./files.ts";

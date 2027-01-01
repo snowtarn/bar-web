@@ -1,8 +1,8 @@
 // Adds a phone texture set to a replay that is already published, and nothing else: its
 // variants go into the shared content folder, its manifest beside assets.json,
 // and the publish manifest is written again (files, content, totals) with the rest as it was.
-import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
+import { copyFile } from "../common/copy-file.ts";
 import { type ContentEntry, type ContentSources, publishContent } from "./assets.ts";
 import { PHONE_MANIFEST, phoneAssetSet, readPhoneSet } from "./phone.ts";
 import { readPublished, rewritePublished } from "./publish-manifest.ts";
