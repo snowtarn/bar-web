@@ -1,6 +1,7 @@
 // The overlays of a replay, run through the feature host. The skirmish runs them among its own.
 
 import { layoutOf } from "../../ui/layout.mjs";
+import { commanderTags } from "./commander-tags.mjs";
 import { coverageView } from "./coverage-view.mjs";
 import { createHost } from "./host.mjs";
 import { createGhostLayer, createRingLayer, createShapeLayer } from "./layers.mjs";
@@ -16,6 +17,7 @@ import { unitStates } from "./unit-states.mjs";
 
 const OVERLAY_FEATURES = [
   rangeRings,
+  commanderTags,
   metalSpots,
   sensorCoverage,
   coverageView,

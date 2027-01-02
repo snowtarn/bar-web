@@ -1,4 +1,5 @@
 /* The metal spots' values (metal-spots.mjs). */
+#commander-tags,
 #metal-spots {
   position: fixed;
   inset: 0;
@@ -15,4 +16,18 @@
   padding: 0 4px;
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.6);
+}
+#commander-tags span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 160px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  line-height: 18px;
+  -webkit-text-stroke: 2.5px #000;
+  paint-order: stroke fill;
+  text-shadow: 0 1px 3px #000;
 }
