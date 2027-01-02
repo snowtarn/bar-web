@@ -136,6 +136,22 @@ export function resourcesChoice(ctx, choice) {
   return [settingToggle("resources", choice, { on: () => ctx.resources.on, set })];
 }
 
+// The groups of marks that are not the statistics' own (graph/own-marks.mjs).
+function markGroups(ctx, choice) {
+  const buttons = (ctx.marks?.groups ?? []).map(({ id, label }) => {
+    const button = choice(label, `Marks on the timeline: ${label}`, () => ctx.marks.toggle(id));
+    button.classList.toggle("on", ctx.marks.isOn(id));
+    button.setAttribute("aria-pressed", String(ctx.marks.isOn(id)));
+    return button;
+  });
+  return buttons.length > 0 ? section("Marks", buttons) : [];
+}
+
+function extras(ctx, choice) {
+  const buttons = ctx.extras?.menuChoices(choice) ?? [];
+  return buttons.length > 0 ? section("More", buttons) : [];
+}
+
 const ALL_RANGES = { fog: true, metalSpots: true };
 
 function rangeChoices(ctx, choice) {
@@ -287,7 +303,11 @@ export function fillMenu(menu, ctx) {
     ]),
     ...(ctx.iconSize ? [ctx.iconSize] : []),
     ...(ctx.metricButtons.length > 0 ? section("Graph", ctx.metricButtons) : []),
-    ...section("Share", [share, shareChoices, feedback, ...howTo, about]),
+    ...markGroups(ctx, choice),
+    ...extras(ctx, choice),
+    ...(ctx.embedded
+      ? section("Help", [...howTo, about])
+      : section("Share", [share, shareChoices, feedback, ...howTo, about])),
     ...advancedSection(ctx, { choice, section }),
   );
   markMenu(ctx);

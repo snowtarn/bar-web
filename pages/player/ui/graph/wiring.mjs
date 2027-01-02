@@ -48,7 +48,7 @@ function cameraToUnit(ctx, id) {
   return true;
 }
 
-const eventKey = (e) => `event:${e.kind}:${e.frame}:${e.team ?? e.allyTeam}`;
+const eventKey = (e) => `event:${e.id ?? ""}:${e.kind}:${e.frame}:${e.team ?? e.allyTeam}`;
 
 export async function goToEvent(ctx, e) {
   if (e.place) return goToMoment(ctx, { key: eventKey(e), frame: e.frame, place: e.place });

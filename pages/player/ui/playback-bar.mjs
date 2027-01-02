@@ -276,6 +276,7 @@ export function mountPlaybackBar(
     onEvent = () => {},
     onFight = () => {},
     onMetric = () => {},
+    ownMarks = () => [], // beside those of the statistics (graph/own-marks.mjs)
   },
 ) {
   const ui = buildBar(root, {
@@ -317,6 +318,8 @@ export function mountPlaybackBar(
     { ui },
     {
       stats: () => state.stats,
+      frames: { first: transport.first, last: transport.last },
+      ownMarks,
       metric: () => state.metric,
       spoilers: () => state.spoilers,
       allyColour,
@@ -518,6 +521,9 @@ export function mountPlaybackBar(
       return state.metric;
     },
     setMetric,
+    redrawMarks() {
+      state.drawnFor = "";
+    },
   };
 }
 

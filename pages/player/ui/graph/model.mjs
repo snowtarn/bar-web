@@ -16,6 +16,9 @@ const EVENT_MARKER_LABELS = {
   "large-gift": "Large gift or capture",
 };
 const LABELS = { ...MARKER_LABELS, ...EVENT_MARKER_LABELS };
+// A mark may bring its own words (own-marks.mjs): `label` for itself, `kindLabel` for several.
+const kindLabel = (e) => e.kindLabel ?? LABELS[e.kind] ?? e.kind;
+const labelOf = (e) => e.label ?? kindLabel(e);
 
 /** The kinds the legend names, [kind, label]: every replay's, and those of its events it has. */
 export function legendKinds(stats) {
@@ -84,7 +87,7 @@ export function markers(stats, { mergeWithin = 0 } = {}) {
       previous.count++;
       previous.lastAt = at;
       previous.events.push(e);
-      previous.label = `${LABELS[e.kind] ?? e.kind} ×${previous.count}`;
+      previous.label = `${kindLabel(e)} ×${previous.count}`;
       continue;
     }
     const marker = {
@@ -92,7 +95,7 @@ export function markers(stats, { mergeWithin = 0 } = {}) {
       at,
       lastAt: at,
       count: 1,
-      label: LABELS[e.kind] ?? e.kind,
+      label: labelOf(e),
       events: [e],
     };
     lastOfKind.set(e.kind, marker);
@@ -126,8 +129,12 @@ export function nextFight(stats, frame, share = 0.15) {
   return null;
 }
 
-export function eventText(e, { teamName, allyName, clock }) {
-  const who = e.team !== undefined ? teamName(e.team) : allyName(e.allyTeam);
-  const what = [LABELS[e.kind] ?? e.kind, e.what].filter(Boolean).join(", ");
-  return `${what} · ${who} · ${clock(e.frame)}`;
+function whoOf(e, { teamName, allyName }) {
+  if (e.team !== undefined) return teamName(e.team);
+  return e.allyTeam === undefined ? null : allyName(e.allyTeam);
+}
+
+export function eventText(e, { clock, ...names }) {
+  const what = [labelOf(e), e.what].filter(Boolean).join(", ");
+  return [what, whoOf(e, names), clock(e.frame)].filter(Boolean).join(" · ");
 }

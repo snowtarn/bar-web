@@ -4,6 +4,7 @@
 
 import { clock } from "../../../ui/clock.mjs";
 import { element, tagTracked } from "../../../ui/dom.mjs";
+import { icon } from "../../../ui/icons.mjs";
 import { amount } from "../../viewer/hud-model.mjs";
 import { dismissOnPress } from "../dismiss.mjs";
 import { shortcutSections } from "../shortcuts.mjs";
@@ -100,8 +101,12 @@ function keyboardPart(cameraKeys, shortcuts) {
   ];
 }
 
+const NO_ONES = "#ddd";
+
 function colourOf(o, e) {
-  return e.team !== undefined ? o.teamColour(e.team) : o.allyColour(e.allyTeam);
+  if (e.colour) return e.colour;
+  if (e.team !== undefined) return o.teamColour(e.team);
+  return e.allyTeam === undefined ? NO_ONES : o.allyColour(e.allyTeam);
 }
 
 export function mountGraphPanel(bar, o) {
@@ -144,14 +149,18 @@ export function mountGraphPanel(bar, o) {
 
   const markerButton = (m, counted) => {
     const text = m.count > 1 ? `${m.label} (${m.count}, tap for the list)` : textOf(m);
-    const b = element("button", {
-      type: "button",
-      className: "marker",
-      dataset: { tracked: "seek", kind: m.kind, count: counted ? String(m.count) : "" },
-      title: text,
-      ariaLabel: text,
-      style: `left: ${(m.at * 100).toFixed(2)}%; --marker: ${colourOf(o, m)}`,
-    });
+    const b = element(
+      "button",
+      {
+        type: "button",
+        className: m.own ? "marker own" : "marker",
+        dataset: { tracked: "seek", kind: m.kind, count: counted ? String(m.count) : "" },
+        title: text,
+        ariaLabel: text,
+        style: `left: ${(m.at * 100).toFixed(2)}%; --marker: ${colourOf(o, m)}`,
+      },
+      m.icon ? [icon(m.icon, 12)] : [],
+    );
     b.addEventListener("pointerdown", (e) => e.stopPropagation()); // not a drag on the graph
     b.addEventListener("pointerenter", (e) => e.pointerType === "mouse" && showTip(b, text));
     b.addEventListener("click", () => {
@@ -163,9 +172,12 @@ export function mountGraphPanel(bar, o) {
   };
 
   const drawMarkers = () => {
-    const stats = o.stats();
     const width = Math.max(1, bar.ui.graph.clientWidth);
-    state.markers = stats ? markers(stats, { mergeWithin: MERGE_PX / width }) : [];
+    const marked = {
+      frames: o.stats()?.frames ?? o.frames,
+      events: [...(o.stats()?.events ?? []), ...o.ownMarks()],
+    };
+    state.markers = markers(marked, { mergeWithin: MERGE_PX / width });
     const counted = writtenCounts(state.markers, COUNT_PX / width);
     bar.ui.marks.replaceChildren(...state.markers.map((m) => markerButton(m, counted.has(m))));
   };

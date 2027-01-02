@@ -125,6 +125,23 @@
     0 20%
   );
 }
+/* a mark with an icon of its own (graph/own-marks.mjs) */
+#bar .marker svg {
+  position: absolute;
+  left: 3px;
+  bottom: 1px;
+  width: 14px;
+  height: 14px;
+  color: var(--marker);
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);
+}
+#bar .marker:has(svg)::after {
+  display: none;
+}
+#bar .marker:hover svg {
+  transform: scale(1.35);
+}
 #bar .marker:not([data-count=""])::before {
   content: attr(data-count);
   position: absolute;

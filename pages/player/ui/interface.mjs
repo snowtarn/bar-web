@@ -4,7 +4,8 @@
 //   transport (with `connection` when streamed), world(), viewer, hud, canvas, CameraTouch,
 //   cameraKeys, stats, cameras, sound, resolution, renderer, quality, snapshot(),
 //   rendererLabel, toasts, helpMode, moment (where to go on: moment.mjs),
-//   live {text(), title(), settled()}, say(text)
+//   live {text(), title(), settled()}, say(text), embedded (in another website's page: nothing that
+//   leads to our site or writes its address)
 
 import { remember, stored } from "../../shared/settings-store.mjs";
 import { browserStorage } from "../../shared/storage.mjs";
@@ -34,9 +35,11 @@ import { chatSeekFrame, isChatEnter, senderTeam } from "./chat-model.mjs";
 import { mountChatView } from "./chat-view.mjs";
 import { cssColour } from "./colour.mjs";
 import { mountConnectionMark } from "./connection/mark.mjs";
+import { ExtraButtons } from "./extra-buttons.mjs";
 import { mountFrameOverlay, ownPing } from "./frame-overlay.mjs";
 import { fillMenu, markMenu } from "./gear-menu.mjs";
 import { availableMetrics } from "./graph/metrics.mjs";
+import { OwnMarks } from "./graph/own-marks.mjs";
 import { barNames, goToEvent, rememberMetric, startMetric } from "./graph/wiring.mjs";
 import { mountHelp } from "./help-view.mjs";
 import { mountHomeButton } from "./home-link.mjs";
@@ -262,6 +265,16 @@ function mountShare(root, ctx) {
   });
 }
 
+// What leads to the site's other pages, or to this one again.
+function mountSiteParts(root, ctx) {
+  ctx.home = mountHomeButton(ctx.bar.ui.gear);
+  ctx.shareMenu = mountShare(root, ctx);
+  ctx.feedback = mountFeedback(root, {
+    attachments: () => feedbackAttachments(ctx),
+    toast: (spec) => ctx.toasts.show(spec),
+  });
+}
+
 function updatePanels(ctx) {
   if (ctx.viewer) setFlag("has-selection", ctx.viewer.selection.length > 0);
   noteInfo();
@@ -282,7 +295,7 @@ function noteSelection(ctx, before, next) {
 function onEscape(ctx) {
   if (ctx.about?.open) ctx.about.set(false);
   else if (ctx.feedback?.open) ctx.feedback.set(false);
-  else if (ctx.shareMenu.open) ctx.shareMenu.set(false);
+  else if (ctx.shareMenu?.open) ctx.shareMenu.set(false);
   else if (ctx.bar.panel.metricsOpen) ctx.bar.panel.closeMetrics();
   else if (!ctx.bar.ui.menu.hidden) ctx.bar.closeMenu();
   else ctx.undo.undoLatest();
@@ -437,6 +450,12 @@ export function mountInterface(root, options) {
     ...options,
   };
   ctx.toasts ??= mountToasts(root);
+  ctx.marks = new OwnMarks({
+    onChange: () => {
+      ctx.bar.redrawMarks();
+      ctx.refillMenu();
+    },
+  });
   const toast = (spec) => ctx.toasts.show(spec);
   ctx.bar = mountPlaybackBar(root, ctx.transport, {
     layout: currentLayout(),
@@ -456,7 +475,11 @@ export function mountInterface(root, options) {
       markMenu(ctx);
     },
     onSeek: () => ctx.seekToggle.forget(),
-    onEvent: (e) => goToEvent(ctx, e),
+    ownMarks: () => ctx.marks.shown,
+    onEvent: (e) => {
+      if (e.own) ctx.marks.onPress(e);
+      return goToEvent(ctx, e);
+    },
     onFight: () => seekToFight(ctx),
     onMetric: (id) => {
       track("graph", { metric: id });
@@ -464,7 +487,7 @@ export function mountInterface(root, options) {
       markMenu(ctx);
     },
   });
-  ctx.home = mountHomeButton(ctx.bar.ui.gear);
+  ctx.extras = new ExtraButtons(ctx.bar.ui.chat, (id) => ctx.onExtra?.(id));
   if (ctx.transport.connection)
     ctx.connection = mountConnectionMark(root, ctx.bar, ctx.transport, ctx.transport.connection);
   if (ctx.viewer) ctx.viewer.showOrders = ordersStart(new URLSearchParams(location.search));
@@ -504,12 +527,12 @@ export function mountInterface(root, options) {
   };
   panelBody(document.getElementById("minimap"), "minimap");
   mountChat(root, ctx);
-  ctx.shareMenu = mountShare(root, ctx);
   ctx.linkNow = () => linkNow(ctx);
+  if (ctx.embedded) for (const b of [ctx.bar.ui.share, ctx.bar.ui.shareMore]) b.remove();
+  else mountSiteParts(root, ctx);
   ctx.select = (ids) => select(ctx, ids);
   mountOverlay(root, ctx);
   ctx.about = mountAboutView(root, { snapshot: () => aboutSnapshot(ctx), toast });
-  ctx.feedback = mountFeedback(root, { attachments: () => feedbackAttachments(ctx), toast });
   ctx.help = ctx.helpMode
     ? mountHelp(root, {
         touch: matchMedia("(pointer: coarse)").matches,
@@ -539,7 +562,7 @@ export function mountInterface(root, options) {
     followTick(ctx);
     ctx.cursorView.tick(now);
     ctx.bar.update();
-    ctx.shareMenu.update();
+    ctx.shareMenu?.update();
     ctx.captions(ctx.stats?.chat, ctx.transport.frame(), {
       max: ctx.layout === "phone" ? 2 : 4,
       speed: ctx.transport.paused() ? 1 : ctx.transport.speed(),
@@ -548,7 +571,7 @@ export function mountInterface(root, options) {
   };
   requestAnimationFrame(frame);
   const panelTimer = setInterval(() => updatePanels(ctx), PANEL_MS);
-  const linkTimer = keepLinkCurrent(ctx);
+  const linkTimer = ctx.embedded ? null : keepLinkCurrent(ctx);
   ctx.resume = wireResume(() => placeNow(ctx), { moment: ctx.moment });
   ctx.resume.viewChoices(cameraFogChoices(ctx));
   ctx.ready = startAtLink(ctx);

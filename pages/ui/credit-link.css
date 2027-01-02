@@ -1,0 +1,30 @@
+/* The link back to us (credit-link.mjs), in a strip of its own under everything else: the strip
+   counts as the screen's safe area, which the whole interface keeps clear of. */
+
+:root[data-credit] {
+  --credit-h: 20px;
+  --safe-b: calc(env(safe-area-inset-bottom, 0px) + var(--credit-h));
+  --bar-space: calc(var(--bar-h) + var(--graph-h) + 4px + var(--credit-h));
+}
+:root[data-credit][data-bar="hidden"] {
+  --bar-space: calc(6px + var(--credit-h));
+}
+.credit-link {
+  position: fixed;
+  right: var(--safe-r);
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 2000;
+  height: var(--credit-h);
+  padding: 0 8px;
+  font: 11px / var(--credit-h) var(--ui-font);
+  color: #fffc;
+  text-decoration: none;
+  text-shadow:
+    0 0 2px #000,
+    0 1px 2px #000;
+  white-space: nowrap;
+}
+.credit-link:is(:hover, :focus-visible) {
+  color: #fff;
+  text-decoration: underline;
+}

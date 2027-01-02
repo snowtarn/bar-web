@@ -44,7 +44,6 @@ import {
 import { finerModelsAt } from "../../shared/finer-models.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { storageRefused } from "../../shared/storage.mjs";
-import { markOpened } from "../../shared/watch-order.mjs";
 import { PROBLEMS } from "../../ui/problems.mjs";
 import { mountToasts } from "../../ui/toasts.mjs";
 import { trackedSeek, trackUiReady } from "../../usage/track.mjs";
@@ -83,21 +82,17 @@ import { phoneTextures } from "../viewer/phone-textures.mjs";
 import { readLostAgain } from "../viewer/read-again.mjs";
 import { seconds, until } from "../viewer/waits.mjs";
 import { assetReader, previewReader } from "./assets.mjs";
-import { askableProblem, openedAddresses } from "./conversion-wait.mjs";
 import { profileAndScale } from "./device.mjs";
 import { takeEarly } from "./early-files.mjs";
 import { GraphicsRecovery } from "./graphics-recovery.mjs";
 import { groundChoice, groundInputs, stepUpLater } from "./ground-level.mjs";
-import { pageReplayId } from "./link-addresses.mjs";
 import { LinkGate, recordingTransfers } from "./link-gate.mjs";
 import { watchLoading } from "./load-steps.mjs";
 import { pageMeasures, watchLongTasks } from "./measures.mjs";
 import { fetchMinimap, minimapLevels } from "./minimap-file.mjs";
-import { fetchAhead, nextReplay } from "./next-replay.mjs";
 import { watchDecodeLimit } from "./notice.mjs";
 import { openRecording } from "./recording-open.mjs";
-import { endAddresses, watchReplayEnd, winnerOf } from "./replay-end.mjs";
-import { showReplayEvents } from "./replay-events.mjs";
+import { siteSource } from "./site-source.mjs";
 import { playerTransport, sideFile } from "./transport.mjs";
 import { recordedMusic } from "./watch-music.mjs";
 
@@ -138,13 +133,13 @@ function recordedMetal(viewer, assets) {
   return metal.promise;
 }
 
-// The minimap file when the address names one, else the minimap in the map file (several MB).
+// The minimap file when there is one, else the minimap in the map file (several MB).
 async function mapColours(viewer, minimap, assetsReady, { bc }) {
-  const levels = minimap
-    ? minimapLevels(await minimap)
-    : readSmf(await smfBytes(viewer, (await assetsReady).reader)).minimap;
+  const levels =
+    (await minimap?.then(minimapLevels).catch(() => null)) ??
+    readSmf(await smfBytes(viewer, (await assetsReady).reader)).minimap;
   showMapColours(viewer, levels, bc);
-  return { from: minimap ? "minimap file" : "map file" };
+  return {};
 }
 
 async function phoneMinimap(viewer, assets) {
@@ -212,9 +207,10 @@ function followVisibility(player) {
 }
 
 // A start elsewhere than the first frame is told as a seek (via "link", "resume" or "auto").
-function seekToStart(player, start) {
+// `seconds`: from the first frame, for one who does not know the recording's frames.
+function seekToStart(player, { via, seconds = null, ...start }) {
   const { first, last, perSecond } = player.manifest.frames;
-  const { frame, via } = start;
+  const frame = start.frame ?? (seconds === null ? null : Math.round(first + seconds * perSecond));
   const target = frame === null ? first : Math.min(last, Math.max(first, frame));
   const seek = () => player.seek(target, performance.now());
   if (via === null) return seek();
@@ -235,11 +231,24 @@ function onScreen(viewer) {
   return Promise.race([viewer.gpuDone(), seconds(1)]);
 }
 
-function drive(player) {
+// A recording whose damage shows only as it plays ends in a card.
+function playbackFailed(error, source) {
+  const problem = new PageProblem("damaged", { cause: error });
+  console.error(error);
+  showPageProblem(problem);
+  source.failed?.(problem);
+}
+
+function drive(player, onFail = () => {}) {
   const state = { running: true };
   const loop = () => {
     if (!state.running) return;
-    player.tick(performance.now());
+    try {
+      player.tick(performance.now());
+    } catch (error) {
+      state.running = false;
+      return onFail(error);
+    }
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
@@ -319,13 +328,6 @@ function mountUi(page, player, viewer, hud, rec, sound, settings, gate) {
   return ui;
 }
 
-// The replay the end card offers. Its first files are fetched while this one plays out.
-async function findNext(current) {
-  const next = await nextReplay(current, location.href);
-  if (next) fetchAhead(next.href);
-  return next;
-}
-
 // The replay's own moment for a page that lost its graphics; what goes on without a picture rests.
 function followMoment(recovery, ui, transport) {
   recovery.follow({
@@ -349,15 +351,16 @@ export function showFailure(error, status, { loading = null, recovery = null } =
   } else if (!error?.shown) status.textContent = `error: ${error?.message ?? error}`;
 }
 
-export async function watch(page, params, measures = pageMeasures) {
+/** `source`: where the recording comes from, and what is its page's alone (site-source.mjs). */
+export async function watch(page, params, measures = pageMeasures, source = siteSource) {
   const opened = performance.now();
   const longTasks = watchLongTasks();
   const recovery = new GraphicsRecovery(params, {
     start: (moment) => startFrom(params, { moment }),
   });
   page.recovery = recovery;
-  const start = startFrom(params, { moment: recovery.moment });
-  const { addresses, loading, waited } = await openedAddresses(page.canvas, () => {
+  const start = { ...startFrom(params, { moment: recovery.moment }), ...source.start?.(recovery) };
+  const { addresses, loading, waited } = await source.open(page.canvas, () => {
     page.loading = openLoading(recovery);
     return page.loading;
   });
@@ -375,7 +378,7 @@ export async function watch(page, params, measures = pageMeasures) {
   const gpu = draw
     ? startRendering(page.canvas, rendererSetting(rendererChoice), { firstPicture: picture.drawn })
     : null;
-  const gate = new LinkGate(fetch);
+  const gate = new LinkGate(source.fetch);
   const site = await readSite(location.href); // read already, for the addresses
   const finer = finerModels(gate.at("model"), finerModelsAt(site));
   const minimap = draw && minimapUrl ? minimapBytes(minimapUrl, gate.at("needed")) : null;
@@ -386,13 +389,19 @@ export async function watch(page, params, measures = pageMeasures) {
     decodedAheadBytes: decodedAheadBudget(onPhone()),
     aheadAfterPicture: true,
   };
-  const player = await openRecording(() => openInWorker(rec, opening), rec, {
-    onWait: (ms) => loading.step(`opening the recording again in ${ms / 1000} s`),
-    isNewer: isNewerFormat,
-    isOlder: isOlderFormat,
-  }).catch(async (e) => {
+  const env = { fetch: source.fetch, navigator };
+  const player = await openRecording(
+    () => openInWorker(rec, { ...opening, ...source.opening?.() }),
+    rec,
+    {
+      env,
+      onWait: (ms) => loading.step(`opening the recording again in ${ms / 1000} s`),
+      isNewer: isNewerFormat,
+      isOlder: isOlderFormat,
+    },
+  ).catch(async (e) => {
     loading.fail("recording", e.cause ?? e, rec);
-    throw await askableProblem(e);
+    throw (await source.problem?.(e)) ?? e;
   });
   page.debug?.attachPlayer(player);
   page.usage?.attachPlayer(player);
@@ -448,7 +457,7 @@ export async function watch(page, params, measures = pageMeasures) {
   textures.size = params.get("texsize") ?? profile.current().textureSize;
   if (params.has("minimaphz")) viewer.setMinimapRate(Number(params.get("minimaphz")));
   if (start.camera) moveCamera(viewer, start.camera); // before the first picture, or it jumps after it
-  const driving = drive(player);
+  const driving = drive(player, (error) => playbackFailed(error, source));
   loading.step("map");
   const map = await mapColours(viewer, minimap, assetsReady, options).catch((e) => ({
     error: `${e?.message ?? e}`,
@@ -476,7 +485,8 @@ export async function watch(page, params, measures = pageMeasures) {
     });
   const notice = rendererNotice(choice, rendererChoice);
   if (notice) toasts.show(notice);
-  if (storageRefused()) toasts.show({ kind: "warning", text: storageNote() });
+  if (source.keeps !== false && storageRefused())
+    toasts.show({ kind: "warning", text: storageNote() });
   watchDecodeLimit(viewer, (spec) => toasts.show(spec));
   await onScreen(viewer);
   const listed = await assetsReady;
@@ -528,6 +538,7 @@ export async function watch(page, params, measures = pageMeasures) {
     sound,
     {
       toasts,
+      ...source.settings,
       moment: recovery.moment,
       resolution: scale,
       quality,
@@ -554,21 +565,7 @@ export async function watch(page, params, measures = pageMeasures) {
   // read by the phone checks (tests/browser/phone) and the hosted checks
   globalThis.ui = { player, viewer, hud, ui, sound, profile: profile.get, renderer };
   trackUiReady();
-  const current = { id: pageReplayId(location.href), players: addresses.details.players };
-  if (current.id) markOpened(current.id);
-  showReplayEvents(ui.ctx, {
-    path: site.replayEvents,
-    id: current.id,
-    fetchFn: gate.at("side"),
-  });
-  endAddresses(location.href).then((pages) =>
-    watchReplayEnd(document.body, playerTransport(player, viewer), {
-      ...pages,
-      mapFile: viewer.map.fileName,
-      winner: winnerOf(addresses.details),
-      findNext: () => findNext(current),
-    }),
-  );
+  source.mounted({ ui, player, viewer, addresses, site, gate });
   await phoneMinimap(viewer, assets).catch(() => {}); // the first picture's minimap stays
   // one ground load at a time
   const groundAt = async (at) => {

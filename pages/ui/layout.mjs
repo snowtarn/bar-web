@@ -26,5 +26,5 @@ export function minimapPlace(layout, { height, portrait = false }) {
   if (layout === "phone" && portrait) return { x: 8, y: 8, size: UPRIGHT_PHONE_MINIMAP };
   if (layout === "phone") return { x: 8, y: 8, size: Math.min(200, Math.round(height * 0.42)) };
   if (layout === "large") return { x: 8, y: 8, size: 360 };
-  return { x: 8, y: 8, size: 280 };
+  return { x: 8, y: 8, size: Math.min(280, Math.round(height * 0.42)) }; // a small window or frame
 }

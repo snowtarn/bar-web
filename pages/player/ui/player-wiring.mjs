@@ -5,7 +5,8 @@ import { track } from "../../usage/track.mjs";
 import { mountPlayerView } from "./player-view.mjs";
 import { playerOverview } from "./player-view-model.mjs";
 
-function overviewOf(ctx, tables) {
+/** The players as the overview shows them, in the chosen fog. */
+export function overviewOf(ctx, tables = ctx.world()) {
   const world = {
     ...tables,
     statistics: ctx.viewer?.teamStatistics?.() ?? null,
