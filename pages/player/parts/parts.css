@@ -1,0 +1,49 @@
+/* The places of the screen where parts of the interface draw (places.mjs). */
+
+/* the left column, in the chat view's place, as only one of them is open at a time */
+.part-column {
+  left: calc(var(--safe-l) + var(--gap));
+  top: calc(var(--info-top) + var(--info-space, 0px));
+  bottom: calc(var(--bar-space) + var(--gap));
+  width: 340px;
+  display: flex;
+  flex-direction: column;
+  z-index: 14;
+  touch-action: pan-y;
+}
+.part-column[hidden] {
+  display: none;
+}
+
+/* what the open column covers, as with the open chat view (ui/interface.css) */
+:root[data-column-open] #minimap-handle,
+:root[data-layout="phone"][data-column-open] :is(#unit-handle, #info) {
+  display: none;
+}
+:root[data-layout="phone"] .part-column {
+  top: calc(var(--safe-t) + var(--gap));
+  width: min(360px, 46vw);
+}
+@media (orientation: landscape) {
+  :root[data-layout="phone"][data-column-open] :is(#resources, #captions) {
+    display: none;
+  }
+}
+@media (orientation: portrait) {
+  :root[data-layout="phone"] .part-column {
+    top: auto;
+    right: calc(var(--safe-r) + var(--gap));
+    width: auto;
+    height: min(45dvh, 360px);
+  }
+  :root[data-layout="phone"][data-players-open][data-column-open] #players {
+    max-height: calc(
+      100dvh -
+      var(--safe-t) -
+      var(--bar-space) -
+      min(45dvh, 360px) -
+      3 *
+      var(--gap)
+    );
+  }
+}

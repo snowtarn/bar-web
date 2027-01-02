@@ -8,6 +8,7 @@ import {
   FROM_PLAYER,
   ICONS,
   PARTS,
+  SHAPES,
   TO_PLAYER,
   TOPICS,
 } from "./protocol.mjs";
@@ -32,6 +33,7 @@ test("the file says all there is now, so that it keeps what is added", () => {
     topics: TOPICS,
     spots: BUTTON_SPOTS,
     icons: ICONS,
+    shapes: SHAPES,
   });
 });
 
@@ -59,6 +61,6 @@ test("the documentation names every message, field, part, topic and icon", () =>
     ]);
   const messages = { ...TO_PLAYER, ...FROM_PLAYER };
   const all = [...Object.keys(messages), ...Object.values(messages).flatMap(fieldsOf)];
-  for (const name of [...all, ...PARTS, ALL_PARTS, ...TOPICS, ...ICONS, ...BUTTON_SPOTS])
+  for (const name of [...all, ...PARTS, ALL_PARTS, ...TOPICS, ...ICONS, ...SHAPES, ...BUTTON_SPOTS])
     assert.ok(text.includes(`\`${name}\``), `${name} is not in docs/embedding.md`);
 });

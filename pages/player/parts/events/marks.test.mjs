@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eventMarks, withMarks } from "./marks.mjs";
+import { eventMarks, timelineOf } from "./marks.mjs";
 
 const unit = (commander = false) => ({ shown: "Unit", commander });
 const item = (kind, fields) => ({ kind, frame: 900, team: 0, place: { x: 1, z: 2 }, ...fields });
@@ -35,9 +35,15 @@ test("at most ten of a kind are marked, the dearest", () => {
   assert.equal(Math.min(...frames), 20);
 });
 
-test("the marks join the replay's own events", () => {
-  const stats = { events: [{ kind: "nuke" }] };
-  assert.deepEqual(withMarks(stats, [{ kind: "dear-loss" }]).events.length, 2);
-  assert.equal(withMarks(stats, []), stats);
-  assert.equal(withMarks(null, [{ kind: "dear-loss" }]), null);
+test("a mark on the timeline says what it is about, at its place", () => {
+  const mark = { kind: "dear-loss", frame: 900, team: 2, what: "Titan", place: { x: 1, z: 2 } };
+  const { groups, events } = timelineOf([mark], (frame) => frame / 30);
+  assert.deepEqual(
+    groups.map((g) => g.label),
+    ["Expensive loss"],
+  );
+  assert.partialDeepStrictEqual(events[0], {
+    ...{ group: "dear-loss", seconds: 30, player: 2, x: 1, z: 2 },
+    label: "Expensive loss, Titan",
+  });
 });

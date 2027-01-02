@@ -2,7 +2,7 @@
 // spoilers, one line per ally team with them. A linear scale from 0, so twice as high is twice
 // as much.
 
-import { amount } from "../../viewer/hud-model.mjs";
+import { amount } from "../../../ui/amount.mjs";
 import { binsOf, gameBins } from "./model.mjs";
 
 // values: per ally team per bin, an amount per one-second bin or a level such as units alive.

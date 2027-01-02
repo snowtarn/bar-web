@@ -2,10 +2,10 @@
 // metrics, the scale at the graph's right end (on a phone the label names the top), event markers that show a tip and seek on a tap (merged ones open a
 // list), and the legend the gear menu's "About" opens.
 
+import { amount } from "../../../ui/amount.mjs";
 import { clock } from "../../../ui/clock.mjs";
 import { element, tagTracked } from "../../../ui/dom.mjs";
 import { icon } from "../../../ui/icons.mjs";
-import { amount } from "../../viewer/hud-model.mjs";
 import { dismissOnPress } from "../dismiss.mjs";
 import { shortcutSections } from "../shortcuts.mjs";
 import { drawGraph } from "./draw.mjs";
@@ -68,15 +68,20 @@ function legendContent(o) {
           ),
       ),
     );
-  parts.push(...marksPart(stats));
+  parts.push(...marksPart(o.ownMarks()));
   parts.push(...keyboardPart(o.cameraKeys, o.shortcuts));
   return parts;
 }
 
-function marksPart(stats) {
+function markerShape({ kind, shape = "", icon: name }) {
+  if (name) return icon(name, 12);
+  return element("span", { className: "marker-shape", dataset: { kind, shape } });
+}
+
+function marksPart(ownMarks) {
   const title = element("h3", { textContent: "Marks, press one to go there" });
-  const kinds = legendKinds(stats).map(([kind, text]) =>
-    element("li", {}, [element("span", { className: "marker-shape", dataset: { kind } }), text]),
+  const kinds = legendKinds(ownMarks).map((kind) =>
+    element("li", {}, [markerShape(kind), kind.label]),
   );
   return [title, element("ul", { className: "kinds" }, kinds)];
 }
@@ -154,7 +159,12 @@ export function mountGraphPanel(bar, o) {
       {
         type: "button",
         className: m.own ? "marker own" : "marker",
-        dataset: { tracked: "seek", kind: m.kind, count: counted ? String(m.count) : "" },
+        dataset: {
+          tracked: "seek",
+          kind: m.kind,
+          shape: m.shape ?? "",
+          count: counted ? String(m.count) : "",
+        },
         title: text,
         ariaLabel: text,
         style: `left: ${(m.at * 100).toFixed(2)}%; --marker: ${colourOf(o, m)}`,

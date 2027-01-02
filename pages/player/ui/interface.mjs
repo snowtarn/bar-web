@@ -21,6 +21,7 @@ import { mountToasts } from "../../ui/toasts.mjs";
 import { track } from "../../usage/track.mjs";
 import { CursorView, cursorSettings } from "../cursors/wiring.mjs";
 import { debugHandle } from "../debug/active.mjs";
+import { Parts } from "../parts/host.mjs";
 import { mountAboutView } from "./about-view.mjs";
 import { staysShown } from "./bar-model.mjs";
 import {
@@ -280,8 +281,8 @@ function updatePanels(ctx) {
   noteInfo();
   markMenu(ctx);
   ctx.chatView.update();
-  ctx.events?.update();
   updatePlayers(ctx);
+  ctx.parts.tell();
   ctx.cursorView.update();
 }
 
@@ -319,7 +320,7 @@ function mountChat(root, ctx) {
       return !ctx.chatView.view.hidden;
     },
     set(on) {
-      if (on) ctx.events?.set(false); // they share the left column (events/wiring.mjs)
+      if (on) ctx.parts.places.closeColumn(); // the chat takes it
       ctx.chatView.view.hidden = !on;
       setFlag("chat-open", on);
       ctx.bar.ui.chat.classList.toggle("on", on);
@@ -455,7 +456,9 @@ export function mountInterface(root, options) {
       ctx.bar.redrawMarks();
       ctx.refillMenu();
     },
+    onPress: ({ id, owner }) => ctx.parts.pressed(owner, "timelineClick", id),
   });
+  ctx.parts = new Parts(root, ctx);
   const toast = (spec) => ctx.toasts.show(spec);
   ctx.bar = mountPlaybackBar(root, ctx.transport, {
     layout: currentLayout(),
@@ -487,7 +490,9 @@ export function mountInterface(root, options) {
       markMenu(ctx);
     },
   });
-  ctx.extras = new ExtraButtons(ctx.bar.ui.chat, (id) => ctx.onExtra?.(id));
+  ctx.extras = new ExtraButtons(ctx.bar.ui.chat, (id, owner) =>
+    ctx.parts.pressed(owner, "buttonClick", id),
+  );
   if (ctx.transport.connection)
     ctx.connection = mountConnectionMark(root, ctx.bar, ctx.transport, ctx.transport.connection);
   if (ctx.viewer) ctx.viewer.showOrders = ordersStart(new URLSearchParams(location.search));
@@ -583,7 +588,7 @@ export function mountInterface(root, options) {
     moment: () => momentOf(ctx, keptCamera(ctx)),
     setStats(stats) {
       ctx.stats = stats;
-      ctx.bar.setStats(ctx.barStats?.(stats) ?? stats); // with the events' marks
+      ctx.bar.setStats(stats);
       // the engine viewer's metrics grow as it runs
       const metrics = availableMetrics(stats)
         .map((m) => m.id)

@@ -3,10 +3,10 @@
 // source: {lists (model.mjs), stats, credit, teams() ([{team, name, side}] by side), names, namesFor(),
 //          frame(), spoilers(), chosen(key), anyChosen(), onItem(item), onClose()}
 
+import { amount } from "../../../ui/amount.mjs";
 import { clock } from "../../../ui/clock.mjs";
 import { element, tagEvent, tagTracked } from "../../../ui/dom.mjs";
 import { icon } from "../../../ui/icons.mjs";
-import { amount } from "../../viewer/hud-model.mjs";
 import { drawnPart, itemsFor, latestAt, numbersAt, TABS, toldAt } from "./model.mjs";
 import { itemText } from "./texts.mjs";
 
@@ -66,7 +66,7 @@ function buildBody() {
   return { body, earlier, later, rows, empty, numbers };
 }
 
-function buildView(root, source) {
+function buildView(view, source) {
   const { head, player } = buildHead(source);
   const tabs = element("div", { className: "tabs", role: "tablist" }, TABS.map(tabButton));
   const parts = buildBody();
@@ -79,12 +79,7 @@ function buildView(root, source) {
     future,
     ...(source.credit ? [creditLink(source.credit)] : []),
   ]);
-  const view = element(
-    "div",
-    { id: "events", className: "ui view", role: "region", ariaLabel: "Events", hidden: true },
-    [head, tabs, parts.body, now, foot],
-  );
-  root.append(view);
+  view.append(head, tabs, parts.body, now, foot);
   return { view, player, tabs, now, future, foot, ...parts };
 }
 
@@ -151,10 +146,9 @@ function numbersTable(rows, names) {
 const freshPages = () => ({ earlier: 0, later: 0 });
 
 class EventsView {
-  constructor(root, source) {
+  constructor(view, source) {
     this.source = source;
-    this.ui = buildView(root, source);
-    this.view = this.ui.view;
+    this.ui = buildView(view, source);
     this.tab = TABS[0][0];
     this.follow = true;
     this.future = false; // what comes, asked for without the spoilers' switch
@@ -245,11 +239,6 @@ class EventsView {
     this.scrolledTo = undefined;
     this.setFollow(true);
     this.update();
-  }
-
-  show(on) {
-    this.ui.view.hidden = !on;
-    if (on) this.restart();
   }
 
   update() {
@@ -354,4 +343,5 @@ class EventsView {
   }
 }
 
-export const mountEventsView = (root, source) => new EventsView(root, source);
+/** Draws the panel into `view`, which is hidden or shown by the place it is. */
+export const mountEventsView = (view, source) => new EventsView(view, source);

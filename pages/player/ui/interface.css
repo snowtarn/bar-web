@@ -125,7 +125,20 @@
     0 20%
   );
 }
-/* a mark with an icon of its own (graph/own-marks.mjs) */
+/* the shapes a mark that is not the statistics' may have (graph/own-marks.mjs) */
+#bar .marker[data-shape="triangle-down"]::after,
+.marker-shape[data-shape="triangle-down"] {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+#bar .marker[data-shape="chevron"]::after,
+.marker-shape[data-shape="chevron"] {
+  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 50% 45%, 0 100%, 0 60%);
+}
+#bar .marker[data-shape="arrow"]::after,
+.marker-shape[data-shape="arrow"] {
+  clip-path: polygon(0 32%, 50% 32%, 50% 0, 100% 50%, 50% 100%, 50% 68%, 0 68%);
+}
+/* a mark with an icon of its own */
 #bar .marker svg {
   position: absolute;
   left: 3px;
@@ -1706,10 +1719,29 @@
   border-radius: var(--ui-radius);
   cursor: pointer;
 }
-#bar .row > button.chat {
+#bar .row > :is(button.chat, button.extra) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+/* upright, one button more keeps to the bar's one row */
+@media (orientation: portrait) {
+  :root[data-layout="phone"] #bar .row.with-extra {
+    column-gap: 3px;
+    padding: 0 4px;
+  }
+  :root[data-layout="phone"] #bar .row.with-extra > [data-label] {
+    padding: 0;
+  }
+  :root[data-layout="phone"] #bar .row.with-extra > [data-label]::after {
+    font-size: 9px;
+  }
+}
+@media (orientation: portrait) and (max-width: 389px) {
+  :root[data-layout="phone"] #bar .row.with-extra > [data-label] {
+    width: 38px;
+    min-width: 38px;
+  }
 }
 /* on a phone the chat view takes the left column, the unit view's place while it is open */
 :root[data-layout="phone"] #chat {

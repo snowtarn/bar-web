@@ -152,8 +152,9 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `fog` | `side` whole? | the game as this side sees it. Null shows everything |
 | `camera` | `x`, `z` number, `y`, `distance`, `yaw`, `pitch` number? | looks at a place, and follows nobody |
 | `quality` | `quality` text | `auto`, `low`, `medium`, `high` or `ultra` |
-| `timeline` | `groups` 12 × {`id`, `label` text, `icon` text?, `colour` colour?}, `events` 2000 × {`id`, `group` text, `seconds` number, `label` text, `player` whole?, `x`, `y`, `z` number?} | the page's own marks on the timeline, in place of those before. A viewer can switch a group off |
-| `buttons` | `buttons` 8 × {`id`, `label`, `icon`, `spot` text} | the page's own buttons, in place of those before |
+| `moment` | `id` text, `seconds` number, `x`, `y`, `z` number? | goes there as a press on a mark does: to five seconds before, and near the place if there is one. The same `id` again goes back to where the viewer was, and so does Escape |
+| `timeline` | `groups` 12 × {`id`, `label` text, `icon` text?, `colour` colour?, `shape` text?}, `events` 2000 × {`id`, `group` text, `seconds` number, `label` text, `player` whole?, `x`, `y`, `z` number?} | the page's own marks on the timeline, in place of those before. A viewer can switch a group off |
+| `buttons` | `buttons` 8 × {`id`, `label`, `icon`, `spot` text, `on` yes/no?} | the page's own buttons, in place of those before |
 | `markers` | `markers` 200 × {`id` text, `label`, `icon` text?, `colour` colour?, `x`, `y`, `z` number?, `unit` whole?, `from`, `to`, `radius` number?} | the page's own markers in the picture, in place of those before |
 | `ping` | `id` whole | answered with `pong` |
 
@@ -175,10 +176,10 @@ And the state, for those who subscribed, at most four times a second and only wh
 
 | Topic | Fields |
 | --- | --- |
-| `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no |
-| `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no}. `camera`: can be followed |
+| `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere |
+| `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
 | `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, the rates a second |
-| `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text |
+| `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text, `spoilers` yes/no?. `spoilers`: the viewer wants to see what is still to come |
 | `events` | `events` of {`seconds` number, `kind` text, `player`, `side` whole?, `x`, `y`, `z` number?}, the replay's own marks |
 
 With a side's fog on, `economy` has that side's players alone: what the viewer chose not to see is not
@@ -193,12 +194,12 @@ work in any case.
 
 ### Marks and buttons
 
-A mark is drawn in its group's colour, or its player's where the group has none, with the group's icon. Marks
+A mark is drawn in its group's colour, or its player's where the group has none, with the group's icon, or without one its `shape`: `triangle-down`, `chevron`, `arrow`, else a square. Marks
 of a group that lie close together become one with a list. A press goes to five seconds before the mark and, if it
 has a place, there.
 
 A button's `spot` is `bar` (beside the chat's, 3 at most, the label is what it is called) or `menu` (in the
-menu, with its label). Icons: `flag`, `eye`, `camera`, `players`, `map`, `unit`, `chat`, `home`, `filter`,
+menu, with its label). `on` shows it as pressed or not. Icons: `flag`, `eye`, `camera`, `players`, `map`, `unit`, `chat`, `home`, `filter`,
 `sort`, `ahead`, `share`, `sound`, `menu`, `close`, `up`, `down`, `left`, `right`.
 
 ### Markers in the picture

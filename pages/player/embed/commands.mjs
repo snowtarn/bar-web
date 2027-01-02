@@ -3,13 +3,15 @@
 
 import { NO_FOG } from "../ui/camera-fog-model.mjs";
 import { markMenu } from "../ui/gear-menu.mjs";
+import { goToMoment } from "../ui/go-to-moment.mjs";
+import { PAGE } from "../ui/graph/own-marks.mjs";
 import { overviewOf } from "../ui/player-wiring.mjs";
 import { lookAt, within } from "./camera-command.mjs";
 import { Refused } from "./command-queue.mjs";
 import { switchMinimap, switchOff } from "./parts.mjs";
 import { playbackOf } from "./playback-command.mjs";
-import { ICONS } from "./protocol.mjs";
-import { frameOf } from "./state.mjs";
+import { ICONS, SHAPES } from "./protocol.mjs";
+import { frameOf, momentKey } from "./state.mjs";
 
 const SPEED = { least: 0.25, most: 32 };
 const groupsOf = (ctx) => overviewOf(ctx).allyTeams;
@@ -57,20 +59,30 @@ function setQuality({ quality }, name) {
   quality.choose(name);
 }
 
-const knownIcon = (name) => (ICONS.includes(name) ? name : null);
+const known = (names, name) => (names.includes(name) ? name : null);
 
 const placeOf = ({ x, z }) => (x === null || z === null ? null : { x, z });
 
-function setTimeline(ctx, { groups, events }) {
-  ctx.marks.set({
-    groups: groups.map((group) => ({ ...group, icon: knownIcon(group.icon) })),
+function toMoment(ctx, { id, seconds, ...at }) {
+  const frame = frameOf(ctx.transport, seconds);
+  return goToMoment(ctx, { key: momentKey(id), frame, place: placeOf(at) });
+}
+
+function setTimeline(ctx, { groups, events }, owner) {
+  const marks = {
+    groups: groups.map((group) => ({
+      ...group,
+      icon: known(ICONS, group.icon),
+      shape: known(SHAPES, group.shape),
+    })),
     events: events.map(({ seconds, player, ...event }) => ({
       ...event,
       frame: frameOf(ctx.transport, seconds),
       team: player,
       place: placeOf(event),
     })),
-  });
+  };
+  ctx.marks.set(marks, owner);
 }
 
 const MOST_RADIUS = 30_000;
@@ -84,20 +96,23 @@ function markerOf(ctx, { id, label, icon, colour, unit, from, to, radius, ...pla
     colour,
     unit,
     place,
-    icon: knownIcon(icon),
+    icon: known(ICONS, icon),
     from: frame(from),
     to: frame(to),
     radius: within(radius ?? 0, { least: 0, most: MOST_RADIUS }),
   };
 }
 
-function setButtons(ctx, buttons) {
-  ctx.extras.set(buttons.map((b) => ({ ...b, icon: knownIcon(b.icon) ?? "flag" })));
-  ctx.refillMenu();
+function setButtons(ctx, buttons, owner) {
+  const shown = buttons.map((b) => ({ ...b, icon: known(ICONS, b.icon) ?? "flag" }));
+  if (ctx.extras.set(shown, owner)) ctx.refillMenu();
 }
 
-/** The commands by their message's name, on the interface's `ctx`; `teller`: the StateTeller. */
-export function commandsOn(ctx, teller, clock = () => performance.now()) {
+/**
+ * The commands by their message's name, on the interface's `ctx`; `teller`: the StateTeller;
+ * `owner`: whose marks and buttons they set, the page's around or a part's (parts/host.mjs).
+ */
+export function commandsOn(ctx, teller, { clock = () => performance.now(), owner = PAGE } = {}) {
   const { transport } = ctx;
   const playback = playbackOn(ctx, clock);
   return {
@@ -111,8 +126,9 @@ export function commandsOn(ctx, teller, clock = () => performance.now()) {
     fog: ({ side }) => showSide(ctx, side),
     camera: (at) => lookFreely(ctx, at),
     quality: ({ quality }) => setQuality(ctx, quality),
-    timeline: (marks) => setTimeline(ctx, marks),
-    buttons: ({ buttons }) => setButtons(ctx, buttons),
+    moment: (at) => toMoment(ctx, at),
+    timeline: (marks) => setTimeline(ctx, marks, owner),
+    buttons: ({ buttons }) => setButtons(ctx, buttons, owner),
     markers: ({ markers }) => ctx.markers.set(markers.map((m) => markerOf(ctx, m))),
   };
 }

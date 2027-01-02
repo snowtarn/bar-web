@@ -5,7 +5,7 @@
 
 import { eventsFromGex } from "../../../../pages/player/data/gex-events.mjs";
 import { gexSample } from "../../../../pages/player/data/gex-sample.mjs";
-import { mountEvents } from "../../../../pages/player/ui/events/wiring.mjs";
+import { mountEvents } from "../../../../pages/player/parts/events/panel.mjs";
 import { mountInterface } from "../../../../pages/player/ui/interface.mjs";
 import { element } from "../../../../pages/ui/dom.mjs";
 import { fakeConnection } from "./fake-connection.mjs";
@@ -65,7 +65,8 @@ export async function demo(root, params) {
   if (params.get("view") === "1") ui.ctx.connection?.view.show(true);
   ui.setStats(stats);
   ui.setCameras(fakeCameras(stats));
-  if (params.has("events")) mountEvents(root, ui.ctx, fakeEvents(minutes, players));
+  if (params.has("events"))
+    mountEvents(ui.ctx.parts.player("events"), fakeEvents(minutes, players));
   document.documentElement.setAttribute("data-has-selection", "");
   globalThis.demoUi = ui; // for the browser tests
   await ui.ctx.ready;

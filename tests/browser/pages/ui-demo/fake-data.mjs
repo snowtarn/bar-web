@@ -81,6 +81,7 @@ export function fakeTransport(stats, { seekMs = 150 } = {}) {
     atEnd: () => now() >= last,
     paused: () => state.paused,
     speed: () => state.speed,
+    seeking: () => false,
     setPlayback(speed, paused) {
       rebase();
       state.speed = speed;

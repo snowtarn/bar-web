@@ -38,14 +38,17 @@ export const TO_PLAYER = {
     pitch: "number?",
   },
   quality: { quality: "text" },
+  moment: { id: "text", seconds: "number", ...PLACE },
   timeline: {
-    groups: [{ id: "text", label: "text", icon: "text?", colour: "colour?" }, 12],
+    groups: [{ id: "text", label: "text", icon: "text?", colour: "colour?", shape: "text?" }, 12],
     events: [
       { id: "text", group: "text", seconds: "number", label: "text", player: "whole?", ...PLACE },
       2000,
     ],
   },
-  buttons: { buttons: [{ id: "text", label: "text", icon: "text", spot: "text" }, 8] },
+  buttons: {
+    buttons: [{ id: "text", label: "text", icon: "text", spot: "text", on: "yes?" }, 8],
+  },
   markers: {
     markers: [
       {
@@ -79,10 +82,20 @@ export const FROM_PLAYER = {
     paused: "yes",
     seeking: "yes",
     ended: "yes",
+    firstFrame: "whole?",
+    moment: "text?",
   },
   players: {
     players: [
-      { player: "whole", side: "whole", name: "text", colour: "colour", out: "yes", camera: "yes" },
+      {
+        player: "whole",
+        side: "whole",
+        name: "text",
+        colour: "colour",
+        out: "yes",
+        camera: "yes",
+        startName: "text?",
+      },
       256,
     ],
   },
@@ -96,6 +109,7 @@ export const FROM_PLAYER = {
     yaw: "number",
     pitch: "number",
     quality: "text",
+    spoilers: "yes?",
   },
   events: {
     events: [{ seconds: "number", kind: "text", player: "whole?", side: "whole?", ...PLACE }, 5000],
@@ -149,3 +163,6 @@ export const ICONS = [
   "left",
   "right",
 ];
+
+/** What a mark without an icon can look like (ui/interface.css); any other name is a square. */
+export const SHAPES = ["triangle-down", "chevron", "arrow"];

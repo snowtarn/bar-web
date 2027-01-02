@@ -22,18 +22,32 @@ export const secondsOf = ({ first, perSecond }, frame) => (frame - first) / perS
 export const frameOf = ({ first, last, perSecond }, seconds) =>
   Math.min(last, Math.max(first, Math.round(first + seconds * perSecond)));
 
-const timeOf = ({ transport }) => ({
+const MOMENT = "moment:";
+
+/** What the interface's toggle rule calls the moment `id` of the command "moment". */
+export const momentKey = (id) => MOMENT + id;
+
+// The moment gone to, until the viewer goes elsewhere.
+function momentOf({ seekToggle }) {
+  const key = seekToggle.active?.key;
+  return key?.startsWith(MOMENT) ? key.slice(MOMENT.length) : null;
+}
+
+const timeOf = ({ transport, seekToggle }) => ({
   seconds: rounded(secondsOf(transport, transport.frame())),
   length: rounded(secondsOf(transport, transport.last)),
   speed: transport.speed(),
   paused: transport.paused(),
   seeking: transport.seeking(),
   ended: transport.atEnd(),
+  firstFrame: transport.first,
+  moment: momentOf({ seekToggle }),
 });
 
 const rowsOf = (ctx) => overviewOf(ctx).allyTeams.flatMap((group) => group.rows);
 
 function playersOf(ctx) {
+  const started = new Map((ctx.stats?.teams ?? []).map((t) => [t.team, t.name]));
   const colours = new Map(ctx.world().teams.map((team) => [team.id, hex(team.colour)]));
   return {
     players: rowsOf(ctx).map((row) => ({
@@ -43,6 +57,7 @@ function playersOf(ctx) {
       colour: colours.get(row.team),
       out: row.dead,
       camera: row.cameraPlayer !== null,
+      startName: started.get(row.team)?.slice(0, 200) || null,
     })),
   };
 }
@@ -59,8 +74,10 @@ function economyOf(ctx) {
   };
 }
 
+const NO_CAMERA = { x: 0, z: 0, distance: 0, yaw: 0, pitch: 0 };
+
 function viewOf(ctx) {
-  const { x, z, distance, yaw, pitch } = cameraPose(ctx.viewer);
+  const { x, z, distance, yaw, pitch } = ctx.viewer ? cameraPose(ctx.viewer) : NO_CAMERA;
   const followed = ctx.cameras?.players.find((p) => p.player === ctx.followed);
   const fog = ctx.wantedView ?? NO_FOG;
   return {
@@ -71,7 +88,8 @@ function viewOf(ctx) {
     distance: rounded(distance, 0),
     yaw: rounded(yaw),
     pitch: rounded(pitch),
-    quality: ctx.quality.setting,
+    quality: ctx.quality?.setting ?? "auto",
+    spoilers: ctx.settings.spoilers,
   };
 }
 

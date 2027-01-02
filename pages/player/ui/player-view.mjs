@@ -2,9 +2,9 @@
 // stacked energy and metal bars; a tap expands a row. Rows are made once and updated in place.
 // The page applies the actions by the toggle rule (interface.mjs).
 
+import { amount } from "../../ui/amount.mjs";
 import { element } from "../../ui/dom.mjs";
 import { icon } from "../../ui/icons.mjs";
-import { amount } from "../viewer/hud-model.mjs";
 import { comparesTeams, incomeSmoother, splitOf } from "./income-split.mjs";
 import { resourcePlayer } from "./player-view-model.mjs";
 import { mountResources } from "./resource-view.mjs";

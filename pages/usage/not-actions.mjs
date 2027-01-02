@@ -21,4 +21,12 @@ export const NOT_ACTIONS = [
     selector: "#resources .chosen",
     why: "opens the figures that a mouse sees by pointing: counted on touch alone it would say little",
   },
+  {
+    selector: "#bar .extra",
+    why: "a button of a part or of the page around the player: whose it is tells what it did",
+  },
+  {
+    selector: "[data-marks]",
+    why: "a group of marks switched on or off: the groups are their owner's, and no setting is kept",
+  },
 ];

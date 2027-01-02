@@ -1,6 +1,6 @@
 // An item of the Events panel (model.mjs) in words: who did what, and a quieter detail.
 
-import { amount } from "../../viewer/hud-model.mjs";
+import { amount } from "../../../ui/amount.mjs";
 
 const FIRSTS = {
   factory: "first factory",

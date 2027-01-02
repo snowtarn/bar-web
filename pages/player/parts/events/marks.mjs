@@ -1,5 +1,10 @@
-// The few events that are marked on the playback bar beside the replay's own markers
-// (graph/model.mjs EVENT_MARKER_LABELS).
+// The few events that are marked on the timeline, in groups of the panel's own.
+
+const GROUPS = [
+  { id: "dear-loss", label: "Expensive loss", shape: "triangle-down" },
+  { id: "commander-flown", label: "Commander flown", shape: "chevron" },
+  { id: "large-gift", label: "Large gift or capture", shape: "arrow" },
+];
 
 const LOSS_METAL = 5000;
 const GIFT_METAL = 3000;
@@ -19,7 +24,7 @@ function isLeaving({ team, frame }, outs) {
   return outs.some((o) => o.team === team && Math.abs(o.frame - frame) <= LEAVING_FRAMES);
 }
 
-/** The bar's markers from the panel's lists (model.mjs eventLists). */
+/** The marks from the panel's lists (model.mjs eventLists). */
 export function eventMarks({ losses, given, flown, highlights }) {
   const outs = highlights.filter((item) => item.kind === "out");
   const lost = losses.filter(
@@ -33,6 +38,18 @@ export function eventMarks({ losses, given, flown, highlights }) {
   ];
 }
 
-/** The replay's statistics with the marks among its events, for the bar. */
-export const withMarks = (stats, marks = []) =>
-  stats && marks.length > 0 ? { ...stats, events: [...stats.events, ...marks] } : stats;
+function timelineEvent({ kind, frame, team, what, place }, number, secondsOf) {
+  const { label } = GROUPS.find((group) => group.id === kind);
+  return {
+    ...{ id: `${kind}:${number}`, group: kind, seconds: secondsOf(frame), player: team, ...place },
+    label: what ? `${label}, ${what}` : label,
+  };
+}
+
+/** The message that puts the marks on the timeline. `secondsOf(frame)`: the recording's time. */
+export function timelineOf(marks, secondsOf) {
+  return {
+    groups: GROUPS.filter((group) => marks.some((m) => m.kind === group.id)),
+    events: marks.map((m, i) => timelineEvent(m, i, secondsOf)),
+  };
+}

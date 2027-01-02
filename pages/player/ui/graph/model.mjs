@@ -9,22 +9,18 @@ export const MARKER_LABELS = {
   "team-died": "Player out",
   "ally-eliminated": "Team eliminated",
 };
-// Markers only a replay with an events file has (events/marks.mjs).
-const EVENT_MARKER_LABELS = {
-  "dear-loss": "Expensive loss",
-  "commander-flown": "Commander flown",
-  "large-gift": "Large gift or capture",
-};
-const LABELS = { ...MARKER_LABELS, ...EVENT_MARKER_LABELS };
 // A mark may bring its own words (own-marks.mjs): `label` for itself, `kindLabel` for several.
-const kindLabel = (e) => e.kindLabel ?? LABELS[e.kind] ?? e.kind;
+const kindLabel = (e) => e.kindLabel ?? MARKER_LABELS[e.kind] ?? e.kind;
 const labelOf = (e) => e.label ?? kindLabel(e);
 
-/** The kinds the legend names, [kind, label]: every replay's, and those of its events it has. */
-export function legendKinds(stats) {
-  const there = new Set((stats?.events ?? []).map((e) => e.kind));
-  const ofEvents = Object.entries(EVENT_MARKER_LABELS).filter(([kind]) => there.has(kind));
-  return [...Object.entries(MARKER_LABELS), ...ofEvents];
+/** What the legend names: every replay's kinds, and the groups of the own marks there are. */
+export function legendKinds(ownMarks = []) {
+  const kinds = Object.entries(MARKER_LABELS).map(([kind, label]) => ({ kind, label }));
+  const groups = new Map(ownMarks.map((mark) => [mark.kind, mark]));
+  const own = [...groups.values()].map(({ kind, kindLabel, shape, icon }) => ({
+    ...{ kind, label: kindLabel, shape, icon },
+  }));
+  return [...kinds, ...own];
 }
 
 // At least one bin per column.
@@ -135,6 +131,5 @@ function whoOf(e, { teamName, allyName }) {
 }
 
 export function eventText(e, { clock, ...names }) {
-  const what = [labelOf(e), e.what].filter(Boolean).join(", ");
-  return [what, whoOf(e, names), clock(e.frame)].filter(Boolean).join(" · ");
+  return [labelOf(e), whoOf(e, names), clock(e.frame)].filter(Boolean).join(" · ");
 }

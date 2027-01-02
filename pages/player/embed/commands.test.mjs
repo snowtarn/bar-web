@@ -24,7 +24,7 @@ test("play, pause and seek", () => {
 test("messages right after one another keep what the ones before asked for", () => {
   const { ctx, done } = fakeGame();
   let now = 0;
-  const commands = commandsOn(ctx, null, () => now);
+  const commands = commandsOn(ctx, null, { clock: () => now });
   commands.pause();
   commands.speed({ speed: 100 });
   commands.play();

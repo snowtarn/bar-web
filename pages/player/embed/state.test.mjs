@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { fakeGame } from "./fake-game.mjs";
 import { checkedMessage } from "./messages.mjs";
 import { FROM_PLAYER, TOPICS } from "./protocol.mjs";
-import { frameOf, StateTeller, stateOf } from "./state.mjs";
+import { frameOf, momentKey, StateTeller, stateOf } from "./state.mjs";
 
 const playersIn = (topic, ctx) => stateOf(topic, ctx).players.map((p) => p.player);
 
@@ -34,6 +34,7 @@ test("a player has a name, a colour, a side, and perhaps a camera", () => {
     colour: "#ff8000",
     out: false,
     camera: true,
+    startName: "Bobby",
   });
 });
 
@@ -54,6 +55,15 @@ test("who is followed is told by the player's number", () => {
   assert.equal(stateOf("view", ctx).player, null);
   ctx.followed = 7;
   assert.equal(stateOf("view", ctx).player, 1);
+});
+
+test("the moment gone to is told until the viewer goes elsewhere", () => {
+  const { ctx } = fakeGame();
+  const moment = () => stateOf("time", ctx).moment;
+  ctx.seekToggle.choose(momentKey("raid"), 100);
+  assert.equal(moment(), "raid");
+  ctx.seekToggle.choose("chat:4", 100);
+  assert.equal(moment(), null);
 });
 
 function teller() {

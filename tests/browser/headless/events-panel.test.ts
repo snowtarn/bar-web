@@ -38,7 +38,7 @@ async function openAt(page: Page, frame: number): Promise<void> {
     transport.setPlayback(1, true);
     await transport.seek(to);
   }, frame);
-  await press(page, "#bar .events");
+  await press(page, "#bar .extra");
 }
 
 const until = (page: Page, frame: number) =>
@@ -88,8 +88,18 @@ test("the chat and the events are not open together", async () => {
     await openAt(page, 0);
     await press(page, "#bar .chat");
     assert.equal(await page.locator("#events").isVisible(), false);
-    await press(page, "#bar .events");
+    await press(page, "#bar .extra");
     assert.equal(await page.locator("#chat").isVisible(), false);
     assert.equal(await frameShown(page), 0);
+  });
+});
+
+test("the panel's marks are groups that the viewer switches off", async () => {
+  await withDemo(async (page) => {
+    const flights = page.locator("#bar .marker[data-shape=chevron]");
+    await flights.first().waitFor({ state: "attached" });
+    await press(page, '#bar-menu [data-marks="commander-flown"]');
+    await flights.first().waitFor({ state: "detached" });
+    assert.ok((await page.locator("#bar .marker.own").count()) > 0);
   });
 });

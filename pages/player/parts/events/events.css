@@ -1,21 +1,5 @@
-/* The Events panel (view.mjs): the left column, in the chat view's place, as only one of the two
-   is open at a time. Its button on the bar is the chat's twin. */
+/* The Events panel (view.mjs) in the left column (parts/parts.css). */
 
-#events {
-  left: calc(var(--safe-l) + var(--gap));
-  top: calc(var(--info-top) + var(--info-space, 0px));
-  bottom: calc(var(--bar-space) + var(--gap));
-  width: 340px;
-  display: flex;
-  flex-direction: column;
-  z-index: 14;
-  touch-action: pan-y;
-}
-#bar .row > button.events {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
 #events .head select {
   max-width: 140px;
 }
@@ -182,60 +166,10 @@
   font-weight: 400;
 }
 
-#events[hidden],
 #events [hidden] {
   display: none;
 }
 
-/* what the open panel covers, as with the open chat view (interface.css) */
-:root[data-events-open] #minimap-handle,
-:root[data-layout="phone"][data-events-open] :is(#unit-handle, #info) {
-  display: none;
-}
-:root[data-layout="phone"] #events {
-  top: calc(var(--safe-t) + var(--gap));
-  width: min(360px, 46vw);
-}
-@media (orientation: landscape) {
-  :root[data-layout="phone"][data-events-open] :is(#resources, #captions) {
-    display: none;
-  }
-}
-/* upright, one button more keeps to the bar's one row */
-@media (orientation: portrait) {
-  :root[data-layout="phone"] #bar .row.with-events {
-    column-gap: 3px;
-    padding: 0 4px;
-  }
-  :root[data-layout="phone"] #bar .row.with-events > [data-label] {
-    padding: 0;
-  }
-  :root[data-layout="phone"] #bar .row.with-events > [data-label]::after {
-    font-size: 9px;
-  }
-  :root[data-layout="phone"] #events {
-    top: auto;
-    right: calc(var(--safe-r) + var(--gap));
-    width: auto;
-    height: min(45dvh, 360px);
-  }
-  :root[data-layout="phone"][data-players-open][data-events-open] #players {
-    max-height: calc(
-      100dvh -
-      var(--safe-t) -
-      var(--bar-space) -
-      min(45dvh, 360px) -
-      3 *
-      var(--gap)
-    );
-  }
-}
-@media (orientation: portrait) and (max-width: 389px) {
-  :root[data-layout="phone"] #bar .row.with-events > [data-label] {
-    width: 38px;
-    min-width: 38px;
-  }
-}
 @media (pointer: coarse) {
   #events .tabs button {
     height: 36px;
@@ -251,18 +185,4 @@
   #events .credit {
     padding: 8px 0;
   }
-}
-
-/* its marks on the playback bar: a triangle down, a chevron up, an arrow to the right */
-#bar .marker[data-kind="dear-loss"]::after,
-.marker-shape[data-kind="dear-loss"] {
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-#bar .marker[data-kind="commander-flown"]::after,
-.marker-shape[data-kind="commander-flown"] {
-  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 50% 45%, 0 100%, 0 60%);
-}
-#bar .marker[data-kind="large-gift"]::after,
-.marker-shape[data-kind="large-gift"] {
-  clip-path: polygon(0 32%, 50% 32%, 50% 0, 100% 50%, 50% 100%, 50% 68%, 0 68%);
 }

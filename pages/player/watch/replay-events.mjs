@@ -31,6 +31,6 @@ export async function showReplayEvents(ctx, { path, id, fetchFn }) {
   const file = await readReplayEvents(path, id, fetchFn);
   if (!file) return;
   // without this part the replay plays on as one that has no events
-  const part = await import("../ui/events/wiring.mjs").catch(() => null);
-  part?.mountEvents(document.body, ctx, file);
+  const part = await import("../parts/events/panel.mjs").catch(() => null);
+  part?.mountEvents(ctx.parts.player("events"), file);
 }

@@ -49,4 +49,4 @@ What matters is set by constants at the top of the file:
 
 ## The panel
 
-`pages/player/ui/events/`; how it looks and behaves is in [interface-guide.md](interface-guide.md), "Events".
+`pages/player/parts/events/`, made as a page around the player would make it ([interface-guide.md](interface-guide.md), "Parts"); how it looks and behaves is in [interface-guide.md](interface-guide.md), "Events".

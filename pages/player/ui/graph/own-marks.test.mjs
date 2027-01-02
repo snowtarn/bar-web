@@ -19,12 +19,25 @@ const ids = (marks) => marks.shown.map((m) => m.id);
 
 test("a group switched off stays off when new marks come", () => {
   const marks = marksWith([event("one", "a", 1), event("two", "b", 2)]);
-  marks.toggle("a");
+  marks.toggle({ id: "a" });
   assert.deepEqual(ids(marks), ["two"]);
   marks.set({ groups: GROUPS, events: [event("three", "a", 3)] });
   assert.deepEqual(ids(marks), []);
-  marks.toggle("a");
+  marks.toggle({ id: "a" });
   assert.deepEqual(ids(marks), ["three"]);
+});
+
+test("each owner has marks and groups of its own", () => {
+  const marks = marksWith([event("one", "a", 1)]);
+  marks.set({ groups: GROUPS, events: [event("two", "a", 2)] }, "part");
+  assert.deepEqual(ids(marks), ["one", "two"]);
+  marks.toggle({ id: "a", owner: "part" });
+  assert.deepEqual(ids(marks), ["one"]);
+  marks.set({ groups: [], events: [] });
+  assert.deepEqual(
+    marks.groups.map((g) => g.owner),
+    ["part", "part"],
+  );
 });
 
 test("an event of a group that is not there is left out", () => {
@@ -34,7 +47,7 @@ test("an event of a group that is not there is left out", () => {
 test("every change is told", () => {
   let changes = 0;
   const marks = marksWith([], { onChange: () => changes++ });
-  marks.toggle("a");
+  marks.toggle({ id: "a" });
   assert.equal(changes, 2);
 });
 

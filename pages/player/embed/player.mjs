@@ -55,9 +55,8 @@ function guestSource(outer, open, site, arrived) {
 
 async function mounted({ ctx, outer, open, arrived }) {
   const teller = new StateTeller(ctx, (type, fields) => outer.say(type, fields));
-  ctx.marks.onPress = ({ id }) => outer.say("timelineClick", { id });
+  ctx.tellPage = (type, fields) => outer.say(type, fields);
   ctx.markers = new WorldMarkers(ctx.viewer, ctx.canvas, (id) => outer.say("markerClick", { id }));
-  ctx.onExtra = (id) => outer.say("buttonClick", { id });
   await ctx.ready;
   const commands = commandsOn(ctx, teller);
   commands.off({ parts: open.off ?? [] });

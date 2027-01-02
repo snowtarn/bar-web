@@ -82,16 +82,26 @@ It applies to the team views ("Their fog"), the fog switch, "Orders", "Cursors",
 - **Captions** at the top: at most 2 lines on a phone, 4 elsewhere, each shown for 6 s of game time. They fade on wall-clock time every display frame (a fade in steps looked like lag); a seek replaces them without animation. A caption reads "sender -> who: text". A tap on a caption opens the chat view at that line.
 - **The chat view** lists the chat said so far, follows playback until scrolled (then offers "Now"), filters by sender and audience, and on laptops has a search. Each line says who it was said to as an arrow: "-> all", "-> spectators", and for the sender's allies "-> team N", N being the number of the sender's ally team as the player overview numbers them ("Team N"), so the line reads the same in the captions and in the list (`player/ui/chat-model.mjs` `audienceLabel`, the one definition; the recording gives the sender's name; the team is the one the sender plays in the page's team tables, else the one they started in by the replay's own list (`stats.json` teams), so a player who has resigned since keeps it). A tap on a line seeks to 3 s before it. Chat lines are also ticks on the bar's line.
 
+## Parts
+
+`player/parts/`. A part of the interface is made as a page around the embedded player would make it ([embedding.md](embedding.md)). It gets one object and imports nothing of the player's inside (`parts/imports.test.mjs`):
+
+- **`player.on({time: ({seconds}) => …})`** hears what the player says, and **`player.send("seek", {seconds})`** sends any message of the protocol but those that open a recording, and `markers`, which no part has needed yet. Both are plain calls (`parts/host.mjs`): nothing is posted or copied. A topic asked for with `state` is told before `send` returns.
+- **Marks and buttons** are the part's own, beside those of other parts and of the page around.
+- **`player.place("column", {label, onClose})`** is where it draws (`parts/places.mjs`): an element of its own in the left column, which the chat and the parts take in turns. A page around has its own HTML for that.
+
+What a part needs that a page around could not get is added to the protocol, not reached for.
+
 ## Events
 
-`player/ui/events/`. A replay whose site has its events ([replay-events.md](replay-events.md)) gets an Events button beside the chat button. Any other replay has no button, no panel and no marks.
+`player/parts/events/`. A replay whose site has its events ([replay-events.md](replay-events.md)) gets an Events button beside the chat button. Any other replay has no button, no panel and no marks.
 
 - **The panel** takes the chat view's place, the left column or the sheet on an upright phone, and opening one closes the other. Its tabs are Highlights, Losses, Built, Given, Transports and Players, and a list beside its title chooses one player's events. Highlights are chosen by the page (the constants in `events/model.mjs`): commanders lost, given or flown, the game's dearest losses, fights, builds and gifts, the first tier 2 factory, and players out.
 - **Rows** follow playback until scrolled, then "Now" brings them back. A tap goes to 5 s before with the camera at the place, near enough to see it. The same row again, or Escape, goes back to the moment and the camera from before (`player/ui/go-to-moment.mjs`). Rows are buttons in a list, and the arrow keys go between the tabs.
 - **Without spoilers** the list ends at the moment shown: an event is told when it is over, a fight not while it lasts. A tap on a row leaves the list as long as it was, so the next row can be chosen, until the viewer goes elsewhere. "Show what comes" lists the rest, for this panel only. With spoilers on everything is listed, what is to come dimmed.
 - **Long lists** are drawn a hundred rows either side of the moment shown, with "Show earlier" and "Show more".
 - **Players** is a table of metal produced, damage dealt, units killed and units lost at the moment shown, by side. It names no totals for the sides.
-- **On the bar** three more kinds of marker (`events/marks.mjs`): an expensive loss, a commander flown by a transport, and a large gift or capture, at most ten of each. What a player leaves to others on going out is not marked. They merge, seek and show as the other markers do, and the legend names those a replay has.
+- **On the bar** three groups of marks of its own (`events/marks.mjs`): an expensive loss, a commander flown by a transport, and a large gift or capture, at most ten of each. What a player leaves to others on going out is not marked. They merge, seek and show as the other markers do, the legend names those a replay has, and the gear menu switches each group off.
 
 ## Player overview and unit view
 

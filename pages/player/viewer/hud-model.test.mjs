@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  amount,
   buildQueue,
   doingText,
   fromMinimap,
@@ -11,13 +10,6 @@ import {
   unitPanel,
   withEnglishNames,
 } from "./hud-model.mjs";
-
-test("amounts are written short: 950, 1.2k, 12k, 1.3M", () => {
-  assert.deepEqual(
-    [amount(950), amount(1234), amount(12345), amount(1.3e6)],
-    ["950", "1.2k", "12k", "1.3M"],
-  );
-});
 
 const DEFS = [{}, { name: "armpw" }, { name: "armlab" }];
 const details = (commands, more = {}) => ({

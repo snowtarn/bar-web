@@ -3,7 +3,6 @@
 
 import { remember } from "../../shared/settings-store.mjs";
 import { element, tagEvent, tagTracked } from "../../ui/dom.mjs";
-import { icon } from "../../ui/icons.mjs";
 import { cursorChoices } from "../cursors/wiring.mjs";
 import { sharedRangeSettings } from "../features/range-settings.mjs";
 import { advancedSection, markAdvanced } from "./advanced.mjs";
@@ -138,10 +137,12 @@ export function resourcesChoice(ctx, choice) {
 
 // The groups of marks that are not the statistics' own (graph/own-marks.mjs).
 function markGroups(ctx, choice) {
-  const buttons = (ctx.marks?.groups ?? []).map(({ id, label }) => {
-    const button = choice(label, `Marks on the timeline: ${label}`, () => ctx.marks.toggle(id));
-    button.classList.toggle("on", ctx.marks.isOn(id));
-    button.setAttribute("aria-pressed", String(ctx.marks.isOn(id)));
+  const buttons = (ctx.marks?.groups ?? []).map((group) => {
+    const title = `Marks on the timeline: ${group.label}`;
+    const button = choice(group.label, title, () => ctx.marks.toggle(group));
+    button.dataset.marks = group.id;
+    button.classList.toggle("on", ctx.marks.isOn(group));
+    button.setAttribute("aria-pressed", String(ctx.marks.isOn(group)));
     return button;
   });
   return buttons.length > 0 ? section("Marks", buttons) : [];

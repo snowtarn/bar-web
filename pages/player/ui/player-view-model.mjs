@@ -1,7 +1,7 @@
 // The player overview's values: one group per ally team, a row per team with resources, units
 // and a followable camera, spectators at the end. Plain values; player-view.mjs draws them.
 
-import { amount } from "../viewer/hud-model.mjs";
+import { amount } from "../../ui/amount.mjs";
 import { cssColour } from "./colour.mjs";
 import { allyTeamName, unnamedTeamName } from "./team-name.mjs";
 

@@ -1,6 +1,8 @@
 // The interface's state as the embedded player reads it: two sides, Alice against Bob and Carol,
 // 10 s of 30 frames, for the tests.
 
+import { Toggle } from "../ui/toggle.mjs";
+
 const stock = (current) => ({ current, storage: 100, income: 2.54, expense: 1 });
 const team = (id, allyTeam) => ({ id, allyTeam, name: "", colour: [1, 0.5, 0], present: true });
 const state = (metal, dead = false) => ({
@@ -54,7 +56,12 @@ export function fakeGame({ carolOut = false } = {}) {
     marks: { set: note("marks") },
     markers: { set: note("markers") },
     extras: { set: note("extras") },
-    stats: { events: [{ frame: 130, kind: "tier2", team: 1, allyTeam: 1 }] },
+    settings: { spoilers: false },
+    seekToggle: new Toggle(),
+    stats: {
+      teams: [{ team: 1, name: "Bobby" }],
+      events: [{ frame: 130, kind: "tier2", team: 1, allyTeam: 1 }],
+    },
     followCamera: note("follow"),
     setView: note("view"),
     refillMenu: note("refill"),
