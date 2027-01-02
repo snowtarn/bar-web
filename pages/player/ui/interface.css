@@ -2361,11 +2361,11 @@ canvas.cursor-layer[hidden] {
   min-height: var(--touch);
 }
 
-/* The end of a replay (player/watch/replay-end.mjs): no scrim, the last picture stays in view. */
-.replay-end h2 {
+/* The end of a replay (player/parts/end): no scrim, the last picture stays in view. */
+#end h2 {
   font-size: 20px;
 }
-.replay-end .winner {
+#end .winner {
   color: var(--ui-text);
   font-weight: 600;
 }

@@ -11,10 +11,6 @@ const DETAILS = {
   id: ID,
   fileName: "2026-12-16_04-40-54-941_Isidis Crack 1.1_2026.09.03.sdfz",
   teams: [{ team: 0, allyTeam: 1, name: "Amy" }],
-  events: [
-    { frame: 8, kind: "tier2", allyTeam: 1 },
-    { frame: 9, kind: "ally-eliminated", allyTeam: 0 },
-  ],
   ahead: [
     { url: `${REC}manifest.json`, bytes: 0, kind: "recording" },
     { url: `${REC}start.bin.br?sha256=ab`, bytes: 47, kind: "recording" },
@@ -22,7 +18,7 @@ const DETAILS = {
   ],
 };
 
-test("a details file gives the recording's folder, the map's minimap, its file, its players and the teams that lost", () => {
+test("a details file gives the recording's folder, the map's minimap, its file and its players", () => {
   assert.deepEqual(recordedOf(DETAILS), {
     id: ID,
     enhanced: true,
@@ -30,7 +26,6 @@ test("a details file gives the recording's folder, the map's minimap, its file, 
     minimap: "maps/isidis-crack-1-1.minimap.br",
     fileName: DETAILS.fileName,
     players: [{ name: "Amy", allyTeam: 1 }],
-    out: [0],
   });
 });
 

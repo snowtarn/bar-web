@@ -6,9 +6,9 @@ import { contentFallbacks } from "../../shared/data-sources.mjs";
 import { finerModelsAt } from "../../shared/finer-models.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { mountCreditLink } from "../../ui/credit-link.mjs";
+import { mountEndCard } from "../parts/end/panel.mjs";
 import { WorldMarkers } from "../ui/world-markers.mjs";
 import { pageMeasures } from "../watch/measures.mjs";
-import { watchReplayEnd } from "../watch/replay-end.mjs";
 import { showFailure, watch } from "../watch/watch.mjs";
 import { commandQueue } from "./command-queue.mjs";
 import { commandsOn } from "./commands.mjs";
@@ -66,7 +66,7 @@ async function mounted({ ctx, outer, open, arrived }) {
   commands.state({ topics: open.state ?? [] });
   arrived(commands);
   teller.start();
-  watchReplayEnd(document.body, ctx.transport, {});
+  mountEndCard(ctx.parts.player("end"));
 }
 
 const tellFailure = (outer, error) =>

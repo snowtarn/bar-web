@@ -26,8 +26,8 @@ export function linkAddresses(entry, pages) {
     content,
     fallbacks,
     minimap: entry.minimap ? fromIndex(entry.minimap, pages) : null,
-    // for the loading screen and the end card
-    details: { fileName: entry.fileName, players: entry.players, out: entry.out },
+    // for the loading screen and the next replay
+    details: { fileName: entry.fileName, players: entry.players },
   };
 }
 

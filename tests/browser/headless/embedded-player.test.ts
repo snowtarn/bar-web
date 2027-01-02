@@ -119,7 +119,7 @@ test("the recording plays to its end, and a seek goes back", async () => {
     await send(page, "state", { topics: [...TOPICS] });
     await send(page, "speed", { speed: 4 });
     await untilHeard(page, "ended");
-    await player.waitForSelector(".replay-end", PATIENCE);
+    await player.waitForSelector("#end", PATIENCE);
     await send(page, "seek", { seconds: 2 });
     const time = await untilHeard(page, "time", "!m.ended && m.seconds < 3");
     assert.equal((time as { length: number }).length, 7.97); // from the first frame to the last

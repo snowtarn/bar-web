@@ -5,6 +5,7 @@
 
 import { eventsFromGex } from "../../../../pages/player/data/gex-events.mjs";
 import { gexSample } from "../../../../pages/player/data/gex-sample.mjs";
+import { mountEndCard } from "../../../../pages/player/parts/end/panel.mjs";
 import { mountEvents } from "../../../../pages/player/parts/events/panel.mjs";
 import { mountInterface } from "../../../../pages/player/ui/interface.mjs";
 import { element } from "../../../../pages/ui/dom.mjs";
@@ -48,6 +49,12 @@ function standInMinimap(e) {
 
 const CREDIT = { name: "a made-up game", url: "https://example.com/" };
 
+// What the watch page's end card offers (watch/site-source.mjs).
+const AROUND = {
+  pages: [{ label: "All replays", href: "#replays" }],
+  findNext: async () => ({ id: "next", href: "#next", map: "Isidis", size: "1v1", durationS: 461 }),
+};
+
 const fakeEvents = (minutes, players) =>
   eventsFromGex(gexSample({ minutes, players }), { credit: CREDIT });
 
@@ -67,6 +74,7 @@ export async function demo(root, params) {
   ui.setCameras(fakeCameras(stats));
   if (params.has("events"))
     mountEvents(ui.ctx.parts.player("events"), fakeEvents(minutes, players));
+  mountEndCard(ui.ctx.parts.player("end"), AROUND);
   document.documentElement.setAttribute("data-has-selection", "");
   globalThis.demoUi = ui; // for the browser tests
   await ui.ctx.ready;
