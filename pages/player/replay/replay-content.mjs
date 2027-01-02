@@ -96,9 +96,10 @@ async function one(source, entry) {
 
 const demoEntry = (info) => ({ path: demoPath(info), stamp: info.fileName });
 
-async function readExpected(source, info) {
+// `own`: the replay file where the page has it already.
+async function readExpected(source, info, own) {
   const entry = demoEntry(info);
-  const file = await one(source, entry);
+  const file = own ?? (await one(source, entry));
   const expected = expectedFromDemo(await gunzip(file), info.fileName);
   const problems = demoProblems(expected, info);
   if (problems.length > 0) throw new Error(problems.join("; "));
@@ -403,8 +404,8 @@ async function plannedContent(source, setup, plan, { lazy, onPlan, packsBeside }
   };
 }
 
-export async function replayContent(source, info, options = {}) {
-  const demo = await readExpected(source, info);
+export async function replayContent(source, info, { replayFile, ...options } = {}) {
+  const demo = await readExpected(source, info, replayFile);
   const content = await gameContent(source, { game: info.gameVersion, map: info.map }, options);
   return {
     ...content,

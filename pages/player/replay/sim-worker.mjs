@@ -16,6 +16,9 @@
 //   defaultSettings  engine settings the manifest's own override key by key
 //   interfaceSettings  the settings that BAR's LuaUI keeps, under the default ones: a running
 //                  game may change them, so a snapshot fits whatever they are
+//   record         a recording run (recording-run.mjs): the file name for the raw recording in the
+//                  page's private file system; the result says what it `recorded`
+//   replayFile     the replay file, where the page has it already
 //   memoryCensus   true: count the workers this worker makes (memory/census.mjs)
 //   snapshots      whether the game may go on from the data host's snapshot of it (player/snapshot/):
 //                  false: never, true: wait for it, "ahead": unless it takes too long (ahead.mjs)
@@ -90,6 +93,7 @@ import {
 } from "./program.mjs";
 import { progressReports } from "./progress.mjs";
 import { createReadTrace } from "./read-trace.mjs";
+import { openRecording, RECORDING_SETTINGS } from "./recording-run.mjs";
 import { remembered } from "./remembered.mjs";
 import { RepeatSampler } from "./repeat-sampler.mjs";
 import {
@@ -115,7 +119,7 @@ import {
 import { standIn } from "./stand-in.mjs";
 import { missingBytes, withRoom } from "./storage-room.mjs";
 import { storeFetch } from "./store-fetch.mjs";
-import { expectedUntil, LiveSync, simSummary, verify } from "./sync-check.mjs";
+import { expectedUntil, gameEndIn, LiveSync, simSummary, verify } from "./sync-check.mjs";
 import { MODELS_BATCH } from "./warm-up.mjs";
 import { checkWideMemory, staysBelow } from "./wide-memory.mjs";
 import { poolThreads } from "./workers.mjs";
@@ -267,9 +271,10 @@ async function linkInputs(manifest, request) {
   const info = await requestInfo(request);
   const refusal = engineMismatch(info, manifest.engineVersion);
   if (refusal) return { info, refusal };
-  const wanted = { game: info.gameVersion, map: info.map, replay: info };
+  const { replayFile } = request;
+  const wanted = { game: info.gameVersion, map: info.map, replay: replayFile ? null : info };
   const inputs = await sourceInputs(manifest, request.source, wanted, (source, options) =>
-    replayContent(source, info, options),
+    replayContent(source, info, { ...options, replayFile }),
   );
   return { info, ...inputs };
 }
@@ -866,7 +871,9 @@ function startOf(manifest, request) {
 }
 
 // What stands in for the game's LuaUI: its entry file, and the texts it finds in the write directory.
+// A recording has the game's own LuaUI loaded: it names the players' colours.
 async function luaUIOf(request, settings, fromSnapshot) {
+  if (request.record) return { texts: {} };
   const luaUI = luaUIReplacement(luaUIModeOf(request), settings, {
     ...request.uiOptions,
     autoReady: request.placeStart !== true,
@@ -917,7 +924,9 @@ async function run(asked) {
   log(`[engine] ${arch} build`);
   const ahead = engineAhead(manifest);
   const live = request.skirmish || request.setup || request.spectate;
-  const settings = settingsOf(manifest, request);
+  const settings = request.record
+    ? { ...settingsOf(manifest, request), ...RECORDING_SETTINGS }
+    : settingsOf(manifest, request);
   const [widget, { inputs, snapshot, refused, lost }] = await Promise.all([
     fetchText(manifest.widget),
     startOf(manifest, request),
@@ -948,7 +957,9 @@ async function run(asked) {
   let fallback = null;
   let logged = false;
   let engineStep = null;
+  let gameEnd = Number.POSITIVE_INFINITY;
   onLogLine = (line) => {
+    gameEnd = Math.min(gameEnd, gameEndIn(line));
     if (!logged) mark("engine-first-log");
     logged = true;
     const step = enginePhaseOf(line);
@@ -990,6 +1001,7 @@ async function run(asked) {
   const carried = (entry) => snapshot && carriedFile(snapshot.state.pieces, entry);
   const blockCache = manifest.blockCache ? createBlockCache(manifest.blockCache) : null;
   const small = await hasSmallMemory(request);
+  const recording = request.record ? await openRecording(request.record) : null;
   const engine = startEngine(createEngine, {
     wasm: manifest.wasm,
     program: program(manifest, ahead.compiled, files.programBytes),
@@ -1021,6 +1033,7 @@ async function run(asked) {
           origin: timings.started,
           standIn: textureStandIn,
         });
+      recording?.mount(m);
       if (blockCache) engineFs.cacheReads(m, blockCache, packPlace);
       readCounts = engineFs.countReads(m, (bytes) => {
         if (engineStep === "engine-archive")
@@ -1059,6 +1072,7 @@ async function run(asked) {
   const watcher = watchProgress(module, expected);
   const configTimer = live ? watchBarConfig(module, () => timings.firstFrame !== undefined) : null;
   const exit = await engine.exited;
+  const recorded = recording?.close();
   hosting?.close();
   clearInterval(watcher);
   clearInterval(configTimer);
@@ -1070,7 +1084,11 @@ async function run(asked) {
     blockCache: blockCache && { ...manifest.blockCache, ...blockCache.stats },
     readTrace: readTrace(),
   };
-  const result = report({ module, manifest, expected, files, splat, exit, timings, reads });
+  const checksums = engineFs.readText(module, engineFs.CHECKSUMS);
+  const sync = live ? unchecked(checksums) : verify(checksums, expected, gameEnd);
+  const run = { module, manifest, expected, files, splat, exit, timings, reads, checksums, sync };
+  const result = report(run);
+  if (recorded) result.recorded = { ...recorded, checksums };
   if (live) result.skirmish = true;
   if (fallback)
     result.files.fallback = { ...fallbackSummary(fallback.report()), helper: helperSummary };
@@ -1115,10 +1133,9 @@ function unchecked(checksums) {
   return { checked: false, framesLogged, problems: [] };
 }
 
-function report({ module, manifest, expected, files, splat, exit, timings, reads }) {
-  const checksums = engineFs.readText(module, engineFs.CHECKSUMS);
+function report(run) {
+  const { module, manifest, expected, files, splat, exit, timings, reads, checksums, sync } = run;
   const timing = engineFs.readText(module, engineFs.TIMING);
-  const sync = expected.replay === null ? unchecked(checksums) : verify(checksums, expected);
   const engineSeconds = (timings.ended - timings.engineStarted) / 1000;
   const result = {
     replay: expected.replay,
