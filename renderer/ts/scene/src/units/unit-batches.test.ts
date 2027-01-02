@@ -181,12 +181,11 @@ test("a damaged unit large on screen gets a health bar above it", () => {
   );
 });
 
-test("only damage beyond normal construction health adds a health bar", () => {
-  for (const health of [0.5, 0.48, 0.6]) {
-    const b = batch([{ def: 1, z: -5, health, flags: 4, built: 0.5 }]);
-    assert.equal(b.barCount, 1);
-    assert.deepEqual([b.bars[3], b.bars[6], b.bars[7]], [0.5, 0, 1]);
-  }
+test("health that only follows the construction has no bar of its own", () => {
+  const barsAt = (health: number) =>
+    batch([{ def: 1, z: -5, health, flags: 4, built: 0.5 }]).barCount;
+  assert.deepEqual([0.48, 0.5, 0.52].map(barsAt), [1, 1, 1]);
+  assert.deepEqual([0.45, 0.55].map(barsAt), [2, 2]);
 });
 
 test("a unit being built gets a build bar, below its health bar when it has one", () => {
