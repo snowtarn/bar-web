@@ -7,7 +7,14 @@ import { ExitError } from "../common/exit-error.ts";
 import { tempDir, writeReplay } from "../common/testing.ts";
 import { engineThreadArgs, parsePublishArgs } from "./options.ts";
 import { plan } from "./plan.ts";
-import { earlyList, forgetEngineRun, identify, type Publish, readers } from "./publish.ts";
+import {
+  earlyList,
+  forgetEngineRun,
+  identify,
+  type Publish,
+  readers,
+  timesLine,
+} from "./publish.ts";
 import { runInTurn, runTogether, type Step } from "./steps.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
@@ -133,4 +140,20 @@ test("steps run together that fail are named, with their log", async () => {
     ]),
     { message: "failed: early-textures (log: /work/early-textures.log)" },
   );
+});
+
+test("a recording made elsewhere is unpacked, not recorded", () => {
+  const file = join(tempDir(), "game.rec");
+  writeFileSync(file, "");
+  const text = plan(publishOf("--package", file));
+  assert.match(text, / {2}record +skipped/);
+  assert.match(text, / {2}unpack +pending/);
+});
+
+test("the last line has the package's hash once it is known", () => {
+  const p = publishOf();
+  assert.equal(JSON.parse(timesLine(p)).package, null);
+  mkdirSync(p.work, { recursive: true });
+  writeFileSync(join(p.work, "package.sha256"), "abc\n");
+  assert.equal(JSON.parse(timesLine(p)).package, "abc");
 });

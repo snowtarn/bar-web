@@ -21,6 +21,12 @@ export function tableAt(view: DataView, at: number): Table {
   return { count, recordAt: (id) => first + id * recordBytes };
 }
 
+/** The table that starts at byte `at` of `block`, as it is now: its header and its records. */
+export function tableBytesAt(block: Uint8Array, at: number): Uint8Array {
+  const { count, recordAt } = tableAt(new DataView(block.buffer, block.byteOffset), at);
+  return block.slice(at, recordAt(count));
+}
+
 /** The table the block header's `field` points to; null when the block has none. */
 export function headerTable(view: DataView, field: number): Table | null {
   const at = view.getUint32(field, true);

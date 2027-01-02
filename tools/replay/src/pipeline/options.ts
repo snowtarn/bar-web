@@ -7,6 +7,7 @@ export interface PublishOptions {
   input: string; // a replay file, or a fetched replay's id or link
   out: string; // the out root
   raw: string | null; // a raw recording to use instead of recording
+  package: string | null; // a recording made elsewhere, instead of recording and encoding
   keepRaw: boolean;
   force: boolean;
   noGround: boolean;
@@ -19,7 +20,7 @@ export interface PublishOptions {
 }
 
 export const USAGE =
-  "usage: replay publish [--raw FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--low-memory] [--engine-threads N] [--plan] <replay file | id> <out root>";
+  "usage: replay publish [--raw FILE | --package FILE] [--keep-raw] [--force] [--no-ground] [--no-textures] [--threads N] [--draft] [--low-memory] [--engine-threads N] [--plan] <replay file | id> <out root>";
 
 // A draft's chunk compressor and astcenc preset: about a quarter of the compressing time of
 // the default Brotli 9, for larger chunks; the phone textures several times faster.
@@ -42,6 +43,7 @@ export function parsePublishArgs(args: string[]): PublishOptions {
     allowPositionals: true,
     options: {
       raw: { type: "string" },
+      package: { type: "string" },
       "keep-raw": { type: "boolean", default: false },
       force: { type: "boolean", default: false },
       "no-ground": { type: "boolean", default: false },
@@ -57,10 +59,14 @@ export function parsePublishArgs(args: string[]): PublishOptions {
   if (positionals.length !== 2 || !input || !out) throw new ExitError(USAGE);
   if (values.raw && !existsSync(values.raw))
     throw new ExitError(`no such raw recording: ${values.raw}`);
+  if (values.package && !existsSync(values.package))
+    throw new ExitError(`no such package: ${values.package}`);
+  if (values.package && (values.raw || values.draft)) throw new ExitError(USAGE);
   return {
     input,
     out,
     raw: values.raw ?? null,
+    package: values.package ?? null,
     keepRaw: values["keep-raw"],
     force: values.force,
     noGround: values["no-ground"],

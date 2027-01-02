@@ -3,10 +3,10 @@
 // feature definitions with live features, read from the recording's own
 // definition tables.
 import { modelPaths, texturePaths } from "../../../../renderer/ts/scene/src/models/model-loader.ts";
+import type { StreamFrame } from "../../../../renderer/ts/stream/src/format/frame.ts";
+import type { DefNames } from "../../../../renderer/ts/stream/src/tracks/details-track.ts";
 import { cString, tableAt } from "./block-tables.ts";
 import { countShots } from "./projectile-use.ts";
-import type { Recording } from "./recording.ts";
-import type { Frame } from "./replay.ts";
 import { countSounds } from "./sound-use.ts";
 
 const DEF_MODEL = 64;
@@ -21,6 +21,19 @@ export interface Definition {
   model: string;
   textures: string[];
   flags: number;
+}
+
+/** What is read of a frame here. */
+export type UsedFrame = Pick<StreamFrame, "events" | "units" | "unitCount" | "features">;
+
+/** What is read of a recording, a raw one (recording.ts) or an encoded one (decoded.ts). `start` is
+ * there from the first frame on. */
+export interface UsedRecording {
+  readonly start: {
+    replay: { block: Uint8Array; tableBytes: (table: number) => Uint8Array };
+    features: Map<number, Uint32Array>; // as after the first frame
+  } | null;
+  readonly defNames: DefNames[];
 }
 
 export interface AssetUse {
@@ -55,7 +68,7 @@ export class UseCollector {
   private readonly soundPlays = new Map<number, number>();
   private readonly shots = new Map<number, number>();
 
-  add(f: Frame): void {
+  add(f: UsedFrame): void {
     countSounds(f.events, this.soundPlays);
     countShots(f.events, this.shots);
     for (let r = 0; r < f.unitCount; r++) this.units.add((f.units[r * 8 + 1] as number) & 0xffff);
@@ -65,7 +78,7 @@ export class UseCollector {
   }
 
   // The use of every frame added, with the recording read to its end.
-  result(recording: Recording): AssetUse {
+  result(recording: UsedRecording): AssetUse {
     const start = recording.start;
     if (!start) throw new Error("no frames");
     const features = new Set(this.features);

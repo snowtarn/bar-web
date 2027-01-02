@@ -5,6 +5,7 @@
 //   record          the engine plays the replay, the recorder writes the raw recording
 //   encode          the recording, one for every device
 //   assets          the files the recording needs, by content hash (assets.json)
+//   pack            the SHA-256 of the recording as one file (package/), to compare it by
 //   stats           statistics and markers from the raw file, chat and cameras from the replay
 //   early-textures  the phone textures of what the first frame uses, into the texture cache
 //                   while the engine records (the textures step finds them there)
@@ -22,6 +23,9 @@
 // (its publish.json is there) is skipped unless --force; its cursors are added if it has none, and
 // the index is always made again. An out root holds one version (key) of a replay: assemble removes
 // the replay's folders under other keys.
+// With --package the recording was made elsewhere: `unpack` checks it and puts it in the place of
+// record, encode and pack, and assets and stats read it instead of the raw file. Its folder is the
+// same as one recorded here, but for the damage in stats.json (whole numbers).
 // The same replay and options give the same bytes. One publish at a time per out root.
 import {
   existsSync,
@@ -65,6 +69,8 @@ import {
 export const STEPS = [
   "record",
   "encode",
+  "pack",
+  "unpack",
   "assets",
   "stats",
   "early-textures",
@@ -173,7 +179,7 @@ async function assets(p: Publish, following: boolean) {
       rmSync(join(p.work, dir), { recursive: true, force: true });
   return runStep(p, "assets", [
     "assets",
-    p.raw,
+    p.o.package ? p.stage : p.raw,
     join(p.work, "assets"),
     "--replay",
     p.replay,
@@ -196,14 +202,38 @@ async function stats(p: Publish, following: boolean) {
   }
   return runStep(p, "stats", [
     "stats",
-    "--raw",
-    p.raw,
+    ...(p.o.package ? [p.stage] : ["--raw", p.raw]),
     "--replay",
     p.replay,
     "--out",
     join(p.work, "stats"),
     ...follow(following),
   ]);
+}
+
+// Before the stage gets anything that the encoder did not write. A raw file that was given has no
+// checksums beside it.
+async function pack(p: Publish) {
+  if (p.o.raw) return;
+  await runStep(p, "pack", [
+    "pack",
+    p.stage,
+    packageHashFile(p),
+    "--checksums",
+    join(p.work, "record", "engine", "checksums.txt.gz"),
+    "--hash",
+  ]);
+}
+
+const packageHashFile = (p: Publish) => join(p.work, "package.sha256");
+
+/** What the recording's package would be named by; null when it is not known. */
+export const packageHash = (p: Publish): string | null =>
+  existsSync(packageHashFile(p)) ? readFileSync(packageHashFile(p), "utf8").trim() : null;
+
+async function unpack(p: Publish, file: string) {
+  if (!stepDone(p, "unpack")) rmSync(p.stage, { recursive: true, force: true });
+  await runStep(p, "unpack", ["unpack", file, p.stage, "--replay", p.replay]);
 }
 
 const textureCache = (p: Publish) => [
@@ -279,7 +309,7 @@ export function nothingPublished(error: Error): Error {
 
 // Nothing of an earlier recording counts for a new one.
 function forgetRecording(p: Publish) {
-  for (const s of ["record", "encode", "assets", "stats", "early-textures"])
+  for (const s of ["record", "encode", "pack", "assets", "stats", "early-textures"])
     rmSync(marker(p, s, "done"), { force: true });
   for (const f of [p.raw, `${p.raw}.complete`, `${p.raw}.failed`]) rmSync(f, { force: true });
 }
@@ -321,6 +351,20 @@ async function readRawFile(p: Publish) {
   }
   forgetEarlyList(p);
   await runSteps(p, readers(p, false));
+}
+
+// A recording made elsewhere is read one step after the other, as with --low-memory: nobody waits
+// for it.
+async function readPackage(p: Publish, file: string) {
+  await unpack(p, file);
+  await assets(p, false);
+  await stats(p, false);
+}
+
+async function readRecording(p: Publish) {
+  if (p.o.package) return readPackage(p, p.o.package);
+  await readRawFile(p);
+  await pack(p);
 }
 
 // The asset list and the statistics join the recording once it is made.
@@ -488,7 +532,7 @@ async function publishSteps(p: Publish) {
     return;
   }
   prepareForce(p);
-  await readRawFile(p);
+  await readRecording(p);
   placeSideFiles(p);
   await sideFiles(p);
   await assemble(p);
@@ -500,9 +544,10 @@ async function publishSteps(p: Publish) {
   process.stdout.write(text);
 }
 
-/** The last line of a publish's output, also of a failed one: the steps it ran and their
- * times, for the job (its per-step durations). */
-export const timesLine = (p: Publish) => `${JSON.stringify({ steps: stepTimes(p) })}\n`;
+/** The last line of a publish's output, also of a failed one, for the job: the steps it ran and
+ * their times, and the recording's package by its SHA-256. */
+export const timesLine = (p: Publish) =>
+  `${JSON.stringify({ steps: stepTimes(p), package: packageHash(p) })}\n`;
 
 /** Publishes, holding the out root's lock. */
 export async function publish(p: Publish): Promise<void> {

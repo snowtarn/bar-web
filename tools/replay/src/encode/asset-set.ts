@@ -6,7 +6,7 @@
 // stay where BAR's pool keeps them (pool/xx/<md5>.gz); the map's files are put,
 // gzipped, into a store named by their SHA-256 (sha256/xx/<hash>.gz). A viewer
 // fetches each file by its entry, so nothing else of the game is downloaded.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -34,8 +34,10 @@ import {
 } from "../../../../renderer/ts/scene/src/reader/render-interface.generated.ts";
 import { HeaderField } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
 import { storeUrl } from "../textures/store.ts";
-import { type AssetUse, UseCollector } from "./assets.ts";
+import { type AssetUse, UseCollector, type UsedFrame, type UsedRecording } from "./assets.ts";
 import { cString, tableAt } from "./block-tables.ts";
+import { DecodedRecording } from "./decoded.ts";
+import { FileSource } from "./file-source.ts";
 import { projectileModels } from "./projectile-use.ts";
 import { rawFileStream } from "./raw-file.ts";
 import { Recording } from "./recording.ts";
@@ -95,7 +97,7 @@ export function blockNames(block: Uint8Array, unitDefs: number[]) {
 }
 
 // Pictures of the unit definitions used, from the definitions' names (the details track).
-function pictures(recording: Recording, unitDefs: number[]): string[] {
+function pictures(recording: UsedRecording, unitDefs: number[]): string[] {
   const used = new Set(unitDefs);
   return recording.defNames
     .filter((d) => used.has(d.def))
@@ -193,9 +195,9 @@ interface Sources {
 // The set of the files `use` (of the frames read so far) needs. The map's own files are put
 // into the store (gzip level 9 of a map's tiles takes seconds: done at the first frame, it
 // does not come after the engine).
-async function listOf(recording: Recording, use: AssetUse, s: Sources): Promise<AssetSet> {
+async function listOf(recording: UsedRecording, use: AssetUse, s: Sources): Promise<AssetSet> {
   const { inGame, inMap, store, o } = s;
-  const start = recording.start as NonNullable<Recording["start"]>;
+  const start = recording.start as NonNullable<UsedRecording["start"]>;
   const names = blockNames(start.replay.block, use.unitDefs);
   const files = new Map<string, AssetEntry>();
   const add = (path: string, group: string) => {
@@ -252,8 +254,24 @@ function addAtlas(path: string, files: Map<string, AssetEntry>, s: Sources): voi
   files.set(path, s.store.put(path, kept, "effects"));
 }
 
-export async function assetSet(rawPath: string, o: AssetOptions): Promise<AssetSet> {
-  const recording = new Recording();
+type Played = UsedRecording & { frames: (follow?: boolean) => AsyncIterable<UsedFrame> };
+
+/** The recording at `path`: an encoded one's folder, or a raw file. */
+function opened(path: string): Played {
+  if (statSync(path, { throwIfNoEntry: false })?.isDirectory())
+    return new DecodedRecording(new FileSource(path));
+  const raw = new Recording();
+  return {
+    get start() {
+      return raw.start;
+    },
+    defNames: raw.defNames,
+    frames: (follow) => raw.frames(rawFileStream(path, follow)),
+  };
+}
+
+export async function assetSet(path: string, o: AssetOptions): Promise<AssetSet> {
+  const recording = opened(path);
   const collector = new UseCollector();
   const sources = {
     inGame: await gameFiles(o),
@@ -262,7 +280,7 @@ export async function assetSet(rawPath: string, o: AssetOptions): Promise<AssetS
     o,
   };
   let started = false;
-  for await (const f of recording.frames(rawFileStream(rawPath, o.follow))) {
+  for await (const f of recording.frames(o.follow)) {
     collector.add(f);
     if (!started && recording.start) {
       const early = await listOf(recording, collector.result(recording), sources);
@@ -270,6 +288,6 @@ export async function assetSet(rawPath: string, o: AssetOptions): Promise<AssetS
       started = true;
     }
   }
-  if (!recording.start) throw new Error(`${rawPath}: no frames`);
+  if (!recording.start) throw new Error(`${path}: no frames`);
   return listOf(recording, collector.result(recording), sources);
 }

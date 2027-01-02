@@ -4,8 +4,15 @@ import { DRAFT_COMPRESSOR, DRAFT_TEXTURE_QUALITY } from "./options.ts";
 import { finished, type Publish, STEPS } from "./publish.ts";
 import { OTHER_NICE, RECORD_NICE, stepDone } from "./steps.ts";
 
+const RECORDING_STEPS = ["record", "encode", "pack"];
+
+/** Whether a publish has no such step: it makes a recording, or unpacks a given one. */
+const isPassedOver = (p: Publish, step: string) =>
+  p.o.package ? RECORDING_STEPS.includes(step) : step === "unpack";
+
 function stepState(p: Publish, step: string): string {
   if (step.endsWith("textures") && p.o.noTextures) return "skipped";
+  if (isPassedOver(p, step)) return "skipped";
   if (step === "record" && p.o.raw) return `given: ${p.raw}`;
   return stepDone(p, step) ? "done" : "pending";
 }

@@ -11,7 +11,6 @@ import {
   SLOT_HEADER_BYTES,
   SlotWord,
   TABLE_HEADER_BYTES,
-  TableWord,
   TERRAIN_CHANGE_BYTES,
   TerrainLogWord,
 } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
@@ -26,6 +25,7 @@ import type {
   ViewFrame,
   ViewTeamChange,
 } from "../../../../renderer/ts/stream/src/tracks/view-track.ts";
+import { tableBytesAt } from "./block-tables.ts";
 import { type RawFrame, type TrackEntry, TrackKind } from "./raw.ts";
 
 export interface UnitPieces {
@@ -257,11 +257,6 @@ export class BlockReplay {
 
   // The table's bytes as they are now.
   tableBytes(table: number): Uint8Array {
-    const at = this.layout.tables[table] as number;
-    const w = this.words.subarray(at / 4, at / 4 + 4);
-    const bytes =
-      (w[TableWord.recordsOffset] as number) +
-      (w[TableWord.count] as number) * (w[TableWord.recordBytes] as number);
-    return this.block.slice(at, at + bytes);
+    return tableBytesAt(this.block, this.layout.tables[table] as number);
   }
 }

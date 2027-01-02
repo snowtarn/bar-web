@@ -1,5 +1,6 @@
-// replay assets <raw recording> <dir> --content DIR --map DIR --store DIR [--replay FILE]
+// replay assets <raw recording | recording dir> <dir> --content DIR --map DIR --store DIR [--replay FILE]
 //          [--follow] [--early FILE]
+// The recording is read from its raw file or, with the same result, as a player decodes it.
 // Writes the recording's assets.json into <dir> (asset-set.ts: the game's and
 // the map's files a viewer reads, by content hash) and puts the map's files into
 // the store. If <dir> is a recording's directory (it has manifest.json), the
@@ -34,7 +35,7 @@ export async function run(args: string[]): Promise<void> {
   const [raw, dir] = positionals;
   if (!raw || !dir || !values.content || !values.map || !values.store)
     throw new ExitError(
-      "usage: replay assets <raw> <dir> --content DIR --map DIR --store DIR [--replay FILE]",
+      "usage: replay assets <raw | recording dir> <dir> --content DIR --map DIR --store DIR [--replay FILE]",
     );
   const manifestPath = join(dir, "manifest.json");
   const manifest = existsSync(manifestPath)

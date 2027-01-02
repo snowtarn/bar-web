@@ -12,7 +12,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { errorLine, tailWithoutStack } from "../common/error-line.ts";
-import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
+import { DESYNC_CODE, ExitError, UNFIT_CODE } from "../common/exit-error.ts";
 
 export const RECORD_NICE = 15;
 export const OTHER_NICE = 19;
@@ -54,15 +54,16 @@ function finished(child: ReturnType<typeof spawn>): Promise<number> {
 }
 
 const STDERR_LINES = 20;
+const KEPT_CODES = [DESYNC_CODE, UNFIT_CODE];
 
 /** Prints the end of a failed step's log (no stack frames) and fails with its error line; a
- * replay that does not play back as it was played keeps its exit code. */
+ * replay that does not play back as it was played keeps its exit code, as an unfit package does. */
 export function stepFailed(r: StepRun, step: string, code = 1): Error {
   const log = marker(r, step, "log");
   const text = readFileSync(log, "utf8");
   process.stderr.write(`${tailWithoutStack(text, STDERR_LINES)}\n`);
   const message = `${step} failed: ${errorLine(text) || `no output, exit code ${code}`} (log: ${log})`;
-  return code === DESYNC_CODE ? new ExitError(message, code) : new Error(message);
+  return KEPT_CODES.includes(code) ? new ExitError(message, code) : new Error(message);
 }
 
 /** Runs `replay <args>` as step `step`, unless it is done; fails naming its log. */

@@ -22,6 +22,14 @@ export const COMMANDS: Commands = {
     summary: "a raw recording as the player reads it (docs/recorded-stream-7.md)",
     load: () => import("./encode/cli/write.ts"),
   },
+  pack: {
+    summary: "an encoded recording as one file, or that file's SHA-256",
+    load: () => import("./package/cli/pack.ts"),
+  },
+  unpack: {
+    summary: "a recording made elsewhere, checked and unpacked (docs/pipeline.md)",
+    load: () => import("./package/cli/unpack.ts"),
+  },
   assets: {
     summary: "the files a recording needs (assets.json), the map's files by hash",
     load: () => import("./encode/cli/asset-set.ts"),
