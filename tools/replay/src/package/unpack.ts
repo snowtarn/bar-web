@@ -1,9 +1,10 @@
 // A recording that was made elsewhere, from its package (pages/player/data/recording-package.mjs)
 // into a folder as the encoder writes it, each file checked before it is written (contents.ts). Its
-// checksums are then compared with those the game's players reported, as a run of our own is.
+// checksums are compared with those the game's players reported, as a run of our own is.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { ExpectedRun } from "../../../../pages/player/data/demo.mjs";
 import {
   CHECKSUMS,
   MAX_HEAD_BYTES,
@@ -14,10 +15,12 @@ import { parseChecksums } from "../../../../pages/player/replay/sync-check.mjs";
 import type { Index } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { DESYNC_CODE, ExitError } from "../common/exit-error.ts";
 import type { ReplayIdentity } from "../encode/identity.ts";
+import { replayIdentity } from "../encode/replay-identity.ts";
 import { againstDemo, expectedOf } from "../record/checksums.ts";
 import {
   checkBytes,
   checkChecksumLines,
+  checkLength,
   checkManifest,
   checkPaths,
   expect,
@@ -85,7 +88,7 @@ async function readable<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof Unfit) throw error;
+    if (error instanceof ExitError) throw error;
     throw new Unfit(`it cannot be read (${(error as Error).message})`);
   }
 }
@@ -97,27 +100,24 @@ async function manifestOf(p: Package, identity: ReplayIdentity): Promise<Index> 
   return m;
 }
 
-/** What an unpacked recording is to be checked by: the engine's checksum of each frame. */
-export interface Played {
-  checksums: Map<number, number>;
-  lastFrame: number;
-}
-
-/** The package `file`, a recording of the replay `identity`, into the folder `dir`. */
-export async function unpack(file: string, identity: ReplayIdentity, dir: string): Promise<Played> {
-  await using handle = await open(file, "r");
-  return await readable(async () => {
-    const p = await Package.open(handle);
-    const m = await manifestOf(p, identity);
-    const checksums = await checksumsOf(p, m.frames.last);
-    await writeFiles(p, m, dir);
-    return { checksums, lastFrame: m.frames.last };
-  });
-}
-
-/** Fails unless the checksums are those that the players of the replay file `replay` reported. */
-export function verify({ checksums, lastFrame }: Played, replay: string): void {
-  const verdict = againstDemo(checksums, expectedOf(replay), lastFrame);
+/** Fails unless the checksums are those that the players of the replay reported. */
+function verify(checksums: Map<number, number>, expected: ExpectedRun, lastFrame: number): void {
+  const verdict = againstDemo(checksums, expected, lastFrame);
   for (const line of verdict.lines) process.stderr.write(`${line}\n`);
   if (!verdict.ok) throw new ExitError("the replay's checksums do not match", DESYNC_CODE);
+}
+
+/** The package `file`, a recording of the replay file `replay`, into the folder `dir`. What is
+ * small is checked first: a wrong package has none of its large files unpacked. */
+export async function unpack(file: string, replay: string, dir: string): Promise<void> {
+  const identity = replayIdentity(replay);
+  const expected = expectedOf(replay);
+  await using handle = await open(file, "r");
+  await readable(async () => {
+    const p = await Package.open(handle);
+    const m = await manifestOf(p, identity);
+    checkLength(m, expected.lastFrame);
+    verify(await checksumsOf(p, m.frames.last), expected, m.frames.last);
+    await writeFiles(p, m, dir);
+  });
 }

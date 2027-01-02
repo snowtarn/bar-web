@@ -97,6 +97,16 @@ export function checkManifest(m: Index, identity: ReplayIdentity): void {
   checkChunks(m);
 }
 
+// The replay names its last frame now and then only, so a game may go on a little after it.
+const MAX_LATER_FRAMES = 60 * 30;
+
+/** The recording is no longer than its replay, whose last frame is `lastFrame`, and has no more
+ * worlds than chunks: that bounds how many files there are to unpack. */
+export function checkLength(m: Index, lastFrame: number): void {
+  expect(m.frames.last <= lastFrame + MAX_LATER_FRAMES, "its length");
+  expect(m.worlds.length <= m.chunks.length, "its worlds");
+}
+
 /** The files the manifest names, by their paths. */
 export function namedFiles(m: Index): Map<string, ManifestFile & { unpacked?: number }> {
   const files = [m.start, m.heights.full, m.heights.coarse, ...m.worlds, ...m.chunks];

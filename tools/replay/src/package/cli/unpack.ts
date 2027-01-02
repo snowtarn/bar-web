@@ -4,8 +4,7 @@
 // when it is no recording of the replay that could be published.
 import { parseArgs } from "node:util";
 import { ExitError } from "../../common/exit-error.ts";
-import { replayIdentity } from "../../encode/replay-identity.ts";
-import { unpack, verify } from "../unpack.ts";
+import { unpack } from "../unpack.ts";
 
 export async function run(args: string[]): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -16,5 +15,5 @@ export async function run(args: string[]): Promise<void> {
   const [file, dir] = positionals;
   if (!file || !dir || !values.replay)
     throw new ExitError("usage: replay unpack <package> <dir> --replay FILE");
-  verify(await unpack(file, replayIdentity(values.replay), dir), values.replay);
+  await unpack(file, values.replay, dir);
 }

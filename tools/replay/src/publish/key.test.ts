@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReplayIdentity } from "../encode/identity.ts";
-import { keyFor, keyName, keyPath, optionsHash } from "./key.ts";
+import { keyFor, keyName, keyPath, optionsHash, ownKeyName } from "./key.ts";
 
 const replay: ReplayIdentity = {
   id: "cbb8086b6cc2a20ac6cf46905768f95d",
@@ -47,4 +47,8 @@ test("another recording version gives another folder", () => {
 test("the options give the hash that what is published has", () => {
   const versions = { layoutVersion: 1, sideFilesVersion: 5, recordingVersion: 1 };
   assert.equal(optionsHash({ ...keyFor(replay), ...versions }), "bc0848cb");
+});
+
+test("every replay of this tool has the same folder name", () => {
+  assert.equal(ownKeyName(), keyName(keyFor(replay)));
 });
