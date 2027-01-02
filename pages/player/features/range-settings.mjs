@@ -91,6 +91,13 @@ const forPage = (t, replay) => (replay && t.replay ? { ...t, ...t.replay } : t);
 // `replay`: the replay viewer's defaults (useReplayDefaults).
 export function rangeSettings({ params, storage, replay = false } = {}) {
   const toggles = RANGE_TOGGLES.map((t) => forPage(t, replay));
+  if (replay)
+    toggles.push({
+      name: "commandernames",
+      label: "Commander names",
+      title: "Show player names above visible commanders",
+      fallback: true,
+    });
   const state = new Map(
     toggles.map((t) => [
       t.name,
@@ -105,7 +112,7 @@ export function rangeSettings({ params, storage, replay = false } = {}) {
   const opacity = new Map();
   const defenceKinds = new Map(); // "ally.air" -> whether those defences' rings are shown
   return {
-    toggles: RANGE_TOGGLES,
+    toggles,
     isOn: (name) => state.get(name) === true,
     set(name, on) {
       if (!state.has(name)) throw new Error(`no range setting ${name}`);
