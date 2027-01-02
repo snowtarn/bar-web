@@ -27,7 +27,7 @@ that works today goes on working.
 </script>
 ```
 
-`PLAYER-HOST` is the host that serves the player. `embed.mjs` is one small file without dependencies:
+`PLAYER-HOST` is the host that serves the player: `bar-embed.snowtarn.dev`, or your own build of this site. `embed.mjs` is one small file without dependencies:
 it makes the frame, answers the player's questions and checks every message. It can be copied, but the
 one from the host fits the player best.
 

@@ -55,9 +55,11 @@
     return box;
   }
 
+  const short = (n) => (Math.abs(n) < 10000 ? `${Math.round(n)}` : `${(n / 1000).toFixed(1)}k`);
+
   function drawStock(id, who, { stored, room, income, expense }) {
     const change = income - expense;
-    const numbers = `${Math.round(stored)} / ${Math.round(room)}  ${change < 0 ? "−" : "+"}${Math.abs(change).toFixed(1)}`;
+    const numbers = `${short(stored)} / ${short(room)}  ${change < 0 ? "−" : "+"}${short(Math.abs(change))}`;
     at(id).replaceChildren(line(`${who}: ${id}`, numbers), bar([{ share: room > 0 ? Math.min(1, stored / room) : 0 }]));
   }
 
