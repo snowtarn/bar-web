@@ -683,6 +683,7 @@ export class UnitBatches implements Growable {
       n += row;
       if ((this.diameter[i] as number) < REPORTED_MIN_MARKERS) continue;
       for (const bar of this.reported.barsOf(id)) {
+        if (bar.bar === "reload" && !visibility.owns(units.team[id] as number)) continue;
         const value = this.reported.valueOf(bar);
         if (value > 0) this.putBar(n++, i, id, units, shapes, value, row++, Bar[bar.bar]);
       }

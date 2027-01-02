@@ -240,11 +240,12 @@ function playbackFailed(error, source) {
 }
 
 function drive(player, onFail = () => {}) {
-  const state = { running: true };
+  const state = { running: true, reports: null };
   const loop = () => {
     if (!state.running) return;
     try {
       player.tick(performance.now());
+      state.reports?.();
     } catch (error) {
       state.running = false;
       return onFail(error);
@@ -253,6 +254,20 @@ function drive(player, onFail = () => {}) {
   };
   requestAnimationFrame(loop);
   return {
+    followBars(viewer) {
+      let last;
+      let restarts;
+      state.reports = () => {
+        if (!viewer.showBars) return;
+        const report = player.unitReports();
+        const epoch = viewer.epoch;
+        if (report === last && restarts === epoch.restarts) return;
+        viewer.setUnitStates(report.states);
+        viewer.setUnitBars(report.bars);
+        last = report;
+        restarts = epoch.restarts;
+      };
+    },
     stop: () => {
       state.running = false;
     },
@@ -475,6 +490,7 @@ export async function watch(page, params, measures = pageMeasures, source = site
   picture.tell();
   player.reportTransfers(recordingTransfers(rec, transferOfEntry));
   player.firstPictureDrawn();
+  driving.followBars(viewer);
   loading.done();
   const firstFrameMs = Math.round(performance.now() - started);
   page.usage?.firstPicture(firstFrameMs, loading.spent());

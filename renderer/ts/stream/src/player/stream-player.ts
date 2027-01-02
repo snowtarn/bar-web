@@ -539,6 +539,12 @@ export class StreamPlayer {
       this.needTrack("details");
   }
 
+  /** Ask for the details track once. The result stays the same object until a bar changes. */
+  unitReports() {
+    this.needTrack("details");
+    return this.details.reports.current();
+  }
+
   // Whether the frames come with their Sound events (read only while they are wanted).
   wantSound(on: boolean): void {
     if (on) this.needTrack("sound");

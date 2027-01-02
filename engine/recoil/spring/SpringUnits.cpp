@@ -12,6 +12,10 @@
 #include "Sim/Units/UnitHandler.h"
 #include "Sim/Units/UnitTypes/Builder.h"
 #include "Sim/Units/UnitTypes/Factory.h"
+#include "Sim/Weapons/PlasmaRepulser.h"
+#include "Sim/Weapons/WeaponDef.h"
+
+#include <algorithm>
 
 namespace Spring {
 
@@ -147,6 +151,28 @@ UnitHealth GetUnitHealth(int unitID)
 {
 	const CUnit& unit = UnitOf(unitID);
 	return {unit.health, unit.maxHealth, unit.paralyzeDamage, unit.captureProgress, unit.buildProgress};
+}
+
+UnitBars GetUnitBars(int unitID, int frame)
+{
+	const CUnit& unit = UnitOf(unitID);
+	UnitBars bars;
+	const auto* shield = static_cast<const CPlasmaRepulser*>(unit.shieldWeapon);
+	if (shield != nullptr && shield->IsEnabled() && shield->weaponDef->shieldPower > 1.0f) {
+		const float percent = 100.0f * shield->GetCurPower() / shield->weaponDef->shieldPower;
+		bars.shieldPercent = static_cast<int>(std::clamp(percent, 0.0f, 100.0f));
+	}
+
+	// Match luaui-unit-bars.mjs: select by definition, time the actual weapon.
+	float slowest = 5.0f;
+	for (const CWeapon* weapon: unit.weapons) {
+		if (weapon->weaponDef->reload <= slowest)
+			continue;
+		slowest = weapon->weaponDef->reload;
+		bars.reloadUntil = weapon->reloadStatus > frame ? weapon->reloadStatus : 0;
+		bars.reloadFrom = bars.reloadUntil != 0 ? bars.reloadUntil - weapon->reloadTime : 0;
+	}
+	return bars;
 }
 
 float GetUnitExperience(int unitID)

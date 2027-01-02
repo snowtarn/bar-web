@@ -71,6 +71,10 @@ DetailsAnswer DetailsOf(std::uint32_t unitId, std::int32_t frame)
 	answer.experience = Spring::GetUnitExperience(id);
 	answer.buildProgress = health.buildProgress;
 	answer.paralyzeDamage = health.paralyzeDamage;
+	const Spring::UnitBars bars = Spring::GetUnitBars(id, frame);
+	answer.shieldPercent = static_cast<std::uint32_t>(bars.shieldPercent);
+	answer.reloadFrom = bars.reloadFrom;
+	answer.reloadUntil = bars.reloadUntil;
 	answer.resources[0] = resources.metalMake;
 	answer.resources[1] = resources.metalUse;
 	answer.resources[2] = resources.energyMake;

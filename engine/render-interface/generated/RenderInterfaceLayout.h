@@ -1234,7 +1234,10 @@ struct DetailsAnswer {
 	std::uint32_t rallyCount; // a factory's orders for the units it makes (`CFactoryCAI::newUnitCommands`)
 	// rally records in `commands` after the queue's `commandsWritten` (at most `MAX_RALLY_COMMANDS`)
 	std::uint32_t rallyWritten;
-	std::uint32_t reserved1[8];
+	std::uint32_t shieldPercent; // enabled shield charge in percent (0 for none or empty)
+	std::int32_t reloadFrom; // start frame of the slowest weapon's reload
+	std::int32_t reloadUntil; // ready frame of that reload (0 for none)
+	std::uint32_t reserved1[5];
 	char humanName[64]; // the definition's `humanName` (BAR's English name)
 	char tooltip[128]; // the definition's `tooltip`
 	// the definition's picture as a path in the game's archives (`unitpics/<buildPicName>`); ask for
@@ -1269,7 +1272,10 @@ static_assert(offsetof(DetailsAnswer, commandsOffset) == 80);
 static_assert(offsetof(DetailsAnswer, commandBytes) == 84);
 static_assert(offsetof(DetailsAnswer, rallyCount) == 88);
 static_assert(offsetof(DetailsAnswer, rallyWritten) == 92);
-static_assert(offsetof(DetailsAnswer, reserved1) == 96);
+static_assert(offsetof(DetailsAnswer, shieldPercent) == 96);
+static_assert(offsetof(DetailsAnswer, reloadFrom) == 100);
+static_assert(offsetof(DetailsAnswer, reloadUntil) == 104);
+static_assert(offsetof(DetailsAnswer, reserved1) == 108);
 static_assert(offsetof(DetailsAnswer, humanName) == 128);
 static_assert(offsetof(DetailsAnswer, tooltip) == 192);
 static_assert(offsetof(DetailsAnswer, buildPic) == 320);

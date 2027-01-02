@@ -42,6 +42,9 @@ export const DETAIL_FIELDS: Field[] = [
   field("ordersHere", A.commandsWritten, "u32"),
   field("rally", A.rallyCount, "u32"),
   field("rallyHere", A.rallyWritten, "u32"),
+  field("shieldPercent", A.shieldPercent, "u32"),
+  field("reloadFrom", A.reloadFrom, "u32"),
+  field("reloadUntil", A.reloadUntil, "u32"),
 ];
 
 const PARAMS = CommandRecord.params;

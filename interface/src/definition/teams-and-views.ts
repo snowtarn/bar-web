@@ -246,7 +246,10 @@ const details: Item[] = [
         "rallyWritten",
         "rally records in `commands` after the queue's `commandsWritten` (at most `MAX_RALLY_COMMANDS`)",
       ),
-      reserved(8, "reserved1"),
+      u32("shieldPercent", "enabled shield charge in percent (0 for none or empty)"),
+      i32("reloadFrom", "start frame of the slowest weapon's reload"),
+      i32("reloadUntil", "ready frame of that reload (0 for none)"),
+      reserved(5, "reserved1"),
       char("humanName", 64, "the definition's `humanName` (BAR's English name)"),
       char("tooltip", 128, "the definition's `tooltip`"),
       char(

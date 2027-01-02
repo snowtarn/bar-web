@@ -9,4 +9,4 @@
 // content changes for the same replay) or the new fingerprint is recorded (it does not).
 
 /** Raise it when a recording's stream changes for the same replay. */
-export const RECORDING_VERSION = 1;
+export const RECORDING_VERSION = 2;

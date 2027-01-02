@@ -451,3 +451,29 @@ test("columns the player does not know are passed over", async () => {
   if (team) team.name = "unit.mood";
   assert.deepEqual(await played(source), known);
 });
+
+test("shield, slow reload and EMP survive seeks across chunks and clear on ID reuse", async () => {
+  const active = detailsWith(7, 20, 1);
+  const bytes = new DataView(active.bytes.buffer);
+  const at = (field: number) => field - DetailsAnswer.status;
+  bytes.setFloat32(at(DetailsAnswer.maxHealth), 200, true);
+  bytes.setFloat32(at(DetailsAnswer.paralyzeDamage), 300, true);
+  bytes.setUint32(at(DetailsAnswer.shieldPercent), 35, true);
+  bytes.setInt32(at(DetailsAnswer.reloadFrom), -20, true);
+  bytes.setInt32(at(DetailsAnswer.reloadUntil), 300, true);
+  const empty = detailsWith(7, 20, 1);
+  const frames = game(12, (t) => ({
+    details: {
+      frame: FIRST + t,
+      units: t === 2 ? [active] : t === 0 || t === 9 ? [empty] : [],
+      gone: t === 8 ? [7] : [],
+    },
+  }));
+  const decoder = await open(recording7(frames, { chunkFrames: 4 }));
+  await decoder.addTrack("details", FIRST);
+  const atFrame = async (t: number) => (await decoder.seek(FIRST + t)).details?.start.units;
+  assert.deepEqual(await atFrame(6), [active]);
+  assert.deepEqual(await atFrame(10), [empty]);
+  assert.deepEqual(await atFrame(3), [active]);
+  assert.deepEqual(await atFrame(1), [empty]);
+});
