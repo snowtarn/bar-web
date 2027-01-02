@@ -67,6 +67,13 @@ export const RANGE_TOGGLES = Object.freeze([
     title: "The metal and energy in wrecks",
   },
   {
+    name: "commandernames",
+    label: "Commander names",
+    replayOnly: true, // in a game BAR's own widget writes them
+    fallback: true, // as in BAR
+    title: "The players' names over their commanders",
+  },
+  {
     // BAR's togglelos: starts off each time.
     name: "coverageview",
     label: "Coverage view",
@@ -90,7 +97,9 @@ const forPage = (t, replay) => (replay && t.replay ? { ...t, ...t.replay } : t);
 
 // `replay`: the replay viewer's defaults (useReplayDefaults).
 export function rangeSettings({ params, storage, replay = false } = {}) {
-  const toggles = RANGE_TOGGLES.map((t) => forPage(t, replay));
+  const toggles = RANGE_TOGGLES.filter((t) => replay || !t.replayOnly).map((t) =>
+    forPage(t, replay),
+  );
   const state = new Map(
     toggles.map((t) => [
       t.name,
@@ -105,7 +114,7 @@ export function rangeSettings({ params, storage, replay = false } = {}) {
   const opacity = new Map();
   const defenceKinds = new Map(); // "ally.air" -> whether those defences' rings are shown
   return {
-    toggles: RANGE_TOGGLES,
+    toggles,
     isOn: (name) => state.get(name) === true,
     set(name, on) {
       if (!state.has(name)) throw new Error(`no range setting ${name}`);

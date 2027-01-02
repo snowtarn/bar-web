@@ -181,14 +181,21 @@ test("a damaged unit large on screen gets a health bar above it", () => {
   );
 });
 
+test("health that only follows the construction has no bar of its own", () => {
+  const barsAt = (health: number) =>
+    batch([{ def: 1, z: -5, health, flags: 4, built: 0.5 }]).barCount;
+  assert.deepEqual([0.48, 0.5, 0.52].map(barsAt), [1, 1, 1]);
+  assert.deepEqual([0.45, 0.55].map(barsAt), [2, 2]);
+});
+
 test("a unit being built gets a build bar, below its health bar when it has one", () => {
   const b = batch([
-    { def: 1, z: -5, health: 0.5, flags: 4, built: 0.5 },
+    { def: 1, z: -5, health: 0.45, flags: 4, built: 0.5 },
     { def: 1, z: -5, flags: 4, built: 0.25 }, // full health: the build bar alone, in the top row
   ]);
   const bar = (n: number) => [...b.bars.subarray(n * BAR_FLOATS, (n + 1) * BAR_FLOATS)];
   assert.equal(b.barCount, 3);
-  assert.deepEqual([bar(0)[3], bar(0)[6], bar(0)[7]], [0.5, 0, 0]);
+  assert.deepEqual([bar(0)[3], bar(0)[6], bar(0)[7]], [Math.fround(0.45), 0, 0]);
   assert.deepEqual([bar(1)[3], bar(1)[6], bar(1)[7]], [0.5, 1, 1]);
   assert.deepEqual([bar(2)[3], bar(2)[6], bar(2)[7]], [0.25, 0, 1]);
 });

@@ -167,6 +167,7 @@ function rangeChoices(ctx, choice) {
           if (name === "metalspots") markRangeChoices(ctx);
         });
         button.classList.toggle("on", settings.isOn(t.name));
+        button.dataset.range = t.name;
         return [t.name, button];
       }),
   );

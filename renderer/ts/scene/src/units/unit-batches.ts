@@ -691,8 +691,8 @@ export class UnitBatches implements Growable {
   }
 
   // From bar `n` on, those of what the engine says of unit `id` (slot i): a health bar while it is
-  // damaged (below HEALTH_HIDE), under it a build bar with the percentage while it is being
-  // built, under those a bar while it is paralysed; returns how many.
+  // damaged (below HEALTH_HIDE) unless it only follows the construction, under it a build bar with
+  // the percentage while it is being built, under those a bar while it is paralysed; returns how many.
   private writeOwnBars(
     n: number,
     i: number,
@@ -704,7 +704,8 @@ export class UnitBatches implements Growable {
     const built = builtOf(units, id);
     const paralysis = this.states.paralysisOf(id);
     let row = 0;
-    if (health < HEALTH_HIDE) this.putBar(n + row, i, id, units, shapes, health, row++, Bar.health);
+    if (health < HEALTH_HIDE && !matchesBuild(health, built))
+      this.putBar(n + row, i, id, units, shapes, health, row++, Bar.health);
     if (built < 1) this.putBar(n + row, i, id, units, shapes, built, row++, Bar.build);
     const emp = paralysis < 1 ? Bar.emp : Bar.paralysed;
     if (paralysis > 0) this.putBar(n + row, i, id, units, shapes, paralysis, row++, emp);
@@ -904,10 +905,16 @@ const PLACE = 8;
 export const BAR_ABOVE = 1.1;
 // BAR hides a health bar at 99% (gui_healthbars_gl4 hidethreshold); a unit has at most a health, a build and a paralysis bar of its own.
 const HEALTH_HIDE = 0.99;
+// BAR hides it as well while it is this close to the build progress (healthbarsgl4.vert.glsl).
+const MATCHES_BUILD = 0.03;
 const BARS_PER_UNIT = 3 + MOST_REPORTED;
 const BAR_WIDTH = 1.2;
 // The marker size that decides health bars when markers are off (models at any size).
 const MARKER_PIXELS_FOR_BARS = 6;
+
+// Health grows with the construction: near the build progress a second bar would say the same.
+const matchesBuild = (health: number, built: number): boolean =>
+  built < 1 && Math.abs(health - built) < MATCHES_BUILD;
 
 // A unit's build progress: 1 unless it is being built.
 function builtOf(units: UnitSource, id: number): number {

@@ -231,6 +231,7 @@
       "captions",
       "loading",
       "end",
+      "names",
       "all"
     ],
     "topics": ["time", "players", "economy", "game", "view", "events"],

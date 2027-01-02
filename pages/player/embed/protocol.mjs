@@ -146,6 +146,7 @@ export const PARTS = [
   "captions",
   "loading",
   "end",
+  "names",
 ];
 export const ALL_PARTS = "all";
 
