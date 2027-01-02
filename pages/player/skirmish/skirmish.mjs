@@ -156,18 +156,21 @@ function standingsOf({ viewer, setup }) {
   return standingLines(standings(viewer.teams, viewer.teamStates()), teamNames(setup));
 }
 
+// Leaves the page for another address. A page in another website's frame does it its own way.
+const goTo = (address) => location.assign(address);
+
 // A network game goes back to its room, which keeps us after the game.
 function endChoices(run) {
   if (roomBack(run)) return { playAgain: () => quitToRoom(run), againLabel: backLabel() };
   return {
-    playAgain: () => location.assign(run.record?.again ?? location.href),
-    newGame: run.record && (() => location.assign(run.record.fresh)),
+    playAgain: () => run.go(run.record?.again ?? location.href),
+    newGame: run.record && (() => run.go(run.record.fresh)),
   };
 }
 
 // A game of one's own has an address that shows it as a past game: the same choices start anew.
-function playAgain({ record }) {
-  if (record?.again) location.assign(record.again);
+function playAgain({ record, go = goTo }) {
+  if (record?.again) go(record.again);
   else location.reload();
 }
 
@@ -175,7 +178,7 @@ function playAgain({ record }) {
 function failedWays(game) {
   const again = { label: "Try again", run: () => playAgain(game) };
   if (game.wayOut) return game.net ? [again, game.wayOut] : [game.wayOut];
-  return [again, { label: "Back to Play", run: () => location.assign(location.pathname) }];
+  return [again, { label: "Back to Play", run: () => (game.go ?? goTo)(location.pathname) }];
 }
 
 // The engine's frame, not the drawn one: a hidden tab draws nothing while its game goes on.
@@ -243,7 +246,7 @@ function quitGame(run) {
   run.leaving = true;
   run.record?.end("quit");
   if (roomBack(run)) return quitToRoom(run);
-  return location.assign(run.home ?? location.pathname);
+  return run.go(run.home ?? location.pathname);
 }
 
 // Loaded only when the address asks for a check.
@@ -361,6 +364,7 @@ async function play(run, page, worker, options) {
   if (early) await handOver(run, source);
   globalThis.skirmish = run.play.skirmish;
   run.speed = speedControlOf(run, viewer);
+  run.onPlaying?.(run);
   // for scripts
   globalThis.ui = {
     viewer,
@@ -573,6 +577,8 @@ export async function startSkirmish(manifestUrl, page, options, game) {
     backToRoom: game.backToRoom ?? null,
     arch: game.arch ?? null,
     record: null,
+    go: game.go ?? goTo,
+    onPlaying: game.onPlaying,
     loadScreen: mountLoadScreen(
       document.body,
       game.net ? netHeading(game.net) : headingOfSetup(game.setup),
@@ -598,11 +604,13 @@ export async function startSkirmish(manifestUrl, page, options, game) {
     globalThis.pageMemory = (from) => run.memoryWatch.report(from);
   }
   trackStart(game, manifestUrl);
-  if (game.record) run.record = keepRecord(run, game.record, game.version);
+  if (game.record)
+    run.record = game.record.facts ? keepRecord(run, game.record, game.version) : game.record;
   const stopSamples = sampleProgress(run);
   tellGameTime(() => (run.finished ? null : gameSeconds(frameOf(run))));
   const stopBegun = game.onBegun ? onceBegun(() => frameOf(run), game.onBegun) : () => {};
-  const stopGuard = runsCheck(options) ? () => {} : guardLeaving(() => runAtStake(run));
+  const asks = !game.leavesFreely && !runsCheck(options);
+  const stopGuard = asks ? guardLeaving(() => runAtStake(run)) : () => {};
   const watched = watchWorker(worker, run);
   run.engineDone = watched.done;
   const loading = showLoading(page.status, run);
