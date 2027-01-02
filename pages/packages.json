@@ -47,6 +47,11 @@
       "skirmish/setup.mjs"
     ]
   },
+  "contribute": {
+    "about": "the page where a visitor's browser records replays for the site: claims a game, records it with the player's engine, encodes it with the replay tool's encoder, sends it",
+    "uses": ["player", "ui", "shared", "usage"],
+    "reaches": ["tools/replay/src/encode/"]
+  },
   "drift": {
     "about": "the commands that tell whether a newer BAR game still fits the player, and a newer engine release our patches",
     "uses": ["player"],
@@ -55,6 +60,6 @@
   "site": {
     "about": "the site builder: one site from the packages, and the engine's package (its images are the player's stand-ins)",
     "uses": ["shared", "usage", "player"],
-    "reaches": ["tests/browser/src/"]
+    "reaches": ["tests/browser/src/", "tools/replay/src/publish/key.ts"]
   }
 }

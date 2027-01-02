@@ -23,6 +23,7 @@ export const FILE_RULES: Record<string, FileRule> = {
   ".css": { type: "text/css; charset=utf-8", compressible: true, cache: "hashed" },
   ".svg": { type: "image/svg+xml", compressible: true, cache: "hashed" },
   ".jpg": { type: "image/jpeg", compressible: false, cache: "hashed" }, // the link preview's card
+  ".wasm": { type: "application/wasm", compressible: true, cache: "hashed" }, // the brotli encoder
   // the UI bridge's files: as text/x-lua the host would leave them uncompressed
   ".lua": { type: "text/plain; charset=utf-8", compressible: true, cache: "hashed" },
   // the engine's small files end to end: plain text too, only so that the host compresses them

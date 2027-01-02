@@ -233,3 +233,22 @@ test("a worker's policy is its built path's: the engine's workers have the engin
 test("the open games page has the lobby's policy, whose folder its code shares", () => {
   assert.deepEqual(policyAt(DEV, "/games"), policyAt(DEV, "/lobby"));
 });
+
+test("the contribute page runs the engine and sends to the recordings' host, which no other page reaches", () => {
+  const upload = "https://upload.example";
+  const site = checkedSiteConfig({ ...DEV, contribute: { api: "/api/contribute", upload } });
+  const policy = policyAt(site, "/contribute");
+  assert.match(policy["script-src"] as string, /'wasm-unsafe-eval'/);
+  assert.equal(policy["worker-src"], "'self'");
+  assert.ok(policy["connect-src"]?.endsWith(` ${upload}`));
+  for (const path of ["/replays", "/replays/watch", "/replays/engine", "/play", "/lobby"])
+    assert.ok(!policyAt(site, path)["connect-src"]?.includes(upload), path);
+});
+
+test("the contribute page is cross-origin isolated, as the engine needs", () => {
+  const contribute = { api: "/api/contribute", upload: "https://upload.example" };
+  const headers = headersFile([], checkedSiteConfig({ ...DEV, contribute }));
+  const page = headersFor(parseHeaders(headers), "/contribute");
+  assert.equal(page["cross-origin-embedder-policy"], "require-corp");
+  assert.equal(page["cross-origin-opener-policy"], "same-origin");
+});

@@ -1,0 +1,162 @@
+/* The page where a visitor's browser records replays: one narrow column. */
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ui-ground);
+  color: var(--ui-text);
+}
+body {
+  font: 16px / 1.5 var(--ui-font);
+}
+main {
+  box-sizing: border-box;
+  max-width: calc(var(--page-width) + 32px);
+  margin: 0 auto;
+  padding: 24px calc(var(--safe-r) + 16px) calc(var(--safe-b) + 16px) calc(var(--safe-l) + 16px);
+}
+main > :not(.site-foot) {
+  max-width: 640px;
+}
+main [hidden] {
+  display: none !important;
+}
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+.lead {
+  margin: 0 0 24px;
+  font-size: 18px;
+  color: var(--ui-dim);
+}
+.aside {
+  color: var(--ui-dim);
+  font-size: 14px;
+}
+#notice {
+  box-sizing: border-box;
+  margin: 0 0 24px;
+}
+#notice p {
+  margin: 0;
+}
+#before ul {
+  margin: 0 0 20px;
+  padding: 0 0 0 18px;
+}
+#before li {
+  margin: 0 0 6px;
+}
+#before li::marker {
+  color: var(--ui-dim);
+}
+#name-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+}
+#name {
+  box-sizing: border-box;
+  width: 220px;
+  min-height: var(--touch);
+  padding: 0 10px;
+  font: inherit;
+  color: var(--ui-text);
+  background: var(--ui-field);
+  border: var(--ui-rule) solid var(--ui-line-strong);
+  border-radius: var(--ui-radius);
+}
+
+/* ---- the game in work ---- */
+#work {
+  margin: 0 0 20px;
+  padding: 16px 0;
+  border-top: 3px solid var(--ui-text);
+  border-bottom: var(--ui-rule) solid var(--ui-line);
+}
+#work p {
+  margin: 0;
+}
+#work h2 {
+  margin: 2px 0;
+  font-size: 22px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#work .kind {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-accent-hi);
+}
+#work-bar {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  margin: 16px 0 8px;
+  background: var(--ui-line);
+  border: 0;
+}
+#work-bar::-webkit-progress-bar {
+  background: var(--ui-line);
+}
+#work-bar::-webkit-progress-value {
+  background: var(--ui-accent);
+}
+#work-bar::-moz-progress-bar {
+  background: var(--ui-accent);
+}
+#work .line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+#work-left {
+  color: var(--ui-dim);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 24px;
+}
+#toggle {
+  justify-content: center;
+  min-width: 120px;
+  font-size: 16px;
+  cursor: pointer;
+}
+#toggle.stop {
+  background: transparent;
+  border-color: var(--ui-line-strong);
+}
+#toggle:disabled {
+  color: var(--ui-dim);
+  background: var(--ui-field);
+  border-color: var(--ui-line);
+  cursor: default;
+  filter: none;
+}
+#sleep-tip {
+  margin: 0 0 24px;
+  padding-left: 12px;
+  border-left: 3px solid var(--ui-line-strong);
+}
+#totals p {
+  margin: 0;
+}

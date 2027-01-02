@@ -15,7 +15,7 @@ import type { Page } from "playwright-core";
 import { LIVE_CONTENT } from "../../../pages/shared/online-use.mjs";
 import { buildSite } from "../../../pages/site/build-site.ts";
 import { parseHeaders } from "../../../pages/site/site-headers.ts";
-import { SITE_PAGES } from "../../../pages/site/site-layout.ts";
+import { pagesLeftOut, SITE_PAGES } from "../../../pages/site/site-layout.ts";
 import { BEACON } from "../../../pages/usage/web-analytics.mjs";
 import { launchHeadless, type Session } from "../src/browser.ts";
 import { PolicyViolations } from "../src/policy-violations.ts";
@@ -190,10 +190,14 @@ function readThroughNestedWorker(page: Page): Promise<string> {
   );
 }
 
+// The contribute page needs an engine: contribute.test.ts opens it, on a site of its own.
+const LEFT_OUT = pagesLeftOut({ online: true });
+const PAGES = Object.entries(SITE_PAGES).filter(([name]) => !LEFT_OUT.some((out) => out === name));
+
 const pwned = (page: Page) => page.evaluate(() => (globalThis as { pwned?: boolean }).pwned);
 
 describe("each page", SIDE_BY_SIDE, () => {
-  for (const page of Object.values(SITE_PAGES))
+  for (const [, page] of PAGES)
     test(`the page at ${page.address} loads under its policy with no violation`, async () => {
       await visit(page.address, async ({ violations }) => {
         assert.deepEqual(violations.seen, []);

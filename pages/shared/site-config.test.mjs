@@ -230,3 +230,11 @@ test("a build is named by its commit and the hash of its files", () => {
   assert.equal(problem({ build: "Y3Z654KP" }), "build: not a build");
   assert.equal(problem({ build: "b268711b8be9-y3z654kp" }), "build: not a build");
 });
+
+test("the contribute page's host is an origin, and both its addresses are needed", () => {
+  const problem = (contribute) => siteConfigProblem({ version: 2, contribute });
+  const api = "/api/contribute";
+  assert.equal(problem({ api, upload: "https://upload.example" }), null);
+  assert.match(problem({ api, upload: "https://upload.example/folder/" }), /not an origin/);
+  assert.match(problem({ api }), /upload: missing/);
+});

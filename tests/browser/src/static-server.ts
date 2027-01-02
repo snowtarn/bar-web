@@ -18,6 +18,7 @@ import {
   type RedirectRule,
   redirectFor,
 } from "../../../pages/site/site-redirects.ts";
+import type { ContributeStandIn } from "./contribute-stand-in.ts";
 import { type DebugLimits, DebugLog } from "./debug-log.ts";
 import { EventsStandIn } from "./events-stand-in.ts";
 import { Feedback, type FeedbackOptions } from "./feedback.ts";
@@ -80,6 +81,8 @@ export interface ServeOptions {
   // The usage statistics endpoint's stand-in: POST /events appends each batch to
   // this file (events-stand-in.ts). Off unless given.
   events?: string;
+  // The calls of the contribute page (contribute-stand-in.ts). Off unless given.
+  contribute?: ContributeStandIn;
   // A built site's header rules (its _headers, site-headers.ts): each answer gets the
   // headers they give its path, over the server's own, as the site's host does.
   siteHeaders?: HeaderRule[];
@@ -255,6 +258,7 @@ async function serve(
   if (await answering.debug?.handle(req, res)) return;
   if (await answering.feedback?.handle(req, res)) return;
   if (await answering.events?.handle(req, res, base)) return;
+  if (await answering.options.contribute?.handle(req, res)) return;
   if (wantsDefaultConfig(root, req.method, new URL(req.url ?? "/", "http://x").pathname)) {
     res.writeHead(200, { ...base, "content-type": "application/json" });
     res.end(JSON.stringify(defaultSiteConfig(root)));

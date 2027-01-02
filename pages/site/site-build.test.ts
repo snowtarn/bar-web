@@ -45,6 +45,7 @@ test("a build is named by its commit and its files, and holds every page unconfi
   assert.match(build.id, /^0123456789ab-[A-Z2-7]{8}$/);
   assert.equal(build.source, "0123456789ab");
   assert.deepEqual(Object.keys(build.pages).sort(), [
+    "contribute",
     "embed",
     "embedSkirmish",
     "engine",
@@ -110,6 +111,12 @@ test("the build's default engine is the repository's, when the build has its eng
   assert.equal(defaultEngineOf(repoWithDefault("2026.10.01"), engines), undefined);
 });
 
+test("a version's engine with the recorder stands beside its engine", () => {
+  const recorder = fetched("2026.09.03", "recorder");
+  const versions = engineVersionsOf([fetched("2026.09.03")], [], [], [recorder]);
+  assert.equal(versions[0]?.recorder?.manifest.id, "recorder");
+});
+
 test("two engines of one version, or a BARb or light engine without its version's, are refused", () => {
   assert.throws(
     () => engineVersionsOf([fetched("2026.09.03"), fetched("2026.09.03", "b")], []),
@@ -171,6 +178,20 @@ test("a site without BAR online has no online page, no room page and no open gam
   assert.ok(!existsSync(join(out, "games.html")));
   assert.doesNotMatch(readFileSync(join(out, "_redirects"), "utf8"), /room|online|lobby/);
   assert.equal(siteJson(out).pages.online, undefined);
+});
+
+test("a site without the contribute page has no such page and does not name it", async () => {
+  const { dev } = await configured();
+  assert.ok(!existsSync(join(dev, "contribute.html")));
+  assert.equal(siteJson(dev).pages.contribute, undefined);
+});
+
+test("the contribute page needs an engine with the recorder", async () => {
+  const { dir } = await configured();
+  const out = join(mkdtempSync(join(tmpdir(), "site-build-")), "contribute");
+  const contribute = { api: "/api/contribute", upload: "https://upload.example" };
+  await assert.rejects(configureSite(dir, { ...DEV, contribute }, out), /--engine-recorder/);
+  assert.ok(!existsSync(out));
 });
 
 test("a site is configured into a new folder only", async () => {

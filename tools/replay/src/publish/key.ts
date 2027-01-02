@@ -53,6 +53,12 @@ export function keyFor(replay: ReplayIdentity, compressor?: string): PublishKey 
     replay: replay.id,
     engineVersion: replay.engineVersion,
     gameVersion: replay.gameVersion,
+    ...toolKey(compressor),
+  };
+}
+
+function toolKey(compressor?: string): ToolKey {
+  return {
     formatVersion: FORMAT_VERSION,
     interfaceVersion: INTERFACE_VERSION,
     options: encodingOptions(compressor),
@@ -62,8 +68,11 @@ export function keyFor(replay: ReplayIdentity, compressor?: string): PublishKey 
   };
 }
 
+// What is the same for every replay that is published with the same tool.
+type ToolKey = Omit<PublishKey, "replay" | "engineVersion" | "gameVersion">;
+
 /** A hash of the options, the layout version, the side files' and the recording's versions. */
-export function optionsHash(key: PublishKey): string {
+export function optionsHash(key: ToolKey): string {
   const text = JSON.stringify([
     key.options,
     key.layoutVersion,
@@ -74,9 +83,12 @@ export function optionsHash(key: PublishKey): string {
 }
 
 /** The key's folder name: `i<interface>-f<format>-full-<options hash>`. */
-export function keyName(key: PublishKey): string {
+export function keyName(key: ToolKey): string {
   return `i${key.interfaceVersion}-f${key.formatVersion}-full-${optionsHash(key)}`;
 }
+
+/** The folder name of every replay that this tool publishes. */
+export const ownKeyName = (): string => keyName(toolKey());
 
 /** The key's folder under the out root (docs/pipeline.md, "The published layout"). */
 export function keyPath(key: PublishKey): string {

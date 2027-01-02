@@ -39,8 +39,8 @@ import { releaseOf, siteConfig, type UsageOptions } from "./site-json.ts";
 import {
   CODE,
   EMBED_MODULE,
-  OPTIONAL_PAGES,
   type PageName,
+  pagesLeftOut,
   redirectsFile,
   SITE_PAGES,
 } from "./site-layout.ts";
@@ -104,6 +104,7 @@ export const ISOLATED = PAGE_PATHS.engine;
 const isolatedPaths = (site: SiteConfig) => [
   ...ISOLATED,
   ...(site.pages?.online === undefined ? [] : PAGE_PATHS.online),
+  ...(site.contribute === undefined ? [] : PAGE_PATHS.contribute),
 ];
 
 function everyResponse(indexable: boolean): string[] {
@@ -191,6 +192,7 @@ export interface SiteOptions {
   feedback?: string;
   conversions?: string;
   replayEvents?: string;
+  contribute?: { api: string; upload: string };
   finerModels?: string;
   source?: string;
   indexable?: string; // the site's public origin, when search engines may index it
@@ -228,11 +230,12 @@ async function siteEngines(
   if (build.engines.length === 0) return undefined;
   const configured = (engine: BuildEngine) => configuredEngine(out, engine, sources, fetchFn);
   const versions = await Promise.all(
-    build.engines.map(async ({ version, build: engine, barb, light }) => ({
+    build.engines.map(async ({ version, build: engine, barb, light, recorder }) => ({
       version,
       ...(await configured(engine)),
       ...(barb ? { barb: await configured(barb) } : {}),
       ...(light ? { light: await configured(light) } : {}),
+      ...(recorder ? { recorder: await configured(recorder) } : {}),
     })),
   );
   return { ...(build.defaultEngine ? { default: build.defaultEngine } : {}), versions };
@@ -282,11 +285,13 @@ export function configuredPages(
   files: Map<string, Uint8Array>,
   pages: Record<PageName, BuildPage>,
   config: string,
-  { online = false, origin, card }: { online?: boolean; origin?: string; card?: string } = {},
+  {
+    without = [],
+    origin,
+    card,
+  }: { without?: readonly PageName[]; origin?: string; card?: string } = {},
 ): Map<string, string> {
-  const names = (Object.keys(pages) as PageName[]).filter(
-    (name) => online || !OPTIONAL_PAGES.includes(name),
-  );
+  const names = (Object.keys(pages) as PageName[]).filter((name) => !without.includes(name));
   return new Map(
     names.map((name) => {
       const { path } = pages[name];
@@ -312,20 +317,32 @@ export async function configureSite(
   const [data, ...fallbackData] = options.data;
   if (data === undefined) throw new Error("a site needs a data source");
   const { usage, feedback, conversions, replayEvents, finerModels, source } = options;
-  const { online = false } = options;
+  const { online = false, contribute } = options;
+  const without = pagesLeftOut({ online, contribute: contribute !== undefined });
   const origin = options.indexable === undefined ? undefined : checkedOrigin(options.indexable);
-  const site = { usage, feedback, conversions, replayEvents, finerModels, source, online };
+  const site = {
+    usage,
+    feedback,
+    conversions,
+    replayEvents,
+    contribute,
+    finerModels,
+    source,
+    online,
+  };
   const fields = { data, fallbackData, ...site, build: build.id };
   siteConfig(fields); // refused before anything is written
+  if (contribute && !build.engines.some(({ recorder }) => recorder))
+    throw new Error("the contribute page needs an engine with the recorder (--engine-recorder)");
   if (existsSync(out)) throw new Error(`${out} exists: a site goes into a new folder`);
   cpSync(join(dir, BUILD_SITE), out, { recursive: true });
-  if (!online) for (const name of OPTIONAL_PAGES) rmSync(join(out, build.pages[name].path));
+  for (const name of without) rmSync(join(out, build.pages[name].path));
   const engine = await siteEngines(out, build, options.data, fetchFn);
   const config = (release?: string) => siteConfig({ ...fields, engine, release });
   const files = readTree(out);
   const configured = config(releaseOf(files, config()));
   const pages = configuredPages(files, build.pages, configured, {
-    online,
+    without,
     origin,
     card: build.card,
   });
@@ -383,7 +400,7 @@ export function checkFileRules(root: string) {
 }
 
 const USAGE =
-  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...]] [--feedback URL] [--conversions PATH] [--replay-events PATH] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
+  "usage: build-site.ts [--build-only | --from-build DIR] --data URL [--data URL...] --out DIR [--maps DIR] [--engine URL... [--engine-barb URL...] [--engine-light URL...] [--engine-recorder URL...]] [--feedback URL] [--conversions PATH] [--replay-events PATH] [--contribute PATH --contribute-upload ORIGIN] [--finer-models URL] [--source URL] [--events URL] [--views URL] [--web-analytics TOKEN] [--indexable ORIGIN] [--online]";
 
 function parsed() {
   return parseArgs({
@@ -396,9 +413,12 @@ function parsed() {
       engine: { type: "string", multiple: true },
       "engine-barb": { type: "string", multiple: true },
       "engine-light": { type: "string", multiple: true },
+      "engine-recorder": { type: "string", multiple: true },
       feedback: { type: "string" },
       conversions: { type: "string" },
       "replay-events": { type: "string" },
+      contribute: { type: "string" },
+      "contribute-upload": { type: "string" },
       "finer-models": { type: "string" },
       source: { type: "string" },
       events: { type: "string" },
@@ -419,6 +439,7 @@ async function main() {
     builds: values.engine,
     barbs: values["engine-barb"],
     lights: values["engine-light"],
+    recorders: values["engine-recorder"],
   };
   if (values["build-only"]) {
     const build = await makeBuild(repo, out, builds);
@@ -435,12 +456,17 @@ async function main() {
   const { feedback, conversions, source, indexable, online } = values;
   const finerModels = values["finer-models"];
   const replayEvents = values["replay-events"];
+  const contribute =
+    values.contribute === undefined
+      ? undefined
+      : { api: values.contribute, upload: values["contribute-upload"] ?? "" };
   const options = {
     data,
     usage,
     feedback,
     conversions,
     replayEvents,
+    contribute,
     finerModels,
     source,
     indexable,

@@ -56,6 +56,12 @@ export const SITE_PAGES = {
     file: "embed/skirmish.html",
     address: "/embed/skirmish",
   },
+  // A visitor's browser records replays for the site.
+  contribute: {
+    source: `${PAGES}/contribute/index.html`,
+    file: "contribute.html",
+    address: "/contribute",
+  },
   // The host's 404 page. No script runs there.
   missing: { source: `${PAGES}/not-found/index.html`, file: "404.html", address: "/404" },
 } satisfies Record<string, SitePage>;
@@ -67,8 +73,16 @@ const OLD_ONLINE_ADDRESSES = ["/online", "/multiplayer"];
 
 const OLD_SKIRMISH_ADDRESS = "/skirmish";
 
-// Only on a site built with --online.
-export const OPTIONAL_PAGES: readonly PageName[] = ["online", "room", "games"];
+// Only on a site built with --online, and with --contribute.
+const ONLINE_PAGES: readonly PageName[] = ["online", "room", "games"];
+const CONTRIBUTE_PAGES: readonly PageName[] = ["contribute"];
+export const OPTIONAL_PAGES = [...ONLINE_PAGES, ...CONTRIBUTE_PAGES];
+
+/** The optional pages a site does without. */
+export const pagesLeftOut = ({ online = false, contribute = false }): readonly PageName[] => [
+  ...(online ? [] : ONLINE_PAGES),
+  ...(contribute ? [] : CONTRIBUTE_PAGES),
+];
 
 export function pageAt(address: string): SitePage | undefined {
   return Object.values(SITE_PAGES).find((page) => page.address === address);
@@ -101,7 +115,7 @@ export function pageAddressOf(path: string): string | null {
   return Object.values(SITE_PAGES).find((page) => page.source === path)?.address ?? null;
 }
 
-export function pageAddresses(online: boolean) {
+export function pageAddresses(online: boolean, contribute = false) {
   return {
     watch: SITE_PAGES.watch.address,
     engine: SITE_PAGES.engine.address,
@@ -113,6 +127,7 @@ export function pageAddresses(online: boolean) {
           games: SITE_PAGES.games.address,
         }
       : {}),
+    ...(contribute ? { contribute: SITE_PAGES.contribute.address } : {}),
   };
 }
 

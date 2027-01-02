@@ -153,7 +153,7 @@ test("the header file's rules do not grow with the number of hashed files", () =
   const rules = headersFile(hashed, SITE)
     .split("\n")
     .filter((line) => line.startsWith("/"));
-  assert.ok(rules.length <= 34, `${rules.length} rules`);
+  assert.ok(rules.length <= 36, `${rules.length} rules`);
 });
 
 // site.json's engine with the one engine `entry` (its version 2026.09.03).

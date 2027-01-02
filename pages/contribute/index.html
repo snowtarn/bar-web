@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-site-nav="">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script type="module" data-inline="first">
+  import { PageFiles } from "../ui/page-files.mjs";
+
+  new PageFiles().watch();
+</script>
+<title>Help record replays | Beyond All Reason in the browser</title>
+<link rel="icon" href="../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../ui/ui.css">
+<link rel="stylesheet" href="contribute.css">
+<script type="module" src="../ui/site-nav-early.mjs" blocking="render"></script>
+<main>
+  <h1>Help record replays</h1>
+  <p class="lead">Your browser plays finished games through once and records them, so that anyone can watch them on this site.</p>
+
+  <section id="notice" class="problem-card" role="status" hidden>
+    <h2>Not possible here</h2>
+    <p></p>
+  </section>
+
+  <section id="before">
+    <h2>What it takes</h2>
+    <ul>
+      <li>One or two processor cores are busy the whole time.</li>
+      <li>It needs 1 to 2 GB of memory, and up to 4 GB on the disk for a large game.</li>
+      <li>The first game downloads 200 to 300 MB. Most of it is kept for the next ones.</li>
+      <li>It works game after game while this tab is open, until you press Stop.</li>
+      <li>The first three games are test games. We have recorded them too and compare.</li>
+    </ul>
+    <label id="name-field">
+      <span>Your name, if you like</span>
+      <input id="name" type="text" maxlength="24" autocomplete="nickname" spellcheck="false">
+    </label>
+  </section>
+
+  <section id="work" aria-labelledby="work-title" hidden>
+    <p id="work-kind" class="kind"></p>
+    <h2 id="work-title">Asking for a game</h2>
+    <p id="work-game" class="aside"></p>
+    <progress id="work-bar" max="1" value="0" aria-labelledby="work-stage"></progress>
+    <p class="line"><span id="work-stage"></span><span id="work-left"></span></p>
+  </section>
+
+  <p class="actions">
+    <button id="toggle" class="play-link" type="button" disabled>Start</button>
+    <span id="finished" class="aside"></span>
+  </p>
+
+  <p id="sleep-tip" hidden>Your browser put this tab to sleep for a while. In Chrome, open Settings, then Performance, and add this site under Always keep these sites active.</p>
+
+  <section id="totals" class="aside" hidden></section>
+</main>
+<script type="module" src="../ui/old-browser.mjs"></script>
+<script type="module" data-entry src="contribute-page.mjs"></script>
+</html>

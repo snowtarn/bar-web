@@ -37,6 +37,8 @@ Build, check and browser scripts. Each script's header says what it does and how
 | `run-synctest.sh` | Upstream's sync test with one engine, native or wasm: prints its digest |
 | `wasm-headless.sh` | The wasm engine under Node as if it were the native binary |
 | `package-engine.sh` | The engine's browser build as it is stored and published |
+| `link-web-recorder.sh` | The recording build for Node linked for browsers: what the contribute page runs |
+| `build-brotli.sh` | The contribute page's brotli encoder in WebAssembly (`pages/contribute/brotli/`) |
 | `build-site-engine.sh` | The site's engine package from this checkout: engine source, web build and package in a kept folder |
 | `engine-surface.sh` | `write` and `check` the engine surface the engine module uses, `engine/recoil/surface.txt` (tools/engine-surface, libclang); fails when a file outside `engine/recoil/` reaches the engine |
 | `engine-unit-tests.sh` | build and run the native unit tests of the engine module's engine-free code, `engine/tests/` (the host's compiler, a stand-in for the engine's reads; `ENGINE_TESTS_DIR` keeps the objects between runs) |

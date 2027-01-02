@@ -5,7 +5,14 @@ import { namedOrigins, type SiteConfig } from "../shared/site-config.mjs";
 import { BEACON, BEACON_REPORTS } from "../usage/web-analytics.mjs";
 import { CODE, type PageName, SITE_PAGES } from "./site-layout.ts";
 
-export type PageKind = "landing" | "watch" | "engine" | "online" | "embed" | "embedSkirmish";
+export type PageKind =
+  | "landing"
+  | "watch"
+  | "engine"
+  | "online"
+  | "embed"
+  | "embedSkirmish"
+  | "contribute";
 type Directives = Record<string, string[]>;
 
 const SELF = "'self'";
@@ -35,6 +42,7 @@ export const PAGE_PATHS: Record<PageKind, string[]> = {
   ],
   embed: [SITE_PAGES.embed.address, `/${CODE}/player/embed/*`],
   embedSkirmish: [SITE_PAGES.embedSkirmish.address, `/${CODE}/player/embed-skirmish/*`],
+  contribute: [SITE_PAGES.contribute.address, `/${CODE}/contribute/*`],
 };
 
 // The pages at a kind's addresses.
@@ -45,6 +53,7 @@ export const KIND_PAGES: Record<PageKind, PageName[]> = {
   online: ["online", "room", "games"],
   embed: ["embed"],
   embedSkirmish: ["embedSkirmish"],
+  contribute: ["contribute"],
 };
 
 // The pages that any website may frame.
@@ -126,6 +135,10 @@ function postOrigins(site: SiteConfig): string[] {
   return [...originOf(site.feedback), ...originOf(site.usage?.events)];
 }
 
+// Where the contribute page sends its recordings.
+const uploads = (kind: PageKind, site: SiteConfig) =>
+  kind === "contribute" && site.contribute ? [site.contribute.upload] : [];
+
 function beacon(kind: PageKind, site: SiteConfig) {
   const on = (kind === "landing" || kind === "watch") && site.usage?.webAnalytics !== undefined;
   return on ? { script: [new URL(BEACON).origin], connect: [BEACON_REPORTS] } : null;
@@ -140,7 +153,7 @@ const showsThumbs = (kind: PageKind) =>
   ["landing", "engine", "online", "embedSkirmish"].includes(kind);
 
 const runsEngine = (kind: PageKind, site: SiteConfig) =>
-  (kind === "engine" || kind === "embedSkirmish") && site.engine !== undefined;
+  ["engine", "embedSkirmish", "contribute"].includes(kind) && site.engine !== undefined;
 
 export function basePolicy(): Directives {
   return {
@@ -172,6 +185,7 @@ export function pagePolicy(kind: PageKind, config: SiteConfig, inline: string[] 
       ...postOrigins(site),
       ...(analytics?.connect ?? []),
       ...online(kind, site),
+      ...uploads(kind, site),
     ]),
     ...frames(kind, site),
     ...(showsThumbs(kind) ? { "img-src": fetched } : {}),

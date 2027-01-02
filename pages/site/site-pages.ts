@@ -1,9 +1,11 @@
 // A built site's pages: scripts and styles bundled under hashed names, inline ones too. Only a
 // script marked data-inline stays in the page, and the policy allows it by its hash. The pages keep their addresses,
 // since share links name them.
+
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { basename, dirname } from "node:path/posix";
+import { ownKeyName } from "../../tools/replay/src/publish/key.ts";
 import {
   asksWithCredentials,
   inlineScriptTag,
@@ -22,6 +24,7 @@ import { builtPath, pageAddressOf } from "./site-layout.ts";
 
 // The landing page's fetch-ahead list (landing/landing.mjs).
 export const WATCH_CODE_GLOBAL = "globalThis.SITE_WATCH_CODE";
+export const RECORDING_KEY_GLOBAL = "globalThis.SITE_RECORDING_KEY";
 const STYLE_RELS = new Set(["stylesheet"]);
 const ICON_RELS = new Set(["icon", "apple-touch-icon"]);
 
@@ -135,4 +138,9 @@ export function watchCodeDefine(watch: BuiltPage, imports: string[] = []): Recor
   const code = [...new Set([...watch.code, ...imports])];
   const relative = code.map((path) => relativeUrl(watch.path, path));
   return { [WATCH_CODE_GLOBAL]: JSON.stringify(relative) };
+}
+
+// What the contribute page's recordings are a function of, as the published ones are named by it.
+export function recordingKeyDefine(): Record<string, string> {
+  return { [RECORDING_KEY_GLOBAL]: JSON.stringify(ownKeyName()) };
 }

@@ -2,15 +2,16 @@
 // recording in the browser's private file system and what is told of it at the end. The engine's
 // writes go straight to the file, so that a recording of gigabytes is never held in memory.
 
-import { CHECKSUMS } from "./engine-fs.mjs";
+import { CHECKSUMS, REDUCED_SETTINGS } from "./engine-fs.mjs";
 import { createSha256 } from "./sha256.mjs";
 
 const RECORD_PATH = "/record/raw.gz"; // by its name the recorder compresses it
 const SEEK_CUR = 1;
 const SEEK_END = 2;
 
-// As the replay tool's recording run has them (tools/replay/src/record/record.ts).
+// As the replay tool's recording run has them (tools/replay/src/record/record.ts), in less memory.
 export const RECORDING_SETTINGS = Object.freeze({
+  ...REDUCED_SETTINGS,
   RenderInterfaceLuaUI: "0",
   BarRecordSpeed: "1000",
   BarRecordQuitFrames: "300",

@@ -265,9 +265,17 @@ function hostReader(origin: string, login: Record<string, string> = {}): Reader 
   };
 }
 
+// The code of the contribute page on a site without the page: every site serves the same build.
+function codeWithoutPage(root: string): string[] {
+  const folder = "code/contribute";
+  const without = !existsSync(join(root, SITE_PAGES.contribute.file));
+  return without && existsSync(join(root, folder)) ? [...filesUnder(root, folder)] : [];
+}
+
 // The problems of a built site in a folder: the crawl's, and files nothing reaches.
 export async function checkFolder(root: string): Promise<string[]> {
-  const { problems, reached } = await crawl(folderReader(root));
+  const entries = [...ENTRY_POINTS, ...codeWithoutPage(root)];
+  const { problems, reached } = await crawl(folderReader(root), entries);
   for (const path of filesUnder(root))
     if (!reached.has(path) && !unlinked(path)) problems.push(`reached by nothing: /${path}`);
   return problems;

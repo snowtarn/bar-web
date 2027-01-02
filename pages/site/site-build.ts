@@ -26,7 +26,7 @@ import {
   SITE_PAGES,
   type SitePage,
 } from "./site-layout.ts";
-import { type BuiltPage, PageBuilder, watchCodeDefine } from "./site-pages.ts";
+import { type BuiltPage, PageBuilder, recordingKeyDefine, watchCodeDefine } from "./site-pages.ts";
 
 const BUILD_FORMAT = "bar-web site build 1";
 const BUILD_JSON = "build.json";
@@ -63,14 +63,17 @@ export interface BuildEngineVersion {
   build: BuildEngine;
   barb?: BuildEngine;
   light?: BuildEngine;
+  recorder?: BuildEngine;
 }
 
 // One stored engine per supported version, and beside some the build with BARb linked, which only
-// a game against BARb loads, and the light engine, which every game but a player's on BAR's lobby runs.
+// a game against BARb loads, the light engine, which every game but a player's on BAR's lobby
+// runs, and the one with the recorder for the contribute page.
 export interface EngineBuilds {
   builds?: string[];
   barbs?: string[];
   lights?: string[];
+  recorders?: string[];
 }
 
 export interface FetchedVersion {
@@ -78,6 +81,7 @@ export interface FetchedVersion {
   engine: FetchedEngine;
   barb?: FetchedEngine;
   light?: FetchedEngine;
+  recorder?: FetchedEngine;
 }
 
 const NEUTRAL_DATA = "https://data.invalid/";
@@ -92,6 +96,7 @@ const neutralConfig = (engine?: SiteEngine) =>
     engine,
     feedback: "/feedback",
     online: true,
+    contribute: { api: "/contribute", upload: "https://upload.invalid" },
   });
 
 const encoded = (text: string) => new TextEncoder().encode(text);
@@ -108,11 +113,14 @@ export async function bundlePages(repo: string, workerSalt: (path: string) => st
   const imports = watch.code
     .filter((path) => path.endsWith(".mjs"))
     .flatMap((path) => staticImports(watchFiles, path));
+  const defines: Partial<Record<PageName, Record<string, string>>> = {
+    landing: watchCodeDefine(watch, imports),
+    contribute: recordingKeyDefine(),
+  };
   const built = { watch } as Record<PageName, BuiltPage>;
   for (const [name, { source }] of Object.entries(SITE_PAGES) as [PageName, SitePage][]) {
     if (name === "watch") continue;
-    const define = name === "landing" ? watchCodeDefine(watch, imports) : {};
-    built[name] = await builder.page(source, define);
+    built[name] = await builder.page(source, defines[name]);
   }
   const card = builtPath(bundler.asset(LINK_CARD));
   const files = laidOut(bundler.files);
@@ -125,16 +133,22 @@ export async function bundlePages(repo: string, workerSalt: (path: string) => st
 }
 
 // What a version may have beside its engine.
-const VARIANTS = { barb: "engine with BARb", light: "light engine" };
+const VARIANTS = {
+  barb: "engine with BARb",
+  light: "light engine",
+  recorder: "engine with the recorder",
+};
 type Variant = keyof typeof VARIANTS;
 
 const alone = (variant: Variant) =>
   new Error(`the ${VARIANTS[variant]} needs the engine of its version too`);
 
-export function checkEngineBuilds({ builds = [], barbs = [], lights = [] }: EngineBuilds) {
+export function checkEngineBuilds(engines: EngineBuilds) {
+  const { builds = [], barbs = [], lights = [], recorders = [] } = engines;
   if (builds.length > 0) return;
   if (barbs.length > 0) throw alone("barb");
   if (lights.length > 0) throw alone("light");
+  if (recorders.length > 0) throw alone("recorder");
 }
 
 async function fetchedEngine(address: string, known: KnownFiles): Promise<FetchedEngine> {
@@ -154,6 +168,7 @@ export function engineVersionsOf(
   engines: FetchedEngine[],
   barbs: FetchedEngine[],
   lights: FetchedEngine[] = [],
+  recorders: FetchedEngine[] = [],
 ): FetchedVersion[] {
   const byVersion = new Map<string, FetchedVersion>();
   for (const engine of engines) {
@@ -169,6 +184,7 @@ export function engineVersionsOf(
   };
   for (const barb of barbs) addVariant("barb", barb);
   for (const light of lights) addVariant("light", light);
+  for (const recorder of recorders) addVariant("recorder", recorder);
   const newest = newestFirst([...byVersion.keys()]);
   return newest.map((version) => byVersion.get(version) as FetchedVersion);
 }
@@ -179,11 +195,12 @@ const neutralEntry = (engine: FetchedEngine): WrittenEngine => ({
 });
 
 function neutralEnginePolicy(versions: FetchedVersion[]): string {
-  const named = versions.map(({ version, engine, barb, light }) => ({
+  const named = versions.map(({ version, engine, barb, light, recorder }) => ({
     version,
     ...neutralEntry(engine),
     ...(barb ? { barb: neutralEntry(barb) } : {}),
     ...(light ? { light: neutralEntry(light) } : {}),
+    ...(recorder ? { recorder: neutralEntry(recorder) } : {}),
   }));
   return enginePolicy(neutralConfig({ versions: named }));
 }
@@ -193,7 +210,8 @@ async function writeEngines(site: string, builds: EngineBuilds): Promise<BuildEn
   const engines = await fetchedEngines(builds.builds, known);
   const barbs = await fetchedEngines(builds.barbs, known);
   const lights = await fetchedEngines(builds.lights, known);
-  const versions = engineVersionsOf(engines, barbs, lights);
+  const recorders = await fetchedEngines(builds.recorders, known);
+  const versions = engineVersionsOf(engines, barbs, lights, recorders);
   if (versions.length === 0) return [];
   const policy = neutralEnginePolicy(versions);
   const written = (f: FetchedEngine) => ({
@@ -201,11 +219,12 @@ async function writeEngines(site: string, builds: EngineBuilds): Promise<BuildEn
     manifest: writeEngineScripts(site, f, policy),
     ...(f.files ? { pack: writeEngineFiles(site, f.files) } : {}),
   });
-  return versions.map(({ version, engine, barb, light }) => ({
+  return versions.map(({ version, engine, barb, light, recorder }) => ({
     version,
     build: written(engine),
     ...(barb ? { barb: written(barb) } : {}),
     ...(light ? { light: written(light) } : {}),
+    ...(recorder ? { recorder: written(recorder) } : {}),
   }));
 }
 
@@ -253,10 +272,11 @@ export async function makeBuild(
   const { files, maps, pages, card } = await bundlePages(repo, workerPolicy(neutralConfig()));
   writeAll(site, files);
   writeAll(join(out, BUILD_MAPS), maps);
-  const ids = engines.map(({ build, barb, light }) => [
+  const ids = engines.map(({ build, barb, light, recorder }) => [
     build.stored.id,
     barb?.stored.id ?? null,
     light?.stored.id ?? null,
+    recorder?.stored.id ?? null,
   ]);
   const defaultEngine = defaultEngineOf(repo, engines);
   const build = {

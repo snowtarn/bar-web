@@ -35,6 +35,7 @@ export interface SiteFields {
   feedback?: string; // a path on the site, or https
   conversions?: string; // where replays are asked to be converted (a path on the site)
   replayEvents?: string; // where a replay's events are asked for (a path on the site)
+  contribute?: { api: string; upload: string }; // the contribute page's API and the recordings' host
   finerModels?: string; // the folder of the Ultra quality's unit models, when not the site's own
   source?: string; // the landing page's "Source" link (https)
   online?: boolean; // the site has the lobby
@@ -44,18 +45,20 @@ export interface SiteFields {
 
 export function siteConfig(fields: SiteFields): string {
   const { data, fallbackData = [], usage = {}, engine, online = false } = fields;
-  const { feedback, conversions, replayEvents, finerModels, source, build, release } = fields;
+  const { feedback, conversions, replayEvents, contribute, finerModels, source } = fields;
+  const { build, release } = fields;
   const index = engine ? new URL(ENGINE_INDEX, checkedAddress("data", data)).href : undefined;
   return siteConfigText({
     data,
     ...(fallbackData.length > 0 ? { fallbackData } : {}),
     ...(build === undefined ? {} : { build }),
     home: START_PAGE,
-    pages: pageAddresses(online),
+    pages: pageAddresses(online, contribute !== undefined),
     ...(engine && index ? { engine: { ...engine, index } } : {}),
     ...(feedback === undefined ? {} : { feedback }),
     ...(conversions === undefined ? {} : { conversions }),
     ...(replayEvents === undefined ? {} : { replayEvents }),
+    ...(contribute === undefined ? {} : { contribute }),
     ...(finerModels === undefined ? {} : { finerModels }),
     ...(source === undefined ? {} : { source }),
     ...usageFields(usage),

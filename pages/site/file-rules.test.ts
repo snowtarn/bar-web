@@ -39,7 +39,7 @@ test("Lua files are served as plain text", () => {
 });
 
 test("a site's problems list every file that breaks a rule", () => {
-  assert.deepEqual(siteFileProblems(["a-ABCDEFGH.mjs", "b.wasm", "_headers"]), [
-    "no rule for .wasm: /b.wasm",
+  assert.deepEqual(siteFileProblems(["a-ABCDEFGH.mjs", "b.exe", "_headers"]), [
+    "no rule for .exe: /b.exe",
   ]);
 });

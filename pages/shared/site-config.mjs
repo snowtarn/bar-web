@@ -13,6 +13,8 @@ import { compareVersions } from "./site-engines.mjs";
  *                             which a game against BARb loads instead
  * @property {{build: string, manifest: string}} [light]  the light engine of the version, which
  *                             every game but a player's on BAR's lobby runs (shared/site-engines.mjs)
+ * @property {{build: string, manifest: string}} [recorder]  the engine with the recorder linked,
+ *                             which the contribute page runs
  */
 
 /**
@@ -32,6 +34,7 @@ import { compareVersions } from "./site-engines.mjs";
  * @property {string} [online]  the BAR online page (a path on the site)
  * @property {string} [room]  a room by link's address prefix (a path on the site: /room, its /room/<id> answers the online page)
  * @property {string} [games]  the open games page: the listed rooms by link (a path on the site)
+ * @property {string} [contribute]  the page where visitors record replays (a path on the site)
  */
 
 /**
@@ -39,6 +42,12 @@ import { compareVersions } from "./site-engines.mjs";
  * @property {string} [events]       where pages post their usage events (OTLP logs)
  * @property {string} [views]        where the landing page reads the counts of views (a path on the site)
  * @property {string} [webAnalytics] the Cloudflare Web Analytics site token
+ */
+
+/**
+ * @typedef {object} SiteContribute
+ * @property {string} api     where the contribute page asks for games (a path on the site)
+ * @property {string} upload  the origin that takes the finished recordings
  */
 
 /**
@@ -57,6 +66,8 @@ import { compareVersions } from "./site-engines.mjs";
  *                                  the site): off when absent (shared/conversions.mjs)
  * @property {string} [replayEvents] where the watch page asks for a replay's events (a path on the
  *                                  site): no Events panel when absent (player/watch/replay-events.mjs)
+ * @property {SiteContribute} [contribute]  visitors may record replays in their browser: no such
+ *                                  page when absent (pages/contribute/)
  * @property {string} [finerModels] the folder of the Ultra quality's unit models (https): absent,
  *                                  the site's own /finer-models/ (shared/finer-models.mjs)
  * @property {string} [source]      where the site's source is published (https): the landing
@@ -110,6 +121,8 @@ function served(value) {
 const https = (value) =>
   served(value) ?? (absolute(value).protocol === "https:" ? null : "not https");
 const folder = (rule) => (value) => rule(value) ?? (value.endsWith("/") ? null : "not a folder");
+const origin = (value) =>
+  served(value) ?? (new URL(value).origin === value ? null : "not an origin");
 const either = (a, b) => (value) => (a(value) === null ? null : b(value));
 const token = (value) => (typeof value === "string" && TOKEN.test(value) ? null : "not a token");
 const release = (value) =>
@@ -186,6 +199,7 @@ const ADDRESSES = {
   "pages.online": sitePath,
   "pages.room": sitePath,
   "pages.games": sitePath,
+  "pages.contribute": sitePath,
   "engine.build": folder(served),
   "engine.manifest": sitePath,
   "engine.index": served,
@@ -193,9 +207,13 @@ const ADDRESSES = {
   "engine.barb.manifest": sitePath,
   "engine.light.build": folder(served),
   "engine.light.manifest": sitePath,
+  "engine.recorder.build": folder(served),
+  "engine.recorder.manifest": sitePath,
   feedback: either(sitePath, https),
   conversions: sitePath,
   replayEvents: sitePath,
+  "contribute.api": sitePath,
+  "contribute.upload": origin,
   finerModels: folder(served),
   source: https,
   "usage.events": either(sitePath, served),
@@ -215,6 +233,7 @@ const FIELDS = object(
       online: ADDRESSES["pages.online"],
       room: ADDRESSES["pages.room"],
       games: ADDRESSES["pages.games"],
+      contribute: ADDRESSES["pages.contribute"],
     }),
     engine: engineWithDefault(
       object(
@@ -240,6 +259,13 @@ const FIELDS = object(
                   },
                   ["build", "manifest"],
                 ),
+                recorder: object(
+                  {
+                    build: ADDRESSES["engine.recorder.build"],
+                    manifest: ADDRESSES["engine.recorder.manifest"],
+                  },
+                  ["build", "manifest"],
+                ),
               },
               ["version", "build", "manifest"],
             ),
@@ -252,6 +278,10 @@ const FIELDS = object(
     feedback: ADDRESSES.feedback,
     conversions: ADDRESSES.conversions,
     replayEvents: ADDRESSES.replayEvents,
+    contribute: object(
+      { api: ADDRESSES["contribute.api"], upload: ADDRESSES["contribute.upload"] },
+      ["api", "upload"],
+    ),
     finerModels: ADDRESSES.finerModels,
     source: ADDRESSES.source,
     usage: object({
@@ -329,7 +359,12 @@ export function readSite(here, fetchFn = globalThis.fetch, doc = globalThis.docu
 
 function engineBuilds(site) {
   const versions = Array.isArray(site?.engine?.versions) ? site.engine.versions : [];
-  return versions.flatMap((engine) => [engine?.build, engine?.barb?.build, engine?.light?.build]);
+  return versions.flatMap((engine) => [
+    engine?.build,
+    engine?.barb?.build,
+    engine?.light?.build,
+    engine?.recorder?.build,
+  ]);
 }
 
 // The other origins a page may fetch from: data sources, engine builds, the engine index and the
