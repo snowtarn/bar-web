@@ -4,7 +4,14 @@
 import { Toggle } from "../ui/toggle.mjs";
 
 const stock = (current) => ({ current, storage: 100, income: 2.54, expense: 1 });
-const team = (id, allyTeam) => ({ id, allyTeam, name: "", colour: [1, 0.5, 0], present: true });
+const team = (id, allyTeam) => ({
+  id,
+  allyTeam,
+  name: "",
+  colour: [1, 0.5, 0],
+  present: true,
+  ai: false,
+});
 const state = (metal, dead = false) => ({
   present: true,
   dead,
@@ -71,6 +78,9 @@ export function fakeGame({ carolOut = false } = {}) {
       events: [{ frame: 130, kind: "tier2", team: 1, allyTeam: 1 }],
     },
     followCamera: note("follow"),
+    chooseCamera: note("toggle camera"),
+    chooseFog: note("toggle fog"),
+    toggleFog: note("switch fog"),
     setView: note("view"),
     refillMenu: note("refill"),
   };

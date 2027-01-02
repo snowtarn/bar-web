@@ -58,21 +58,39 @@ function playersOf(ctx, overview) {
       out: row.dead,
       camera: row.cameraPlayer !== null,
       startName: started.get(row.team)?.slice(0, 200) || null,
+      ai: row.ai,
     })),
+    spectators: overview().spectators.map((name) => ({ name: name.slice(0, 200) })),
   };
 }
 
-// As the resource bars have it (parts/resources): nobody who is out, nobody
-// whose numbers are not known, and with a side's fog that side alone.
+const NO_DETAILS = { units: null, killed: null, lost: null };
+const detailsOf = ({ units, killed, lost }) => ({ units, killed, lost });
+
+function economyRow(row, chosen) {
+  const details = row.team === chosen ? detailsOf(row) : NO_DETAILS;
+  return { player: row.team, side: row.allyTeam, ...resourcesOf(row), ...details };
+}
+
+// Our own list of players shows these too, and no more of them than this.
+function hiddenRow(row, chosen) {
+  const expense = row.team === chosen ? {} : { metalExpense: null, energyExpense: null };
+  return { ...economyRow(row, chosen), ...expense };
+}
+
+// `players`: nobody who is out, nobody whose numbers are not known, and with a side's fog that
+// side alone.
 function economyOf(ctx, overview) {
   const fog = ctx.wantedView ?? NO_FOG;
   const { frame } = overview();
+  const plays = (row) => !row.dead && row.units !== null;
+  const seen = (row) => plays(row) && (fog === NO_FOG || row.allyTeam === fog);
+  const rows = rowsOf(overview());
+  const chosen = ctx.players?.expanded ?? null;
   return {
     seconds: frame === null ? null : rounded(secondsOf(ctx.transport, frame), 3),
-    players: rowsOf(overview())
-      .filter((row) => !row.dead && row.units !== null)
-      .filter((row) => fog === NO_FOG || row.allyTeam === fog)
-      .map((row) => ({ player: row.team, side: row.allyTeam, ...resourcesOf(row) })),
+    players: rows.filter(seen).map((row) => economyRow(row, chosen)),
+    outOrHidden: rows.filter((row) => !seen(row)).map((row) => hiddenRow(row, chosen)),
   };
 }
 

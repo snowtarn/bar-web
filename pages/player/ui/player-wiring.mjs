@@ -15,12 +15,13 @@ export function overviewOf(ctx) {
   return playerOverview(world, ctx.wantedView);
 }
 
-function expand(ctx, team) {
-  ctx.players.expanded = ctx.players.expanded === team ? null : team;
-  if (ctx.players.expanded === null) ctx.undo?.drop("expand");
+/** Opens the details of `team` in the list, null closes them. */
+export function choosePlayer(ctx, team) {
+  ctx.players.expanded = team;
+  if (team === null) ctx.undo?.drop("expand");
   else {
     track("player_row", { slot: team });
-    ctx.undo?.push("expand", () => expand(ctx, team));
+    ctx.undo?.push("expand", () => choosePlayer(ctx, null));
   }
   updatePlayers(ctx);
 }
@@ -28,7 +29,7 @@ function expand(ctx, team) {
 export function mountPlayers(root, ctx) {
   ctx.players = { expanded: null };
   ctx.playerView = mountPlayerView(root, {
-    expand: (team) => expand(ctx, team),
+    expand: (team) => choosePlayer(ctx, ctx.players.expanded === team ? null : team),
     view: (allyTeam) => ctx.chooseFog(allyTeam),
     camera: (row) => ctx.chooseCamera(row.cameraPlayer),
     fog: () => ctx.toggleFog(),
