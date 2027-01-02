@@ -682,3 +682,38 @@ test("a unit that changes its level is drawn at both for a moment, one where the
   buildAt(-5, 1100 + 300);
   assert.deepEqual([b.modelCount, b.levels[0], fadeOfModel(b, 0), b.partly[0]], [1, 1, 1, 0]);
 });
+
+test("build time shares the construction row and uses only progress seen in game time", () => {
+  const b = new UnitBatches(16, 3);
+  const draw = (frame: number, built: number, seen: number = Seen.Visible) => {
+    const units = source([{ def: 1, z: -5, health: 0.1, flags: Flags.BeingBuilt, built }]);
+    b.build({ ...units, frame }, 1, shapes(), view(), undefined, undefined, {
+      ...FULL_VIEW,
+      modeOf: () => seen,
+    });
+    return barsOf(b).filter((bar) => bar[2] === Bar.buildTime);
+  };
+  assert.deepEqual(draw(90, 0.25), []);
+  assert.deepEqual(draw(105, 0.375), [[3, 1, Bar.buildTime]]);
+  assert.deepEqual(draw(105, 0.375), [[3, 1, Bar.buildTime]]);
+  assert.deepEqual(draw(120, 0.375), []); // stalled
+  assert.deepEqual(draw(135, 0.5), [[2, 1, Bar.buildTime]]);
+  assert.deepEqual(draw(140, 0.52, Seen.Radar), []);
+  assert.deepEqual(draw(150, 0.625), []);
+  assert.deepEqual(draw(165, 0.75), [[1, 1, Bar.buildTime]]);
+  b.buildTimes.restart();
+  assert.deepEqual(draw(180, 0.875), []);
+  assert.deepEqual(draw(195, 1), []);
+});
+
+test("construction samples never carry over to another unit or a rewind", () => {
+  const b = new UnitBatches(1, 3);
+  b.reserveIds(201);
+  const times = b.buildTimes;
+  assert.equal(times.seconds(200, 1, 1, 100, 0.25), 0);
+  assert.equal(times.seconds(200, 1, 2, 115, 0.375), 3);
+  assert.equal(times.seconds(200, 2, 3, 130, 0.5), 0);
+  assert.equal(times.seconds(200, 2, 4, 95, 0.625), 0);
+  assert.equal(times.seconds(200, 2, 5, 110, 0.25), 0);
+  assert.equal(times.seconds(200, 2, 7, 125, 0.5), 0);
+});

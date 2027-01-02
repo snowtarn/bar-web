@@ -14,6 +14,7 @@ export const Bar = {
   capture: 7,
   reclaim: 8,
   resurrect: 9,
+  buildTime: 10, // seconds beside the build bar, no fill
 } as const;
 
 export interface UnitBar {

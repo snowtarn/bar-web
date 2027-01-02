@@ -30,6 +30,7 @@ const FONT = array<u32, 14>(
 );
 
 const BUILD = 1.0;
+const BUILD_TIME = 10.0;
 const EMP = 2.0;
 const PARALYSED = 3.0;
 const SHIELD = 4.0;
@@ -71,7 +72,8 @@ fn glyphOf(slot: u32, number: u32, kind: f32) -> u32 {
   let value = select(clamp(bar.w, 0.0, 1.0), fract(bar.w), stocked);
   var number = select(value * 100.0, (bar.w - 1.0) * DECLINE_SECONDS, stunned);
   if (stocked) { number = min(floor(bar.w), 99.0); }
-  let isGlyph = index >= 12u;
+  let estimate = extra.w == BUILD_TIME;
+  let isGlyph = estimate || index >= 12u;
   let fill = index >= 6u && !isGlyph;
   let c = ORDER[index % 6u];
   let u = select(0.0, 1.0, c == 1u || c == 2u);
@@ -79,13 +81,25 @@ fn glyphOf(slot: u32, number: u32, kind: f32) -> u32 {
   let tall = high * GLYPH_HEIGHT; // taller than the bar: a digit is 3 x 5 cells
   let numbered = pixels >= GLYPH_MIN_BAR;
   // The row, below the one above; far enough for the digits of both where every row may have some.
-  let down = -extra.z * select(high + 2.0, tall + 2.0, numbered && extra.w >= SHIELD);
+  let down = -extra.z * select(high + 2.0, tall + 2.0, numbered && !estimate && extra.w >= SHIELD);
   // The fill sits inside the frame, a pixel in from its edges, and is as long as the value.
   let inset = select(0.0, 1.0, fill);
   var x = -0.5 * pixels + inset + u * select(pixels, (pixels - 2.0) * value, fill);
   var y = (vUp - 0.5) * (high - 2.0 * inset) + down;
   var glyph = 0u;
-  if (isGlyph) {
+  if (estimate) {
+    // All five quads are glyphs, to the right of the bar: up to four digits and s.
+    let slot = index / 6u;
+    let seconds = u32(bar.w);
+    let digits = 1u + u32(seconds >= 10u) + u32(seconds >= 100u) + u32(seconds >= 1000u);
+    let wide = tall * 0.62;
+    x = 0.5 * pixels + 3.0 + wide * (f32(slot) + u * 0.8);
+    y = (vUp - 0.5) * tall + down;
+    if (numbered && slot <= digits) {
+      let divisor = array(1u, 1u, 10u, 100u, 1000u)[digits - slot];
+      glyph = select(FONT[seconds / divisor % 10u], FONT[11], slot == digits);
+    }
+  } else if (isGlyph) {
     let slot = (index - 12u) / 6u;
     let wide = tall * 0.62;
     x = -0.5 * pixels - 3.0 - wide * f32(slot + 1u) + u * wide * 0.8;
@@ -99,7 +113,7 @@ fn glyphOf(slot: u32, number: u32, kind: f32) -> u32 {
   if (centre.w <= 0.0 || (isGlyph && glyph == 0u)) { out.position = vec4f(0.0, 0.0, -1.0, 1.0); }
   let warm = mix(vec3f(0.9, 0.1, 0.05), vec3f(0.95, 0.85, 0.1), clamp(value * 2.0, 0.0, 1.0));
   var colour = mix(warm, vec3f(0.15, 0.85, 0.2), clamp(value * 2.0 - 1.0, 0.0, 1.0));
-  if (extra.w >= BUILD) { colour = mix(EMPTY[u32(extra.w)], FULL[u32(extra.w)], value); }
+  if (!estimate && extra.w >= BUILD) { colour = mix(EMPTY[u32(extra.w)], FULL[u32(extra.w)], value); }
   if (isGlyph) { colour = select(colour, vec3f(1.0), extra.w >= EMP); }
   let flash = stunned && frame.shots.x % 10.0 > 4.0;
   out.colour = select(vec3f(select(0.05, 0.55, flash)), colour, fill || isGlyph);

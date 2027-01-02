@@ -1,6 +1,7 @@
 import { type Growable, grown } from "../frame/growth.ts";
 import { put } from "../math/put.ts";
 import { Flags } from "../reader/layout.ts";
+import { BuildTimes } from "./build-times.ts";
 import type { Casters } from "./casters.ts";
 import {
   drawnAsIcon,
@@ -86,6 +87,7 @@ export const LOD_END = 2;
 
 /** What `build` needs of the units (UnitMirror has it). */
 export interface UnitSource {
+  readonly frame?: number; // simulation time, when known
   readonly count: number;
   readonly ids: Uint32Array;
   readonly team: Uint8Array;
@@ -234,6 +236,7 @@ export class UnitBatches implements Growable {
   /** Bars: x y z (the bar's centre) value, width (world units), team, row (0 top), Bar. */
   bars: Float32Array;
   barCount = 0;
+  readonly buildTimes = new BuildTimes();
   /** Icons: x y z (the unit's middle) team, half size (pixels), alpha, atlas cell, selected. */
   icons: Float32Array;
   iconCount = 0;
@@ -296,6 +299,7 @@ export class UnitBatches implements Growable {
   constructor(slots: number, maxDefs: number) {
     this.models = new Float32Array((slots + MOST_BLENDS) * INSTANCE_FLOATS);
     this.others = new Float32Array(slots * INSTANCE_FLOATS);
+    this.buildTimes.reserveIds(slots);
     this.bars = new Float32Array(slots * BARS_PER_UNIT * BAR_FLOATS);
     this.icons = new Float32Array(slots * ICON_FLOATS);
     this.iconAlpha = new Float32Array(slots);
@@ -360,6 +364,7 @@ export class UnitBatches implements Growable {
 
   /** Makes room for unit ids below `slots`. */
   reserveIds(slots: number): void {
+    this.buildTimes.reserveIds(slots);
     this.modelAt = grown(this.modelAt, slots);
     this.detail.reserveIds(slots);
     this.blends.reserveIds(slots);
@@ -681,6 +686,20 @@ export class UnitBatches implements Growable {
         !visibility.owns(units.team[id] as number);
       let row = hidden ? 0 : this.writeOwnBars(n, i, id, units, shapes);
       n += row;
+      if (!hidden && units.frame !== undefined && builtOf(units, id) < 1) {
+        const seconds = this.buildTimes.seconds(
+          id,
+          units.def[id] as number,
+          this.builds,
+          units.frame,
+          units.built[id] as number,
+        );
+        if (seconds > 0) {
+          // Share the build bar's row. A health bar, when present, is the only one above it.
+          const belowHealth = this.bars[(n - row) * BAR_FLOATS + 7] === Bar.health;
+          this.putBar(n++, i, id, units, shapes, seconds, belowHealth ? 1 : 0, Bar.buildTime);
+        }
+      }
       if ((this.diameter[i] as number) < REPORTED_MIN_MARKERS) continue;
       for (const bar of this.reported.barsOf(id)) {
         const value = this.reported.valueOf(bar);
@@ -904,7 +923,7 @@ const PLACE = 8;
 export const BAR_ABOVE = 1.1;
 // BAR hides a health bar at 99% (gui_healthbars_gl4 hidethreshold); a unit has at most a health, a build and a paralysis bar of its own.
 const HEALTH_HIDE = 0.99;
-const BARS_PER_UNIT = 3 + MOST_REPORTED;
+const BARS_PER_UNIT = 4 + MOST_REPORTED; // includes a time label beside the build bar
 const BAR_WIDTH = 1.2;
 // The marker size that decides health bars when markers are off (models at any size).
 const MARKER_PIXELS_FOR_BARS = 6;
