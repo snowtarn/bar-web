@@ -7,6 +7,7 @@ import { overviewOf } from "../ui/player-wiring.mjs";
 import { commandersBySide } from "./commanders.mjs";
 import { resourcesOf, rounded } from "./resources.mjs";
 import { TopicTeller } from "./topic-teller.mjs";
+import { winnerOf } from "./winner.mjs";
 
 const hex = ([r, g, b]) =>
   `#${[r, g, b]
@@ -34,7 +35,7 @@ function momentOf({ seekToggle }) {
   return key?.startsWith(MOMENT) ? key.slice(MOMENT.length) : null;
 }
 
-const timeOf = ({ transport, seekToggle }) => ({
+const timeOf = ({ transport, seekToggle, stats }) => ({
   seconds: rounded(secondsOf(transport, transport.frame())),
   length: rounded(secondsOf(transport, transport.last)),
   speed: transport.speed(),
@@ -43,6 +44,7 @@ const timeOf = ({ transport, seekToggle }) => ({
   ended: transport.atEnd(),
   firstFrame: transport.first,
   moment: momentOf({ seekToggle }),
+  winner: transport.atEnd() ? winnerOf(stats) : null, // not before: it is what is still to come
 });
 
 const rowsOf = (overview) => overview.allyTeams.flatMap((group) => group.rows);

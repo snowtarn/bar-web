@@ -133,7 +133,8 @@
       "seeking": "yes",
       "ended": "yes",
       "firstFrame": "whole?",
-      "moment": "text?"
+      "moment": "text?",
+      "winner": "whole?"
     },
     "players": {
       "players": [

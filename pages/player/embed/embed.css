@@ -11,7 +11,7 @@
 :root[data-off~="events"] #bar .marker:not(.own),
 :root[data-off~="captions"] #captions,
 :root[data-off~="loading"] .load-screen,
-:root[data-off~="end"] .replay-end {
+:root[data-off~="end"] #end {
   display: none;
 }
 :root[data-off~="timeline"] :is(#bar .track, #bar .time) {

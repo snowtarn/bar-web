@@ -2,6 +2,7 @@
 // that the interface keeps for it. What else is there makes room.
 //   column   the left column, or the sheet on an upright phone: one at a time, the chat's too
 //   top      a strip at the top, between the minimap and the players, for one part
+//   card     a dialog in the middle, over all else
 
 import { element, setFlag } from "../../ui/dom.mjs";
 
@@ -12,6 +13,7 @@ function noteTop(bottom) {
   document.documentElement.style.setProperty("--resources-bottom", `${bottom}px`);
 }
 
+const CARD = { className: "problem-card over", role: "dialog" };
 const COLUMN = { className: "ui view part-column", role: "region", hidden: true };
 
 export class Places {
@@ -27,6 +29,7 @@ export class Places {
   make(where, id, options = {}) {
     if (where === "column") return this.#column(id, options);
     if (where === "top") return this.#top(id);
+    if (where === "card") return this.#card(id, options);
     throw new Error(`there is no place ${where}`);
   }
 
@@ -45,6 +48,12 @@ export class Places {
     };
     this.#columns.add(place);
     return place;
+  }
+
+  // In the page only while it is shown: what looks for a card finds only one that is there.
+  #card(id, { label }) {
+    const card = element("section", { id, ariaLabel: label, ...CARD });
+    return { element: card, show: (on) => (on ? this.root.append(card) : card.remove()) };
   }
 
   #top(id) {

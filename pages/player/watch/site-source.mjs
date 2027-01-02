@@ -12,10 +12,11 @@
 //   failed(problem)             playback has ended for good (optional)
 
 import { markOpened } from "../../shared/watch-order.mjs";
+import { mountEndCard } from "../parts/end/panel.mjs";
 import { askableProblem, openedAddresses } from "./conversion-wait.mjs";
+import { endPages } from "./end-pages.mjs";
 import { pageReplayId } from "./link-addresses.mjs";
 import { fetchAhead, nextReplay } from "./next-replay.mjs";
-import { endAddresses, watchReplayEnd, winnerOf } from "./replay-end.mjs";
 import { showReplayEvents } from "./replay-events.mjs";
 
 // The replay the end card offers. Its first files are fetched while this one plays out.
@@ -33,10 +34,8 @@ async function mounted({ ui, viewer, addresses, site, gate }) {
     id: current.id,
     fetchFn: gate.at("side"),
   });
-  watchReplayEnd(document.body, ui.ctx.transport, {
-    ...(await endAddresses(location.href)),
-    mapFile: viewer.map.fileName,
-    winner: winnerOf(addresses.details),
+  mountEndCard(ui.ctx.parts.player("end"), {
+    pages: await endPages(viewer.map.fileName, location.href),
     findNext: () => findNext(current),
   });
 }

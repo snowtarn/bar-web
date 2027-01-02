@@ -67,7 +67,7 @@ export function fakeGame({ carolOut = false } = {}) {
     settings: { spoilers: false },
     seekToggle: new Toggle(),
     stats: {
-      teams: [{ team: 1, name: "Bobby" }],
+      teams: [{ team: 1, allyTeam: 1, name: "Bobby" }],
       events: [{ frame: 130, kind: "tier2", team: 1, allyTeam: 1 }],
     },
     followCamera: note("follow"),

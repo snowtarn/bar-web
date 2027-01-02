@@ -176,7 +176,7 @@ And the state, for those who subscribed, at most four times a second and only wh
 
 | Topic | Fields |
 | --- | --- |
-| `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere |
+| `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?, `winner` whole?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere. `winner`: the side that won, told only while the last moment is shown, and where `stats.json` says that all others were eliminated |
 | `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
 | `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, `seconds` number?. The rates are a second's, and `seconds` is the time the numbers are of |
 | `game` | `wind` number?, `commanders` whole?, `sides` of {`side`, `commanders` whole}. `wind`: its speed as the game shows it, right to about 1, null where the recording does not have it. `commanders`: how many are alive, of each side and in all. Decoys are not counted |
