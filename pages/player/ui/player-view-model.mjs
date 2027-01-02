@@ -112,6 +112,25 @@ export function resourcePlayer(overview, { shown, ...choice }) {
   return row && !row.dead && row.units !== null ? row : null;
 }
 
+// Count live units, not players: commanders can die, change hands or be resurrected.
+// An ally team's fog must not give away the number on the other side.
+export function commanderCounts({ allyTeams, viewingAll }, allyTeam, { units, unitDefs }) {
+  const sides = new Map();
+  for (const group of allyTeams) {
+    for (const row of group.rows) sides.set(row.team, group.allyTeam);
+  }
+  let allies = 0;
+  let enemies = 0;
+  for (let i = 0; i < units.count; i++) {
+    const id = units.id(i);
+    if (!unitDefs[units.def(id)]?.commander) continue;
+    const side = sides.get(units.team(id));
+    if (side === allyTeam) allies++;
+    else if (side !== undefined) enemies++;
+  }
+  return { allies, enemies: viewingAll && allyTeams.length > 1 ? enemies : null };
+}
+
 // Keep four-digit storage capacities and small differences in early-game rates visible.
 const stored = (n) => (n < 9999.5 ? `${Math.round(n)}` : amount(n));
 const rate = (n) => (n < 99.95 ? n.toFixed(1) : amount(n));

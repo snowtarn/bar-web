@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  commanderCounts,
   inkOn,
   playerOverview,
   resourceBar,
@@ -100,6 +101,29 @@ test("bars never overflow and an empty storage is an empty bar", () => {
 test("a team's number is written in black on light colours and white on dark ones", () => {
   assert.equal(inkOn([1, 1, 0]), "#000");
   assert.equal(inkOn([0, 0, 1]), "#fff");
+});
+
+test("live commanders follow their current side, excluding Gaia and respecting fog", () => {
+  const teams = [0, 1, 1, 2, 3];
+  const viewer = {
+    units: {
+      count: teams.length,
+      id: (i) => i,
+      def: (id) => Number(id === 1),
+      team: (id) => teams[id],
+    },
+    unitDefs: [{ commander: true }, { commander: false }],
+  };
+  const all = playerOverview(world);
+  assert.deepEqual(commanderCounts(all, 0, viewer), { allies: 2, enemies: 1 });
+  assert.deepEqual(commanderCounts(all, 1, viewer), { allies: 1, enemies: 2 });
+  teams[0] = 2;
+  assert.deepEqual(commanderCounts(playerOverview(world, 0), 0, viewer), {
+    allies: 3,
+    enemies: null,
+  });
+  viewer.units.count = 0;
+  assert.deepEqual(commanderCounts(all, 1, viewer), { allies: 0, enemies: 0 });
 });
 
 const nameOnBars = (overview, choice) =>

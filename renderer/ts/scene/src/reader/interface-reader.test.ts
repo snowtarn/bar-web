@@ -43,6 +43,7 @@ import {
   ShotKind,
   SoundChannel,
   SoundEventFlags,
+  TeamStates,
   team,
   UNIT_RECORD_WORDS,
   UnitWord,
@@ -776,6 +777,16 @@ test("copies the frame's builders at work", () => {
 });
 
 // ---- teams, players, the view, details and game events ----
+
+test("wind speed is the length of the frame's wind vector", () => {
+  const { reader, buffer, offset } = fixtureReader();
+  const view = new DataView(buffer, offset);
+  const wind = view.getUint32(Header.teamStatesOffset, true) + TeamStates.wind;
+  view.setFloat32(wind, -3, true);
+  view.setFloat32(wind + 4, 0, true);
+  view.setFloat32(wind + 8, 4, true);
+  assert.equal(reader.readTeamStates()?.windSpeed, 5);
+});
 
 test("team states: resources in Spring.GetTeamResources' order, unit count, dead", () => {
   const { reader } = fixtureReader();

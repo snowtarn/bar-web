@@ -6,7 +6,7 @@ import { element } from "../../ui/dom.mjs";
 import { icon } from "../../ui/icons.mjs";
 import { amount } from "../viewer/hud-model.mjs";
 import { comparesTeams, incomeSmoother, splitOf } from "./income-split.mjs";
-import { resourcePlayer } from "./player-view-model.mjs";
+import { commanderCounts, resourcePlayer } from "./player-view-model.mjs";
 import { mountResources } from "./resource-view.mjs";
 
 function bars() {
@@ -260,8 +260,11 @@ export function mountPlayerView(root, actions) {
     handle,
     stop: resources.stop,
     update(overview, s) {
-      if (view.hidden) resources.update(null, null);
-      else resources.update(resourcePlayer(overview, s), teamSplits(overview, s, smooth));
+      const row = view.hidden ? null : resourcePlayer(overview, s);
+      const splits = view.hidden ? null : teamSplits(overview, s, smooth);
+      const counts =
+        row && s.viewer?.units ? commanderCounts(overview, row.allyTeam, s.viewer) : null;
+      resources.update(row, splits, s.wind, counts);
       const key = structureKey(overview, s);
       if (key !== state.key) {
         state.key = key;

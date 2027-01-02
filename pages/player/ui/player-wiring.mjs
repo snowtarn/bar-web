@@ -52,5 +52,7 @@ export function updatePlayers(ctx) {
     shown: ctx.resources.on,
     asked: ctx.resources.asked,
     frame: world.states?.frame ?? 0,
+    wind: ctx.windKnown ? world.states?.windSpeed : null,
+    viewer: ctx.viewer,
   });
 }

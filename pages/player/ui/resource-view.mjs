@@ -2,6 +2,7 @@
 // details on hover or after a tap, and under it how the ally teams share all income
 // (income-split.mjs). It shares the player overview's snapshot and update clock.
 import { DomWriter, element } from "../../ui/dom.mjs";
+import { icon } from "../../ui/icons.mjs";
 import { resourceFigures } from "./player-view-model.mjs";
 
 const GAP = 8; // CSS px (--gap)
@@ -132,17 +133,53 @@ function teamComparison() {
   };
 }
 
+function matchStats(writer) {
+  const speed = span("speed");
+  const allies = span("allies");
+  const enemies = span("enemies");
+  allies.title = "Allied commanders";
+  enemies.title = "Enemy commanders";
+  const wind = element("span", { className: "wind", title: "Wind speed" }, [
+    icon("wind"),
+    span("label", "Wind"),
+    speed,
+  ]);
+  const commanders = element("span", { className: "commanders", title: "Living commanders" }, [
+    icon("commander"),
+    span("label", "Com"),
+    allies,
+    enemies,
+  ]);
+  const view = element("div", { className: "match-stats" }, [wind, commanders]);
+  return {
+    view,
+    update(value, counts) {
+      wind.hidden = !Number.isFinite(value);
+      commanders.hidden = !counts;
+      view.hidden = wind.hidden && commanders.hidden;
+      if (!wind.hidden) writer.text(speed, value.toFixed(1));
+      if (!counts) return;
+      writer.text(allies, String(counts.allies));
+      enemies.hidden = counts.enemies === null;
+      writer.text(enemies, enemies.hidden ? "" : String(counts.enemies));
+    },
+  };
+}
+
 // Where the strip ends, for what is under it, 0 while it is hidden.
 function noteBottom(bottom) {
   document.documentElement.style.setProperty("--resources-bottom", `${bottom}px`);
 }
 
 export function mountResources(root, players) {
-  const chosen = chosenPlayer(new DomWriter());
+  const writer = new DomWriter();
+  const chosen = chosenPlayer(writer);
+  const stats = matchStats(writer);
   const teams = teamComparison();
   const bar = element("div", { className: "view meters" }, [
     chosen.line,
     teams.view,
+    stats.view,
     chosen.details,
   ]);
   const view = element("div", { id: "resources", className: "ui", hidden: true }, [bar]);
@@ -169,10 +206,11 @@ export function mountResources(root, players) {
       view.remove();
     },
     // row: the chosen player's (resourcePlayer) or null; splits: {metal, energy} or null.
-    update(row, splits) {
+    update(row, splits, wind, counts) {
       view.hidden = row === null && splits === null;
       chosen.update(row);
       teams.update(splits);
+      stats.update(wind, counts);
     },
   };
 }
