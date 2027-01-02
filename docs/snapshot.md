@@ -685,7 +685,10 @@ What BAR's info panel shows for a selected unit beyond the frame records, for on
 | 84 | u32 | commandBytes | 32 |
 | 88 | u32 | rallyCount | a factory's orders for the units it makes (`CFactoryCAI::newUnitCommands`) |
 | 92 | u32 | rallyWritten | rally records in `commands` after the queue's `commandsWritten` (at most `MAX_RALLY_COMMANDS`) |
-| 96–127 | | reserved1 | |
+| 96 | u32 | shieldPercent | enabled shield charge in percent (0 for none or empty) |
+| 100 | i32 | reloadFrom | start frame of the slowest weapon's reload |
+| 104 | i32 | reloadUntil | ready frame of that reload (0 for none) |
+| 108–127 | | reserved1 | |
 | 128 | char[64] | humanName | the definition's `humanName` (BAR's English name) |
 | 192 | char[128] | tooltip | the definition's `tooltip` |
 | 320 | char[128] | buildPic | the definition's picture as a path in the game's archives (`unitpics/<buildPicName>`); ask for it as an asset |

@@ -219,6 +219,11 @@ int GetUnitTeam(int unitID)
 	return StandIn::UnitOf(unitID).team;
 }
 
+UnitBars GetUnitBars(int unitID, int)
+{
+	return StandIn::UnitOf(unitID).bars;
+}
+
 UnitHealth GetUnitHealth(int unitID)
 {
 	return StandIn::UnitOf(unitID).health;

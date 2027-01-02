@@ -64,6 +64,7 @@ rts/Sim/Units/UnitDefHandler.h
 rts/Sim/Units/UnitHandler.h
 rts/Sim/Units/UnitTypes/Builder.h
 rts/Sim/Units/UnitTypes/Factory.h
+rts/Sim/Weapons/PlasmaRepulser.h
 rts/Sim/Weapons/Weapon.h
 rts/Sim/Weapons/WeaponDef.h
 rts/Sim/Weapons/WeaponDefHandler.h
@@ -608,6 +609,9 @@ rts/Sim/Units/CommandAI/CommandQueue.h
 rts/Sim/Units/CommandAI/FactoryCAI.h
   field CFactoryCAI::newUnitCommands: CCommandQueue
 
+rts/Sim/Units/Scripts/UnitScript.h
+  type CPlasmaRepulser
+
 rts/Sim/Units/Unit.h
   field CUnit::activated: bool
   field CUnit::beingBuilt: bool
@@ -622,6 +626,7 @@ rts/Sim/Units/Unit.h
   field CUnit::paralyzeDamage: float
   field CUnit::resourcesMake: SResourcePack
   field CUnit::resourcesUse: SResourcePack
+  field CUnit::shieldWeapon: CWeapon *
   field CUnit::unitDef: const UnitDef *
   field CUnit::weapons: std::vector<CWeapon *>
   global LOS_CONTRADAR: const uint8_t
@@ -684,11 +689,18 @@ rts/Sim/Units/UnitTypes/Factory.h
   method CFactory::GetNanoPieceCache: const NanoPieceCache &() const
   type CFactory
 
+rts/Sim/Weapons/PlasmaRepulser.h
+  method CPlasmaRepulser::GetCurPower: float () const
+  method CPlasmaRepulser::IsEnabled: bool () const
+
 rts/Sim/Weapons/Weapon.h
   field CWeapon::aimFromPiece: int
   field CWeapon::angleGood: bool
   field CWeapon::muzzlePiece: int
+  field CWeapon::reloadStatus: int
+  field CWeapon::reloadTime: int
   field CWeapon::wantedDir: float3
+  field CWeapon::weaponDef: const WeaponDef *
   field CWeapon::weaponMuzzlePos: float3
   method CWeapon::GetCurrentTargetPos: const float3 &() const
   method CWeapon::HaveTarget: bool () const
@@ -708,6 +720,8 @@ rts/Sim/Weapons/WeaponDef.h
   field WeaponDef::name: std::string
   field WeaponDef::paralyzer: bool
   field WeaponDef::range: float
+  field WeaponDef::reload: float
+  field WeaponDef::shieldPower: float
   field WeaponDef::size: float
   field WeaponDef::type: std::string
   field WeaponDef::visuals: Visuals

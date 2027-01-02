@@ -560,7 +560,10 @@ function commanderBars(owned: boolean): number[][] {
   const b = new UnitBatches(16, 3);
   b.states = { paralysisOf: () => 0.5, cloakOf: () => 0 };
   b.reported = new UnitBars();
-  (b.reported as UnitBars).set([{ id: 0, bar: "shield", value: 0.25 }]);
+  (b.reported as UnitBars).set([
+    { id: 0, bar: "shield", value: 0.25 },
+    { id: 0, bar: "reload", value: [-100, 100] },
+  ]);
   const visibility = { ...FULL_VIEW, owns: () => owned };
   const commander = source([{ ...UNIT, health: 0.5 }]);
   b.build(commander, 1, hiding, view(), undefined, undefined, visibility);
@@ -576,6 +579,7 @@ test("one's own commander shows all its bars", () => {
     [0.5, 0, Bar.health],
     [0.5, 1, Bar.emp],
     [0.25, 2, Bar.shield],
+    [0.5, 3, Bar.reload],
   ]);
 });
 

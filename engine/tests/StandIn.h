@@ -50,6 +50,7 @@ struct Unit {
 	int defId = 1;
 	int team = 0;
 	Spring::UnitHealth health{};
+	Spring::UnitBars bars{};
 	float experience = 0.0f;
 	Spring::UnitResources resources{};
 	std::optional<int> building;

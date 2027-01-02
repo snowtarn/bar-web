@@ -44,6 +44,20 @@ TEST("details of a unit that is not there")
 	CHECK_EQ(DetailsOf(5, 0).buildeeId, NO_UNIT);
 }
 
+TEST("unit details carry shield, reload frames and paralyse damage")
+{
+	StandIn::Reset();
+	Defs();
+	auto& unit = StandIn::Get().units[1];
+	unit.bars = {37, -40, 260};
+	unit.health.paralyzeDamage = 90.0f;
+	const DetailsAnswer answer = DetailsOf(1, 10);
+	CHECK_EQ(answer.shieldPercent, 37u);
+	CHECK_EQ(answer.reloadFrom, -40);
+	CHECK_EQ(answer.reloadUntil, 260);
+	CHECK_EQ(answer.paralyzeDamage, 90.0f);
+}
+
 TEST("details carry what the unit builds and its picture")
 {
 	StandIn::Reset();

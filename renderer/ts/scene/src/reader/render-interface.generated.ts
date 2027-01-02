@@ -1424,6 +1424,12 @@ export const DetailsAnswer = {
   rallyCount: 88,
   /** rally records in `commands` after the queue's `commandsWritten` (at most `MAX_RALLY_COMMANDS`) */
   rallyWritten: 92,
+  /** enabled shield charge in percent (0 for none or empty) */
+  shieldPercent: 96,
+  /** start frame of the slowest weapon's reload */
+  reloadFrom: 100,
+  /** ready frame of that reload (0 for none) */
+  reloadUntil: 104,
   /** the definition's `humanName` (BAR's English name) */
   humanName: 128,
   humanNameBytes: 64,
@@ -2899,6 +2905,9 @@ export const FieldTypes = {
     commandBytes: "u32",
     rallyCount: "u32",
     rallyWritten: "u32",
+    shieldPercent: "u32",
+    reloadFrom: "i32",
+    reloadUntil: "i32",
     humanName: "char",
     tooltip: "char",
     buildPic: "char",

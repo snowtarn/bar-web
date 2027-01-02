@@ -60,6 +60,14 @@ struct UnitHealth {
 };
 UnitHealth GetUnitHealth(int unitID);
 
+// Spring.GetUnitShieldState and GetUnitWeaponState, for BAR's shield and slow reload bars.
+struct UnitBars {
+	int shieldPercent = 0;
+	int reloadFrom = 0;
+	int reloadUntil = 0;
+};
+UnitBars GetUnitBars(int unitID, int frame);
+
 // Spring.GetUnitExperience(unitID): experience, its first value.
 float GetUnitExperience(int unitID);
 

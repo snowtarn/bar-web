@@ -253,14 +253,33 @@ They are the format's for good, whatever the render interface calls them later (
 - `detail.flags`: 1 being built, 2 stunned, 4 cloaked, 8 a factory, 16 a builder. `detail.status`: 1
   there, 2 no such unit.
 
+## Unit bars in the details track
+
+The details sample every ten simulation frames. The watch page reads paralyse damage as a
+fraction of maximum health, including partial paralysis and damage over the stun threshold.
+The per-frame stun flag still takes effect immediately.
+
+Three optional fields follow the rally fields in `DETAIL_FIELDS`. Their defaults are all zero.
+
+- `detail.shieldPercent` is the enabled shield's charge in whole percent. Empty, disabled and
+  full shields have no bar.
+- `detail.reloadFrom` and `detail.reloadUntil` are the signed start and ready frames of the
+  slowest weapon's reload. Its definition must take over five seconds to reload. A start can
+  be negative. A zero ready frame means no reload. The renderer fills the bar between these
+  frames and hides it when the weapon is ready.
+
+The same fields under `detail.now` carry changes. Older recordings without these columns
+still have the paralyse damage. A new recording uses three previously reserved words in
+`DetailsAnswer`, keeping the size and the command offsets unchanged.
+
 ## What older recorders do not say
 
 `unit.stunned`, `unit.cloaked`, `seenByAll`, `wind.*`, `weaponType.damage` and `weaponType.paralyser`
 come from recorders whose raw file says that it has them (its `additions`, see
 [recorded-stream.md](recorded-stream.md)). A recording from an older raw file, or one that was made
-from a recording of an older format, has none of these columns and plays without them. No unit is then drawn stunned or cloaked, and the player tells the
-paralysers and the great explosions by their names. A recording says that a unit is stunned, not how
-near one is to it nor for how long: the details have the paralysis of each unit, every 10 frames.
+from a recording of an older format, has none of these columns and plays without them. The frame flags then give no cloak or stun information.
+The player can still use the details track for paralysis and recognises the paralysers and great
+explosions by their names.
 
 ## Adding a column
 
