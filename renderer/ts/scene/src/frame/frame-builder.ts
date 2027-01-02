@@ -602,6 +602,7 @@ export class FrameBuilder {
     this.poses.restart(); // so does each unit's pose
     this.unitStates.restart();
     this.unitBars.restart();
+    this.units.buildTimes.restart();
     this.wreckBars.restart();
     this.frame.marks.restart();
     this.projectiles.restart(); // every projectile slot is read again

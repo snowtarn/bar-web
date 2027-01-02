@@ -2039,6 +2039,7 @@ const uint FONT[14] = uint[14](
 0x2E92u, 0x7EBFu
 );
 const float BUILD = 1.0;
+const float BUILD_TIME = 10.0;
 const float EMP = 2.0;
 const float PARALYSED = 3.0;
 const float SHIELD = 4.0;
@@ -2072,19 +2073,31 @@ bool stocked = extra.w == STOCKPILE;
 float value = stocked ? fract(bar.w) : clamp(bar.w, 0.0, 1.0);
 float number = stunned ? (bar.w - 1.0) * DECLINE_SECONDS : value * 100.0;
 if (stocked) number = min(floor(bar.w), 99.0);
-bool isGlyph = index >= 12;
+bool estimate = extra.w == BUILD_TIME;
+bool isGlyph = estimate || index >= 12;
 bool fill = index >= 6 && !isGlyph;
 int c = ORDER[index % 6];
 float u = c == 1 || c == 2 ? 1.0 : 0.0;
 float vUp = c >= 2 ? 1.0 : 0.0;
 float tall = high * GLYPH_HEIGHT;
 bool numbered = pixels >= GLYPH_MIN_BAR;
-float down = -extra.z * (numbered && extra.w >= SHIELD ? tall + 2.0 : high + 2.0);
+float down = -extra.z * (numbered && !estimate && extra.w >= SHIELD ? tall + 2.0 : high + 2.0);
 float inset = fill ? 1.0 : 0.0;
 float x = -0.5 * pixels + inset + u * (fill ? (pixels - 2.0) * value : pixels);
 float y = (vUp - 0.5) * (high - 2.0 * inset) + down;
 uint glyph = 0u;
-if (isGlyph) {
+if (estimate) {
+int slot = index / 6;
+uint seconds = uint(bar.w);
+int digits = seconds >= 1000u ? 4 : seconds >= 100u ? 3 : seconds >= 10u ? 2 : 1;
+float wide = tall * 0.62;
+x = 0.5 * pixels + 3.0 + wide * (float(slot) + u * 0.8);
+y = (vUp - 0.5) * tall + down;
+if (numbered && slot <= digits) {
+uint divisor = digits - slot == 4 ? 1000u : digits - slot == 3 ? 100u : digits - slot == 2 ? 10u : 1u;
+glyph = slot == digits ? FONT[11] : FONT[seconds / divisor % 10u];
+}
+} else if (isGlyph) {
 int slot = (index - 12) / 6;
 float wide = tall * 0.62;
 x = -0.5 * pixels - 3.0 - wide * float(slot + 1) + u * wide * 0.8;
@@ -2096,7 +2109,7 @@ vec2 offset = vec2(x, y) * 2.0 / frame.viewport.xy;
 gl_Position = centre.w <= 0.0 || (isGlyph && glyph == 0u) ? HIDDEN : vec4(centre.xy + offset * centre.w, 0.0, centre.w);
 vec3 warm = mix(vec3(0.9, 0.1, 0.05), vec3(0.95, 0.85, 0.1), clamp(value * 2.0, 0.0, 1.0));
 vec3 colour = mix(warm, vec3(0.15, 0.85, 0.2), clamp(value * 2.0 - 1.0, 0.0, 1.0));
-if (extra.w >= BUILD) colour = mix(EMPTY[int(extra.w)], FULL[int(extra.w)], value);
+if (!estimate && extra.w >= BUILD) colour = mix(EMPTY[int(extra.w)], FULL[int(extra.w)], value);
 if (isGlyph && extra.w >= EMP) colour = vec3(1.0);
 bool flash = stunned && mod(frame.shots.x, 10.0) > 4.0;
 vColour = fill || isGlyph ? colour : vec3(flash ? 0.55 : 0.05);
