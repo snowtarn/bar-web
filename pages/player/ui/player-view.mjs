@@ -262,8 +262,12 @@ export function mountPlayerView(root, actions) {
     update(overview, s) {
       const row = view.hidden ? null : resourcePlayer(overview, s);
       const splits = view.hidden ? null : teamSplits(overview, s, smooth);
+      // Choosing a team's fog gives the counters a side even in free camera.
+      const side = row?.allyTeam ?? overview.allyTeams.find((group) => group.viewing)?.allyTeam;
       const counts =
-        row && s.viewer?.units ? commanderCounts(overview, row.allyTeam, s.viewer) : null;
+        !view.hidden && s.shown && side !== undefined && s.viewer?.units
+          ? commanderCounts(overview, side, s.viewer)
+          : null;
       resources.update(row, splits, s.wind, counts);
       const key = structureKey(overview, s);
       if (key !== state.key) {

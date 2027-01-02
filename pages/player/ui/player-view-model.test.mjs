@@ -103,7 +103,7 @@ test("a team's number is written in black on light colours and white on dark one
   assert.equal(inkOn([0, 0, 1]), "#fff");
 });
 
-test("live commanders follow their current side, excluding Gaia and respecting fog", () => {
+test("both commander counts stay visible in fog, follow transfers and exclude Gaia", () => {
   const teams = [0, 1, 1, 2, 3];
   const viewer = {
     units: {
@@ -117,11 +117,10 @@ test("live commanders follow their current side, excluding Gaia and respecting f
   const all = playerOverview(world);
   assert.deepEqual(commanderCounts(all, 0, viewer), { allies: 2, enemies: 1 });
   assert.deepEqual(commanderCounts(all, 1, viewer), { allies: 1, enemies: 2 });
+  const fog = playerOverview(world, 0);
+  assert.deepEqual(commanderCounts(fog, 0, viewer), { allies: 2, enemies: 1 });
   teams[0] = 2;
-  assert.deepEqual(commanderCounts(playerOverview(world, 0), 0, viewer), {
-    allies: 3,
-    enemies: null,
-  });
+  assert.deepEqual(commanderCounts(fog, 0, viewer), { allies: 3, enemies: 0 });
   viewer.units.count = 0;
   assert.deepEqual(commanderCounts(all, 1, viewer), { allies: 0, enemies: 0 });
 });

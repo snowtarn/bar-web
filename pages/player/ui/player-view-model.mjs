@@ -113,8 +113,8 @@ export function resourcePlayer(overview, { shown, ...choice }) {
 }
 
 // Count live units, not players: commanders can die, change hands or be resurrected.
-// An ally team's fog must not give away the number on the other side.
-export function commanderCounts({ allyTeams, viewingAll }, allyTeam, { units, unitDefs }) {
+// BAR's game_com_counter.lua gives each team the enemy total even in fog.
+export function commanderCounts({ allyTeams }, allyTeam, { units, unitDefs }) {
   const sides = new Map();
   for (const group of allyTeams) {
     for (const row of group.rows) sides.set(row.team, group.allyTeam);
@@ -128,7 +128,7 @@ export function commanderCounts({ allyTeams, viewingAll }, allyTeam, { units, un
     if (side === allyTeam) allies++;
     else if (side !== undefined) enemies++;
   }
-  return { allies, enemies: viewingAll && allyTeams.length > 1 ? enemies : null };
+  return { allies, enemies };
 }
 
 // Keep four-digit storage capacities and small differences in early-game rates visible.

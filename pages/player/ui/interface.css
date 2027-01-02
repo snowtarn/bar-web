@@ -1435,6 +1435,17 @@
     margin-block: -7px;
   }
 }
+/* Only the counters when a team's fog is chosen without a player. */
+#resources .meters:has(.chosen[hidden] + .teams[hidden]) {
+  width: fit-content;
+  margin-inline: auto;
+}
+#resources .chosen[hidden] + .teams[hidden] + .match-stats > :first-child,
+#resources .chosen[hidden] + .teams[hidden] + .match-stats > .wind[hidden] + .commanders {
+  margin-left: 0;
+  padding-left: 0;
+  border: 0;
+}
 /* Wind and living commanders share the height of the resource lines. */
 #resources .match-stats {
   grid-column: 2;

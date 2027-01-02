@@ -160,8 +160,7 @@ function matchStats(writer) {
       if (!wind.hidden) writer.text(speed, value.toFixed(1));
       if (!counts) return;
       writer.text(allies, String(counts.allies));
-      enemies.hidden = counts.enemies === null;
-      writer.text(enemies, enemies.hidden ? "" : String(counts.enemies));
+      writer.text(enemies, String(counts.enemies));
     },
   };
 }
@@ -207,7 +206,7 @@ export function mountResources(root, players) {
     },
     // row: the chosen player's (resourcePlayer) or null; splits: {metal, energy} or null.
     update(row, splits, wind, counts) {
-      view.hidden = row === null && splits === null;
+      view.hidden = row === null && splits === null && !counts;
       chosen.update(row);
       teams.update(splits);
       stats.update(wind, counts);
