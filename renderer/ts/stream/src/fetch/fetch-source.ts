@@ -10,6 +10,7 @@
 // (every recording has a chunks/000000.bin.br).
 import type { Manifest, ManifestFile } from "../format/manifest.ts";
 import { readManifest } from "../format7/index-file.ts";
+import type { FetchFn } from "./port-fetch.ts";
 import type { FetchReport, Source } from "./source.ts";
 
 export class FetchSource implements Source {
@@ -26,7 +27,10 @@ export class FetchSource implements Source {
   private failed = 0;
   private nextRequest = 0;
 
-  constructor(base: string | URL) {
+  private readonly fetchFn: FetchFn;
+
+  constructor(base: string | URL, fetchFn: FetchFn = (url, init) => fetch(url, init)) {
+    this.fetchFn = fetchFn;
     const url = new URL(base, globalThis.location?.href);
     this.base = url.pathname.endsWith("/") ? url : new URL(`${url.pathname}/`, url);
   }
@@ -48,7 +52,7 @@ export class FetchSource implements Source {
     const started = performance.now();
     this.asked.set(id, started);
     try {
-      const response = await fetch(this.url(name));
+      const response = await this.fetchFn(this.url(name).href);
       if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
       this.answered(name, started, response);
       return response;

@@ -7,6 +7,7 @@ export type { BufferState, BufferStatus } from "./fetch/buffer-status.ts";
 export { FetchSource } from "./fetch/fetch-source.ts";
 export { transferOfEntry } from "./fetch/network.ts";
 export { COMPUTER_BUDGET_BYTES, PHONE_BUDGET_BYTES } from "./fetch/playback-buffer.ts";
+export { serveFetches } from "./fetch/port-fetch.ts";
 export type { Manifest } from "./format/manifest.ts";
 export { isNewerFormat, isOlderFormat } from "./format7/index-file.ts";
 export type { PlayerStats, PlayerStatus, StreamPlayer } from "./player/stream-player.ts";

@@ -18,8 +18,8 @@ const index = {
 // A source that read its manifest, and the addresses asked for.
 async function opened() {
   const asked: string[] = [];
-  globalThis.fetch = (async (url: URL) => {
-    asked.push(url.href);
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
     return new Response(JSON.stringify(index));
   }) as typeof fetch;
   const source = new FetchSource("http://host/recordings/rec/");

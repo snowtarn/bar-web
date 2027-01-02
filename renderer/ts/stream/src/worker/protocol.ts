@@ -45,6 +45,8 @@ export type FromDecoder =
 export interface OpenOptions {
   budgetBytes?: number; // files held ahead, at most, unpacked
   decodedAheadBytes?: number; // decoded frames the page has not drawn yet, at most (decoder-host.ts)
+  firstByteTimeoutMs?: number; // a file with no answer this long is asked for again
+  files?: MessagePort; // who answers for the recording's files instead of the network (port-fetch.ts)
   aheadAfterPicture?: boolean; // fetch ahead and the full heights only once the page says its first picture is drawn
 }
 

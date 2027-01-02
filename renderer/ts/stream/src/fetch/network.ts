@@ -3,6 +3,7 @@
 // where its compressed bytes stay too), hands over its bytes and says what that
 // transfer cost. FetchNetwork is the browser's; the tests have their own (testing/fake-network.ts).
 import { collect } from "./body.ts";
+import type { FetchFn } from "./port-fetch.ts";
 import type { Priority } from "./request-plan.ts";
 import type { Transfer } from "./throughput.ts";
 
@@ -75,13 +76,16 @@ export function transferOfEntry(e: PerformanceResourceTiming): Transfer {
 }
 
 export class FetchNetwork implements Network {
-  constructor() {
+  private readonly fetchFn: FetchFn;
+
+  constructor(fetchFn: FetchFn = (url, init) => fetch(url, init)) {
+    this.fetchFn = fetchFn;
     performance.setResourceTimingBufferSize?.(10_000);
   }
 
   async fetch(url: string, o: FetchOptions): Promise<Fetched> {
     const started = performance.now();
-    const response = await fetch(url, { signal: o.signal, priority: o.priority });
+    const response = await this.fetchFn(url, { signal: o.signal, priority: o.priority });
     if (!response.ok) throw new HttpError(url, response.status);
     o.onProgress();
     const bytes = await collect(response.body, o.onProgress);

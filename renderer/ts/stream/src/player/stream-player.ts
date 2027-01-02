@@ -192,7 +192,7 @@ export class StreamPlayer {
         if (m.type === "opened") resolve(new StreamPlayer(port, m.opened));
         else if (m.type === "error") reject(new Error(m.message));
       };
-      port.post({ type: "open", recording, options });
+      port.post({ type: "open", recording, options }, options.files ? [options.files] : []);
     });
   }
 
