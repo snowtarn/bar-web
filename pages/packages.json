@@ -31,6 +31,7 @@
       "renderer/ts/",
       "engine/wasm/",
       "tests/fixtures/",
+      "docs/embedding.md",
       "tests/browser/pages/skirmish-checks/",
       "tools/bar-net/dist/"
     ],
