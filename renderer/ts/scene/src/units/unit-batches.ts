@@ -704,7 +704,9 @@ export class UnitBatches implements Growable {
     const built = builtOf(units, id);
     const paralysis = this.states.paralysisOf(id);
     let row = 0;
-    if (health < HEALTH_HIDE) this.putBar(n + row, i, id, units, shapes, health, row++, Bar.health);
+    // A nanoframe gains health as it is built. Only show damage beyond that baseline.
+    if (health < HEALTH_HIDE && (built >= 1 || health < built - BUILD_TOLERANCE))
+      this.putBar(n + row, i, id, units, shapes, health, row++, Bar.health);
     if (built < 1) this.putBar(n + row, i, id, units, shapes, built, row++, Bar.build);
     const emp = paralysis < 1 ? Bar.emp : Bar.paralysed;
     if (paralysis > 0) this.putBar(n + row, i, id, units, shapes, paralysis, row++, emp);
@@ -904,6 +906,7 @@ const PLACE = 8;
 export const BAR_ABOVE = 1.1;
 // BAR hides a health bar at 99% (gui_healthbars_gl4 hidethreshold); a unit has at most a health, a build and a paralysis bar of its own.
 const HEALTH_HIDE = 0.99;
+const BUILD_TOLERANCE = 0.03;
 const BARS_PER_UNIT = 3 + MOST_REPORTED;
 const BAR_WIDTH = 1.2;
 // The marker size that decides health bars when markers are off (models at any size).
