@@ -4,6 +4,7 @@
 import { NO_FOG } from "../ui/camera-fog-model.mjs";
 import { cameraPose } from "../ui/move-camera.mjs";
 import { overviewOf } from "../ui/player-wiring.mjs";
+import { commandersBySide } from "./commanders.mjs";
 import { resourcesOf, rounded } from "./resources.mjs";
 import { TopicTeller } from "./topic-teller.mjs";
 
@@ -75,6 +76,19 @@ function economyOf(ctx, overview) {
   };
 }
 
+// With a side's fog that side's commanders and how many there are in all: what the game tells
+// each side.
+function gameOf(ctx, overview) {
+  const { wind } = overview();
+  const fog = ctx.wantedView ?? NO_FOG;
+  const sides = ctx.viewer?.units ? commandersBySide(rowsOf(overview()), ctx.viewer) : null;
+  return {
+    wind: ctx.windKnown && wind !== null ? rounded(wind, 1) : null,
+    commanders: sides?.reduce((sum, { commanders }) => sum + commanders, 0) ?? null,
+    sides: sides?.filter(({ side }) => fog === NO_FOG || side === fog) ?? [],
+  };
+}
+
 const NO_CAMERA = { x: 0, z: 0, distance: 0, yaw: 0, pitch: 0 };
 
 function viewOf(ctx) {
@@ -109,6 +123,7 @@ const TOPIC_STATE = {
   time: timeOf,
   players: playersOf,
   economy: economyOf,
+  game: gameOf,
   view: viewOf,
   events: eventsOf,
 };

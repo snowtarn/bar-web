@@ -103,6 +103,11 @@ export const FROM_PLAYER = {
     players: [{ player: "whole", side: "whole", ...RESOURCES }, 256],
     seconds: "number?",
   },
+  game: {
+    wind: "number?",
+    commanders: "whole?",
+    sides: [{ side: "whole", commanders: "whole" }, 256],
+  },
   view: {
     player: "whole?",
     side: "whole?",
@@ -125,7 +130,7 @@ export const FROM_PLAYER = {
 };
 
 /** The topics of `state`: each is a message of the same name. */
-export const TOPICS = ["time", "players", "economy", "view", "events"];
+export const TOPICS = ["time", "players", "economy", "game", "view", "events"];
 
 /** What `off` can switch off, by the interface's own names; "all" is the bare picture. */
 export const PARTS = [

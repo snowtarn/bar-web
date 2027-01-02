@@ -1,5 +1,5 @@
 // The interface's state as the embedded player reads it: two sides, Alice against Bob and Carol,
-// 10 s of 30 frames, for the tests.
+// 10 s of 30 frames, each with a commander, for the tests.
 
 import { Toggle } from "../ui/toggle.mjs";
 
@@ -16,7 +16,7 @@ const state = (metal, dead = false) => ({
 const world = (dead) => ({
   teams: [team(0, 0), team(1, 1), team(2, 1)],
   players: ["Alice", "Bob", "Carol"].map((name, id) => ({ name, team: id, spectator: false })),
-  states: { teams: [state(10), state(20), state(30, dead)] },
+  states: { windSpeed: 12.34, teams: [state(10), state(20), state(30, dead)] },
 });
 
 /** The transport of a recording of the frames 100 to 400, with what was done to it in `done`. */
@@ -43,13 +43,21 @@ export function fakeGame({ carolOut = false } = {}) {
     (name) =>
     (...args) =>
       done.push([name, ...args]);
+  const units = { count: 4, id: (i) => i, def: (id) => (id === 3 ? 1 : 0), team: (id) => id % 3 };
   const camera = { target: [0, 0, 0], distance: 900, yaw: 1, pitch: 1 };
   const ctx = {
     world: () => world(carolOut),
     wantedView: -1,
     followed: null,
     cameras: { players: [{ player: 7, team: 1 }], samples: { 7: [[0, 1, 2, 3, 0, 100]] } },
-    viewer: { camera, mapSize: () => ({ width: 8192, height: 4096 }), cameraMoved: note("moved") },
+    viewer: {
+      camera,
+      units,
+      unitDefs: [{ commander: true }, { commander: false }],
+      mapSize: () => ({ width: 8192, height: 4096 }),
+      cameraMoved: note("moved"),
+    },
+    windKnown: true,
     transport: fakeTransport(done),
     quality: { setting: "auto", choices: ["auto", "low"], choose: note("quality") },
     bar: { seek: note("seek") },

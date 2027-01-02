@@ -167,6 +167,17 @@
       ],
       "seconds": "number?"
     },
+    "game": {
+      "wind": "number?",
+      "commanders": "whole?",
+      "sides": [
+        {
+          "side": "whole",
+          "commanders": "whole"
+        },
+        256
+      ]
+    },
     "view": {
       "player": "whole?",
       "side": "whole?",
@@ -221,7 +232,7 @@
       "end",
       "all"
     ],
-    "topics": ["time", "players", "economy", "view", "events"],
+    "topics": ["time", "players", "economy", "game", "view", "events"],
     "spots": ["bar", "menu"],
     "icons": [
       "flag",

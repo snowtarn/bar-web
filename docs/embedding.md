@@ -179,11 +179,13 @@ And the state, for those who subscribed, at most four times a second and only wh
 | `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere |
 | `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
 | `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, `seconds` number?. The rates are a second's, and `seconds` is the time the numbers are of |
+| `game` | `wind` number?, `commanders` whole?, `sides` of {`side`, `commanders` whole}. `wind`: its speed as the game shows it, right to about 1, null where the recording does not have it. `commanders`: how many are alive, of each side and in all. Decoys are not counted |
 | `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text, `spoilers` yes/no?, `chosen` whole?. `chosen`: the player whose details are open in the list. `spoilers`: the viewer wants to see what is still to come |
 | `events` | `events` of {`seconds` number, `kind` text, `player`, `side` whole?, `x`, `y`, `z` number?}, the replay's own marks |
 
 With a side's fog on, `economy` has that side's players alone: what the viewer chose not to see is not
-told either. What a page shows of its own is its own business.
+told either. `game` then has that side's commanders and how many there are in all, which the game tells every
+player. What a page shows of its own is its own business.
 
 ### Parts
 
