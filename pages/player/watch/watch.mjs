@@ -94,6 +94,7 @@ import { watchDecodeLimit } from "./notice.mjs";
 import { openRecording } from "./recording-open.mjs";
 import { siteSource } from "./site-source.mjs";
 import { playerTransport, sideFile } from "./transport.mjs";
+import { unitReporter } from "./unit-reports.mjs";
 import { recordedMusic } from "./watch-music.mjs";
 
 useReplayDefaults();
@@ -240,11 +241,12 @@ function playbackFailed(error, source) {
 }
 
 function drive(player, onFail = () => {}) {
-  const state = { running: true };
+  const state = { running: true, step: null };
   const loop = () => {
     if (!state.running) return;
     try {
       player.tick(performance.now());
+      state.step?.();
     } catch (error) {
       state.running = false;
       return onFail(error);
@@ -253,6 +255,10 @@ function drive(player, onFail = () => {}) {
   };
   requestAnimationFrame(loop);
   return {
+    /** `step` runs after each tick from now on. */
+    afterTicks(step) {
+      state.step = step;
+    },
     stop: () => {
       state.running = false;
     },
@@ -477,6 +483,7 @@ export async function watch(page, params, measures = pageMeasures, source = site
   picture.tell();
   player.reportTransfers(recordingTransfers(rec, transferOfEntry));
   player.firstPictureDrawn();
+  driving.afterTicks(unitReporter(player, viewer));
   loading.done();
   const firstFrameMs = Math.round(performance.now() - started);
   page.usage?.firstPicture(firstFrameMs, loading.spent());

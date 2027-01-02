@@ -260,7 +260,8 @@ come from recorders whose raw file says that it has them (its `additions`, see
 [recorded-stream.md](recorded-stream.md)). A recording from an older raw file, or one that was made
 from a recording of an older format, has none of these columns and plays without them. No unit is then drawn stunned or cloaked, and the player tells the
 paralysers and the great explosions by their names. A recording says that a unit is stunned, not how
-near one is to it nor for how long: the details have the paralysis of each unit, every 10 frames.
+near one is to it nor for how long: the details have the paralysis of each unit, every 10 frames, in
+recordings of any age, and the watch page shows it from there.
 
 ## Adding a column
 
