@@ -37,11 +37,18 @@ export function readTga(bytes: Uint8Array, rows: RowOrder = "top-first"): RgbaIm
   const reader = new ByteReader(bytes, "TGA");
   const header = readHeader(reader);
   const pixels = header.width * header.height;
+  reader.check(header.dataAt, leastBytes(header, pixels), "pixels"); // before the image is made room for
   const words = new Uint32Array(pixels); // a pixel a word: r, g, b, a from the lowest byte
   if (header.type === RLE_TRUE_COLOUR || header.type === RLE_GREY) unpackRle(reader, header, words);
   else unpackRaw(reader, header, words);
   turn(header, words, rows === "bottom-first");
   return { width: header.width, height: header.height, data: new Uint8Array(words.buffer) };
+}
+
+/** What the pixels take in the file at least: run-length packets hold 128 pixels at most. */
+function leastBytes({ type, bytesPerPixel }: TgaHeader, pixels: number): number {
+  const packed = type === RLE_TRUE_COLOUR || type === RLE_GREY;
+  return packed ? Math.ceil(pixels / 128) * (1 + bytesPerPixel) : pixels * bytesPerPixel;
 }
 
 function readHeader(reader: ByteReader): TgaHeader {

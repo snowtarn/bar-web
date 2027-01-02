@@ -114,6 +114,12 @@ test("a part with bytes after its last column or of another version is refused",
   assert.throws(() => decodePart(Uint8Array.from([9, 0]), 0), /version 9/);
 });
 
+test("a part that says more samples than it has bytes is refused before room is made", () => {
+  const w = new ByteWriter();
+  for (const count of [1, 1, 3, 2 ** 40, 0]) w.varint(count); // version 1, one player, number 3
+  assert.throws(() => decodePart(w.finish(), 0), /a cursor part of/);
+});
+
 test("a replay is cut into parts that cover it to its last frame", () => {
   const series = playerSeries(
     messages({

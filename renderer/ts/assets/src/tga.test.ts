@@ -73,6 +73,15 @@ describe("readTga", () => {
     );
   });
 
+  it("makes no room for an image that the file is too short for", () => {
+    for (const type of [2, 10]) {
+      const bytes = buildTga({ ...RED_BLUE, type });
+      bytes.fill(0x20, 12, 16); // the width and the height
+      const made = buffersMadeBy(() => assert.throws(() => readTga(bytes), /outside the file/));
+      assert.ok(made < 1_000_000, `${made} bytes`);
+    }
+  });
+
   it("rejects colour-mapped images and 16-bit pixels", () => {
     assert.throws(() => readTga(buildTga({ ...RED_BLUE, type: 1 })), AssetError);
     assert.throws(() => readTga(buildTga({ ...RED_BLUE, bits: 16 })), AssetError);

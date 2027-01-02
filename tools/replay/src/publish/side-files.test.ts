@@ -11,7 +11,7 @@ const REPO = join(import.meta.dirname, "../../../..");
 // file's content changes, raise SIDE_FILES_VERSION (side-files.ts); either way, record both.
 const RECORDED = {
   version: 5,
-  fingerprint: "32ce1f6e85fadf42ceffa91bf79f7de29c2d8561114623dbcc351e202cdada15",
+  fingerprint: "64dfe24e6b141c0d1e19d89960efaba56fc115eb1889fcbbd9f6876f9201c157",
 };
 
 test("a change to a side file's writer comes with a decision about the side files' version", () => {

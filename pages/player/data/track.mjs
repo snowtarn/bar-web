@@ -155,13 +155,21 @@ function readSteps(r, count) {
   return out;
 }
 
+// Every count stands for at least one byte each: a wrong one is not made room for.
+function countOf(r) {
+  const count = r.varint();
+  if (count > r.bytes.length)
+    throw new Error(`a cursor part of ${r.bytes.length} bytes says ${count}`);
+  return count;
+}
+
 // A part's bytes as typed arrays: {firstFrame, players: [{player, frames, xs, zs,
 // clickFrames, clickKinds, clickXs, clickZs}]}.
 export function decodePart(bytes, firstFrame) {
   const r = new ByteReader(bytes);
   const version = r.u8();
   if (version !== PART_VERSION) throw new Error(`cursor part version ${version} is not read here`);
-  const heads = Array.from({ length: r.varint() }, () => [r.u8(), r.varint(), r.varint()]);
+  const heads = Array.from({ length: countOf(r) }, () => [r.u8(), countOf(r), countOf(r)]);
   const players = heads.map(([player, samples, clicks]) => ({
     player,
     frames: readFrames(r, samples, firstFrame),
