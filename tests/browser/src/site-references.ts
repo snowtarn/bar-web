@@ -17,7 +17,12 @@ import { FILE_RULES, mediaType, ruleOf } from "../../../pages/site/file-rules.ts
 import { localLinks, moduleScripts } from "../../../pages/site/page-html.ts";
 import { isHashed } from "../../../pages/site/site-hash.ts";
 import { headersFor, parseHeaders } from "../../../pages/site/site-headers.ts";
-import { OPTIONAL_PAGES, pageAt, SITE_PAGES } from "../../../pages/site/site-layout.ts";
+import {
+  EMBED_MODULE,
+  OPTIONAL_PAGES,
+  pageAt,
+  SITE_PAGES,
+} from "../../../pages/site/site-layout.ts";
 import { negotiatedProblems, rawGetter } from "./encoding-check.ts";
 import { extraHeaders } from "./origins.ts";
 import { inParallel } from "./parallel.ts";
@@ -31,6 +36,7 @@ export const ENTRY_POINTS = [
   ...Object.entries(SITE_PAGES)
     .filter(([name]) => !OPTIONAL_PAGES.includes(name as keyof typeof SITE_PAGES))
     .map(([, page]) => page.file),
+  EMBED_MODULE.file,
   "site.json",
   "debug/config.json",
 ];

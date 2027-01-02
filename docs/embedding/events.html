@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The player with a page's own events</title>
+<!-- An example for docs/embedding.md: this page has events of its own, as marks on the player's
+     timeline and as a list that a button in the player opens. PLAYER-HOST is the host of the player. -->
+<style>
+  body { margin: 0; background: #14171c; color: #eee; font: 14px/1.4 system-ui, sans-serif; }
+  #stage { display: flex; height: 100vh; }
+  #player { flex: 1; min-width: 0; }
+  #list { width: min(260px, 40%); box-sizing: border-box; margin: 0; padding: 8px; list-style: none; overflow-y: auto; }
+  #list[hidden] { display: none; }
+  #list button { width: 100%; padding: 8px; border: 0; border-left: 3px solid var(--c); background: #fff1; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  #list li { margin-bottom: 4px; }
+  #list .now { background: #fff3; }
+</style>
+<div id="stage">
+  <div id="player"></div>
+  <ul id="list" hidden></ul>
+</div>
+<script type="module">
+  import { mount } from "https://PLAYER-HOST/embed/embed.mjs";
+
+  const groups = [
+    { id: "fights", label: "Fights", icon: "flag", colour: "#ff6b57" },
+    { id: "buildings", label: "Buildings", icon: "unit", colour: "#5db8ff" },
+  ];
+  const events = [
+    { id: "raid", group: "fights", seconds: 2, label: "First raid", player: 0, x: 1500, z: 1200 },
+    { id: "factory", group: "buildings", seconds: 4, label: "Second factory", player: 1 },
+    { id: "push", group: "fights", seconds: 6.5, label: "Push through the middle", x: 2500, z: 2500 },
+  ];
+  const list = document.getElementById("list");
+
+  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+  const goTo = ({ seconds, x, z }) => {
+    player.send("seek", { seconds });
+    if (x !== undefined) player.send("camera", { x, z, distance: 1500 });
+  };
+
+  function row(event) {
+    const button = document.createElement("button");
+    button.textContent = `${clock(event.seconds)}  ${event.label}`;
+    button.dataset.id = event.id;
+    button.style.setProperty("--c", groups.find((g) => g.id === event.group).colour);
+    button.addEventListener("click", () => goTo(event));
+    const item = document.createElement("li");
+    item.append(button);
+    return item;
+  }
+
+  const mark = (id) => {
+    for (const button of list.querySelectorAll("button")) button.classList.toggle("now", button.dataset.id === id);
+  };
+
+  list.append(...events.map(row));
+  const player = mount(document.getElementById("player"), {
+    recording: async (name) => {
+      const response = await fetch(`/recording/${name}`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    },
+    on: {
+      time: ({ seconds }) => mark(events.filter((e) => e.seconds <= seconds).at(-1)?.id),
+      timelineClick: ({ id }) => { list.hidden = false; mark(id); },
+      buttonClick: () => { list.hidden = !list.hidden; },
+      error: ({ kind, text }) => console.warn(`the player: ${kind}, ${text}`),
+    },
+  });
+  player.send("timeline", { groups, events });
+  player.send("buttons", { buttons: [{ id: "events", label: "Events", icon: "flag", spot: "bar" }] });
+  window.player = player;
+</script>
+</html>

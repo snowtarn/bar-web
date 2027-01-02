@@ -44,6 +44,12 @@ export const SITE_PAGES = {
     file: "room.html",
     address: "/room",
   },
+  // The player in a frame of another website's page (docs/embedding.md).
+  embed: {
+    source: `${PAGES}/player/embed/index.html`,
+    file: "embed/replay.html",
+    address: "/embed/replay",
+  },
   // The host's 404 page. No script runs there.
   missing: { source: `${PAGES}/not-found/index.html`, file: "404.html", address: "/404" },
 } satisfies Record<string, SitePage>;
@@ -63,6 +69,12 @@ export function pageAt(address: string): SitePage | undefined {
 }
 
 export const CODE = "code";
+
+// The module those websites load (docs/embedding.md): they name its address, so it has no hash.
+export const EMBED_MODULE = {
+  source: `${PAGES}/player/embed/embed.mjs`,
+  file: "embed/embed.mjs",
+};
 
 const BESIDE_PAGES: Record<string, string> = {
   [`${PAGES}/player/watch/manifest.webmanifest`]: "replays/watch.webmanifest",

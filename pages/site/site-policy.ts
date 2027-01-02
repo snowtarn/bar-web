@@ -5,7 +5,7 @@ import { namedOrigins, type SiteConfig } from "../shared/site-config.mjs";
 import { BEACON, BEACON_REPORTS } from "../usage/web-analytics.mjs";
 import { CODE, type PageName, SITE_PAGES } from "./site-layout.ts";
 
-export type PageKind = "landing" | "watch" | "engine" | "online";
+export type PageKind = "landing" | "watch" | "engine" | "online" | "embed";
 type Directives = Record<string, string[]>;
 
 const SELF = "'self'";
@@ -33,6 +33,7 @@ export const PAGE_PATHS: Record<PageKind, string[]> = {
     SITE_PAGES.games.address,
     `/${CODE}/player/spectate/*`,
   ],
+  embed: [SITE_PAGES.embed.address, `/${CODE}/player/embed/*`],
 };
 
 // The pages at a kind's addresses.
@@ -41,6 +42,7 @@ export const KIND_PAGES: Record<PageKind, PageName[]> = {
   watch: ["watch"],
   engine: ["engine", "skirmish"],
   online: ["online", "room", "games"],
+  embed: ["embed"],
 };
 
 // BAR online uses the hosted relay (tools/bar-relay) and bar-live, or the bridge and gateway on
@@ -58,8 +60,10 @@ function online(kind: PageKind, site: SiteConfig): string[] {
   return [];
 }
 
-// The online page frames the engine pages (player/spectate/game-frame.mjs). No other page is framed.
+// The embedded player is for any website's page. The online page frames the engine pages
+// (player/spectate/game-frame.mjs). No other page is framed.
 function frames(kind: PageKind, site: SiteConfig): Directives {
+  if (kind === "embed") return { "frame-ancestors": ["*"] };
   if (site.pages?.online === undefined) return {};
   if (kind === "online") return { "frame-src": [SELF] };
   if (kind === "engine") return { "frame-ancestors": [SELF] };
@@ -93,6 +97,19 @@ export const HARDENING = {
 const originOf = (address: string | undefined) =>
   address !== undefined && /^https?:/.test(address) ? [new URL(address).origin] : [];
 
+// What the embedded player knows of the site: where the games' files are, and nothing that leads to
+// the site's other pages or tells anyone anything.
+export function embedConfig({
+  version,
+  data,
+  fallbackData,
+  finerModels,
+  build,
+  release,
+}: SiteConfig): SiteConfig {
+  return { version, data, fallbackData, finerModels, build, release };
+}
+
 function postOrigins(site: SiteConfig): string[] {
   return [...originOf(site.feedback), ...originOf(site.usage?.events)];
 }
@@ -104,7 +121,7 @@ function beacon(kind: PageKind, site: SiteConfig) {
 
 // Music tracks read from the game's files play from blob: addresses (player/sound/music-player.mjs).
 const BLOB = "blob:";
-const playsMusic = (kind: PageKind) => kind === "watch" || kind === "engine";
+const playsMusic = (kind: PageKind) => kind === "watch" || kind === "engine" || kind === "embed";
 
 // Map thumbnails from the data hosts. Play is of the engine kind.
 const showsThumbs = (kind: PageKind) =>
@@ -125,7 +142,8 @@ export function basePolicy(): Directives {
 }
 
 // `inline`: the hashes of the page's inline scripts (page-html.ts inlineScriptHashes).
-export function pagePolicy(kind: PageKind, site: SiteConfig, inline: string[] = []): Directives {
+export function pagePolicy(kind: PageKind, config: SiteConfig, inline: string[] = []): Directives {
+  const site = kind === "embed" ? embedConfig(config) : config;
   const fetched = [SELF, ...namedOrigins(site)];
   const analytics = beacon(kind, site);
   return {

@@ -104,6 +104,7 @@ export const PARTS = [
   "events",
   "captions",
   "loading",
+  "end",
 ];
 export const ALL_PARTS = "all";
 

@@ -27,6 +27,7 @@ import {
   type ChunkEntry,
   FORMAT_NAME,
   INDEX_VERSION,
+  type Index,
   manifestOf,
 } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { FIXTURE } from "../../../../renderer/ts/stream/src/testing/recording.ts";
@@ -36,8 +37,6 @@ import type { Frame, SlotWrite } from "../encode/replay.ts";
 
 export const FIRST = 100;
 const TANK = 12;
-const layout = layoutOf(FIXTURE);
-const START = [{ offset: 0, bytes: FIXTURE }];
 
 /** A record of `bytes` with 32-bit floats and whole numbers at byte offsets. */
 export function record(
@@ -198,11 +197,12 @@ interface Cut {
   trees?: SlotWrite[]; // there from the start
   tableChanges?: TableChange[]; // of the whole game
   interfaceVersion?: number; // it was recorded through
+  block?: Uint8Array; // the game before its first frame, of another than the small fixture
   windKnown?: boolean;
 }
 
-/** The frames as a recording: not packed, its files in memory. */
-export function recording7(
+/** The frames as a recording's index and its other files, not packed. */
+export function files7(
   frames: Frame[],
   {
     chunkFrames,
@@ -211,17 +211,18 @@ export function recording7(
     tableChanges = [],
     interfaceVersion = LAYOUT_VERSION,
     windKnown = false,
+    block = FIXTURE,
   }: Cut,
 ) {
   const schema = new SchemaWriter();
-  const start = startFile(FIXTURE, schema);
-  const heights = baseHeights(START);
+  const start = startFile(block, schema);
+  const heights = baseHeights([{ offset: 0, bytes: block }]);
   if (!heights) throw new Error("the fixture has no heights");
   const known: TableChange[] = [];
   const writer = new ChunkWriter(schema, {
     features: new Map(trees.map((t) => [t.slot, t.words])),
     heights,
-    maxUnits: layout.maxUnits,
+    maxUnits: layoutOf(block).maxUnits,
     allyTeams: 2,
     tableChanges: known,
     windKnown,
@@ -248,7 +249,7 @@ export function recording7(
   const { heights: exact, width, height } = heights;
   const grid = fullGrid(quantise(new Float32Array(exact.buffer), width, height));
   const heightFile = stored("heights.bin", encodeHeightGrid(grid));
-  const manifest = manifestOf({
+  const index: Index = {
     format: FORMAT_NAME,
     formatVersion: INDEX_VERSION,
     interfaceVersion,
@@ -268,6 +269,12 @@ export function recording7(
     columns: schema.columns,
     worlds,
     chunks,
-  });
-  return new MemorySource(manifest, files);
+  };
+  return { index, files };
+}
+
+/** The frames as a recording: not packed, its files in memory. */
+export function recording7(frames: Frame[], cut: Cut): MemorySource {
+  const { index, files } = files7(frames, cut);
+  return new MemorySource(manifestOf(index), files);
 }

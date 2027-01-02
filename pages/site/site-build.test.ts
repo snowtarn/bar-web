@@ -45,6 +45,7 @@ test("a build is named by its commit and its files, and holds every page unconfi
   assert.match(build.id, /^0123456789ab-[A-Z2-7]{8}$/);
   assert.equal(build.source, "0123456789ab");
   assert.deepEqual(Object.keys(build.pages).sort(), [
+    "embed",
     "engine",
     "games",
     "landing",

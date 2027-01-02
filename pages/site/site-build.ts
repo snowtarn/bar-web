@@ -19,7 +19,13 @@ import { PAGES, SiteBundler } from "./site-bundle.ts";
 import { contentHash } from "./site-hash.ts";
 import { staticImports } from "./site-hints.ts";
 import { enginePolicy, siteConfig, workerPolicy } from "./site-json.ts";
-import { builtPath, type PageName, SITE_PAGES, type SitePage } from "./site-layout.ts";
+import {
+  builtPath,
+  EMBED_MODULE,
+  type PageName,
+  SITE_PAGES,
+  type SitePage,
+} from "./site-layout.ts";
 import { type BuiltPage, PageBuilder, watchCodeDefine } from "./site-pages.ts";
 
 const BUILD_FORMAT = "bar-web site build 1";
@@ -110,6 +116,7 @@ export async function bundlePages(repo: string, workerSalt: (path: string) => st
   }
   const card = builtPath(bundler.asset(LINK_CARD));
   const files = laidOut(bundler.files);
+  files.set(EMBED_MODULE.file, await bundler.standalone(EMBED_MODULE.source));
   for (const page of Object.values(built)) files.set(page.path, encoded(page.html));
   const pages = Object.fromEntries(
     Object.entries(built).map(([name, page]) => [name, { path: page.path, code: page.code }]),

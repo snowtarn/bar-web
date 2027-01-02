@@ -105,6 +105,8 @@ function site(extra: Record<string, string> = {}, keep = `/${C}/watch/m-BBBBBBBB
     [`${C}/watch/m-BBBBBBBB.mjs`]: "export {};",
     "replays.html": "<p>",
     "replays/engine.html": "<p>",
+    "embed/replay.html": "<p>",
+    "embed/embed.mjs": "export {};",
     "404.html": "<p>",
     "play.html": "<p>",
     "site.json": "{}",

@@ -36,9 +36,10 @@ import { matches } from "./site-headers.ts";
 import { configBlock, landingHints, staticImports, watchHints, withHead } from "./site-hints.ts";
 import { checkedOrigin, NOINDEX, robotsTxt, sitemapXml, withCanonical } from "./site-indexing.ts";
 import { releaseOf, siteConfig, type UsageOptions } from "./site-json.ts";
-import { CODE, OPTIONAL_PAGES, type PageName, redirectsFile } from "./site-layout.ts";
+import { CODE, EMBED_MODULE, OPTIONAL_PAGES, type PageName, redirectsFile } from "./site-layout.ts";
 import {
   basePolicy,
+  embedConfig,
   HARDENING,
   KIND_PAGES,
   PAGE_PATHS,
@@ -133,6 +134,14 @@ function pageRules(site: SiteConfig, inline: InlineScripts): string[] {
   });
 }
 
+// Any website may load the module, one that is cross-origin isolated too.
+const embedModuleRules = () => [
+  `/${EMBED_MODULE.file}`,
+  ...typeLine(extname(EMBED_MODULE.file)),
+  "  Access-Control-Allow-Origin: *",
+  "  Cross-Origin-Resource-Policy: cross-origin",
+];
+
 // The host's _headers file (docs/site.md, "Cache lifetimes").
 export function headersFile(
   hashed: string[],
@@ -152,6 +161,7 @@ export function headersFile(
     ...keptRules(hashed),
     ...pageRules(site, inline),
     ...isolated,
+    ...embedModuleRules(),
     "",
   ].join("\n");
 }
@@ -220,8 +230,10 @@ const readTree = (root: string) =>
 
 // A page's link preview tags, on a site with a public origin and a build with the card. The
 // watch page's come from the site's Worker, one replay at a time.
+const NO_PREVIEW: PageName[] = ["watch", "embed"];
+
 function previewOf(name: PageName, html: string, origin?: string, card?: string): string[] {
-  if (origin === undefined || card === undefined || name === "watch") return [];
+  if (origin === undefined || card === undefined || NO_PREVIEW.includes(name)) return [];
   return previewTags(pagePreview(html), cardAddress(origin, card));
 }
 
@@ -231,7 +243,7 @@ function hintsOf(
   files: Map<string, Uint8Array>,
   site: SiteConfig,
 ): string[] {
-  if (name === "watch") return watchHints(site);
+  if (name === "watch" || name === "embed") return watchHints(site);
   if (name !== "landing") return [];
   const scripts = code.filter((p) => p.endsWith(".mjs"));
   return landingHints(
@@ -259,7 +271,8 @@ export function configuredPages(
       const html = new TextDecoder().decode(files.get(path));
       const hints = hintsOf(name, pages[name], files, JSON.parse(config));
       const preview = previewOf(name, html, origin, card);
-      const configured = withHead(html, [...preview, ...hints, configBlock(config)]);
+      const known = name === "embed" ? JSON.stringify(embedConfig(JSON.parse(config))) : config;
+      const configured = withHead(html, [...preview, ...hints, configBlock(known)]);
       const canonical = name === "landing" && origin !== undefined;
       return [path, canonical ? withCanonical(configured, origin) : configured];
     }),

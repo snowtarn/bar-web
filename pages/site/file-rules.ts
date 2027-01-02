@@ -4,6 +4,7 @@
 
 import { basename, extname } from "node:path/posix";
 import { isHashed } from "./site-hash.ts";
+import { EMBED_MODULE } from "./site-layout.ts";
 
 export type CacheClass = "hashed" | "revalidated";
 
@@ -53,6 +54,7 @@ const HOST_COMPRESSED_TYPES = new Set([
 export const mediaType = (type: string) => type.split(";")[0]?.trim().toLowerCase() ?? "";
 
 export function ruleOf(path: string): FileRule | undefined {
+  if (path === EMBED_MODULE.file) return { ...script, cache: "revalidated" };
   return FILE_RULES[extname(path).toLowerCase()];
 }
 

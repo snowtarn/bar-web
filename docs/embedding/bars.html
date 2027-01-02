@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The player with a page's own resource bars</title>
+<!-- An example for docs/embedding.md: our resource bars are switched off, and this page draws its
+     own over the frame, from what the player tells it. PLAYER-HOST is the host of the player. -->
+<style>
+  body { margin: 0; background: #14171c; color: #eee; font: 14px/1.4 system-ui, sans-serif; }
+  #stage { position: relative; height: 100vh; }
+  #mine { position: absolute; top: 8px; left: 50%; width: min(420px, 44%); transform: translateX(-50%); pointer-events: none; }
+  #mine > div { margin-bottom: 4px; padding: 4px 8px; background: #000a; border-radius: 4px; }
+  .line { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; white-space: nowrap; }
+  .bar { display: flex; height: 6px; background: #fff3; border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+  #metal i { background: #d8dde6; }
+  #energy i { background: #f5d33c; }
+  @media (max-width: 900px) { /* no room over the picture: a row of its own above the player */
+    #stage { display: flex; flex-direction: column-reverse; }
+    #player { flex: 1; min-height: 0; }
+    #mine { position: static; display: flex; gap: 4px; width: auto; transform: none; }
+    #mine > div { flex: 1; min-width: 0; margin: 0; }
+    .line { flex-direction: column; gap: 0; font-size: 11px; white-space: nowrap; }
+  }
+</style>
+<div id="stage">
+  <div id="player" style="height: 100%"></div>
+  <div id="mine">
+    <div id="metal"></div>
+    <div id="energy"></div>
+    <div id="share"></div>
+  </div>
+</div>
+<script type="module">
+  import { mount } from "https://PLAYER-HOST/embed/embed.mjs";
+
+  const at = (id) => document.getElementById(id);
+  const told = { players: [], economy: [], followed: null };
+
+  function bar(parts) {
+    const box = document.createElement("div");
+    box.className = "bar";
+    for (const { share, colour = "" } of parts) {
+      const part = document.createElement("i");
+      part.style.cssText = `width: ${100 * share}%; background: ${colour}`;
+      box.append(part);
+    }
+    return box;
+  }
+
+  function line(...texts) {
+    const box = document.createElement("div");
+    box.className = "line";
+    for (const text of texts) box.append(Object.assign(document.createElement("span"), { textContent: text }));
+    return box;
+  }
+
+  function drawStock(id, who, { stored, room, income, expense }) {
+    const change = income - expense;
+    const numbers = `${Math.round(stored)} / ${Math.round(room)}  ${change < 0 ? "−" : "+"}${Math.abs(change).toFixed(1)}`;
+    at(id).replaceChildren(line(`${who}: ${id}`, numbers), bar([{ share: room > 0 ? Math.min(1, stored / room) : 0 }]));
+  }
+
+  // Each side's part of all the metal that comes in, in its first player's colour.
+  function drawShare() {
+    const all = told.economy.reduce((sum, p) => sum + p.metalIncome, 0) || 1;
+    const sides = [...new Set(told.economy.map((p) => p.side))].map((side) => ({
+      share: told.economy.filter((p) => p.side === side).reduce((sum, p) => sum + p.metalIncome, 0) / all,
+      colour: told.players.find((p) => p.side === side)?.colour,
+    }));
+    at("share").replaceChildren(line("Income by side", sides.map((s) => `${Math.round(100 * s.share)}%`).join(" : ")), bar(sides));
+  }
+
+  // The followed player's, or the first one's.
+  function draw() {
+    const row = told.economy.find((p) => p.player === told.followed) ?? told.economy[0];
+    if (!row) return;
+    const who = told.players.find((p) => p.player === row.player)?.name ?? "";
+    drawStock("metal", who, { stored: row.metal, room: row.metalStorage, income: row.metalIncome, expense: row.metalExpense });
+    drawStock("energy", who, { stored: row.energy, room: row.energyStorage, income: row.energyIncome, expense: row.energyExpense });
+    drawShare();
+  }
+
+  window.player = mount(at("player"), {
+    recording: async (name) => {
+      const response = await fetch(`/recording/${name}`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    },
+    off: ["resources", "captions"], // the chat's lines would be under the bars
+    on: {
+      players: ({ players }) => { told.players = players; draw(); },
+      economy: ({ players }) => { told.economy = players; draw(); },
+      view: ({ player }) => { told.followed = player; draw(); },
+      error: ({ kind, text }) => console.warn(`the player: ${kind}, ${text}`),
+    },
+  });
+</script>
+</html>

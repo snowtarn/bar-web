@@ -161,6 +161,15 @@ export class SiteBundler {
     return main.text.trim();
   }
 
+  // A module of one file, kept at its own address for pages that are not ours.
+  async standalone(source: string): Promise<Uint8Array> {
+    const options = { ...this.scriptOptions({ source, out: source }), splitting: false } as const;
+    const { outputFiles = [] } = await build({ ...options, sourcemap: false });
+    const [main, ...others] = outputFiles;
+    if (!main || others.length > 0) throw new Error(`a module of one file: ${source}`);
+    return main.contents;
+  }
+
   async style(source: string): Promise<string> {
     const result = await build({
       absWorkingDir: this.repo,

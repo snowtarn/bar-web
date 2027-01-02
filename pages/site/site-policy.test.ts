@@ -4,7 +4,7 @@ import { checkedSiteConfig } from "../shared/site-config.mjs";
 import { headersFile } from "./build-site.ts";
 import { headersFor, parseHeaders } from "./site-headers.ts";
 import { workerPolicy } from "./site-json.ts";
-import { policyAt as policyOfPath, policyText } from "./site-policy.ts";
+import { embedConfig, policyAt as policyOfPath, policyText } from "./site-policy.ts";
 
 const CODE = "/code";
 // A dev-like site: its engine on the data host, the beacon, events and feedback on the site,
@@ -139,6 +139,24 @@ test("a production-like site names its data only: no beacon, no wasm, nothing wi
     assert.ok(!policy.includes("unsafe-inline"), policy);
     assert.ok(policy.includes("'self' https://bar-data.example"), policy);
   }
+});
+
+test("any page may frame the embedded player, and no other page of the site", () => {
+  const ancestors = (path: string) => policyAt(DEV, path)["frame-ancestors"];
+  assert.equal(ancestors("/embed/replay"), "*");
+  for (const path of ["/replays", "/replays/watch", "/lobby", "/room", "/games", "/site.json"])
+    assert.equal(ancestors(path), "'none'", path);
+  for (const path of ["/replays/engine", "/play"]) assert.equal(ancestors(path), "'self'", path);
+});
+
+test("the embedded player reaches the game's files and nothing that tells anyone anything", () => {
+  const policy = policyAt(DEV, "/embed/replay");
+  assert.equal(policy["connect-src"], "'self' https://bar-dev-data.example");
+  assert.equal(policy["script-src"], "'self'");
+  assert.deepEqual(
+    Object.keys(embedConfig(DEV)).filter((key) => /feedback|usage|pages/.test(key)),
+    [],
+  );
 });
 
 test("a site not built to be indexed keeps every kind of file out of search engines", () => {

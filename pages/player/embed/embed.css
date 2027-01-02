@@ -1,0 +1,19 @@
+/* The player inside another page: what it switched off (parts.mjs), and its own buttons and marks. */
+
+:root[data-off~="timeline"] :is(#bar .graph, #bar .graph-label, #bar-peek),
+:root[data-off~="buttons"] :is(#bar .row button, #bar .sound-group, #bar-menu),
+:root[data-off~="buttons"][data-off~="timeline"] :is(#bar, #bar-edge),
+:root[data-off~="players"] :is(#players, #players-handle),
+:root[data-off~="resources"] #resources,
+:root[data-off~="minimap"] :is(#minimap, #minimap-handle),
+:root[data-off~="unit"] :is(#info, #unit-handle, #groups),
+:root[data-off~="chat"] :is(#chat, #bar .row > button.chat, #bar .chat-ticks),
+:root[data-off~="events"] #bar .marker:not(.own),
+:root[data-off~="captions"] #captions,
+:root[data-off~="loading"] .load-screen,
+:root[data-off~="end"] .replay-end {
+  display: none;
+}
+:root[data-off~="timeline"] :is(#bar .track, #bar .time) {
+  visibility: hidden;
+}

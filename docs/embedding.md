@@ -40,10 +40,26 @@ one from the host fits the player best.
 | `seconds`, `paused` | where to start, and whether to wait there |
 | `on` | functions by the name of what the player says: `{ time: ({ seconds }) => …, ended: () => … }`. The state's topics among them are subscribed to |
 | `title` | what the frame is called for those who cannot see it |
-| `silentAfter` | milliseconds without an answer after which the frame is taken away, 30000 by default, 0 for never |
+| `silentAfter` | milliseconds without an answer after which the frame is taken away, 60000 by default, 0 for never |
 
 and gives an object with `send(name, fields)` for every message to the player, `frame`, and
 `remove()`. A name or a value that is not as the tables below say is refused with an error.
+
+## Two examples
+
+Each is one HTML file that uses nothing but the messages below, and both run in our tests.
+
+- [embedding/bars.html](embedding/bars.html) leaves our resource bars out and draws its own metal and energy
+  bars of the followed player, and how the sides share the income.
+- [embedding/events.html](embedding/events.html) has its own list of events, its marks on the timeline and a
+  button in the player.
+
+To try them, with the player on one address and the page on another:
+
+```sh
+cd tests/browser
+node src/embed-example.ts --player https://PLAYER-HOST --recording FOLDER
+```
 
 ## What the page needs
 
@@ -147,7 +163,7 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `opened` | `seconds` number | the first picture is drawn. `seconds` is the length |
 | `ended` | | the last moment is shown |
 | `error` | `kind`, `text` text | the recording cannot be played, or a message was wrong (`message`) |
-| `timelineClick` | `id` text | the viewer went to one of the page's marks |
+| `timelineClick` | `id` text | the viewer pressed one of the page's marks |
 | `buttonClick` | `id` text | |
 | `pong` | `id` whole | |
 
@@ -168,7 +184,7 @@ told either. What a page shows of its own is its own business.
 
 `timeline` (the graph, its marks and the line), `buttons` (the row under it, its menu), `players`,
 `resources`, `minimap`, `unit` (the selected unit), `chat`, `events`, `captions` (chat over the picture),
-`loading` (the loading screen), and `all` for the bare picture. The camera's mouse, touch and keys
+`loading` (the loading screen), `end` (the card after the last moment), and `all` for the bare picture. The camera's mouse, touch and keys
 work in any case.
 
 ### Marks and buttons
