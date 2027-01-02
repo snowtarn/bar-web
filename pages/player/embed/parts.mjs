@@ -3,12 +3,12 @@
 import { setFlag } from "../../ui/dom.mjs";
 import { ALL_PARTS, PARTS } from "./protocol.mjs";
 
-/** The parts that `names` means: names nobody knows are passed over. */
-export const partsOff = (names) =>
-  names.includes(ALL_PARTS) ? PARTS : PARTS.filter((part) => names.includes(part));
+/** The `parts` that `names` means: names nobody knows are passed over. */
+export const partsOff = (names, parts = PARTS) =>
+  names.includes(ALL_PARTS) ? parts : parts.filter((part) => names.includes(part));
 
-export function switchOff(names) {
-  const off = partsOff(names);
+export function switchOff(names, parts = PARTS) {
+  const off = partsOff(names, parts);
   setFlag("off", off.length > 0 && off.join(" "));
   return off;
 }

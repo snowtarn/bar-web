@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commandsOn, Refused } from "./commands.mjs";
+import { Refused } from "./command-queue.mjs";
+import { commandsOn } from "./commands.mjs";
 import { fakeGame } from "./fake-game.mjs";
 import { checkedMessage } from "./messages.mjs";
 import { TO_PLAYER } from "./protocol.mjs";

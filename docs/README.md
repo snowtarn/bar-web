@@ -18,7 +18,7 @@ Start with the architecture; each other document stands on its own.
 | [pipeline.md](pipeline.md) | Publishing a replay: the steps, the published layout, the index, asset sets, phone textures, what to redo when something changes |
 | [releases.md](releases.md) | What the hosting gets as built files: the replay tool's bundle and the native recorder, their signed manifest, where releases are made and kept |
 | [site.md](site.md) | How the site and the published data are served: addresses, cache lifetimes, encodings, the content security policy and other headers, indexing |
-| [embedding.md](embedding.md) | The player in a frame of another website: how to embed it, the messages, what the page can switch off and add |
+| [embedding.md](embedding.md) | The player or a skirmish in a frame of another website: how to embed it, the messages, what the page can switch off and add |
 | [replay-events.md](replay-events.md) | What happened in a replay, as the Events panel lists it: the file's format, where the page asks for it, how one is made |
 | [interface-guide.md](interface-guide.md) | The viewer's interface: components, layouts, the toggle rule, settings, debug mode, feedback, the landing page, how interface work is checked |
 | [telemetry.md](telemetry.md) | What the pages send as usage statistics, where it goes and how to read it |

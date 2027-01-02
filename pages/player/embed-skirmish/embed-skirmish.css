@@ -1,0 +1,107 @@
+/* The skirmish inside another page: the first picture, the strip under the game that keeps the link
+   and the full screen button, and what the page switched off (protocol.mjs PARTS). */
+
+:root[data-credit] canvas.battle-canvas {
+  height: calc(max(100dvh, 100%) - var(--safe-b));
+}
+
+/* the strip's ground: the setup card scrolls below it in a small frame */
+body::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 1998;
+  height: var(--safe-b);
+  background: var(--ui-ground);
+}
+@media (max-height: 500px) {
+  .setup-card.problem-card.over {
+    margin-bottom: var(--safe-b);
+  }
+  .setup-card .actions {
+    bottom: var(--safe-b);
+  }
+}
+
+.first-picture {
+  position: fixed;
+  inset: 0 0 var(--safe-b);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+  isolation: isolate;
+}
+.first-picture img {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.5);
+}
+.first-picture :is(h1, p) {
+  margin: 0;
+  text-shadow:
+    0 0 3px #000,
+    0 1px 8px #000;
+}
+.first-picture h1 {
+  font-size: clamp(20px, 6vmin, 40px);
+  line-height: 1.15;
+}
+.first-picture .what {
+  font-size: 15px;
+}
+.first-picture .button {
+  box-sizing: border-box;
+  min-width: 132px;
+  min-height: var(--touch);
+  margin: 4px 0;
+  padding: 10px 24px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: var(--ui-accent);
+  color: var(--ui-on-accent);
+  font: 600 17px / 24px var(--ui-font);
+  text-decoration: none;
+  cursor: pointer;
+}
+.first-picture .button:hover {
+  background: var(--ui-accent-hover);
+}
+.first-picture .button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.first-picture .note {
+  font-size: 13px;
+}
+
+.frame-fullscreen {
+  position: fixed;
+  left: var(--safe-l);
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 1999;
+  height: var(--credit-h);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: #fffc;
+  font: 11px / var(--credit-h) var(--ui-font);
+  cursor: pointer;
+}
+.frame-fullscreen:is(:hover, :focus-visible) {
+  color: #fff;
+  text-decoration: underline;
+}
+
+:root[data-off~="speed"] .speed-control,
+:root[data-off~="fullscreen"] .frame-fullscreen,
+:root[data-off~="loading"] .load-screen,
+:root[data-off~="end"] :is(.end-card, .end-scrim) {
+  display: none;
+}

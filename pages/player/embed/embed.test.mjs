@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { mount } from "./embed.mjs";
+import { mount, mountSkirmish } from "./embed.mjs";
 
 const PLAYER = "https://player.example/embed/replay";
 const sent = [];
@@ -47,6 +47,26 @@ test("the player is opened with the topics that the page listens to", () => {
   assert.deepEqual(sent, [
     { type: "open", protocol: 1, off: ["resources"], state: ["time"], seconds: 5, paused: null },
   ]);
+});
+
+test("a skirmish has its own page and messages", () => {
+  const options = { map: "pinewood", on: { time() {}, players() {} } };
+  const game = mountSkirmish({ append() {} }, { player: PLAYER, ...options });
+  players.push(game);
+  say({ type: "ready", protocol: 1, newTab: false });
+  assert.deepEqual(sent, [
+    {
+      type: "open",
+      protocol: 1,
+      off: [],
+      state: ["time"],
+      map: "pinewood",
+      players: null,
+      difficulty: null,
+    },
+  ]);
+  assert.match(frame.allow, /cross-origin-isolated/);
+  assert.throws(() => game.send("seek", { seconds: 1 }), /no message "seek"/);
 });
 
 test("what is sent early waits for the player", () => {

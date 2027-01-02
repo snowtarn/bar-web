@@ -45,13 +45,25 @@ export class AskedFiles {
 }
 
 export class OuterPage {
-  /** `on`: what each message does; `bytes`, `ping` and `open` are answered here. */
-  constructor(on, { own = window, other = window.parent } = {}) {
+  /**
+   * `on`: what each message does; `bytes`, `ping` and `open` are answered here. `hears`: the
+   * messages of the page around. `greeting`: what `ready` says.
+   */
+  constructor(
+    on,
+    {
+      own = window,
+      other = window.parent,
+      hears = TO_PLAYER,
+      greeting = { protocol: PROTOCOL },
+    } = {},
+  ) {
+    this.greeting = greeting;
     this.opened = new Promise((resolve) => {
       this.messages = new Messages({
         own,
         other,
-        hears: TO_PLAYER,
+        hears,
         on: {
           ...on,
           open: resolve,
@@ -70,7 +82,7 @@ export class OuterPage {
 
   /** Says that the player is there until the page answers: gives its `open` message. */
   async meet() {
-    const ready = () => this.say("ready", { protocol: PROTOCOL });
+    const ready = () => this.say("ready", this.greeting);
     const timer = setInterval(ready, READY_MS);
     ready();
     const open = await this.opened;

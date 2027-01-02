@@ -10,7 +10,8 @@ import { WorldMarkers } from "../ui/world-markers.mjs";
 import { pageMeasures } from "../watch/measures.mjs";
 import { watchReplayEnd } from "../watch/replay-end.mjs";
 import { showFailure, watch } from "../watch/watch.mjs";
-import { commandsOn, Refused } from "./commands.mjs";
+import { commandQueue } from "./command-queue.mjs";
+import { commandsOn } from "./commands.mjs";
 import { GUEST_MINIMAP, GUEST_RECORDING, GUEST_STORE, guestFetch } from "./guest-files.mjs";
 import { OuterPage } from "./outer-page.mjs";
 import { switchOff } from "./parts.mjs";
@@ -20,24 +21,6 @@ import { StateTeller } from "./state.mjs";
 const FIRST_BYTE_MS = 60_000; // the page around may fetch the file first, and it comes whole
 
 const ALONE = "This page is the player that other websites show in a page of theirs.";
-
-/** Commands that come before the interface is there wait for it, in their order. */
-function commandQueue(say) {
-  let arrived;
-  const commands = new Promise((resolve) => {
-    arrived = resolve;
-  });
-  const obey = async (message) => {
-    try {
-      await (await commands)[message.type]?.(message);
-    } catch (error) {
-      if (!(error instanceof Refused)) throw error;
-      say("error", { kind: "message", text: error.message.slice(0, 200) });
-    }
-  };
-  const on = Object.fromEntries(Object.keys(TO_PLAYER).map((name) => [name, obey]));
-  return { on, arrived };
-}
 
 function guestSource(outer, open, site, arrived) {
   const content = new URL("content/", site.data).href;
@@ -100,7 +83,8 @@ export async function startEmbedded(page, params) {
     page.status.textContent = ALONE;
     return null;
   }
-  const { on, arrived } = commandQueue((type, fields) => outer.say(type, fields));
+  const say = (type, fields) => outer.say(type, fields);
+  const { on, arrived } = commandQueue(Object.keys(TO_PLAYER), say);
   const outer = new OuterPage(on);
   const open = await outer.meet();
   switchOff(open.off ?? []);

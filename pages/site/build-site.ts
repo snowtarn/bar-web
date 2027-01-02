@@ -36,10 +36,17 @@ import { matches } from "./site-headers.ts";
 import { configBlock, landingHints, staticImports, watchHints, withHead } from "./site-hints.ts";
 import { checkedOrigin, NOINDEX, robotsTxt, sitemapXml, withCanonical } from "./site-indexing.ts";
 import { releaseOf, siteConfig, type UsageOptions } from "./site-json.ts";
-import { CODE, EMBED_MODULE, OPTIONAL_PAGES, type PageName, redirectsFile } from "./site-layout.ts";
+import {
+  CODE,
+  EMBED_MODULE,
+  OPTIONAL_PAGES,
+  type PageName,
+  redirectsFile,
+  SITE_PAGES,
+} from "./site-layout.ts";
 import {
   basePolicy,
-  embedConfig,
+  configOf,
   HARDENING,
   KIND_PAGES,
   PAGE_PATHS,
@@ -134,6 +141,17 @@ function pageRules(site: SiteConfig, inline: InlineScripts): string[] {
   });
 }
 
+// The embedded skirmish is isolated whatever the page around it is: by its own policy where the
+// browser has one, else by the page's headers, which then want all three of ours
+// (docs/embedding.md).
+const embedSkirmishRules = () => [
+  SITE_PAGES.embedSkirmish.address,
+  "  Cross-Origin-Opener-Policy: same-origin",
+  "  Cross-Origin-Embedder-Policy: require-corp",
+  "  Cross-Origin-Resource-Policy: cross-origin",
+  "  Document-Isolation-Policy: isolate-and-require-corp",
+];
+
 // Any website may load the module, one that is cross-origin isolated too.
 const embedModuleRules = () => [
   `/${EMBED_MODULE.file}`,
@@ -161,6 +179,7 @@ export function headersFile(
     ...keptRules(hashed),
     ...pageRules(site, inline),
     ...isolated,
+    ...embedSkirmishRules(),
     ...embedModuleRules(),
     "",
   ].join("\n");
@@ -230,7 +249,7 @@ const readTree = (root: string) =>
 
 // A page's link preview tags, on a site with a public origin and a build with the card. The
 // watch page's come from the site's Worker, one replay at a time.
-const NO_PREVIEW: PageName[] = ["watch", "embed"];
+const NO_PREVIEW: PageName[] = ["watch", "embed", "embedSkirmish"];
 
 function previewOf(name: PageName, html: string, origin?: string, card?: string): string[] {
   if (origin === undefined || card === undefined || NO_PREVIEW.includes(name)) return [];
@@ -253,6 +272,9 @@ function hintsOf(
   );
 }
 
+const kindOf = (name: PageName) =>
+  (Object.keys(KIND_PAGES) as PageKind[]).find((kind) => KIND_PAGES[kind].includes(name));
+
 // Each served page's html with `config` in its head. On an indexable site every page but the
 // watch page gets its link preview, and the landing page its canonical link. The landing and
 // watch pages also get load hints.
@@ -271,7 +293,7 @@ export function configuredPages(
       const html = new TextDecoder().decode(files.get(path));
       const hints = hintsOf(name, pages[name], files, JSON.parse(config));
       const preview = previewOf(name, html, origin, card);
-      const known = name === "embed" ? JSON.stringify(embedConfig(JSON.parse(config))) : config;
+      const known = JSON.stringify(configOf(kindOf(name), JSON.parse(config)));
       const configured = withHead(html, [...preview, ...hints, configBlock(known)]);
       const canonical = name === "landing" && origin !== undefined;
       return [path, canonical ? withCanonical(configured, origin) : configured];

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
+<script type="module" data-inline="first">
+  import { PageFiles } from "../../ui/page-files.mjs";
+
+  new PageFiles().watch();
+</script>
+<title>BAR skirmish</title>
+<meta name="description" content="A skirmish against the AI that other websites show in a page of theirs.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../../ui/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../viewer/hud.css">
+<link rel="stylesheet" href="../../ui/ui.css">
+<link rel="stylesheet" href="../ui/interface.css">
+<link rel="stylesheet" href="../spectate/room.css">
+<link rel="stylesheet" href="../skirmish/skirmish.css">
+<link rel="stylesheet" href="../ui/load-screen.css">
+<link rel="stylesheet" href="../features/ranges.css">
+<link rel="stylesheet" href="../early/early.css">
+<link rel="stylesheet" href="../../ui/credit-link.css">
+<link rel="stylesheet" href="embed-skirmish.css">
+<canvas class="battle-canvas"></canvas>
+<div id="status"></div>
+<script type="module" src="../../ui/old-browser.mjs"></script>
+<script type="module" data-entry src="page.mjs"></script>
+</html>

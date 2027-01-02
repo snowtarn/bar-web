@@ -28,6 +28,7 @@
     "about": "the replayer: the watch page, the engine viewer and everything only they use",
     "uses": ["ui", "shared", "usage"],
     "reaches": [
+      "docs/embedding.md",
       "renderer/ts/",
       "engine/wasm/",
       "tests/fixtures/",

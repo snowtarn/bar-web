@@ -153,7 +153,7 @@ test("the header file's rules do not grow with the number of hashed files", () =
   const rules = headersFile(hashed, SITE)
     .split("\n")
     .filter((line) => line.startsWith("/"));
-  assert.ok(rules.length <= 31, `${rules.length} rules`);
+  assert.ok(rules.length <= 34, `${rules.length} rules`);
 });
 
 // site.json's engine with the one engine `entry` (its version 2026.09.03).
@@ -227,6 +227,9 @@ test("an engine with BARb alone is refused", async () => {
   );
 });
 
+// The embedded skirmish has the headers too, in a rule of its own (site-policy.test.ts).
+const OTHERS = 1;
+
 test("only the engine page, its workers and the engine's script are cross-origin isolated", () => {
   assert.equal(SITE.pages?.online, undefined);
   const headers = headersFile([], SITE);
@@ -237,7 +240,7 @@ test("only the engine page, its workers and the engine's script are cross-origin
       ),
       path,
     );
-  assert.equal(headers.match(/Cross-Origin-Embedder-Policy/g)?.length, ISOLATED.length);
+  assert.equal(headers.match(/Cross-Origin-Embedder-Policy/g)?.length, ISOLATED.length + OTHERS);
   assert.ok(!ISOLATED.some((p) => p.includes("watch") || p.includes("landing")));
 });
 
@@ -246,7 +249,10 @@ test("with BAR online its page is cross-origin isolated too: it frames the engin
   const headers = headersFile([], online);
   for (const path of ["/lobby", "/room", "/room/*", "/games"])
     assert.ok(headers.includes(`${path}\n  Cross-Origin-Opener-Policy: same-origin\n`), path);
-  assert.equal(headers.match(/Cross-Origin-Embedder-Policy/g)?.length, ISOLATED.length + 5);
+  assert.equal(
+    headers.match(/Cross-Origin-Embedder-Policy/g)?.length,
+    ISOLATED.length + OTHERS + 5,
+  );
 });
 
 test("the Web Analytics token may come alone: the beacon without the page's own events", () => {

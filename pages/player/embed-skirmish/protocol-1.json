@@ -1,0 +1,85 @@
+{
+  "toSkirmish": {
+    "open": {
+      "protocol": "whole",
+      "map": "text?",
+      "players": "text?",
+      "difficulty": "text?",
+      "off": "words?",
+      "state": "words?"
+    },
+    "start": {},
+    "off": {
+      "parts": "words"
+    },
+    "state": {
+      "topics": "words"
+    },
+    "play": {},
+    "pause": {},
+    "speed": {
+      "speed": "number"
+    },
+    "camera": {
+      "x": "number",
+      "y": "number?",
+      "z": "number",
+      "distance": "number?",
+      "yaw": "number?",
+      "pitch": "number?"
+    },
+    "quality": {
+      "quality": "text"
+    },
+    "ping": {
+      "id": "whole"
+    }
+  },
+  "fromSkirmish": {
+    "ready": {
+      "protocol": "whole",
+      "newTab": "yes"
+    },
+    "opened": {},
+    "started": {},
+    "ended": {
+      "won": "yes?"
+    },
+    "error": {
+      "kind": "text",
+      "text": "text"
+    },
+    "time": {
+      "seconds": "number",
+      "speed": "number",
+      "paused": "yes"
+    },
+    "economy": {
+      "metal": "number",
+      "metalStorage": "number",
+      "metalIncome": "number",
+      "metalExpense": "number",
+      "energy": "number",
+      "energyStorage": "number",
+      "energyIncome": "number",
+      "energyExpense": "number"
+    },
+    "view": {
+      "x": "number",
+      "z": "number",
+      "distance": "number",
+      "yaw": "number",
+      "pitch": "number"
+    },
+    "pong": {
+      "id": "whole"
+    }
+  },
+  "names": {
+    "parts": ["speed", "minimap", "fullscreen", "loading", "end", "all"],
+    "topics": ["time", "economy", "view"],
+    "qualities": ["low", "medium", "high", "ultra"],
+    "players": ["1v1", "2v2", "1v3", "8v8", "ffa"],
+    "difficulties": ["beginner", "easy", "medium", "hard", "expert"]
+  }
+}

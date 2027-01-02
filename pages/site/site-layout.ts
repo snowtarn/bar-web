@@ -50,6 +50,12 @@ export const SITE_PAGES = {
     file: "embed/replay.html",
     address: "/embed/replay",
   },
+  // A skirmish in such a frame.
+  embedSkirmish: {
+    source: `${PAGES}/player/embed-skirmish/index.html`,
+    file: "embed/skirmish.html",
+    address: "/embed/skirmish",
+  },
   // The host's 404 page. No script runs there.
   missing: { source: `${PAGES}/not-found/index.html`, file: "404.html", address: "/404" },
 } satisfies Record<string, SitePage>;

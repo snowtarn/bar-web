@@ -11,24 +11,13 @@ import {
   TO_PLAYER,
   TOPICS,
 } from "./protocol.mjs";
-
-const { toPlayer, fromPlayer, names } = JSON.parse(
-  readFileSync(new URL("./protocol-1.json", import.meta.url), "utf8"),
-);
+import { stillThere } from "./still-there.mjs";
 
 // What protocol 1 was when websites began to rely on it. Never change a line of protocol-1.json:
 // what is new is added to it.
-const stillThere = (then, now, place) => {
-  for (const [name, type] of Object.entries(then)) {
-    const at = `${place}.${name}`;
-    assert.ok(Object.hasOwn(now, name), `${at} is gone`);
-    if (Array.isArray(type)) {
-      assert.ok(now[name][1] >= type[1], `${at} takes fewer entries`);
-      stillThere(type[0], now[name][0], at);
-    } else if (typeof type === "object") stillThere(type, now[name], at);
-    else assert.equal(now[name], type, at);
-  }
-};
+const { toPlayer, fromPlayer, names } = JSON.parse(
+  readFileSync(new URL("./protocol-1.json", import.meta.url), "utf8"),
+);
 
 test("every message, field and type of protocol 1 is as it was", () => {
   stillThere(toPlayer, TO_PLAYER, "to the player");

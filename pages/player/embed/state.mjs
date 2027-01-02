@@ -4,8 +4,8 @@
 import { NO_FOG } from "../ui/camera-fog-model.mjs";
 import { cameraPose } from "../ui/move-camera.mjs";
 import { overviewOf } from "../ui/player-wiring.mjs";
-
-const TELL_MS = 250;
+import { resourcesOf, rounded } from "./resources.mjs";
+import { TopicTeller } from "./topic-teller.mjs";
 
 const hex = ([r, g, b]) =>
   `#${[r, g, b]
@@ -21,8 +21,6 @@ export const secondsOf = ({ first, perSecond }, frame) => (frame - first) / perS
 /** The frame at `seconds`, within the recording. */
 export const frameOf = ({ first, last, perSecond }, seconds) =>
   Math.min(last, Math.max(first, Math.round(first + seconds * perSecond)));
-
-const rounded = (value, digits = 2) => Number(value.toFixed(digits));
 
 const timeOf = ({ transport }) => ({
   seconds: rounded(secondsOf(transport, transport.frame())),
@@ -48,17 +46,6 @@ function playersOf(ctx) {
     })),
   };
 }
-
-const resourcesOf = ({ metal, energy }) => ({
-  metal: rounded(metal.current, 1),
-  metalStorage: rounded(metal.storage, 1),
-  metalIncome: rounded(metal.income, 1),
-  metalExpense: rounded(metal.expense, 1),
-  energy: rounded(energy.current, 1),
-  energyStorage: rounded(energy.storage, 1),
-  energyIncome: rounded(energy.income, 1),
-  energyExpense: rounded(energy.expense, 1),
-});
 
 // As the resource bars have it (player-view-model.mjs resourcePlayer): nobody who is out, nobody
 // whose numbers are not known, and with a side's fog that side alone.
@@ -109,39 +96,22 @@ const TOPIC_STATE = {
 /** What a topic says now, of the interface's `ctx`. */
 export const stateOf = (topic, ctx) => TOPIC_STATE[topic](ctx);
 
-/** Tells the topics asked for, each when it has changed. */
-export class StateTeller {
+/** Tells the topics asked for, and the recording's end. */
+export class StateTeller extends TopicTeller {
   constructor(ctx, say) {
-    Object.assign(this, { ctx, say, topics: new Map(), ended: false });
-  }
-
-  /** Exactly these from now on, each of them at once. */
-  follow(names) {
-    const known = names.filter((name) => Object.hasOwn(TOPIC_STATE, name));
-    this.topics = new Map(known.map((name) => [name, null]));
-    this.tell();
+    const read = (topic) => () => stateOf(topic, ctx);
+    super(Object.fromEntries(Object.keys(TOPIC_STATE).map((name) => [name, read(name)])), say);
+    Object.assign(this, { ctx, ended: false });
   }
 
   tell() {
-    for (const [topic, before] of this.topics) this.#tellTopic(topic, before);
+    super.tell();
     this.#tellEnd();
-  }
-
-  #tellTopic(topic, before) {
-    const state = stateOf(topic, this.ctx);
-    const text = JSON.stringify(state);
-    if (text === before) return;
-    this.topics.set(topic, text);
-    this.say(topic, state);
   }
 
   #tellEnd() {
     const ended = this.ctx.transport.atEnd();
     if (ended && !this.ended) this.say("ended", {});
     this.ended = ended;
-  }
-
-  start(every = setInterval) {
-    every(() => this.tell(), TELL_MS);
   }
 }

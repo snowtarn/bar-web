@@ -1,50 +1,76 @@
-// The one file a website needs to show our replay player in a page of its own: it makes the frame,
-// hands over the recording's files and checks every message (docs/embedding.md). Built into one
+// The one file a website needs to show our replay player or a skirmish in a page of its own: it makes
+// the frame, hands over the recording's files and checks every message (docs/embedding.md). Built into one
 // module without imports, served at /embed/embed.mjs beside the player.
 
+import * as skirmish from "../embed-skirmish/protocol.mjs";
 import { checkedMessage, Messages } from "./messages.mjs";
 import { FROM_PLAYER, PROTOCOL, TO_PLAYER, TOPICS } from "./protocol.mjs";
 
 const PING_MS = 5000;
-// What a player that loads anew is told again.
-const KEPT = ["off", "state", "timeline", "buttons", "markers"];
+
+// What is in the frame: its page beside this file, its messages, those that are told again when it
+// loads anew (`kept`), and its part of the `open` message.
+const REPLAY = {
+  page: "replay",
+  title: "BAR replay player",
+  allow: "fullscreen; autoplay",
+  protocol: PROTOCOL,
+  hears: FROM_PLAYER,
+  takes: TO_PLAYER,
+  topics: TOPICS,
+  kept: ["off", "state", "timeline", "buttons", "markers"],
+  opening: ({ seconds = null, paused = null }) => ({ seconds, paused }),
+};
+
+const SKIRMISH = {
+  page: "skirmish",
+  title: "BAR skirmish",
+  allow: "cross-origin-isolated; fullscreen; autoplay",
+  protocol: skirmish.PROTOCOL,
+  hears: skirmish.FROM_SKIRMISH,
+  takes: skirmish.TO_SKIRMISH,
+  topics: skirmish.TOPICS,
+  kept: ["off", "state"],
+  opening: ({ map = null, players = null, difficulty = null }) => ({ map, players, difficulty }),
+};
 
 // Beside this file on the host that serves it.
 const HERE = import.meta.url;
-const besideHere = () => new URL("replay", HERE).href;
+const besideHere = (page) => new URL(page, HERE).href;
 
-function playerFrame(src, title) {
+function playerFrame(src, title, allow) {
   const frame = document.createElement("iframe");
-  Object.assign(frame, { src, title, allow: "fullscreen; autoplay" });
+  Object.assign(frame, { src, title, allow });
   frame.style.cssText = "display: block; width: 100%; height: 100%; border: 0";
   return frame;
 }
 
 class EmbeddedPlayer {
-  constructor(element, options) {
-    const { player = besideHere(), title = "BAR replay player", on = {} } = options;
+  constructor(element, options, kind) {
+    const { player = besideHere(kind.page), title = kind.title, on = {} } = options;
+    this.kind = kind;
     this.options = options;
     this.on = on;
     this.kept = new Map();
     this.early = []; // what the page sent before the player was there
     this.unanswered = 0;
-    this.frame = playerFrame(player, title);
+    this.frame = playerFrame(player, title, kind.allow);
     element.append(this.frame);
     this.messages = new Messages({
       own: window,
       other: this.frame.contentWindow,
       origin: new URL(player, location.href).origin,
-      hears: FROM_PLAYER,
+      hears: kind.hears,
       on: { ...on, ...this.#answers() },
       onWrong: (error) => console.warn(`the player: ${error.message}`),
     });
   }
 
-  /** Any message of protocol 1 to the player: throws for one that is not as its table says. */
+  /** Any message to the frame: throws for one that is not as its table says. */
   send(type, fields = {}) {
-    const message = checkedMessage(TO_PLAYER, { ...fields, type });
+    const message = checkedMessage(this.kind.takes, { ...fields, type });
     if (!message) throw new Error(`there is no message "${type}" to the player`);
-    if (KEPT.includes(type)) this.kept.set(type, fields);
+    if (this.kind.kept.includes(type)) this.kept.set(type, fields);
     else this.early?.push([type, fields]);
     if (!this.early) this.messages.send(type, fields);
   }
@@ -69,9 +95,10 @@ class EmbeddedPlayer {
   }
 
   #open() {
-    const { off = [], seconds = null, paused = null } = this.options;
-    const state = TOPICS.filter((topic) => this.on[topic]);
-    this.messages.send("open", { protocol: PROTOCOL, off, state, seconds, paused });
+    const { protocol, topics, opening } = this.kind;
+    const { off = [] } = this.options;
+    const state = topics.filter((topic) => this.on[topic]);
+    this.messages.send("open", { protocol, off, state, ...opening(this.options) });
     for (const [type, fields] of [...this.kept, ...(this.early ?? [])])
       this.messages.send(type, fields);
     this.early = null;
@@ -103,4 +130,8 @@ class EmbeddedPlayer {
 }
 
 /** Puts the player into `element`. */
-export const mount = (element, options) => new EmbeddedPlayer(element, options);
+export const mount = (element, options) => new EmbeddedPlayer(element, options, REPLAY);
+
+/** Puts a skirmish into `element`: a picture with a Play button, and after a press the game. */
+export const mountSkirmish = (element, options = {}) =>
+  new EmbeddedPlayer(element, options, SKIRMISH);

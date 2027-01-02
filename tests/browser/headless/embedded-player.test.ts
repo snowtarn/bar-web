@@ -9,10 +9,10 @@ import type { Frame, Page } from "playwright-core";
 import { PARTS, TOPICS } from "../../../pages/player/embed/protocol.mjs";
 import { buildSite } from "../../../pages/site/build-site.ts";
 import { parseHeaders } from "../../../pages/site/site-headers.ts";
-import { CREDIT_HREF } from "../../../pages/ui/credit-link.mjs";
 import { launchHeadless, type Session } from "../src/browser.ts";
 import { type ExampleServer, type Recording, serveExamples } from "../src/embed-example.ts";
 import { PolicyViolations } from "../src/policy-violations.ts";
+import { STAYS, seenLink } from "../src/seen-link.ts";
 import { smallGame } from "../src/small-game.ts";
 import { type StaticServer, startServer } from "../src/static-server.ts";
 
@@ -217,35 +217,6 @@ const TOUCHING: [string, object][] = [
     },
   ],
 ];
-
-interface SeenLink {
-  href: string;
-  target: string;
-  rel: string;
-  onTop: boolean;
-  inside: boolean;
-}
-
-const seenLink = (player: Frame): Promise<SeenLink> =>
-  player.evaluate(() => {
-    const link = document.querySelector<HTMLAnchorElement>(".credit-link");
-    if (!link) throw new Error("the link is gone");
-    const box = link.getBoundingClientRect();
-    const points = [0.05, 0.5, 0.95].map(
-      (part) => [box.left + part * box.width, box.top + box.height / 2] as const,
-    );
-    return {
-      href: link.href,
-      target: link.target,
-      rel: link.rel,
-      onTop:
-        link.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-        points.every(([x, y]) => document.elementFromPoint(x, y) === link),
-      inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
-    };
-  });
-
-const STAYS = { href: CREDIT_HREF, target: "_blank", rel: "noopener", onTop: true, inside: true };
 
 for (const [name, device] of [
   ["desktop", { viewport: DESKTOP }],
