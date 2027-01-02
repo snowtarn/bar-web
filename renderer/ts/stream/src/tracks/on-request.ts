@@ -8,6 +8,7 @@ import type { Layout } from "../block/block-layout.ts";
 import type { DetailsFrame } from "./details-track.ts";
 import { DetailsState } from "./details-track.ts";
 import { OrdersAnswer } from "./orders-answer.ts";
+import { UnitReports } from "./unit-reports.ts";
 import { type ViewFrame, ViewState } from "./view-track.ts";
 
 const NO_ALLY_TEAM = -1;
@@ -196,6 +197,7 @@ export class ViewAnswer implements TrackAnswer<ViewFrame> {
 // orders of the units asked for together.
 export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
   readonly state = new DetailsState();
+  readonly reports = new UnitReports();
   readonly orders: OrdersAnswer;
   private readonly u8: Uint8Array;
   private readonly u32: Uint32Array;
@@ -229,6 +231,8 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
   }
 
   reset(start: DetailsFrame, frame: number): void {
+    this.reports.reset();
+    this.reports.apply(start);
     this.state.units.clear();
     this.state.apply(start);
     this.ready = true;
@@ -239,6 +243,7 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
   // A frame's changes; the unit asked for is answered again when its details changed or it went.
   apply(f: DetailsFrame): void {
     this.state.apply(f);
+    this.reports.apply(f);
     this.orders.changed(f);
     if (this.unitId === NO_UNIT || !this.ready) return;
     if (f.units.some((u) => u.id === this.unitId) || f.gone.includes(this.unitId))

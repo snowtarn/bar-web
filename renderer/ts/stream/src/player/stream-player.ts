@@ -10,6 +10,7 @@
 // full heights (after the coarse ones of the first picture), the block takes them at once, with
 // the ground's changes up to the frame drawn, and the frames waiting take their changes over
 // them; or, while a seek is under way, with its ground.
+import type { UnitState } from "../../../scene/dist/index.js";
 import { HeaderField, type Layout, PlaybackStatusWord } from "../block/block-layout.ts";
 import { BlockWriter } from "../block/block-writer.ts";
 import { TerrainWriter } from "../block/terrain-writer.ts";
@@ -537,6 +538,13 @@ export class StreamPlayer {
       this.needTrack("details");
     if (this.details.orders.readRequest(this.applied) && this.details.orders.asking)
       this.needTrack("details");
+  }
+
+  /** The paralysed units at the frame drawn: the same array until one changes. They are in the
+   * details track, which is read from the first call on. */
+  unitStates(): UnitState[] {
+    this.needTrack("details");
+    return this.details.reports.states();
   }
 
   // Whether the frames come with their Sound events (read only while they are wanted).
