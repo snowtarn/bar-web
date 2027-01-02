@@ -1,12 +1,11 @@
-// Compresses files (chunks) on libuv's threads, `threads` at a time (the bytes do not depend
+// Compresses files (chunks) on the compressor's threads, `threads` at a time (the bytes do not depend
 // on it). A running Brotli holds about 70 MB, whatever the file's size, so only the ones
 // running exist: the others wait as bytes. drained() lets a producer wait until at most
 // `2 * threads` files are running or waiting, so that nothing piles up when compressing is
 // slower than producing.
-import { availableParallelism } from "node:os";
-import { type Compressor, compressorNamed } from "./compress.ts";
+import type { Compressor } from "./output.ts";
 
-export const DEFAULT_THREADS = Math.min(4, availableParallelism());
+export const DEFAULT_THREADS = Math.min(4, navigator.hardwareConcurrency);
 
 export class CompressPool {
   private readonly compressor: Compressor;
@@ -16,8 +15,8 @@ export class CompressPool {
   private readonly queue: (() => void)[] = []; // waiting for a place to run
   private readonly drainWaiters: (() => void)[] = [];
 
-  constructor(compressor: string, threads = DEFAULT_THREADS) {
-    this.compressor = compressorNamed(compressor); // fails now for an unknown name
+  constructor(compressor: Compressor, threads = DEFAULT_THREADS) {
+    this.compressor = compressor;
     this.threads = Math.max(1, threads);
   }
 

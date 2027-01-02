@@ -8,7 +8,9 @@ import { type ExpectedRun, expectedFromDemo } from "../../../../pages/player/dat
 import {
   compareWithDemo,
   type DemoComparison,
+  dueReports,
   firstDifference,
+  gameEndIn,
   parseChecksums,
   reproduces,
 } from "../../../../pages/player/replay/sync-check.mjs";
@@ -23,16 +25,11 @@ export function expectedOf(replay: string, name = ""): ExpectedRun {
   return expectedFromDemo(gunzipSync(readFileSync(replay)), name);
 }
 
-// The recorder's line at the game's end, with the frame the engine puts before every line. A
-// player's chat line starts with the player's name, so it is never taken for it.
-const GAME_END = /^\[t=[^\]]*\]\[f=(\d+)\] \[Recorder\] game over, recording ends/m;
-
 /** The frame at which the game of a run ended, from its engine.log; Infinity when the log names
  * none, so that no frame counts as after it. */
 export function gameEnd(runDir: string): number {
   const log = join(runDir, "engine.log");
-  const found = existsSync(log) ? GAME_END.exec(readFileSync(log, "utf8")) : null;
-  return found ? Number(found[1]) : Number.POSITIVE_INFINITY;
+  return gameEndIn(existsSync(log) ? readFileSync(log, "utf8") : "");
 }
 
 /** The first frame at which a run is not the recorded game, with both checksums (hex). */
@@ -65,15 +62,14 @@ function ownDesyncs(outvoted: DemoComparison["outvoted"]): string[] {
 }
 
 /** The run's checksum must be the one the replay's players reported for the same frame, or the
- * one most of them did where a player's own game was out of sync. Frames after the game's end
- * (`end`) may be missing: the engine quits 12 seconds after it by the clock, however few frames a
- * busy machine has played by then, and the recording has ended. Those it did play must match. */
+ * one most of them did where a player's own game was out of sync. `end`: the
+ * game's end (sync-check.mjs dueReports). */
 export function againstDemo(
   ours: Map<number, number>,
   expected: ExpectedRun,
   end = Number.POSITIVE_INFINITY,
 ): Verdict {
-  const due = expected.demo.filter(([frame]) => frame <= end || ours.has(frame));
+  const due = dueReports(expected.demo, ours, end);
   const c: DemoComparison = compareWithDemo(ours, due);
   const lines = [
     `demo checksums: ${c.total}, matched: ${c.matched}, missing: ${c.missing.length}, mismatched: ${c.mismatched.length}`,

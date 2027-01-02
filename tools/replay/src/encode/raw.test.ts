@@ -11,9 +11,9 @@ import {
   parseHeader,
   RAW_MAGIC,
   RAW_VERSION,
-  rawFileStream,
   readRaw,
 } from "./raw.ts";
+import { rawFileStream } from "./raw-file.ts";
 
 const words = (...w: number[]) => new Uint8Array(Uint32Array.from(w).buffer);
 

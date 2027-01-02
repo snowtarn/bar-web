@@ -15,6 +15,7 @@ import { ExitError } from "../../common/exit-error.ts";
 import { addShots } from "../added-shots.ts";
 import { neutralisePlayers } from "../neutral-players.ts";
 import { writePausedStatus } from "../paused-status.ts";
+import { rawFileStream } from "../raw-file.ts";
 import { Recording } from "../recording.ts";
 
 export async function run(args: string[]): Promise<void> {
@@ -33,7 +34,7 @@ export async function run(args: string[]): Promise<void> {
   const last = Math.max(...wanted);
   mkdirSync(outDir, { recursive: true });
   const recording = new Recording();
-  for await (const f of recording.frames(raw)) {
+  for await (const f of recording.frames(rawFileStream(raw))) {
     if (wanted.has(f.frame)) {
       const block = recording.start?.replay.block.slice();
       if (block) addShots(block, f.frame, shots);

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Compressor } from "./compress.ts";
 import { compressorNamed } from "./compress.ts";
 import { CompressPool } from "./compress-pool.ts";
+import type { Compressor } from "./output.ts";
 
 const sample = (seed: number) => Uint8Array.from({ length: 5000 }, (_, i) => (i * seed) % 251);
 
 test("files come back compressed as the compressor would", async () => {
-  const pool = new CompressPool("zstd-3", 2);
+  const pool = new CompressPool(compressorNamed("zstd-3"), 2);
   const files = [1, 2, 3, 4, 5].map(sample);
   const got = await Promise.all(files.map((f) => pool.compress(f)));
   const expected = await Promise.all(files.map((f) => compressorNamed("zstd-3").compress(f)));
@@ -15,12 +15,11 @@ test("files come back compressed as the compressor would", async () => {
 });
 
 test("an unknown compressor fails at once", () => {
-  assert.throws(() => new CompressPool("lzma-9"), /no compressor/);
+  assert.throws(() => compressorNamed("lzma-9"), /no compressor/);
 });
 
 // A pool whose compressor never finishes a file until it is told to; counts the ones started.
 function gated(threads: number) {
-  const pool = new CompressPool("none", threads);
   const finish: (() => void)[] = [];
   const state = { started: 0 };
   const compressor: Compressor = {
@@ -30,7 +29,7 @@ function gated(threads: number) {
       return new Promise((resolve) => finish.push(() => resolve(bytes)));
     },
   };
-  Object.assign(pool, { compressor });
+  const pool = new CompressPool(compressor, threads);
   return { pool, state, finishOne: () => finish.shift()?.() };
 }
 

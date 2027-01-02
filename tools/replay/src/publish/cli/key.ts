@@ -3,7 +3,7 @@
 // (--compressor: the chunks' compressor, if not the default).
 import { parseArgs } from "node:util";
 import { ExitError } from "../../common/exit-error.ts";
-import { replayIdentity } from "../../encode/identity.ts";
+import { replayIdentity } from "../../encode/replay-identity.ts";
 import { keyFor, keyName, keyPath } from "../key.ts";
 
 export async function run(args: string[]): Promise<void> {

@@ -8,7 +8,7 @@ import { join, resolve, sep } from "node:path";
 import { keysFromEnv, putObject } from "../common/s3.ts";
 import { contentDir, replayIdOf } from "../common/workspace.ts";
 import { run as encode } from "../encode/cli/write.ts";
-import { replayIdentity } from "../encode/identity.ts";
+import { replayIdentity } from "../encode/replay-identity.ts";
 import { fetching } from "../fetch/cli/fetch.ts";
 import { fetchContent } from "../fetch/content.ts";
 import { fetchReplay } from "../fetch/fetch.ts";

@@ -37,6 +37,7 @@ import { storeUrl } from "../textures/store.ts";
 import { type AssetUse, UseCollector } from "./assets.ts";
 import { cString, tableAt } from "./block-tables.ts";
 import { projectileModels } from "./projectile-use.ts";
+import { rawFileStream } from "./raw-file.ts";
 import { Recording } from "./recording.ts";
 import { soundFiles } from "./sound-use.ts";
 
@@ -174,7 +175,7 @@ export interface AssetOptions {
   game: string;
   mapDir: string; // the map archive extracted (common/maps.ts)
   store: string; // where the map's files are put by hash
-  follow?: boolean; // the raw file is still being recorded (raw.ts rawFileStream)
+  follow?: boolean; // the raw file is still being recorded (raw-file.ts)
   // Called with the set of what the first frame uses (the map, its ground, the units and
   // features there at the start) while the engine still records, so that work on those
   // files can start early (replay publish: phone textures).
@@ -261,7 +262,7 @@ export async function assetSet(rawPath: string, o: AssetOptions): Promise<AssetS
     o,
   };
   let started = false;
-  for await (const f of recording.frames(rawPath, o.follow)) {
+  for await (const f of recording.frames(rawFileStream(rawPath, o.follow))) {
     collector.add(f);
     if (!started && recording.start) {
       const early = await listOf(recording, collector.result(recording), sources);

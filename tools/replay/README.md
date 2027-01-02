@@ -2,20 +2,20 @@
 
 One Node package for everything a replay goes through on its way to the site: fetching it from BAR's replay service, recording it with the engine, encoding the recording, its statistics, phone textures and thumbnail, publishing it into an out root, and the index. Run it as `node tools/replay/src/cli.ts <command>` after `make replay`; `help` lists the commands, and each command's module starts with its usage. Scripts call it through `replay_tool` in `scripts/lib.sh`. The whole flow is in [docs/pipeline.md](../../docs/pipeline.md).
 
-| Folder          | Commands                                                     | What it holds                                                                                                     |
-| --------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| `src/fetch/`    | `fetch`                                                      | A replay, its game version and its map from BAR's services                                                        |
-| `src/record/`   | `record`, `expect`, `verify`                                 | The engine run with the recorder, its prechecks and the sync checks                                               |
-| `src/encode/`   | `encode`, `assets`, `raw-header`, `dump`                     | A recording from the recorder's raw file, the asset list, and reading a raw file                                  |
-| `src/stats/`    | `stats`                                                      | Statistics, chat and the players' cameras                                                                         |
-| `src/textures/` | `textures`, `add-textures`                                   | The phone texture set (ASTC and ETC2)                                                                             |
-| `src/publish/`  | `key`, `thumbnail`, `assemble`, `cursors`, `add-previews`    | The published folder: its key, side files and publish manifest                                                    |
-| `src/pipeline/` | `publish`                                                    | Every step of one replay, resumable                                                                               |
-| `src/process/`  | `process`                                                    | One replay to its stream on any machine: fetched, recorded, encoded, into a folder or bucket                      |
-| `src/index/`    | `index`                                                      | The replay index and the paged lists                                                                              |
-| `src/bench/`    | `benchmark-make`, `benchmark`                                | A benchmark replay and the simulation's speed on it ([docs/testing.md](../../docs/testing.md))                    |
-| `src/packs/`    | `packs`                                                      | A game version's files in packs, those that skirmishes open first ([docs/engine-port.md](../../docs/engine-port.md)) |
-| `src/common/`   |                                                              | Helpers the commands share                                                                                        |
+| Folder          | Commands                                                  | What it holds                                                                                                        |
+| --------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `src/fetch/`    | `fetch`                                                   | A replay, its game version and its map from BAR's services                                                           |
+| `src/record/`   | `record`, `expect`, `verify`                              | The engine run with the recorder, its prechecks and the sync checks                                                  |
+| `src/encode/`   | `encode`, `assets`, `raw-header`, `dump`                  | A recording from the recorder's raw file, the asset list, and reading a raw file                                     |
+| `src/stats/`    | `stats`                                                   | Statistics, chat and the players' cameras                                                                            |
+| `src/textures/` | `textures`, `add-textures`                                | The phone texture set (ASTC and ETC2)                                                                                |
+| `src/publish/`  | `key`, `thumbnail`, `assemble`, `cursors`, `add-previews` | The published folder: its key, side files and publish manifest                                                       |
+| `src/pipeline/` | `publish`                                                 | Every step of one replay, resumable                                                                                  |
+| `src/process/`  | `process`                                                 | One replay to its stream on any machine: fetched, recorded, encoded, into a folder or bucket                         |
+| `src/index/`    | `index`                                                   | The replay index and the paged lists                                                                                 |
+| `src/bench/`    | `benchmark-make`, `benchmark`                             | A benchmark replay and the simulation's speed on it ([docs/testing.md](../../docs/testing.md))                       |
+| `src/packs/`    | `packs`                                                   | A game version's files in packs, those that skirmishes open first ([docs/engine-port.md](../../docs/engine-port.md)) |
+| `src/common/`   |                                                           | Helpers the commands share                                                                                           |
 
 `npm test` runs the unit tests, `npm run lint` the lints; `scripts/check.sh` runs both.
 

@@ -16,7 +16,7 @@ import type { Manifest } from "../../../../../renderer/ts/stream/src/format/mani
 import { ExitError } from "../../common/exit-error.ts";
 import { attachAssets } from "../../publish/assets.ts";
 import { type AssetSet, assetSet } from "../asset-set.ts";
-import { replayIdentity } from "../identity.ts";
+import { replayIdentity } from "../replay-identity.ts";
 
 export async function run(args: string[]): Promise<void> {
   const { positionals, values } = parseArgs({

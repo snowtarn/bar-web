@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { detailsFile, replayFile } from "../common/workspace.ts";
-import { demoIdentity, replayIdentity } from "../encode/identity.ts";
+import { demoIdentity } from "../encode/identity.ts";
+import { replayIdentity } from "../encode/replay-identity.ts";
 import { peopleOf, type ReplayDetails, type ReplayService } from "./bar-replays.ts";
 import type { ContentKind } from "./content.ts";
 import { demoGame } from "./demo-details.ts";

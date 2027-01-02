@@ -52,6 +52,23 @@ export function compareWithDemo(ours, demo) {
   return { total: demo.length, matched, missing, mismatched, outvoted };
 }
 
+// The recorder's line at the game's end, with the frame the engine puts before every line. A
+// player's chat line starts with the player's name, so it is never taken for it.
+const GAME_END = /^\[t=[^\]]*\]\[f=(\d+)\] \[Recorder\] game over, recording ends/m;
+
+/** The frame at which a recording run's log says that the game ended; Infinity when it names
+ * none, so that no frame counts as after it. */
+export function gameEndIn(log) {
+  const found = GAME_END.exec(log);
+  return found ? Number(found[1]) : Number.POSITIVE_INFINITY;
+}
+
+/** Of the players' reports those a recording run must reproduce. Frames after the game's end
+ * (`end`) may be missing: the engine quits 12 seconds after it by the clock, however few frames a
+ * busy machine has played by then, and the recording has ended. Those it did play must match. */
+export const dueReports = (demo, ours, end) =>
+  demo.filter(([frame]) => frame <= end || ours.has(frame));
+
 // Whether a run with this comparison played the recorded game.
 export function reproduces({ total, missing, mismatched }) {
   return total > 0 && missing.length === 0 && mismatched.length === 0;
@@ -148,9 +165,10 @@ export function expectedUntil(expected, frames) {
 }
 
 // The verdict the page reports: everything the run must reproduce, and an error if it did not.
-export function verify(checksumText, expected) {
+// `end`: the game's end in a recording run (dueReports).
+export function verify(checksumText, expected, end = Number.POSITIVE_INFINITY) {
   const ours = parseChecksums(checksumText);
-  const demo = compareWithDemo(ours, expected.demo);
+  const demo = compareWithDemo(ours, dueReports(expected.demo, ours, end));
   const reference = expected.reference
     ? compareWithReference(ours, expected.reference.frames, expected.lastFrame)
     : null;

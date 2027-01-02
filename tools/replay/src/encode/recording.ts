@@ -7,7 +7,7 @@ import {
   TERRAIN_LOG_HEADER_BYTES,
   TerrainLogWord,
 } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
-import { type Patch, type RawFrame, type RawHeader, rawFileStream, readRaw } from "./raw.ts";
+import { type Patch, type RawFrame, type RawHeader, readRaw } from "./raw.ts";
 import { BlockReplay, type Frame } from "./replay.ts";
 import { PlayerStabiliser } from "./stable-players.ts";
 
@@ -111,10 +111,9 @@ export class Recording {
   private header: RawHeader | null = null;
   private replay: BlockReplay | null = null;
 
-  // Every frame of the file, in order (`start` is set before the first); `follow`: the
-  // file is still being recorded (raw.ts rawFileStream).
-  async *frames(path: string, follow = false): AsyncGenerator<Frame> {
-    for await (const item of readRaw(rawFileStream(path, follow))) {
+  // Every frame of a raw recording's bytes, in order (`start` is set before the first).
+  async *frames(raw: AsyncIterable<Uint8Array>): AsyncGenerator<Frame> {
+    for await (const item of readRaw(raw)) {
       const frame = this.add(item);
       if (frame) yield frame;
     }

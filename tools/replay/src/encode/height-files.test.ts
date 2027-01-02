@@ -7,6 +7,7 @@ import { decodeHeightGrid } from "../../../../renderer/ts/stream/src/format/heig
 import { FIXTURE } from "../../../../renderer/ts/stream/src/testing/recording.ts";
 import { sha256Hex } from "../common/hash.ts";
 import { tempDir } from "../common/testing.ts";
+import { folderOutput } from "./folder-output.ts";
 import { heightFilesOf, writeHeightFiles } from "./height-files.ts";
 
 // The fixture block (a 3 x 2 heightmap of -10, 4, 20, 30, 24, 50) as one patch.
@@ -32,7 +33,7 @@ test("a base without a heightmap has no height files", () => {
 test("the files are stored compressed as the recording's, and named in its manifest", async () => {
   const dir = tempDir();
   const files = heightFilesOf(BASE);
-  const heights = await writeHeightFiles(dir, files, "br");
+  const heights = await writeHeightFiles(folderOutput(dir), files, "br");
   assert.deepEqual(
     [heights.full.file, heights.coarse.file],
     ["heights.bin.br", "heights-coarse.bin.br"],

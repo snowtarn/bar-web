@@ -39,8 +39,8 @@ import { ExitError } from "../common/exit-error.ts";
 import { releaseLock, takeLock } from "../common/lock.ts";
 import { extractedMap, filesUnder, mapArchive } from "../common/maps.ts";
 import { barWebRoot, contentDir, resolveReplay } from "../common/workspace.ts";
-import { replayIdentity } from "../encode/identity.ts";
-import { checkRawFile } from "../encode/raw.ts";
+import { checkRawFile } from "../encode/raw-file.ts";
+import { replayIdentity } from "../encode/replay-identity.ts";
 import { keyFor, keyName, keyPath } from "../publish/key.ts";
 import { RAW_EXTENSION } from "../record/engine.ts";
 import {

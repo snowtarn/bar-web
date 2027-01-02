@@ -4,6 +4,7 @@ import { BlockWriter } from "../../../../renderer/ts/stream/src/block/block-writ
 import { StreamDecoder } from "../../../../renderer/ts/stream/src/decode/decoder.ts";
 import { unpackFrame } from "../../../../renderer/ts/stream/src/decode/frame-packet.ts";
 import { FileSource } from "../encode/file-source.ts";
+import { rawFileStream } from "../encode/raw-file.ts";
 import { Recording } from "../encode/recording.ts";
 import type { BlockFrame } from "./gather.ts";
 
@@ -26,7 +27,7 @@ export async function* streamFrames(dir: string): AsyncGenerator<BlockFrame> {
 /** The frames of a raw recording (`follow`: still being recorded), the players table stable. */
 export async function* rawFrames(path: string, follow = false): AsyncGenerator<BlockFrame> {
   const recording = new Recording(true);
-  for await (const f of recording.frames(path, follow)) {
+  for await (const f of recording.frames(rawFileStream(path, follow))) {
     const block = recording.start?.replay.block.buffer as ArrayBuffer;
     yield { frame: f.frame, block };
   }

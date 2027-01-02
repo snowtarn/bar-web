@@ -20,3 +20,9 @@ export function firstDifference(
   b: Map<number, number>,
   until: number,
 ): number | null;
+export function gameEndIn(log: string): number;
+export function dueReports(
+  demo: [frame: number, player: number, checksum: number][],
+  ours: Map<number, number>,
+  end: number,
+): [frame: number, player: number, checksum: number][];

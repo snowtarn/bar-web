@@ -11,7 +11,7 @@ import { gunzipSync } from "node:zlib";
 import { replayMessages } from "../../../../../pages/player/data/replay-messages.mjs";
 import { ExitError } from "../../common/exit-error.ts";
 import { FileSource } from "../../encode/file-source.ts";
-import { replayIdentity } from "../../encode/identity.ts";
+import { replayIdentity } from "../../encode/replay-identity.ts";
 import { type BlockFrame, type Gathered, gather } from "../gather.ts";
 import { type CameraFile, cameraSamples, chatLines } from "../messages.ts";
 import { rawFrames, streamFrames } from "../sources.ts";

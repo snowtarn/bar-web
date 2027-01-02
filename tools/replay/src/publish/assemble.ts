@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Index } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
-import { replayIdentity } from "../encode/identity.ts";
+import { replayIdentity } from "../encode/replay-identity.ts";
 import {
   attachAssets,
   type ContentEntry,

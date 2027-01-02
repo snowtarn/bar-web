@@ -8,6 +8,7 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { InterfaceReader } from "../../../../renderer/ts/scene/src/reader/interface-reader.ts";
 import { readManifest } from "../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { readStart } from "../../../../renderer/ts/stream/src/format7/start.ts";
+import { rawFileStream } from "../encode/raw-file.ts";
 import { Recording } from "../encode/recording.ts";
 import type { Names } from "./kinds.ts";
 
@@ -31,7 +32,7 @@ export function recordingNames(recording: string): Names {
 /** The names in a raw recording's block at its first frame (waiting for it while it is recorded). */
 export async function rawNames(raw: string): Promise<Names> {
   const recording = new Recording();
-  for await (const _ of recording.frames(raw, true)) break;
+  for await (const _ of recording.frames(rawFileStream(raw, true))) break;
   if (!recording.start) throw new Error(`${raw}: no frames`);
   return blockNames(recording.start.replay.block);
 }

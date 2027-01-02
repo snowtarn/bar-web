@@ -6,8 +6,10 @@ import { parseArgs } from "node:util";
 import type { Index } from "../../../../../renderer/ts/stream/src/format7/index-file.ts";
 import { ExitError } from "../../common/exit-error.ts";
 import { COMPRESSOR } from "../defaults.ts";
+import { folderOutput } from "../folder-output.ts";
 import { writeRecording } from "../format7/recording-writer.ts";
-import { replayIdentity } from "../identity.ts";
+import { rawFileStream } from "../raw-file.ts";
+import { replayIdentity } from "../replay-identity.ts";
 
 function summary(index: Index) {
   const sum = (files: { bytes: number }[]) => files.reduce((n, f) => n + f.bytes, 0);
@@ -39,13 +41,12 @@ export async function run(args: string[]): Promise<void> {
   if (!raw || !outDir || !values.replay)
     throw new ExitError("usage: replay encode <raw> <out-dir> --replay <replay.sdfz> [options]");
   const index = await writeRecording(
-    raw,
-    outDir,
+    rawFileStream(raw, values.follow),
+    folderOutput(outDir),
     {
       compressor: values.compressor ?? COMPRESSOR,
       threads: values.threads ? Number(values.threads) : undefined,
       stablePlayers: values["stable-players"],
-      follow: values.follow,
     },
     replayIdentity(values.replay),
   );

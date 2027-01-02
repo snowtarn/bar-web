@@ -8,6 +8,7 @@
 // is renumbered 2, 4, 6, ... (even: not mid-write, as a reader's sequence lock
 // reads it). `writeRecording` applies it with `stablePlayers`.
 import { HeaderField, TableWord } from "../../../../renderer/ts/stream/src/block/block-layout.ts";
+import { sameBytes } from "../common/bytes.ts";
 import type { Patch, RawFrame } from "./raw.ts";
 
 // Words of a player record that depend on the machine (PlayerRecord in renderer/ts/scene/src/reader/layout.ts).
@@ -53,7 +54,7 @@ export class PlayerStabiliser {
       view.setUint32(at + PING_AT, 0, true);
     }
     const content = bytes.subarray(TableWord.sequence * 4 + 4);
-    if (this.last && Buffer.compare(content, this.last) === 0) return null;
+    if (this.last && sameBytes(content, this.last)) return null;
     this.last = content.slice();
     view.setUint32(TableWord.sequence * 4, 2 * ++this.writes, true);
     return { offset: patch.offset, bytes };

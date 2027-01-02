@@ -7,6 +7,7 @@ import {
   ViewState,
   type ViewTeamChange,
 } from "../../../../../renderer/ts/stream/src/tracks/view-track.ts";
+import { joined } from "../../common/bytes.ts";
 import type { Approximation } from "./approximation.ts";
 import { putSteady } from "./steady.ts";
 
@@ -121,7 +122,7 @@ export class ViewCollector {
         `grid.${k}`,
         this.grids.map((g) => g[k]),
       );
-    c.put("grid.cells", Buffer.concat(this.grids.map((g) => g.cells)));
+    c.put("grid.cells", joined(this.grids.map((g) => g.cells)));
     const rows = this.contacts.sort(
       (a, b) => a.team - b.team || a.unit - b.unit || a.from - b.from,
     );

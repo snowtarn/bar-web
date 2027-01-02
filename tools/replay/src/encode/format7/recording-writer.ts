@@ -1,8 +1,6 @@
 // Writes a recording from the recorder's raw file (game.ts): the index (manifest.json), the game's
 // tables (start.bin), the map's heights, a file per chunk and the world files
 // (docs/recorded-stream-7.md). The output depends only on the input and the options.
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type {
   ColumnFile,
   MapHeights,
@@ -14,12 +12,12 @@ import {
   INDEX_VERSION,
   type Index,
 } from "../../../../../renderer/ts/stream/src/format7/index-file.ts";
-import { sha256Hex } from "../../common/hash.ts";
-import { encodingOf, suffixOf } from "../compress.ts";
 import { CompressPool } from "../compress-pool.ts";
 import { CHUNK_SECONDS } from "../defaults.ts";
+import { encodingOf, suffixOf } from "../encodings.ts";
 import { writeHeightFiles } from "../height-files.ts";
 import type { ReplayIdentity } from "../identity.ts";
+import type { Output } from "../output.ts";
 import type { GameFrame } from "../replay.ts";
 import { ChunkWriter } from "./chunk-writer.ts";
 import { type Game, rawGame } from "./game.ts";
@@ -39,7 +37,6 @@ interface PackOptions {
 
 export interface WriteOptions extends PackOptions {
   stablePlayers?: boolean; // stable-players.ts
-  follow?: boolean; // the raw file is still being recorded
 }
 
 const nameOf = (folder: string, index: number, digits: number) =>
@@ -47,7 +44,7 @@ const nameOf = (folder: string, index: number, digits: number) =>
 
 /** The recording's files after its start, each written once, as the frames come. */
 class ChunkFiles {
-  private readonly outDir: string;
+  private readonly out: Output;
   private readonly suffix: string;
   private readonly pool: CompressPool;
   private readonly writer: ChunkWriter;
@@ -55,15 +52,10 @@ class ChunkFiles {
   private readonly chunks: Promise<ChunkEntry>[] = [];
   private open: Omit<ChunkEntry, keyof ColumnFile> | null = null;
 
-  constructor(
-    outDir: string,
-    { compressor, threads }: PackOptions,
-    schema: SchemaWriter,
-    game: Game,
-  ) {
-    this.outDir = outDir;
+  constructor(out: Output, { compressor, threads }: PackOptions, schema: SchemaWriter, game: Game) {
+    this.out = out;
     this.suffix = suffixOf(encodingOf(compressor));
-    this.pool = new CompressPool(compressor, threads);
+    this.pool = new CompressPool(out.compressorNamed(compressor), threads);
     this.writer = new ChunkWriter(schema, { ...game.start, tableChanges: game.tableChanges });
   }
 
@@ -97,40 +89,45 @@ class ChunkFiles {
   }
 
   private async write(name: string, bytes: Uint8Array): Promise<ColumnFile> {
-    return stored(this.outDir, `${name}${this.suffix}`, await this.pool.compress(bytes), bytes);
+    return stored(this.out, `${name}${this.suffix}`, await this.pool.compress(bytes), bytes);
   }
 }
 
-function stored(dir: string, file: string, packed: Uint8Array, bytes: Uint8Array): ColumnFile {
-  writeFileSync(join(dir, file), packed);
-  return { file, bytes: packed.length, unpacked: bytes.length, sha256: sha256Hex(packed) };
+async function stored(
+  out: Output,
+  file: string,
+  packed: Uint8Array,
+  bytes: Uint8Array,
+): Promise<ColumnFile> {
+  out.write(file, packed);
+  const sha256 = await out.sha256(packed);
+  return { file, bytes: packed.length, unpacked: bytes.length, sha256 };
 }
 
 async function writeStart(
-  outDir: string,
+  out: Output,
   { block, heightFiles }: Game["start"],
   schema: SchemaWriter,
   compressor: string,
 ): Promise<{ start: ColumnFile; heights: MapHeights }> {
   const encoding = encodingOf(compressor);
   const file = startFile(block, schema);
-  const bytes = await new CompressPool(compressor).compress(file);
+  const bytes = await out.compressorNamed(compressor).compress(file);
   return {
-    start: stored(outDir, `start.bin${suffixOf(encoding)}`, bytes, file),
-    heights: await writeHeightFiles(outDir, heightFiles, encoding),
+    start: await stored(out, `start.bin${suffixOf(encoding)}`, bytes, file),
+    heights: await writeHeightFiles(out, heightFiles, encoding),
   };
 }
 
 async function writeGame(
   game: Game,
-  outDir: string,
+  out: Output,
   o: PackOptions,
   replay: ReplayIdentity,
 ): Promise<Index> {
-  for (const folder of ["worlds", "chunks"]) mkdirSync(join(outDir, folder), { recursive: true });
   const schema = new SchemaWriter();
-  const start = await writeStart(outDir, game.start, schema, o.compressor);
-  const files = new ChunkFiles(outDir, o, schema, game);
+  const start = await writeStart(out, game.start, schema, o.compressor);
+  const files = new ChunkFiles(out, o, schema, game);
   const frames = { first: 0, last: 0, count: 0, perSecond: FRAMES_PER_SECOND };
   for await (const f of game.frames) {
     await files.add(f);
@@ -152,15 +149,15 @@ async function writeGame(
     columns: schema.columns,
     ...written,
   };
-  writeFileSync(join(outDir, "manifest.json"), `${JSON.stringify(index)}\n`);
+  out.write("manifest.json", new TextEncoder().encode(`${JSON.stringify(index)}\n`));
   return index;
 }
 
 export async function writeRecording(
-  rawPath: string,
-  outDir: string,
+  raw: AsyncIterable<Uint8Array>, // the raw file, decompressed
+  out: Output,
   o: WriteOptions,
   replay: ReplayIdentity,
 ): Promise<Index> {
-  return writeGame(await rawGame(rawPath, o), outDir, o, replay);
+  return writeGame(await rawGame(raw, o), out, o, replay);
 }

@@ -2,8 +2,6 @@
 // (renderer/ts/stream heights.ts): the full file and the coarse one, stored compressed as the
 // recording's other files (Content-Encoding by extension), at the compressor's best: they are
 // made once per map and shared by its recordings.
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Patch } from "../../../../renderer/ts/stream/src/block/block-writer.ts";
 import { baseHeights } from "../../../../renderer/ts/stream/src/format/base-heights.ts";
 import {
@@ -18,8 +16,8 @@ import type {
   MapHeights,
 } from "../../../../renderer/ts/stream/src/format/manifest.ts";
 import type { TerrainBase } from "../../../../renderer/ts/stream/src/tracks/terrain-track.ts";
-import { sha256Hex } from "../common/hash.ts";
-import { compressorNamed, suffixOf } from "./compress.ts";
+import { suffixOf } from "./encodings.ts";
+import type { Output } from "./output.ts";
 
 /** The files' names in an encoded recording's folder, before their encoding's extension. */
 export const HEIGHT_FILE = "heights.bin";
@@ -47,31 +45,30 @@ export function heightFilesOf(base: Patch[]): HeightFiles {
   };
 }
 
-/** A file's bytes as stored with `encoding`, compressed at the compressor's best. */
-export function compressedHeights(bytes: Uint8Array, encoding: string): Promise<Uint8Array> {
+/** Writes one file as stored with `encoding`, compressed at the compressor's best. */
+async function stored(
+  out: Output,
+  name: string,
+  bytes: Uint8Array,
+  encoding: string,
+): Promise<ManifestFile> {
   const best = BEST[encoding];
   if (!best) throw new Error(`no compressor for the encoding ${encoding}`);
-  return compressorNamed(best).compress(bytes);
+  const packed = await out.compressorNamed(best).compress(bytes);
+  const file = name + suffixOf(encoding);
+  out.write(file, packed);
+  return { file, bytes: packed.length, sha256: await out.sha256(packed) };
 }
 
-function stored(dir: string, name: string, bytes: Uint8Array): ManifestFile {
-  writeFileSync(join(dir, name), bytes);
-  return { file: name, bytes: bytes.length, sha256: sha256Hex(bytes) };
-}
-
-/** Writes the height files into a recording's folder; their entry in its manifest. */
+/** Writes a recording's height files; their entry in its manifest. */
 export async function writeHeightFiles(
-  dir: string,
+  out: Output,
   files: HeightFiles,
   encoding: string,
 ): Promise<MapHeights> {
-  const suffix = suffixOf(encoding);
   const [full, coarse] = await Promise.all([
-    compressedHeights(files.full, encoding),
-    compressedHeights(files.coarse, encoding),
+    stored(out, HEIGHT_FILE, files.full, encoding),
+    stored(out, COARSE_HEIGHT_FILE, files.coarse, encoding),
   ]);
-  return {
-    full: stored(dir, HEIGHT_FILE + suffix, full),
-    coarse: stored(dir, COARSE_HEIGHT_FILE + suffix, coarse),
-  };
+  return { full, coarse };
 }

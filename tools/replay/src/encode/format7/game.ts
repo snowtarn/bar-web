@@ -53,13 +53,13 @@ function rawStart({ base, features, header, replay, tables }: RecordingStart): G
 }
 
 export async function rawGame(
-  path: string,
-  { stablePlayers, follow }: { stablePlayers?: boolean; follow?: boolean },
+  raw: AsyncIterable<Uint8Array>,
+  { stablePlayers }: { stablePlayers?: boolean },
 ): Promise<Game> {
   const recording = new Recording(stablePlayers);
-  const frames = recording.frames(path, follow);
+  const frames = recording.frames(raw);
   const first = await frames.next();
-  if (first.done) throw new Error(`${path}: no frames`);
+  if (first.done) throw new Error("a raw recording without frames");
   return {
     start: rawStart(recording.start as RecordingStart),
     tableChanges: recording.tableChanges,
