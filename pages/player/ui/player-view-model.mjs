@@ -84,8 +84,13 @@ export function playerOverview(world, viewAllyTeam = -1) {
   const spectators = (players ?? [])
     .filter((p) => p.present !== false && p.spectator)
     .map((p) => p.name);
-  // frame: the one the numbers are of
-  return { allyTeams, spectators, viewingAll: viewAllyTeam < 0, frame: states?.frame ?? null };
+  return {
+    allyTeams,
+    spectators,
+    viewingAll: viewAllyTeam < 0,
+    frame: states?.frame ?? null, // the one the numbers are of
+    wind: states?.windSpeed ?? null,
+  };
 }
 
 export function rowOf(overview, team) {

@@ -50,6 +50,30 @@ test("with a side's fog the other side's economy is not told", () => {
   assert.equal(stateOf("view", ctx).side, 1);
 });
 
+test("the wind and every side's commanders are told", () => {
+  assert.deepEqual(stateOf("game", fakeGame().ctx), {
+    wind: 12.3,
+    commanders: 3,
+    sides: [
+      { side: 0, commanders: 1 },
+      { side: 1, commanders: 2 },
+    ],
+  });
+});
+
+test("with a side's fog its own commanders are told, and how many there are in all", () => {
+  const { ctx } = fakeGame();
+  ctx.wantedView = 1;
+  const { commanders, sides } = stateOf("game", ctx);
+  assert.deepEqual({ commanders, sides }, { commanders: 3, sides: [{ side: 1, commanders: 2 }] });
+});
+
+test("what a recording does not have of the game is null", () => {
+  const { ctx } = fakeGame();
+  Object.assign(ctx, { windKnown: false, viewer: null });
+  assert.deepEqual(stateOf("game", ctx), { wind: null, commanders: null, sides: [] });
+});
+
 test("who is followed is told by the player's number", () => {
   const { ctx } = fakeGame();
   assert.equal(stateOf("view", ctx).player, null);

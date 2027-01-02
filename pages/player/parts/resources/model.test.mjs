@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chosenRow, resourceFigures } from "./model.mjs";
+import { chosenRow, commandersFor, resourceFigures } from "./model.mjs";
 
 const stock = (current, storage, income = 0, expense = 0) => ({
   ...{ current, storage, income, expense },
@@ -66,4 +66,19 @@ test("the amount stored keeps its width as its digits change", () => {
     "\u2007518 / 1000",
     "1000 / 1000",
   ]);
+});
+
+const GAME = {
+  commanders: 9,
+  sides: [
+    { side: 0, commanders: 4 },
+    { side: 1, commanders: 3 },
+  ],
+};
+
+test("commanders are counted for the player shown, or else for the chosen fog", () => {
+  const counts = (side, row) => commandersFor({ view: { side }, game: GAME }, row);
+  assert.deepEqual(counts(null, { side: 1 }), { allies: 3, enemies: 6 });
+  assert.deepEqual(counts(0, null), { allies: 4, enemies: 5 });
+  assert.equal(counts(null, null), null);
 });

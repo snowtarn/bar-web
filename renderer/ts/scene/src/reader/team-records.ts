@@ -28,6 +28,7 @@ export interface TeamState {
 }
 
 export interface TeamStates {
+  windSpeed: number;
   frame: number;
   teams: TeamState[];
 }
@@ -112,7 +113,14 @@ export function parseTeamStates(bytes: Uint8Array): TeamStates {
       energy: resource(view, at + TeamStateRecord.energy),
     };
   });
-  return { frame: view.getInt32(TeamStatesLayout.frame, true), teams };
+  // Spring.GetWind's first three components are direction times strength.
+  const wind = TeamStatesLayout.wind;
+  const windSpeed = Math.hypot(
+    view.getFloat32(wind, true),
+    view.getFloat32(wind + 4, true),
+    view.getFloat32(wind + 8, true),
+  );
+  return { frame: view.getInt32(TeamStatesLayout.frame, true), teams, windSpeed };
 }
 
 function parsePlayer(record: Uint8Array): PlayerInfo {
