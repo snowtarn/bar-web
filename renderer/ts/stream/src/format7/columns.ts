@@ -6,6 +6,7 @@
 // A file is columns one after the other: place in the schema, count of values, bytes, the bytes.
 import { ByteSink, ByteSource } from "../format/bytes.ts";
 import { decodeValues, type Encoding, encodeValues, isKnownEncoding } from "./encodings.ts";
+import { atMost, MAX_VALUES } from "./limits.ts";
 
 export interface ColumnInfo {
   name: string;
@@ -114,9 +115,11 @@ export class ColumnReader {
 
   constructor(schema: ColumnInfo[], file: Uint8Array) {
     const source = new ByteSource(file);
+    let values = 0;
     while (!source.done) {
       const info = schema[source.varint()];
       const count = source.varint();
+      values = atMost(MAX_VALUES, values + count, "values in a file");
       const bytes = source.raw();
       if (info && isKnownEncoding(info.encoding))
         this.stored.set(info.name, { info, count, bytes });
@@ -141,7 +144,11 @@ export class ColumnReader {
 
   /** `count` values: what a column that is not there says of each row is `missing`. */
   filled(name: string, count: number, missing = 0): Uint32Array {
-    return this.has(name) ? this.values(name) : new Uint32Array(count).fill(missing);
+    if (!this.has(name)) return new Uint32Array(count).fill(missing);
+    const values = this.values(name);
+    if (values.length !== count)
+      throw new Error(`${values.length} values of ${name} for ${count} rows`);
+    return values;
   }
 
   /** What one step of the column is worth (1 where it has none). */
@@ -164,6 +171,6 @@ const NEEDED: readonly string[] = [];
 
 /** A column the player would have to know to play the recording, and does not: the site was updated. */
 export function strangeColumn(schema: ColumnInfo[], known = NEEDED): string | undefined {
-  return schema.find((c) => c.needed && !(known.includes(c.name) && isKnownEncoding(c.encoding)))
+  return schema.find((c) => c?.needed && !(known.includes(c.name) && isKnownEncoding(c.encoding)))
     ?.name;
 }

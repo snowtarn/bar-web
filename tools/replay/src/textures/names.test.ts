@@ -14,7 +14,7 @@ test("a recording's start names the ground's textures", () => {
   mkdirSync(dir);
   const schema = new SchemaWriter();
   const file = startFile(FIXTURE, schema);
-  const start = { file: "start.bin", bytes: file.length, sha256: "" };
+  const start = { file: "start.bin", bytes: file.length, unpacked: file.length, sha256: "" };
   writeFileSync(join(dir, start.file), file);
   const index = { ...fakeIndex(), start, columns: schema.columns };
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(index));

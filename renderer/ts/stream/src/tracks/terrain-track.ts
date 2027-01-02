@@ -158,7 +158,7 @@ export class TerrainState {
 /** Heightmap vertices x1..x2 by z1..z2, both included. */
 export type Rect = Omit<TerrainPatch, "heights">;
 
-const verticesOf = (r: Rect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
+export const verticesOf = (r: Rect) => (r.x2 - r.x1 + 1) * (r.z2 - r.z1 + 1);
 
 // A vertex's place in its tile.
 const placeIn = (x: number, z: number) => (z % TERRAIN_TILE) * TERRAIN_TILE + (x % TERRAIN_TILE);

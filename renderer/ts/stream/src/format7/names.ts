@@ -3,6 +3,7 @@
 import { DetailsAnswer } from "../../../scene/dist/interface.js";
 import type { DefNames } from "../tracks/details-track.ts";
 import type { ColumnReader } from "./columns.ts";
+import { atMost, MAX_IDS } from "./limits.ts";
 import { textsOf } from "./texts.ts";
 
 const A = DetailsAnswer;
@@ -16,7 +17,9 @@ export const TEXTS = [
 const NAMES_BYTES = A.humanNameBytes + A.tooltipBytes + A.buildPicBytes;
 
 export function readNames(c: ColumnReader): DefNames[] {
-  const names = Array.from(c.values("type.id"), (def) => ({
+  const types = c.values("type.id");
+  atMost(MAX_IDS, types.length, "types with a name");
+  const names = Array.from(types, (def) => ({
     def,
     bytes: new Uint8Array(NAMES_BYTES),
   }));

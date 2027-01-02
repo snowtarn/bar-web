@@ -4,6 +4,7 @@
 import type { Patch } from "../block/block-writer.ts";
 import { type BlockSizes, type Contents, newBlock, tableBytes } from "../block/new-block.ts";
 import { type ColumnInfo, ColumnReader } from "./columns.ts";
+import { atMost, MAX_IDS } from "./limits.ts";
 import { readRecords, type Table } from "./records.ts";
 import { ONE_RECORDS, PRESENT, TYPE_TABLES, type TypeTable } from "./start-tables.ts";
 
@@ -67,11 +68,17 @@ function readTypes(c: ColumnReader, t: TypeTable): Uint32Array {
   const records = typeRecords(c, t, t, ids);
   const highest = ids.reduce((most, id) => Math.max(most, id), -1);
   const count = Math.max(highest + 1, c.values(idsColumn(t))[0] ?? 0);
-  const byId = new Uint32Array(count * t.words);
+  const byId = new Uint32Array(atMost(MAX_IDS, count, `ids of ${t.name}`) * t.words);
   ids.forEach((id, k) => {
     byId.set(records.subarray(k * t.words, (k + 1) * t.words), id * t.words);
   });
   return byId;
+}
+
+// Loops over the map go by these, so 0 or next to it would not end.
+function gridStep(step: number, what: string): number {
+  if (step >= 1 && step <= 4096) return step;
+  throw new Error(`${what} of ${step} elmos`);
 }
 
 function sizesOf(c: ColumnReader, counts: Record<string, number>): BlockSizes {
@@ -83,7 +90,7 @@ function sizesOf(c: ColumnReader, counts: Record<string, number>): BlockSizes {
     maxUnits,
     heightmapWidth: one(SIZES.mapWidth, 0),
     heightmapHeight: one(SIZES.mapDepth, 0),
-    squareSize: float(SIZES.squareSize, SQUARE),
+    squareSize: gridStep(float(SIZES.squareSize, SQUARE), "map squares"),
     unitDefCount: count("unitType"),
     teamCount: count("teamInfo"),
     weaponDefCount: count("weaponType"),
@@ -106,7 +113,8 @@ function sizesOf(c: ColumnReader, counts: Record<string, number>): BlockSizes {
 
 export function readStart(bytes: Uint8Array, schema: ColumnInfo[]): Start {
   const c = new ColumnReader(schema, bytes);
-  if (!c.has(SIZES.mapWidth) || !c.has(SIZES.mapDepth))
+  const isMap = (side: string) => (c.values(side)[0] ?? 0) >= 2;
+  if (!isMap(SIZES.mapWidth) || !isMap(SIZES.mapDepth))
     throw new Error("a recording's start that does not say how large its map is");
   const contents: Contents = {};
   const counts: Record<string, number> = {};

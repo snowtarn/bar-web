@@ -68,6 +68,10 @@ recorded live), and
   `world`, the place of its world file in `worlds`. Chunks need not be of one length: `chunkFrames` is
   for people.
 
+A reader believes none of these numbers, nor the counts in the files: it refuses an index that does
+not hold together (`index-check.ts`), counts above those of `limits.ts`, which a long game of 16
+players stays far below, and a place outside the map or the block. So a damaged file ends in an error.
+
 A chunk is read with its world file, which the chunks beside it share. A world file in each chunk
 would save a request a minute and a second one after a jump, for about a seventh more bytes in a
 large game.

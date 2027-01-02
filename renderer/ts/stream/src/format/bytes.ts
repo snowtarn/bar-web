@@ -49,6 +49,10 @@ export class ByteSource {
     return this.at >= this.data.length;
   }
 
+  get left(): number {
+    return this.data.length - this.at;
+  }
+
   varint(): number {
     let value = 0;
     let shift = 0;

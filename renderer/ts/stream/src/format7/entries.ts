@@ -2,6 +2,7 @@
 // is an entry from the frame it comes in to the one it is gone in: `<table>.made` and `.gone`, its
 // first values `<table>.<field>`, and its changes `<table>.now.*`, here the new values as they are.
 import type { ColumnReader } from "./columns.ts";
+import { atMost, MAX_ENTRIES } from "./limits.ts";
 import type { Field } from "./records.ts";
 import { SeriesReader } from "./series.ts";
 
@@ -22,7 +23,7 @@ export class EntriesReader {
     this.fields = fields;
     this.words = words;
     this.made = c.values(`${table}.made`);
-    this.count = this.made.length;
+    this.count = atMost(MAX_ENTRIES, this.made.length, `entries of ${table}`);
     this.gone = c.filled(`${table}.gone`, this.count);
     this.values = new Uint32Array(this.count * words);
     const read = (name: string, f: Field) =>

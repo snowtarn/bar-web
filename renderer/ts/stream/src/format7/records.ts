@@ -3,6 +3,7 @@
 // player's business. Rows are in the order they are read in (by frame), and so are the columns that
 // say what a row is; the others can be sorted by one of those (`by`), so that alike things lie together.
 import type { ColumnReader, ColumnWriter } from "./columns.ts";
+import { atMost, MAX_ROWS } from "./limits.ts";
 import { putTexts, textIn, textsOf } from "./texts.ts";
 
 export type FieldType = "u8" | "u16" | "i16" | "u32" | "f32";
@@ -97,7 +98,7 @@ export function writeRecords(c: ColumnWriter, t: Table, records: Uint32Array): v
 
 /** The records with every field this player knows; the rest of a record is 0. */
 export function readRecords(c: ColumnReader, t: Table, count: number): Uint32Array {
-  const records = new Uint32Array(count * t.words);
+  const records = new Uint32Array(atMost(MAX_ROWS, count, `rows of ${t.name}`) * t.words);
   let order: Uint32Array | null = null;
   for (const [i, f] of t.fields.entries()) {
     if (f.textBytes) {
@@ -114,7 +115,10 @@ export function readRecords(c: ColumnReader, t: Table, count: number): Uint32Arr
 function storedOf(c: ColumnReader, t: Table, f: Field, count: number): Uint32Array {
   const name = columnOf(t, f);
   if (f.type !== "f32" || !c.has(name)) return c.filled(name, count, f.missing);
-  return new Uint32Array(c.floats(name).buffer);
+  const values = c.floats(name);
+  if (values.length !== count)
+    throw new Error(`${values.length} values of ${name} for ${count} rows`);
+  return new Uint32Array(values.buffer);
 }
 
 function place(

@@ -18,6 +18,7 @@ const varint: Layout = {
     for (let i = 0; i < values.length; i++) sink.varint(values[i] as number);
   },
   read: (source, count) => {
+    if (count > source.left) throw new Error(`${count} numbers in ${source.left} bytes`);
     const out = new Uint32Array(count);
     for (let i = 0; i < count; i++) out[i] = source.varint();
     return out;
@@ -39,6 +40,7 @@ const runs: Layout = {
     for (let from = 0; from < count; ) {
       const value = source.varint();
       const to = from + source.varint();
+      if (to === from || to > count) throw new Error("a run that does not fit its column");
       out.fill(value, from, to);
       from = to;
     }
@@ -67,8 +69,10 @@ const planes: Layout = {
     if (count === 0) return out;
     const whole = source.varint();
     for (let p = 0; p < PLANES; p++) {
+      const isWhole = ((whole >>> p) & 1) === 1;
       const plane = source.raw();
-      if ((whole >>> p) & 1) addPlane(out, plane, 8 * p);
+      if (plane.length !== (isWhole ? count : 1)) throw new Error("a plane of another length");
+      if (isWhole) addPlane(out, plane, 8 * p);
       else if (plane[0] !== 0) addConstant(out, plane[0] as number, 8 * p);
     }
     return out;

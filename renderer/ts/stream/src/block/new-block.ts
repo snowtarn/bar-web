@@ -23,6 +23,7 @@ import {
   UnitRecord,
   ViewStatus,
 } from "../../../scene/dist/interface.js";
+import { atMost, MAX_BLOCK_BYTES } from "../format7/limits.ts";
 import type { Patch } from "./block-writer.ts";
 
 type Region = (typeof BlockRegions)[number];
@@ -159,6 +160,7 @@ function heads(sizes: BlockSizes, placement: Placement): Contents {
 /** A block with `contents`, as patches of an empty one. */
 export function newBlock(sizes: BlockSizes, contents: Contents) {
   const placement = placeRegions(sizes);
+  atMost(MAX_BLOCK_BYTES, placement.blockBytes, "bytes for the game's state");
   const patches = Object.entries({ ...heads(sizes, placement), ...contents }).map(
     ([name, bytes]): Patch => ({ offset: placement.at[name as RegionName], bytes }),
   );

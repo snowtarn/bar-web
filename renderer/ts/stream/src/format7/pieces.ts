@@ -10,6 +10,7 @@ import {
 } from "../../../scene/dist/interface.js";
 import type { PieceUpdate } from "../format/frame.ts";
 import type { ColumnReader } from "./columns.ts";
+import { atMost, MAX_ROWS } from "./limits.ts";
 import { LogReader } from "./log.ts";
 import { SeriesReader } from "./series.ts";
 import type { UnitsReader } from "./units.ts";
@@ -120,6 +121,7 @@ export class PiecesReader {
     this.units = units;
     this.counts = c.filled("unit.pieces", units.count);
     const rows = pieceRowsOf(units.types, this.counts);
+    atMost(MAX_ROWS, rows.count, "pieces in a chunk");
     this.starts = new Uint32Array(units.count + 1);
     this.lifeOf = new Uint32Array(rows.count);
     this.wordOf = new Uint32Array(rows.count);

@@ -6,6 +6,7 @@
 //   <prefix>.fields   per such frame: the fields that change, a bit each (not there with one field)
 //   <prefix>.<field>  per change of the field: its value, whose meaning is the table's
 import type { ColumnReader, ColumnWriter } from "./columns.ts";
+import { atMost, MAX_VALUES } from "./limits.ts";
 
 export const SECOND = 30; // frames
 /** Of a chunk at most: each is a bit of a row's `seconds`. */
@@ -85,7 +86,7 @@ export class SeriesReader {
     const seconds = c.values(`${prefix}.seconds`);
     const frames = c.values(`${prefix}.frames`);
     this.rows = Uint32Array.from(seconds.keys()).filter((row) => seconds[row] !== 0);
-    this.times = new Uint16Array(sumOf(frames, bitsIn));
+    this.times = new Uint16Array(atMost(MAX_VALUES, sumOf(frames, bitsIn), `changes of ${prefix}`));
     this.at = new Uint32Array(this.rows.length);
     this.end = new Uint32Array(this.rows.length);
     this.listTimes(seconds, frames);

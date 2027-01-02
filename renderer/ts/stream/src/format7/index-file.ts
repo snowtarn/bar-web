@@ -2,6 +2,7 @@
 // the player's fetching and seeking work with, made of it.
 import type { ColumnFile, Manifest } from "../format/manifest.ts";
 import { type ColumnInfo, strangeColumn } from "./columns.ts";
+import { checkShape } from "./index-check.ts";
 
 export const FORMAT_NAME = "bar-recorded-stream";
 export const INDEX_VERSION = 7;
@@ -40,6 +41,7 @@ function checkIndex(index: Index): void {
     throw new Error(
       `recording format version ${formatVersion}; this player reads version ${INDEX_VERSION} (encode the recording again from its raw file)`,
     );
+  checkShape(index);
 }
 
 export function manifestOf({ worlds, chunks, ...same }: Index): Manifest {

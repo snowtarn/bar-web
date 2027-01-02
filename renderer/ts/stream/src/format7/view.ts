@@ -4,6 +4,7 @@ import { RadarErrorRecord } from "../../../scene/dist/interface.js";
 import type { StateReader } from "../tracks/track-file.ts";
 import type { ViewFrame, ViewTeamChange } from "../tracks/view-track.ts";
 import type { ColumnReader } from "./columns.ts";
+import { atMost, MAX_ALLY_TEAMS, MAX_ENTRIES } from "./limits.ts";
 import { startsOf } from "./records.ts";
 import { SteadyReader } from "./steady.ts";
 
@@ -15,6 +16,7 @@ class Changes {
   private readonly teams = new Map<number, ViewTeamChange>();
 
   of(allyTeam: number): ViewTeamChange {
+    atMost(MAX_ALLY_TEAMS - 1, allyTeam, "as a side's number");
     let change = this.teams.get(allyTeam);
     if (!change) {
       change = { allyTeam, flags: null, grid: null, radar: null };
@@ -94,6 +96,7 @@ class ContactsReader {
 
   constructor(c: ColumnReader) {
     this.teams = c.values("contact.team");
+    atMost(MAX_ENTRIES, this.teams.length, "radar contacts in a chunk");
     this.units = c.filled("contact.unit", this.teams.length);
     this.made = c.filled("contact.made", this.teams.length);
     this.gone = c.filled("contact.gone", this.teams.length);

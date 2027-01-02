@@ -71,3 +71,26 @@ test("a recording of an earlier version is older, one of the player's own is not
   assert.equal(isOlderFormat({ formatVersion: INDEX_VERSION - 1 }), true);
   assert.equal(isOlderFormat({ formatVersion: INDEX_VERSION }), false);
 });
+
+const damaged: [string, object, object?][] = [
+  ["frames.first", { frames: undefined }],
+  ["frames.count", { frames: { first: 0, last: 239, count: 1e9, perSecond: 30 } }],
+  ["frames.perSecond", { frames: { first: 0, last: 239, count: 240, perSecond: 0 } }],
+  ["frames.last", { frames: { first: 0, last: 499, count: 500, perSecond: 30 } }],
+  ["chunks", { chunks: {} }],
+  ["start.file", { start: { ...file, file: 7 } }],
+  ["heights.full.file", { heights: {} }],
+  ["columns[0].name", { columns: [null] }],
+  ["worlds[0].unpacked", { worlds: [{ ...file, unpacked: 1e12 }] }],
+  ["chunks[0].firstFrame", {}, { firstFrame: 10 }],
+  ["chunks[0].frames", {}, { frames: 0 }],
+  ["chunks[0].world", {}, { world: 2 }],
+];
+
+for (const [place, more, inChunk] of damaged)
+  test(`an index with a wrong ${place} is refused, naming it`, () => {
+    assert.throws(
+      () => read(more, inChunk),
+      (e: Error) => e.message.includes(`(${place})`),
+    );
+  });

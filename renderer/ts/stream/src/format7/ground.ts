@@ -8,9 +8,15 @@ import {
   type TerrainReader,
   TerrainState,
   tileOf,
+  verticesOf,
 } from "../tracks/terrain-track.ts";
 import type { ColumnReader } from "./columns.ts";
 import { startsOf } from "./records.ts";
+
+function checkRect({ x1, z1, x2, z2 }: Rect, { width, height }: TerrainState): void {
+  if (x1 <= x2 && z1 <= z2 && x2 < width && z2 < height) return;
+  throw new Error(`ground (${x1}, ${z1}) to (${x2}, ${z2}) on a map of ${width} x ${height}`);
+}
 
 /** Rectangles and what is added to their vertices, read one after the other. */
 class Heights {
@@ -22,6 +28,8 @@ class Heights {
   }
 
   addTo(state: TerrainState, r: Rect): void {
+    checkRect(r, state);
+    if (this.at + verticesOf(r) > this.added.length) throw new Error("the ground's heights end");
     state.rewrite(r, (now) => now + (this.added[this.at++] as number));
   }
 }

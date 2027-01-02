@@ -104,11 +104,12 @@ class OrdersReader {
   private changed(i: number, before: Uint32Array): Uint32Array {
     const from = (this.done[i] as number) * ORDER_WORDS;
     const kept = before.subarray(from, from + (this.kept[i] as number) * ORDER_WORDS);
-    const added = (this.added[i] as number) * ORDER_WORDS;
-    const out = new Uint32Array(kept.length + added);
+    const end = this.next + (this.added[i] as number) * ORDER_WORDS;
+    const added = this.orders.subarray(this.next, end);
+    const out = new Uint32Array(kept.length + added.length);
     out.set(kept);
-    out.set(this.orders.subarray(this.next, this.next + added), kept.length);
-    this.next += added;
+    out.set(added, kept.length);
+    this.next += added.length;
     return out;
   }
 

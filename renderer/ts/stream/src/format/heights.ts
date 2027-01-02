@@ -12,6 +12,7 @@ const MAX_LEVEL = 0xffff;
 
 /** Vertices between the coarse file's samples, along a row and along a column. */
 export const COARSE_STRIDE = 4;
+const MAX_STRIDE = 64;
 
 /** A map's heights quantised: `levels` row by row, a height `offset + level * step`. */
 export interface Quantised {
@@ -53,6 +54,8 @@ export function quantise(heights: Float32Array, width: number, height: number): 
 export function heightsOf(q: Quantised): Float32Array {
   return Float32Array.from(q.levels, (level) => heightOf(q, level));
 }
+
+const samplesAlong = (size: number, stride: number) => Math.ceil((size - 1) / stride) + 1;
 
 /** The places of the samples along `size` vertices: every `stride`-th, and the last. */
 export function samplePlaces(size: number, stride: number): number[] {
@@ -115,6 +118,22 @@ export function encodeHeightGrid(g: HeightGrid): Uint8Array {
   return bytes;
 }
 
+/** A file's grid: samples as far apart as a map of this size needs them, each with its height. */
+function checkGrid(g: Omit<HeightGrid, "levels" | "offset" | "step">, bytes: number): void {
+  const { mapWidth, mapHeight, stride, width, height } = g;
+  if (bytes !== HEADER_WORDS * 4 + width * height * 2)
+    throw new Error(`a heights file of ${width} x ${height} is not ${bytes} bytes`);
+  const fits =
+    stride >= 1 &&
+    stride <= MAX_STRIDE &&
+    width === samplesAlong(mapWidth, stride) &&
+    height === samplesAlong(mapHeight, stride);
+  if (!fits)
+    throw new Error(
+      `${width} x ${height} heights for ${mapWidth} x ${mapHeight}, one in ${stride}`,
+    );
+}
+
 export function decodeHeightGrid(bytes: Uint8Array): HeightGrid {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const word = (i: number) => view.getUint32(i * 4, true);
@@ -128,8 +147,7 @@ export function decodeHeightGrid(bytes: Uint8Array): HeightGrid {
     word(5),
     word(6),
   ];
-  if (bytes.length !== HEADER_WORDS * 4 + width * height * 2)
-    throw new Error(`a heights file of ${width} x ${height} is not ${bytes.length} bytes`);
+  checkGrid({ mapWidth, mapHeight, stride, width, height }, bytes.length);
   const levels = new Uint16Array(width * height);
   for (let at = 0; at < levels.length; at++) {
     const residual = view.getInt16(HEADER_WORDS * 4 + at * 2, true);

@@ -7,6 +7,8 @@ const file = (name: string, sha256: string) => ({ file: name, bytes: 1, unpacked
 const index = {
   format: FORMAT_NAME,
   formatVersion: INDEX_VERSION,
+  frames: { first: 0, last: 239, count: 240, perSecond: 30 },
+  columns: [],
   start: file("start.bin.br", "aa"),
   heights: { coarse: file("../content/c.br", "cc"), full: file("../content/f.br", "ff") },
   worlds: [file("worlds/0000.bin.br", "dd")],

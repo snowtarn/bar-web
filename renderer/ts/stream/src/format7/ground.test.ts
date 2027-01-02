@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { groundChunks } from "../testing/columns.ts";
+import { columnWriter, groundChunks } from "../testing/columns.ts";
 import {
   TERRAIN_STEPS,
   type TerrainBase,
   type TerrainPatch,
   type TerrainReader,
 } from "../tracks/terrain-track.ts";
+import { ColumnReader, SchemaWriter } from "./columns.ts";
+import { groundReader } from "./ground.ts";
 
 const [WIDTH, HEIGHT] = [70, 40]; // three tiles across, two down, the last ones cut
 
@@ -65,4 +67,22 @@ test("the reader's state is the ground after the frames it read", () => {
   assert.deepEqual(corners(reader), []);
   reader.next();
   assert.deepEqual(corners(reader), [[0, 0]]);
+});
+
+/** A chunk's first frame with a rectangle from (1, 1) and two heights for it. */
+function digs(width: number, depth: number) {
+  const schema = new SchemaWriter();
+  const c = columnWriter(schema);
+  const dig = { frame: [0], x: [1], z: [1], width: [width], depth: [depth], height: [5, 6] };
+  for (const [name, values] of Object.entries(dig)) c.put(`dig.${name}`, values);
+  const world = new ColumnReader([], new Uint8Array(0));
+  return groundReader(world, new ColumnReader(schema.columns, c.finish()), BASE, 0, 1).next();
+}
+
+test("a rectangle outside the map or without its heights is refused", () => {
+  assert.equal(digs(2, 1).patches.length, 1);
+  assert.throws(() => digs(WIDTH, 1), /on a map of 70 x 40/);
+  assert.throws(() => digs(0xffffffff, 2), /on a map of/);
+  assert.throws(() => digs(0, 1), /on a map of/);
+  assert.throws(() => digs(3, 1), /heights end/);
 });

@@ -11,6 +11,7 @@ import {
 } from "../../../scene/dist/interface.js";
 import type { ColumnReader } from "./columns.ts";
 import { quaternionOf } from "./heading.ts";
+import { atMost, MAX_ENTRIES } from "./limits.ts";
 import { LogReader } from "./log.ts";
 import { SteadyReader } from "./steady.ts";
 
@@ -54,7 +55,7 @@ export class UnitsReader {
 
   constructor(c: ColumnReader, frames: number) {
     this.ids = c.values("unit.id");
-    this.count = this.ids.length;
+    this.count = atMost(MAX_ENTRIES, this.ids.length, "units in a chunk");
     this.types = c.filled("unit.type", this.count);
     const [made, gone] = [c.filled("unit.made", this.count), c.filled("unit.gone", this.count)];
     this.from = Int16Array.from(made, (v) => Math.max(0, v - 1));

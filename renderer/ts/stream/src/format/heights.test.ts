@@ -86,3 +86,9 @@ test("the map's heights from a full grid are its heights", () => {
   const q = quantise(map(9, 7, hills), 9, 7);
   assert.deepEqual(mapHeights(fullGrid(q)), heightsOf(q));
 });
+
+test("a grid that does not fit the map it names is refused", () => {
+  const grid = coarseGrid(quantise(map(9, 7, hills), 9, 7));
+  for (const wrong of [{ stride: 0 }, { stride: 2 }, { mapWidth: 70_000 }, { mapHeight: 0 }])
+    assert.throws(() => decodeHeightGrid(encodeHeightGrid({ ...grid, ...wrong })), /heights for/);
+});

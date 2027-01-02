@@ -17,7 +17,12 @@ import { HeaderField } from "../block/block-layout.ts";
 import type { Patch, TableChange } from "../block/block-writer.ts";
 import type { Source } from "../fetch/source.ts";
 import { checkWhole } from "../fetch/whole-file.ts";
-import { baseHeights, withHeights } from "../format/base-heights.ts";
+import {
+  baseHeights,
+  type HeightmapPlace,
+  heightmapPlace,
+  withHeights,
+} from "../format/base-heights.ts";
 import type { StreamFrame } from "../format/frame.ts";
 import { decodeHeightGrid, mapHeights } from "../format/heights.ts";
 import { chunkIndexOf, type Manifest, type ManifestChunk, type Track } from "../format/manifest.ts";
@@ -74,16 +79,22 @@ export interface HeightsSwap {
   frames: TerrainFrame[]; // those that change the ground
 }
 
-// A height file's heights at every vertex of the map.
-function heightsFrom(bytes: Uint8Array): Float32Array {
-  return mapHeights(decodeHeightGrid(bytes));
+// A height file's heights at every vertex of a map of `like`'s size.
+function heightsFrom(bytes: Uint8Array, like: MapSize): Float32Array {
+  const grid = decodeHeightGrid(bytes);
+  if (grid.mapWidth !== like.width || grid.mapHeight !== like.height)
+    throw new Error(
+      `heights of ${grid.mapWidth} x ${grid.mapHeight} for a heightmap of ${like.width} x ${like.height}`,
+    );
+  return mapHeights(grid);
 }
 
+type MapSize = Pick<TerrainBase, "width" | "height">;
+
 // Heights of a map of `like`'s size as the ground's base.
-function terrainBaseFrom(heights: Float32Array, like: TerrainBase): TerrainBase {
-  if (heights.length !== like.width * like.height)
-    throw new Error(`${heights.length} heights for a heightmap of ${like.width} x ${like.height}`);
-  return { heights: new Uint32Array(heights.buffer), width: like.width, height: like.height };
+function terrainBaseFrom(bytes: Uint8Array, { width, height }: MapSize): TerrainBase {
+  const heights = heightsFrom(bytes, { width, height });
+  return { heights: new Uint32Array(heights.buffer), width, height };
 }
 
 // The block's maxUnits, from its header's patch.
@@ -135,12 +146,13 @@ export class StreamDecoder {
     const { start, heights, columns } = manifest;
     const [startBytes, coarse] = await Promise.all([
       source.file(start.file),
-      source.file(heights.coarse.file).then(heightsFrom),
+      source.file(heights.coarse.file),
     ]);
     checkWhole(start, startBytes);
     const { base, blockBytes } = readStart(startBytes, columns);
+    const map = heightmapPlace(base) as HeightmapPlace; // the start has the block's header
     const decoder = new StreamDecoder(source, manifest, {
-      base: withHeights(base, coarse),
+      base: withHeights(base, heightsFrom(coarse, map)),
       blockBytes,
     });
     decoder.stats.requests += 3;
@@ -158,7 +170,7 @@ export class StreamDecoder {
   // Asks for the full height file (once); resolves once it arrived.
   loadFullHeights(): Promise<void> {
     this.fullHeights ??= this.reading.file(this.manifest.heights.full.file).then((bytes) => {
-      this.fullArrived = terrainBaseFrom(heightsFrom(bytes), this.heights);
+      this.fullArrived = terrainBaseFrom(bytes, this.heights);
       return this.fullArrived;
     });
     return this.fullHeights.then(() => {});
