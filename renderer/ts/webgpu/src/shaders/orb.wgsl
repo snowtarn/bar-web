@@ -9,7 +9,7 @@ struct Orb {
   centre: vec3f,
   radius: f32,
   rim: vec3f,
-  damage: f32, // 0..1
+  damage: f32, // 0..1, or minus the solar panel opening
   heart: vec3f,
   phase: f32, // 0..1, apart for each orb
 }
@@ -104,6 +104,11 @@ fn globe(n: vec3f) -> vec2f {
   let n = normalize(in.out);
   let time = in.state.y;
   let facing = clamp(dot(n, normalize(in.toEye)), 0.0, 1.0);
+  // The exposed solar fan has a soft team-coloured glow, without the reactor arcs.
+  if (in.state.x < 0.0) {
+    let light = -in.state.x * pow(facing, 4.0);
+    return vec4f((in.rim + vec3f(0.25)) * light, 0.0);
+  }
   let base = mix(in.rim, in.heart, facing);
   let spin = vec2f(cos(time * 0.5), sin(time * 0.5));
   let turned = vec3f(n.x * spin.x + n.z * spin.y, n.y, n.z * spin.x - n.x * spin.y);

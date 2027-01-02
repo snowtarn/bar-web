@@ -404,6 +404,8 @@ export class FrameBuilder {
     };
     this.orbUnits = {
       mirror: this.mirror,
+      poses: this.poses,
+      palette,
       shown: this.jetUnits.shown,
       colourOf: this.colourOf,
     };
@@ -1120,6 +1122,7 @@ export class FrameBuilder {
     this.shapes.wear[key] = wearRule(this.unitDefs[key]?.name ?? "");
     this.poses.adopt(this.mirror, key);
     this.frame.jets.modelLoaded(key, mesh.pieceNames);
+    if (this.frame.orbs.modelLoaded(key, mesh.pieceNames)) this.frame.orbs.reserveFor(this.mirror);
     if (this.wakes.modelLoaded(key, pieceSpots(mesh))) this.pastWakes.again();
     this.frame.jets.reserveFor(this.mirror);
   }
