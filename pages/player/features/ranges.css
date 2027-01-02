@@ -1,4 +1,4 @@
-/* The metal spots' values (metal-spots.mjs). */
+/* The metal spots' values (metal-spots.mjs) and the commanders' names (commander-tags.mjs). */
 #commander-tags,
 #metal-spots {
   position: fixed;
@@ -26,8 +26,12 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: 700;
-  line-height: 18px;
+  line-height: 1.3;
   -webkit-text-stroke: 2.5px #000;
   paint-order: stroke fill;
-  text-shadow: 0 1px 3px #000;
+}
+/* Out of sight, but still to be measured. */
+#commander-tags span[hidden] {
+  display: block;
+  visibility: hidden;
 }

@@ -189,7 +189,7 @@ told either. What a page shows of its own is its own business.
 
 `timeline` (the graph, its marks and the line), `buttons` (the row under it, its menu), `players`,
 `resources`, `minimap`, `unit` (the selected unit), `chat`, `events`, `captions` (chat over the picture),
-`loading` (the loading screen), `end` (the card after the last moment), and `all` for the bare picture. The camera's mouse, touch and keys
+`loading` (the loading screen), `end` (the card after the last moment), `names` (the players' names over their commanders), and `all` for the bare picture. The camera's mouse, touch and keys
 work in any case.
 
 ### Marks and buttons
