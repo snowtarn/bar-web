@@ -17,3 +17,42 @@
 :root[data-off~="timeline"] :is(#bar .track, #bar .time) {
   visibility: hidden;
 }
+
+/* A small frame on a computer: the line gets a row of its own, as on a phone held upright. */
+@media (max-width: 640px) {
+  :root:not([data-layout="phone"]) {
+    --bar-h: 64px;
+  }
+  :root:not([data-layout="phone"]) #bar .row {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px;
+  }
+  :root:not([data-layout="phone"]) #bar .track {
+    order: -1;
+    flex: 1 0 100%;
+    height: 20px;
+  }
+  :root:not([data-layout="phone"]) #bar .time {
+    flex: 1 0 auto;
+  }
+  :root:not([data-layout="phone"]) :is(#bar .row > button, #bar .sound-group > button) {
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0;
+  }
+  :root:not([data-layout="phone"]) #bar .next-fight {
+    display: none;
+  }
+}
+@media (max-height: 260px) {
+  :root:not([data-layout="phone"]) :is(#bar .graph, #bar .graph-label) {
+    display: none;
+  }
+}
+@media (max-width: 440px) {
+  :root:not([data-layout="phone"]) #bar .row > button.speed {
+    display: none; /* in the menu */
+  }
+}

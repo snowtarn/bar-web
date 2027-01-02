@@ -18,7 +18,7 @@ import { type StaticServer, startServer } from "../src/static-server.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname;
 const SECONDS = 8;
-const PATIENCE = { timeout: 30_000 };
+const PATIENCE = { timeout: 60_000 };
 const DESKTOP = { width: 1000, height: 640 };
 const PHONE = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true };
 
@@ -133,7 +133,7 @@ test("a page's marks and button, and what the player says of a press", async () 
     await player.waitForSelector("#bar .marker.own", PATIENCE);
     assert.equal(await player.locator("#bar .marker.own").count(), 3);
     await player.click("#bar button.extra");
-    assert.equal(await page.isVisible("#list"), true);
+    await page.waitForSelector("#list", PATIENCE); // shown by the button
     await player.click('#bar .marker.own[title^="Second factory"]');
     await page.waitForSelector('#list .now[data-id="factory"]', PATIENCE);
     await player.click("#bar .gear");

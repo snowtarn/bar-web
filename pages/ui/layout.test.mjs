@@ -22,6 +22,7 @@ test("the player overview and the minimap start open, except the overview on an 
   for (const layout of ["phone", "laptop", "large"]) assert.deepEqual(openAtStart(layout), open);
   assert.deepEqual(openAtStart("laptop", { portrait: true }), open);
   assert.deepEqual(openAtStart("phone", { portrait: true }), { ...open, players: false });
+  assert.deepEqual(openAtStart("laptop", { width: 480 }), { ...open, players: false });
 });
 
 test("taller than wide is portrait", () => {

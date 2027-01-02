@@ -68,7 +68,7 @@ node src/embed-example.ts --player https://PLAYER-HOST --recording FOLDER
   the player needs at least `allow-scripts allow-same-origin allow-popups`.
 - A Content-Security-Policy of the page, where it has one: `frame-src https://PLAYER-HOST`, and
   `script-src https://PLAYER-HOST` for the module.
-- A size. The interface fits itself to the frame as to a screen, from about 320 by 180 pixels on.
+- A size. The interface fits itself to the frame as to a screen, from about 400 by 225 pixels on.
 
 **The link stays.** The player has a small link to the site that makes it. It is not one of the parts,
 and no message hides, moves or changes it. A page that shows the player keeps the link visible and

@@ -16,9 +16,13 @@ export function isPortrait({ width, height }) {
   return height > width;
 }
 
-// The player overview stays closed on an upright phone, where a long list would cover the game.
-export function openAtStart(layout, { portrait = false } = {}) {
-  return { minimap: true, players: !(layout === "phone" && portrait), unit: true, chat: false };
+const ROOM_FOR_PLAYERS = 640; // CSS px
+
+// The player overview stays closed on an upright phone and in a small frame, where a long list would
+// cover the game.
+export function openAtStart(layout, { portrait = false, width = Number.POSITIVE_INFINITY } = {}) {
+  const tight = layout === "phone" ? portrait : width < ROOM_FOR_PLAYERS;
+  return { minimap: true, players: !tight, unit: true, chat: false };
 }
 
 // CSS pixels from the canvas's top left, size is the longer side.

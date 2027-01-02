@@ -499,6 +499,7 @@ export function mountInterface(root, options) {
     cursorSettings(new URLSearchParams(location.search)),
   );
   const open = openAtStart(ctx.layout, {
+    width: innerWidth,
     portrait: isPortrait({ width: innerWidth, height: innerHeight }),
   });
   mountCameraFog(ctx);
