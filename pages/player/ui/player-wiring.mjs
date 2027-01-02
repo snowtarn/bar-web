@@ -26,9 +26,10 @@ export function choosePlayer(ctx, team) {
   updatePlayers(ctx);
 }
 
-export function mountPlayers(root, ctx) {
+export function mountPlayers(ctx) {
   ctx.players = { expanded: null };
-  ctx.playerView = mountPlayerView(root, {
+  const place = ctx.parts.places.make("corner", "players", { title: "Players", icon: "players" });
+  ctx.playerView = mountPlayerView(place, {
     expand: (team) => choosePlayer(ctx, ctx.players.expanded === team ? null : team),
     view: (allyTeam) => ctx.chooseFog(allyTeam),
     camera: (row) => ctx.chooseCamera(row.cameraPlayer),

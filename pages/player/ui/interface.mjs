@@ -512,7 +512,7 @@ export function mountInterface(root, options) {
     markMenu(ctx);
     updatePlayers(ctx);
   };
-  const players = mountPlayers(root, ctx);
+  const players = mountPlayers(ctx);
   ctx.resourceBars = mountResourceBars(ctx.parts.player("resources"), ctx.resources);
   ctx.panels = {
     minimap: collapsible("minimap", handleFor(root, "minimap", "map"), {

@@ -1,9 +1,12 @@
 // Where a part of the interface draws (host.mjs): an element of its own at a place of the screen
 // that the interface keeps for it. What else is there makes room.
 //   column   the left column, or the sheet on an upright phone: one at a time, the chat's too
-//   top      a strip at the top, between the minimap and the players, for one part
+//   corner   the top right corner, for one part: collapsed it is its handle alone, which it puts
+//            where it wants it
+//   top      a strip at the top, between the minimap and the corner, for one part
 
 import { element, setFlag } from "../../ui/dom.mjs";
+import { icon } from "../../ui/icons.mjs";
 
 const GAP = 8; // CSS px (--gap)
 
@@ -16,6 +19,7 @@ const COLUMN = { className: "ui view part-column", role: "region", hidden: true 
 
 export class Places {
   #columns = new Set();
+  #corner = null;
   #strip = null;
   #sizes = null; // of what the strip at the top is between, and its own
 
@@ -26,6 +30,7 @@ export class Places {
   /** {element, show(on)}; `onClose`: another took the place. */
   make(where, id, options = {}) {
     if (where === "column") return this.#column(id, options);
+    if (where === "corner") return this.#cornerPlace(id, options);
     if (where === "top") return this.#top(id);
     throw new Error(`there is no place ${where}`);
   }
@@ -47,23 +52,40 @@ export class Places {
     return place;
   }
 
+  #cornerPlace(id, { title, icon: name }) {
+    const view = element("div", { id, className: "ui view" });
+    const handle = element("button", { type: "button", className: "handle", title }, [
+      icon(name, 16),
+    ]);
+    handle.dataset.panel = id;
+    this.root.append(view);
+    this.#corner = view;
+    return {
+      element: view,
+      handle,
+      show: (on) => {
+        view.hidden = !on;
+      },
+    };
+  }
+
   #top(id) {
     const strip = element("div", { id, className: "ui", hidden: true });
     this.root.append(strip);
-    const players = this.ctx.playerView.view;
-    // The list of players can collapse to its handle, and the strip can grow. What lies below
+    const corner = this.#corner;
+    // What is in the corner can collapse to its handle, and the strip can grow. What lies below
     // keeps clear of it (ui/interface.css, connection.css).
     this.#sizes = new ResizeObserver((entries) => {
       for (const {
         target,
         borderBoxSize: [size],
       } of entries) {
-        if (target === players)
+        if (target === corner)
           strip.style.right = `calc(var(--safe-r) + 2 * var(--gap) + ${size.inlineSize}px)`;
         else noteTop(size.blockSize > 0 ? strip.getBoundingClientRect().bottom + GAP : 0);
       }
     });
-    this.#sizes.observe(players);
+    this.#sizes.observe(corner);
     this.#sizes.observe(strip);
     this.#strip = strip;
     return {

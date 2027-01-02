@@ -88,7 +88,7 @@ It applies to the team views ("Their fog"), the fog switch, "Orders", "Cursors",
 
 - **`player.on({time: ({seconds}) => …})`** hears what the player says, and **`player.send("seek", {seconds})`** sends any message of the protocol but those that open a recording, and `markers`, which no part has needed yet. Both are plain calls (`parts/host.mjs`): nothing is posted or copied. A topic asked for with `state` is told before `send` returns.
 - **Marks and buttons** are the part's own, beside those of other parts and of the page around.
-- **`player.place("column", {label, onClose})`** is where it draws (`parts/places.mjs`): an element of its own, in the left column (`column`), which the chat and the parts take in turns, or in the strip at the top (`top`). A page around has its own HTML for that.
+- **`player.place("column", {label, onClose})`** is where it draws (`parts/places.mjs`): an element of its own, in the left column (`column`), which the chat and the parts take in turns, in the top right corner (`corner`, which collapses to a handle), or in the strip at the top (`top`). A page around has its own HTML for that.
 
 What a part needs that a page around could not get is added to the protocol, not reached for.
 

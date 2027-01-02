@@ -165,14 +165,7 @@ function structureKey(overview, state) {
   return `${groups.join("|")}#${state.expanded}#${overview.spectators.join(",")}`;
 }
 
-export function mountPlayerView(root, actions) {
-  const handle = element("button", {
-    type: "button",
-    className: "handle",
-    title: "Players",
-    dataset: { panel: "players" },
-  });
-  handle.append(icon("players", 16));
+export function mountPlayerView({ element: view, handle }, actions) {
   const fog = element("button", { type: "button", className: "fog", dataset: { tracked: "fog" } });
   fog.addEventListener("click", () => actions.fog());
   const head = element("div", { className: "head" }, [
@@ -181,8 +174,7 @@ export function mountPlayerView(root, actions) {
     handle,
   ]);
   const body = element("div", { className: "body" });
-  const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
-  root.append(view);
+  view.append(head, barLegend(), body);
   const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
 
   const rebuild = (overview, s) => {
