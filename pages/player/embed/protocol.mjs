@@ -15,7 +15,7 @@ const RESOURCES = {
   energyExpense: "number",
 };
 
-const PLACE = { x: "number?", z: "number?" };
+const PLACE = { x: "number?", y: "number?", z: "number?" };
 
 /** What the page around the player says. */
 export const TO_PLAYER = {
@@ -27,14 +27,21 @@ export const TO_PLAYER = {
   pause: {},
   seek: { seconds: "number" },
   speed: { speed: "number" },
-  follow: { team: "whole?" },
+  follow: { player: "whole?" },
   fog: { side: "whole?" },
-  camera: { x: "number", z: "number", distance: "number?", yaw: "number?", pitch: "number?" },
+  camera: {
+    x: "number",
+    y: "number?",
+    z: "number",
+    distance: "number?",
+    yaw: "number?",
+    pitch: "number?",
+  },
   quality: { quality: "text" },
   timeline: {
     groups: [{ id: "text", label: "text", icon: "text?", colour: "colour?" }, 12],
     events: [
-      { id: "text", group: "text", seconds: "number", label: "text", team: "whole?", ...PLACE },
+      { id: "text", group: "text", seconds: "number", label: "text", player: "whole?", ...PLACE },
       2000,
     ],
   },
@@ -59,13 +66,13 @@ export const FROM_PLAYER = {
   },
   players: {
     players: [
-      { team: "whole", side: "whole", name: "text", colour: "colour", out: "yes", camera: "yes" },
+      { player: "whole", side: "whole", name: "text", colour: "colour", out: "yes", camera: "yes" },
       256,
     ],
   },
-  economy: { players: [{ team: "whole", side: "whole", ...RESOURCES }, 256] },
+  economy: { players: [{ player: "whole", side: "whole", ...RESOURCES }, 256] },
   view: {
-    team: "whole?",
+    player: "whole?",
     side: "whole?",
     x: "number",
     z: "number",
@@ -75,7 +82,7 @@ export const FROM_PLAYER = {
     quality: "text",
   },
   events: {
-    events: [{ seconds: "number", kind: "text", team: "whole?", side: "whole?", ...PLACE }, 5000],
+    events: [{ seconds: "number", kind: "text", player: "whole?", side: "whole?", ...PLACE }, 5000],
   },
   timelineClick: { id: "text" },
   buttonClick: { id: "text" },

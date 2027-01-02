@@ -91,9 +91,29 @@ that says so, and in an `error` message.
 A message is an object with a `type` and the fields of that type. `embed.mjs` sends and checks them. Without
 it: wait for `ready`, answer each one with `open`, and answer every `file` with `bytes`.
 
-The player hears only the page that frames it, and a page should hear only the frame's window and the
-player's origin. Times are seconds from the recording's start, places are the map's own units (elmos),
-`team` is a player's number in the game, `side` the number of the players who win together.
+Times are seconds from the recording's start. `player` is a player's number in the recording, `side` the
+number of the team they play for, both from 0. A place is `x` and `z` on the ground, from the map's
+north-west corner to the east and to the south, and `y` is the height. All three are in the game's own
+unit, the elmo: a map of size 16 is 8192 elmos wide. `y` may always be left out, and the player may leave it
+out too.
+
+### Whom to believe
+
+Any window can send a message to a page. The player hears only the page that frames it. `embed.mjs` hears
+only its own frame, and a page that does without it has to check the same two things, the window and the
+address:
+
+```js
+const PLAYER = "https://PLAYER-HOST";
+
+addEventListener("message", (event) => {
+  if (event.source !== frame.contentWindow) return; // another window
+  if (event.origin !== PLAYER) return; // the frame shows something else
+  hear(event.data);
+});
+
+frame.contentWindow.postMessage({ type: "pause" }, PLAYER); // never "*"
+```
 
 Protocol 1. `?` may be left out or null. A list is given with the most entries it may have. A text has 200
 characters at most. A message that is wrong is not obeyed, and answered with an `error` of the kind
@@ -110,11 +130,11 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `play`, `pause` | | |
 | `seek` | `seconds` number | |
 | `speed` | `speed` number, 0.25 to 32 | |
-| `follow` | `team` whole? | the camera of a player who has one. Null frees it |
+| `follow` | `player` whole? | the camera of a player who has one. Null frees it |
 | `fog` | `side` whole? | the game as this side sees it. Null shows everything |
-| `camera` | `x`, `z` number, `distance`, `yaw`, `pitch` number? | looks at a place, and follows nobody |
+| `camera` | `x`, `z` number, `y`, `distance`, `yaw`, `pitch` number? | looks at a place, and follows nobody |
 | `quality` | `quality` text | `auto`, `low`, `medium`, `high` or `ultra` |
-| `timeline` | `groups` 12 × {`id`, `label` text, `icon` text?, `colour` colour?}, `events` 2000 × {`id`, `group` text, `seconds` number, `label` text, `team` whole?, `x`, `z` number?} | the page's own marks on the timeline, in place of those before. A viewer can switch a group off |
+| `timeline` | `groups` 12 × {`id`, `label` text, `icon` text?, `colour` colour?}, `events` 2000 × {`id`, `group` text, `seconds` number, `label` text, `player` whole?, `x`, `y`, `z` number?} | the page's own marks on the timeline, in place of those before. A viewer can switch a group off |
 | `buttons` | `buttons` 8 × {`id`, `label`, `icon`, `spot` text} | the page's own buttons, in place of those before |
 | `ping` | `id` whole | answered with `pong` |
 
@@ -136,10 +156,10 @@ And the state, for those who subscribed, at most four times a second and only wh
 | Topic | Fields |
 | --- | --- |
 | `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no |
-| `players` | `players` of {`team`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no}. `camera`: can be followed |
-| `economy` | `players` of {`team`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, the rates a second |
-| `view` | `team` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text |
-| `events` | `events` of {`seconds` number, `kind` text, `team`, `side` whole?, `x`, `z` number?}, the replay's own marks |
+| `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no}. `camera`: can be followed |
+| `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, the rates a second |
+| `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text |
+| `events` | `events` of {`seconds` number, `kind` text, `player`, `side` whole?, `x`, `y`, `z` number?}, the replay's own marks |
 
 With a side's fog on, `economy` has that side's players alone: what the viewer chose not to see is not
 told either. What a page shows of its own is its own business.
