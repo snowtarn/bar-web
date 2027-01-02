@@ -9,9 +9,9 @@
 uniform sampler2D teams;
 layout(location = 0) in vec4 origin; // start, team
 layout(location = 1) in vec4 goal;   // target, action
-layout(location = 2) in vec4 extra;  // radius, 0, 0, 0
+layout(location = 2) in vec4 extra;  // radius, builder id, nozzle index and count
 
-const float PERIOD = 24.0;
+const float PERIOD = 60.0;
 const uint RECLAIM = 3u;
 const uint PARTICLES = uint(SCENE_STREAM_PARTICLES);
 
@@ -28,7 +28,6 @@ void main() {
     hide();
     return;
   }
-  uint builder = uint(gl_InstanceID) / PARTICLES;
   uint k = uint(gl_InstanceID) % PARTICLES;
   uint action = uint(goal.w);
   vec3 a = origin.xyz;
@@ -37,12 +36,27 @@ void main() {
     a = goal.xyz;
     b = origin.xyz;
   }
-  uint seed = builder * 7919u + k;
-  float phase = fract(frame.shots.x / PERIOD + hash(seed));
+  vec3 team = texelFetch(teams, ivec2(int(uint(origin.w) % 256u), 0), 0).rgb;
+  const uint slots = PARTICLES - 2u;
+  if (k >= slots) {
+    bool nozzle = k == slots;
+    vec3 centre = nozzle ? origin.xyz : goal.xyz;
+    discCorner(centre, nozzle ? 18.0 : 24.0, gl_VertexID % 6);
+    vRound = HALO;
+    vColour = vec4(team, (nozzle ? 0.45 : 0.32) / extra.w);
+    return;
+  }
+  // Fixed launch times keep particles in order when the stream changes length.
+  float launch = (float(k) + hash(uint(extra.y))) * (PERIOD / float(slots));
+  float cycle = floor((frame.shots.x - launch) / PERIOD);
+  float age = frame.shots.x - (cycle * PERIOD + launch);
+  float duration = clamp(distance(a, b) / 4.0, 6.0, PERIOD);
+  if (age >= duration || k % uint(extra.w) != uint(extra.z)) { hide(); return; }
+  uint seed = uint(extra.y) * 7919u + uint(cycle + 1.0) * slots + k;
+  float phase = age / duration;
   vec3 spread = normalize(vec3(hash(seed + 1u) - 0.5, hash(seed + 2u) - 0.5, hash(seed + 3u) - 0.5) + vec3(1e-4));
   float open = action == RECLAIM ? 1.0 - phase : phase;
   vec3 p = mix(a, b, phase) + spread * extra.x * 0.5 * open;
   discCorner(p, visibleWidth(3.0, p, 3.0), gl_VertexID % 6);
-  vec3 team = texelFetch(teams, ivec2(int(uint(origin.w) % 256u), 0), 0).rgb;
   vColour = vec4(team, 0.9 * sin(3.14159 * phase));
 }

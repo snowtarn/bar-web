@@ -70,6 +70,7 @@ export {
   Locator,
   MAGIC,
   MAX_DETAIL_COMMANDS,
+  MAX_NANO_PIECES,
   MAX_ORDER_UNITS,
   MapFlags,
   NO_ALLY_TEAM,

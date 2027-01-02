@@ -38,11 +38,11 @@ const UNITS: StreamUnits = {
 const stream = (b: BuildStreams) =>
   [...b.data.subarray(0, STREAM_FLOATS)].map((v) => Math.round(v * 1e4) / 1e4);
 
-test("a stream starts at the builder's first nano piece, turned with the unit", () => {
+test("a stream starts at the builder's known nano piece, turned with the unit", () => {
   const b = new BuildStreams(4);
   b.build(builders(7, BuildAction.Build, [3, 5]), UNITS, 1);
   // +z turned 90 degrees about y is +x
-  assert.deepEqual(stream(b), [14, 0, 20, 2, 100, 5, 50, BuildAction.Build, 20, 0, 0, 0]);
+  assert.deepEqual(stream(b), [14, 0, 20, 2, 100, 5, 50, BuildAction.Build, 20, 7, 0, 1]);
 });
 
 test("without known nano pieces it starts at the unit's middle", () => {
@@ -56,4 +56,27 @@ test("a builder that is not alive has no stream", () => {
   const b = new BuildStreams(4);
   b.build(builders(8, BuildAction.Build, [3]), UNITS, 1);
   assert.equal(b.count, 0);
+});
+
+test("all known nozzles share a builder's emissions even when the stream buffer grows", () => {
+  const b = new BuildStreams(1);
+  const units: StreamUnits = {
+    ...UNITS,
+    pieceAt: (_, piece, _alpha, out, at) => {
+      if (piece === 5) return false;
+      out.set([0, 0, piece], at);
+      return true;
+    },
+  };
+  b.build(builders(7, BuildAction.Build, [5, 3, 4, 6]), units, 1);
+  assert.equal(b.count, 3);
+  for (const [i, x] of [13, 14, 16].entries()) {
+    const at = i * STREAM_FLOATS;
+    assert.equal(b.data[at], x);
+    assert.deepEqual([...b.data.subarray(at + 9, at + 12)], [7, i, 3]);
+  }
+  b.build(builders(7, BuildAction.Reclaim, [5]), units, 1);
+  assert.equal(b.count, 1);
+  assert.deepEqual(stream(b).slice(0, 4), [10, 6, 20, 2]);
+  assert.deepEqual(stream(b).slice(9), [7, 0, 1]);
 });
