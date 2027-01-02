@@ -37,6 +37,13 @@ test("style properties are tracked one by one", () => {
   assert.deepEqual(el.writes, ["width=10%", "left=10%"]);
 });
 
+test("a title is written only when it changes", () => {
+  const writer = new DomWriter();
+  const el = {};
+  assert.deepEqual([writer.title(el, "Players"), writer.title(el, "Players")], [true, false]);
+  assert.equal(el.title, "Players");
+});
+
 test("elements are tracked apart", () => {
   const writer = new DomWriter();
   const [a, b] = [counted(), counted()];

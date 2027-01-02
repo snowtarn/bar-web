@@ -27,10 +27,15 @@
       "speed": "number"
     },
     "follow": {
-      "player": "whole?"
+      "player": "whole?",
+      "toggle": "yes?"
     },
     "fog": {
-      "side": "whole?"
+      "side": "whole?",
+      "toggle": "yes?"
+    },
+    "choose": {
+      "player": "whole?"
     },
     "camera": {
       "x": "number",
@@ -145,7 +150,14 @@
           "colour": "colour",
           "out": "yes",
           "camera": "yes",
-          "startName": "text?"
+          "startName": "text?",
+          "ai": "yes?"
+        },
+        256
+      ],
+      "spectators": [
+        {
+          "name": "text"
         },
         256
       ]
@@ -162,11 +174,32 @@
           "energy": "number",
           "energyStorage": "number",
           "energyIncome": "number",
-          "energyExpense": "number"
+          "energyExpense": "number",
+          "units": "whole?",
+          "killed": "whole?",
+          "lost": "whole?"
         },
         256
       ],
-      "seconds": "number?"
+      "seconds": "number?",
+      "outOrHidden": [
+        {
+          "player": "whole",
+          "side": "whole",
+          "metal": "number",
+          "metalStorage": "number",
+          "metalIncome": "number",
+          "metalExpense": "number?",
+          "energy": "number",
+          "energyStorage": "number",
+          "energyIncome": "number",
+          "energyExpense": "number?",
+          "units": "whole?",
+          "killed": "whole?",
+          "lost": "whole?"
+        },
+        256
+      ]
     },
     "game": {
       "wind": "number?",

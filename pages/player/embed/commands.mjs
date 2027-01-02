@@ -5,7 +5,7 @@ import { NO_FOG } from "../ui/camera-fog-model.mjs";
 import { markMenu } from "../ui/gear-menu.mjs";
 import { goToMoment } from "../ui/go-to-moment.mjs";
 import { PAGE } from "../ui/graph/own-marks.mjs";
-import { overviewOf } from "../ui/player-wiring.mjs";
+import { choosePlayer, overviewOf } from "../ui/player-wiring.mjs";
 import { lookAt, within } from "./camera-command.mjs";
 import { Refused } from "./command-queue.mjs";
 import { switchMinimap, switchOff } from "./parts.mjs";
@@ -14,7 +14,7 @@ import { ICONS, SHAPES } from "./protocol.mjs";
 import { frameOf, momentKey } from "./state.mjs";
 
 const SPEED = { least: 0.25, most: 32 };
-const groupsOf = (ctx) => overviewOf(ctx).allyTeams;
+const rowsOf = (ctx) => overviewOf(ctx).rows;
 
 function playbackOn(ctx, clock) {
   const { transport } = ctx;
@@ -33,20 +33,33 @@ function setSpeed(ctx, speed, playback) {
   markMenu(ctx);
 }
 
-function follow(ctx, player) {
-  if (player === null) return ctx.followCamera(null);
-  const row = groupsOf(ctx)
-    .flatMap((group) => group.rows)
-    .find((r) => r.team === player);
+function rowOf(ctx, player) {
+  const row = rowsOf(ctx).find((r) => r.team === player);
   if (!row) throw new Refused(`there is no player ${player}`);
-  if (row.cameraPlayer === null) throw new Refused(`player ${player} has no camera here`);
-  ctx.followCamera(row.cameraPlayer);
+  return row;
 }
 
-function showSide(ctx, side) {
-  if (side !== null && !groupsOf(ctx).some((group) => group.allyTeam === side))
+// `toggle`: by the toggle rule (ui/toggle.mjs), which one value at a time cannot say: the same again
+// goes back to the fog and the camera of before, whichever control changed them.
+function follow(ctx, { player, toggle }) {
+  if (player === null) return ctx.followCamera(null);
+  const { cameraPlayer } = rowOf(ctx, player);
+  if (cameraPlayer === null) throw new Refused(`player ${player} has no camera here`);
+  if (toggle) ctx.chooseCamera(cameraPlayer);
+  else ctx.followCamera(cameraPlayer);
+}
+
+function choose(ctx, player) {
+  if (player !== null) rowOf(ctx, player);
+  choosePlayer(ctx, player);
+}
+
+function showSide(ctx, { side, toggle }) {
+  if (side !== null && !rowsOf(ctx).some((row) => row.allyTeam === side))
     throw new Refused(`there is no side ${side}`);
-  ctx.setView(side ?? NO_FOG);
+  if (!toggle) ctx.setView(side ?? NO_FOG);
+  else if (side === null) ctx.toggleFog();
+  else ctx.chooseFog(side);
 }
 
 function lookFreely(ctx, at) {
@@ -122,8 +135,9 @@ export function commandsOn(ctx, teller, { clock = () => performance.now(), owner
     pause: () => playback({ paused: true }),
     seek: ({ seconds }) => ctx.bar.seek(frameOf(transport, seconds)),
     speed: ({ speed }) => setSpeed(ctx, speed, playback),
-    follow: ({ player }) => follow(ctx, player),
-    fog: ({ side }) => showSide(ctx, side),
+    follow: (whom) => follow(ctx, whom),
+    fog: (whose) => showSide(ctx, whose),
+    choose: ({ player }) => choose(ctx, player),
     camera: (at) => lookFreely(ctx, at),
     quality: ({ quality }) => setQuality(ctx, quality),
     moment: (at) => toMoment(ctx, at),

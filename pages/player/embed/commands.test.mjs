@@ -52,6 +52,13 @@ test("the fog is a side's that plays, or none", () => {
   refused("fog", { side: 5 });
 });
 
+test("a toggled camera or fog goes by the interface's own toggle rule", () => {
+  const toggle = true;
+  assert.deepEqual(doneBy("follow", { player: 1, toggle }), [["toggle camera", 7]]);
+  assert.deepEqual(doneBy("fog", { side: 1, toggle }), [["toggle fog", 1]]);
+  assert.deepEqual(doneBy("fog", { toggle }), [["switch fog"]]);
+});
+
 test("the camera stays over the map, and keeps what is not said", () => {
   const { camera } = after("camera", { x: -5, z: 1e9 }).ctx.viewer;
   assert.deepEqual([camera.target[0], camera.target[2]], [0, 4096]);

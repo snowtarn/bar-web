@@ -1,10 +1,9 @@
-// The player overview in the top right corner: a row per ally team and per team with BAR's
-// stacked energy and metal bars; a tap expands a row. Rows are made once and updated in place.
-// The page applies the actions by the toggle rule (interface.mjs).
+// The list of players as it is drawn: a row per side and per player with BAR's stacked energy and
+// metal bars; a tap expands a row. Rows are made once and updated in place.
 
-import { amount } from "../../ui/amount.mjs";
-import { element } from "../../ui/dom.mjs";
-import { icon } from "../../ui/icons.mjs";
+import { amount } from "../../../ui/amount.mjs";
+import { DomWriter, element } from "../../../ui/dom.mjs";
+import { icon } from "../../../ui/icons.mjs";
 
 function bars() {
   const energy = element("i", { className: "energy" }, [element("b")]);
@@ -23,12 +22,15 @@ function barLegend() {
   ]);
 }
 
-function setBars(box, metal, energy) {
+// By the toggle rule: the same side's again goes back to what was before.
+const toggleFog = ({ side }, send) => send("fog", { side, toggle: true });
+
+function setBars(writer, box, metal, energy) {
   const [e, m] = box.children;
-  e.firstChild.style.width = `${(energy.fill * 100).toFixed(1)}%`;
-  m.firstChild.style.width = `${(metal.fill * 100).toFixed(1)}%`;
-  e.title = `Energy ${amount(energy.current)} / ${amount(energy.storage)}`;
-  m.title = `Metal ${amount(metal.current)} / ${amount(metal.storage)}`;
+  writer.style(e.firstChild, "width", `${(energy.fill * 100).toFixed(1)}%`);
+  writer.style(m.firstChild, "width", `${(metal.fill * 100).toFixed(1)}%`);
+  writer.title(e, `Energy ${amount(energy.current)} / ${amount(energy.storage)}`);
+  writer.title(m, `Metal ${amount(metal.current)} / ${amount(metal.storage)}`);
 }
 
 function flows(kind) {
@@ -43,26 +45,26 @@ function button(text, title, onclick, children = []) {
   );
 }
 
-function allyHead(group, actions) {
+function sideHead(group, send) {
   const head = element("button", {
     type: "button",
     className: "ally-head",
     title: "See the game as this team sees it (again: everything)",
-    dataset: { ally: String(group.allyTeam), tracked: "fog" },
+    dataset: { ally: String(group.side), tracked: "fog" },
   });
   const label = element("span", { className: "label" }, [group.label, icon("eye", 12)]);
   head.append(label, bars());
-  head.addEventListener("click", () => actions.view(group.allyTeam));
+  head.addEventListener("click", () => toggleFog(group, send));
   return head;
 }
 
-function teamRow(row, actions) {
+function playerRow(row, toggleDetails) {
   const li = element("div", {
     className: "player",
     role: "button",
     tabIndex: 0,
     title: "Details (again: close)",
-    dataset: { team: String(row.team), tracked: "player_row" },
+    dataset: { team: String(row.player), tracked: "player_row" },
   });
   li.append(
     element("span", {
@@ -73,16 +75,16 @@ function teamRow(row, actions) {
     }),
     element("span", {
       className: "name",
-      textContent: row.ai ? `${row.name} (AI)` : row.name,
+      textContent: row.name,
       style: `--team: ${row.colour}`,
     }),
     bars(),
     flows("metal"),
     flows("energy"),
   );
-  li.addEventListener("click", () => actions.expand(row.team));
+  li.addEventListener("click", () => toggleDetails(row));
   li.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") actions.expand(row.team);
+    if (e.key === "Enter") toggleDetails(row);
   });
   return li;
 }
@@ -104,14 +106,14 @@ function detailLine(kind, label) {
   ]);
 }
 
-function details(row, actions) {
-  const camera = button("", "", () => actions.camera(row));
+function details(row, send) {
+  const camera = button("", "", () => send("follow", { player: row.player, toggle: true }));
   camera.className = "camera";
   camera.dataset.tracked = "follow";
-  const view = button("", "", () => actions.view(row.allyTeam));
+  const view = button("", "", () => toggleFog(row, send), [icon("eye", 14), "Their fog"]);
   view.className = "their-view";
   view.dataset.tracked = "fog";
-  return element("div", { className: "more", dataset: { team: String(row.team) } }, [
+  return element("div", { className: "more", dataset: { team: String(row.player) } }, [
     detailLine("metal", "M"),
     detailLine("energy", "E"),
     element("div", { className: "line units" }),
@@ -126,7 +128,7 @@ function fillLine(line, r) {
   out.textContent = `−${amount(r.expense)}`;
 }
 
-function fillDetails(more, row, state, viewing) {
+function fillDetails(more, row, viewing) {
   const [metal, energy, units, actions] = more.children;
   fillLine(metal, row.metal);
   fillLine(energy, row.energy);
@@ -134,21 +136,18 @@ function fillDetails(more, row, state, viewing) {
   if (row.units !== null) parts.push(`${row.units} units`);
   if (row.killed !== null) parts.push(`${row.killed} killed`);
   if (row.lost !== null) parts.push(`${row.lost} lost`);
-  if (row.dead) parts.push("out");
+  if (row.out) parts.push("out");
   units.textContent = parts.join(" · ");
   const [camera, view] = actions.children;
-  const following = row.cameraPlayer !== null && state.followed === row.cameraPlayer;
-  const label = row.cameraPlayer === null ? "No camera" : following ? "Following" : "Camera";
-  camera.replaceChildren(icon("camera", 14), label);
-  camera.disabled = row.cameraPlayer === null;
-  camera.classList.toggle("on", following);
-  camera.title =
-    row.cameraPlayer === null
-      ? "This replay has no camera of this player"
-      : following
-        ? "Stop following (the camera stays where it is)"
-        : "Watch through this player's camera (with their team's fog, if a fog is on)";
-  view.replaceChildren(icon("eye", 14), "Their fog");
+  const label = !row.camera ? "No camera" : row.followed ? "Following" : "Camera";
+  if (camera.textContent !== label) camera.replaceChildren(icon("camera", 14), label);
+  camera.disabled = !row.camera;
+  camera.classList.toggle("on", row.followed);
+  camera.title = !row.camera
+    ? "This replay has no camera of this player"
+    : row.followed
+      ? "Stop following (the camera stays where it is)"
+      : "Watch through this player's camera (with their team's fog, if a fog is on)";
   view.classList.toggle("on", viewing);
   view.title = viewing ? "Fog of war off (everything shown)" : "See the game as this team sees it";
 }
@@ -158,82 +157,82 @@ function markHandle(handle, on) {
   if (handle.classList.contains("on") !== on) handle.classList.toggle("on", on);
 }
 
-function structureKey(overview, state) {
-  const groups = overview.allyTeams.map(
-    (g) => `${g.allyTeam}:${g.rows.map((r) => `${r.team}/${r.name}/${r.colour}`).join(",")}`,
+// What the rows are made of: with another they are made anew.
+function structureKey({ sides, chosen, spectators }) {
+  const groups = sides.map(
+    (g) => `${g.side}:${g.rows.map((r) => `${r.player}/${r.name}/${r.colour}`).join(",")}`,
   );
-  return `${groups.join("|")}#${state.expanded}#${overview.spectators.join(",")}`;
+  return `${groups.join("|")}#${chosen}#${spectators.join(",")}`;
 }
 
-export function mountPlayerView(root, actions) {
-  const handle = element("button", {
-    type: "button",
-    className: "handle",
-    title: "Players",
-    dataset: { panel: "players" },
-  });
-  handle.append(icon("players", 16));
+/**
+ * Draws the list into a place's `element` and puts its `handle` in the head: {update(listOf)}.
+ * `send(type, fields)`: to the player.
+ */
+export function mountListView({ element: view, handle }, send) {
   const fog = element("button", { type: "button", className: "fog", dataset: { tracked: "fog" } });
-  fog.addEventListener("click", () => actions.fog());
+  fog.addEventListener("click", () => send("fog", { toggle: true }));
   const head = element("div", { className: "head" }, [
     element("span", { className: "title", textContent: "Players" }),
     fog,
     handle,
   ]);
   const body = element("div", { className: "body" });
-  const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
-  root.append(view);
-  const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
+  view.append(head, barLegend(), body);
+  const writer = new DomWriter();
+  const state = { key: "", rows: new Map(), heads: new Map(), more: null, chosen: null };
+  const toggleDetails = ({ player }) =>
+    send("choose", { player: player === state.chosen ? null : player });
 
-  const rebuild = (overview, s) => {
+  const rebuild = (list) => {
     state.rows.clear();
     state.heads.clear();
     state.more = null;
     const parts = [];
-    for (const g of overview.allyTeams) {
-      const h = allyHead(g, actions);
-      state.heads.set(g.allyTeam, h);
+    for (const g of list.sides) {
+      const h = sideHead(g, send);
+      state.heads.set(g.side, h);
       parts.push(h);
       for (const r of g.rows) {
-        const row = teamRow(r, actions);
-        state.rows.set(r.team, row);
+        const row = playerRow(r, toggleDetails);
+        state.rows.set(r.player, row);
         parts.push(row);
-        if (r.team === s.expanded) {
-          state.more = details(r, actions);
+        if (r.player === list.chosen) {
+          state.more = details(r, send);
           row.classList.add("expanded");
           parts.push(state.more);
         }
       }
     }
-    if (overview.spectators.length > 0)
+    if (list.spectators.length > 0)
       parts.push(
         element("div", {
           className: "spectators",
-          textContent: `Spectators: ${overview.spectators.join(", ")}`,
+          textContent: `Spectators: ${list.spectators.join(", ")}`,
         }),
       );
     body.replaceChildren(...parts);
   };
 
-  const fill = (overview, s) => {
-    for (const g of overview.allyTeams) {
-      const h = state.heads.get(g.allyTeam);
-      setBars(h.lastChild, g.metal, g.energy);
+  const fill = (list) => {
+    for (const g of list.sides) {
+      const h = state.heads.get(g.side);
+      setBars(writer, h.lastChild, g.metal, g.energy);
       h.classList.toggle("on", g.viewing);
-      h.classList.toggle("dead", g.dead);
+      h.classList.toggle("dead", g.out);
       for (const r of g.rows) {
-        const row = state.rows.get(r.team);
+        const row = state.rows.get(r.player);
         const [, , box, metal, energy] = row.children;
-        setBars(box, r.metal, r.energy);
-        metal.textContent = `+${amount(r.metal.income)}`;
-        energy.textContent = `+${amount(r.energy.income)}`;
-        row.classList.toggle("dead", r.dead);
-        markFollowed(row, r.cameraPlayer !== null && r.cameraPlayer === s.followed);
-        if (r.team === s.expanded && state.more) fillDetails(state.more, r, s, g.viewing);
+        setBars(writer, box, r.metal, r.energy);
+        writer.text(metal, `+${amount(r.metal.income)}`);
+        writer.text(energy, `+${amount(r.energy.income)}`);
+        row.classList.toggle("dead", r.out);
+        markFollowed(row, r.followed);
+        if (r.player === list.chosen) fillDetails(state.more, r, g.viewing);
       }
     }
-    const viewing = overview.allyTeams.find((g) => g.viewing);
-    markHandle(handle, Boolean(viewing) || s.followed !== null);
+    const viewing = list.sides.find((g) => g.viewing);
+    markHandle(handle, Boolean(viewing) || list.following);
     const label = viewing ? `Fog: ${viewing.label}` : "Fog: off";
     if (fog.textContent !== label) fog.replaceChildren(icon("eye", 14), label);
     fog.classList.toggle("on", Boolean(viewing));
@@ -243,18 +242,16 @@ export function mountPlayerView(root, actions) {
   };
 
   return {
-    view,
-    handle,
-    update(overview, s) {
-      const key = structureKey(overview, s);
+    update(list) {
+      const key = structureKey(list);
       if (key !== state.key) {
         state.key = key;
-        rebuild(overview, s);
+        rebuild(list);
       }
-      fill(overview, s);
+      fill(list);
       // Scrolled after filling, once its numbers are in.
-      if (s.expanded !== state.expanded) {
-        state.expanded = s.expanded;
+      if (list.chosen !== state.chosen) {
+        state.chosen = list.chosen;
         state.more?.scrollIntoView({ block: "nearest" });
       }
     },

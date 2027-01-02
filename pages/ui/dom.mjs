@@ -39,7 +39,7 @@ export function setFlag(name, on) {
   if (root.getAttribute(attribute) !== value) root.setAttribute(attribute, value);
 }
 
-// Writes text and style only when they differ from what this writer last wrote. Any write
+// Writes text, titles and style only when they differ from what this writer last wrote. Any write
 // restyles the page, which an every-frame update cannot afford on a slow phone. It assumes it is
 // the only writer of what it writes.
 export class DomWriter {
@@ -49,6 +49,13 @@ export class DomWriter {
   text(el, value) {
     if (!this.#changed(el, "textContent", value)) return false;
     el.textContent = value;
+    return true;
+  }
+
+  /** True if it changed. */
+  title(el, value) {
+    if (!this.#changed(el, "title", value)) return false;
+    el.title = value;
     return true;
   }
 

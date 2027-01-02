@@ -15,6 +15,10 @@ const RESOURCES = {
   energyExpense: "number",
 };
 
+const ECONOMY = { player: "whole", side: "whole", ...RESOURCES };
+// Of the player whose details are open alone.
+const DETAILS = { units: "whole?", killed: "whole?", lost: "whole?" };
+
 const PLACE = { x: "number?", y: "number?", z: "number?" };
 
 /** What the page around the player says. */
@@ -27,8 +31,9 @@ export const TO_PLAYER = {
   pause: {},
   seek: { seconds: "number" },
   speed: { speed: "number" },
-  follow: { player: "whole?" },
-  fog: { side: "whole?" },
+  follow: { player: "whole?", toggle: "yes?" },
+  fog: { side: "whole?", toggle: "yes?" },
+  choose: { player: "whole?" },
   camera: {
     x: "number",
     y: "number?",
@@ -96,13 +101,19 @@ export const FROM_PLAYER = {
         out: "yes",
         camera: "yes",
         startName: "text?",
+        ai: "yes?",
       },
       256,
     ],
+    spectators: [{ name: "text" }, 256],
   },
   economy: {
-    players: [{ player: "whole", side: "whole", ...RESOURCES }, 256],
+    players: [{ ...ECONOMY, ...DETAILS }, 256],
     seconds: "number?",
+    outOrHidden: [
+      { ...ECONOMY, metalExpense: "number?", energyExpense: "number?", ...DETAILS },
+      256,
+    ],
   },
   game: {
     wind: "number?",

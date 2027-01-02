@@ -3,7 +3,8 @@
 // (income-split.mjs). Beside both the wind and the commanders still alive.
 import { DomWriter, element } from "../../../ui/dom.mjs";
 import { icon } from "../../../ui/icons.mjs";
-import { fillOf, resourceFigures } from "./model.mjs";
+import { fillOf } from "../../../ui/stock.mjs";
+import { resourceFigures } from "./model.mjs";
 
 const span = (className, textContent = "") => element("span", { className, textContent });
 

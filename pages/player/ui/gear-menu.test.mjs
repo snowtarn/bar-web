@@ -55,14 +55,14 @@ test("keeping the bar shown is offered on a laptop alone", () => {
   assert.deepEqual(labels("large"), []);
 });
 
-// A page on a phone whose player overview is `hidden` where BAR draws its own panels.
+// A page on a phone whose list of players is `hidden` where BAR draws its own panels.
 const phonePage = (hidden) => ({
   layout: "phone",
   resources: { on: true, asked: false },
   settings: { spoilers: false },
-  players: { expanded: null },
+  players: { expanded: null, shown: !hidden },
   world: () => ({ teams: [], players: [], states: null }),
-  playerView: { view: { hidden }, update() {} },
+  playerList: { show() {} },
   resourceBars: { show() {} },
   parts: { tell() {} },
 });

@@ -148,8 +148,9 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `play`, `pause` | | |
 | `seek` | `seconds` number | |
 | `speed` | `speed` number, 0.25 to 32 | |
-| `follow` | `player` whole? | the camera of a player who has one. Null frees it |
-| `fog` | `side` whole? | the game as this side sees it. Null shows everything |
+| `follow` | `player` whole?, `toggle` yes/no? | the camera of a player who has one. Null frees it. With `toggle` the same message again, or Escape, goes back to the fog and the camera of before, as with our own buttons |
+| `fog` | `side` whole?, `toggle` yes/no? | the game as this side sees it. Null shows everything. `toggle` as with `follow`. Null with `toggle` switches the fog off, and on again as it was, or else to the side in view |
+| `choose` | `player` whole? | opens a player's details in the list, and shows their resource bars. Null closes them |
 | `camera` | `x`, `z` number, `y`, `distance`, `yaw`, `pitch` number? | looks at a place, and follows nobody |
 | `quality` | `quality` text | `auto`, `low`, `medium`, `high` or `ultra` |
 | `moment` | `id` text, `seconds` number, `x`, `y`, `z` number? | goes there as a press on a mark does: to five seconds before, and near the place if there is one. The same `id` again goes back to where the viewer was, and so does Escape |
@@ -177,15 +178,16 @@ And the state, for those who subscribed, at most four times a second and only wh
 | Topic | Fields |
 | --- | --- |
 | `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?, `winner` whole?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere. `winner`: the side that won, told only while the last moment is shown, and where `stats.json` says that all others were eliminated |
-| `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
-| `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, `seconds` number?. The rates are a second's, and `seconds` is the time the numbers are of |
+| `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?, `ai` yes/no?}, `spectators` of {`name` text}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
+| `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number, `units`, `killed`, `lost` whole?}, `seconds` number?, `outOrHidden` of the same. The rates are a second's, and `seconds` is the time the numbers are of. `units` (alive now), `killed` and `lost` are told of the `chosen` player alone. `outOrHidden`: the players who are out or whom the fog hides, and are not in `players`. Their expense is told like `units` |
 | `game` | `wind` number?, `commanders` whole?, `sides` of {`side`, `commanders` whole}. `wind`: its speed as the game shows it, right to about 1, null where the recording does not have it. `commanders`: how many are alive, of each side and in all. Decoys are not counted |
 | `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text, `spoilers` yes/no?, `chosen` whole?. `chosen`: the player whose details are open in the list. `spoilers`: the viewer wants to see what is still to come |
 | `events` | `events` of {`seconds` number, `kind` text, `player`, `side` whole?, `x`, `y`, `z` number?}, the replay's own marks |
 
-With a side's fog on, `economy` has that side's players alone: what the viewer chose not to see is not
-told either. `game` then has that side's commanders and how many there are in all, which the game tells every
-player. What a page shows of its own is its own business.
+With a side's fog on, `players` in `economy` has that side's players alone: what the viewer chose not to
+see should not be shown. Our own list of players still shows everybody's store and income, which is what
+`outOrHidden` is for. `game` then has that side's commanders and how many there are in all, which the game
+tells every player. What a page shows of its own is its own business.
 
 ### Parts
 

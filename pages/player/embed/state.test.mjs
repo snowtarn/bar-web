@@ -7,6 +7,8 @@ import { frameOf, momentKey, StateTeller, stateOf } from "./state.mjs";
 
 const playersIn = (topic, ctx) => stateOf(topic, ctx).players.map((p) => p.player);
 
+const restOf = (ctx) => stateOf("economy", ctx).outOrHidden.map((p) => p.player);
+
 test("every topic is as the protocol says", () => {
   const { ctx } = fakeGame();
   for (const topic of TOPICS) {
@@ -35,18 +37,21 @@ test("a player has a name, a colour, a side, and perhaps a camera", () => {
     out: false,
     camera: true,
     startName: "Bobby",
+    ai: false,
   });
 });
 
 test("the economy is everybody's who still plays", () => {
   assert.deepEqual(playersIn("economy", fakeGame().ctx), [0, 1, 2]);
   assert.deepEqual(playersIn("economy", fakeGame({ carolOut: true }).ctx), [0, 1]);
+  assert.deepEqual(restOf(fakeGame({ carolOut: true }).ctx), [2]);
 });
 
 test("with a side's fog the other side's economy is not told", () => {
   const { ctx } = fakeGame();
   ctx.wantedView = 1;
   assert.deepEqual(playersIn("economy", ctx), [1, 2]);
+  assert.deepEqual(restOf(ctx), [0]);
   assert.equal(stateOf("view", ctx).side, 1);
 });
 
@@ -72,6 +77,31 @@ test("what a recording does not have of the game is null", () => {
   const { ctx } = fakeGame();
   Object.assign(ctx, { windKnown: false, viewer: null });
   assert.deepEqual(stateOf("game", ctx), { wind: null, commanders: null, sides: [] });
+});
+
+test("units and losses are told of the player whose details are open alone", () => {
+  const { ctx } = fakeGame();
+  ctx.players = { expanded: 1 };
+  assert.deepEqual(
+    stateOf("economy", ctx).players.map((p) => p.units),
+    [null, 1, null],
+  );
+});
+
+test("with a side's fog the others' numbers are those of our own list and no more", () => {
+  const { ctx } = fakeGame();
+  Object.assign(ctx, { wantedView: 0, players: { expanded: 2 } });
+  const shown = ({ player, metal, metalExpense, energyExpense, units }) => ({
+    player,
+    metal,
+    metalExpense,
+    energyExpense,
+    units,
+  });
+  assert.deepEqual(stateOf("economy", ctx).outOrHidden.map(shown), [
+    { player: 1, metal: 20, metalExpense: null, energyExpense: null, units: null },
+    { player: 2, metal: 30, metalExpense: 1, energyExpense: 1, units: 1 },
+  ]);
 });
 
 test("who is followed is told by the player's number", () => {
