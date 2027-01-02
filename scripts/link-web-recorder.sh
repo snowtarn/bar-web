@@ -27,10 +27,11 @@ link_command() {
   echo "${command//-o $SCRIPT/-o $out/$SCRIPT}"
 }
 
-# What package-engine.sh reads beside the script and the program.
+# What package-engine.sh reads beside the script and the program. A recorder has no AIs.
 link_data() {
-  local build=$1 out=$2 name
-  for name in AI base; do ln -s "$build/$name" "$out/$name"; done
+  local build=$1 out=$2
+  ln -s "$build/base" "$out/base"
+  mkdir "$out/AI"
   cp "$build/CMakeCache.txt" "$build/VERSION" "$out/"
   sed "s|$build|$out|g" "$build/springsettings.cfg" >"$out/springsettings.cfg"
 }

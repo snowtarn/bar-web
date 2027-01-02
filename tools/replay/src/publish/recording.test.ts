@@ -10,7 +10,7 @@ const REPO = join(import.meta.dirname, "../../../..");
 // recording's stream changes, raise its version (recording.ts); either way, record both.
 const RECORDED = {
   version: 1,
-  fingerprint: "31f00b6a7eccb713ac2ee6ac5fce912a351fb60b0f6f9b0404755026215d4394",
+  fingerprint: "3c8b0ea933eb289964d9d6357c56f904e59df2c37428d693952506b6710efe21",
 };
 
 test("a change to the exporter, the recorder or the encoder comes with a decision about the recordings' version", () => {

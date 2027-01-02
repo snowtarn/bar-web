@@ -22,8 +22,10 @@ Build, check and browser scripts. Each script's header says what it does and how
 | `engine-source.sh` | Upstream's engine tag with the patch series applied, for a recorder release or the site's engine (`ENGINE_MIRROR`: from a local clone) |
 | `build-recorder.sh` | The recording build: wasm64 for Node with the recorder, optimised, kept for the layout version |
 | `release-recorder.sh` | A recorder release file: the engine source, its wasm64 build for Node, packed ([releases](../docs/releases.md)) |
+| `release-light-recorder.sh` | The same of the version's light engine, which needs much less memory |
+| `light-recorder.patch` | The light recorder's own change, on top of the light engine's patch |
 | `pack-recorder.sh` | A recorder build (wasm64 for Node) packed as its release file |
-| `recorder-key.sh` | The key a recorder release is kept under: the engine tag and a hash of its inputs |
+| `recorder-key.sh` | The key a recorder release is kept under: the engine tag and a hash of its inputs (`--light`: the light recorder's) |
 | `release-pr-downloader.sh` | A pr-downloader release file: only that submodule of the engine, patched and built natively for amd64 ([releases](../docs/releases.md)) |
 | `pr-downloader-key.sh` | The key a pr-downloader release is kept under: the engine tag and a hash of its inputs |
 | `pack-replay-tool.sh` | The replay tool's release bundle ([releases](../docs/releases.md)) |
@@ -37,6 +39,7 @@ Build, check and browser scripts. Each script's header says what it does and how
 | `run-synctest.sh` | Upstream's sync test with one engine, native or wasm: prints its digest |
 | `wasm-headless.sh` | The wasm engine under Node as if it were the native binary |
 | `package-engine.sh` | The engine's browser build as it is stored and published |
+| `build-web-recorder.sh` | The contribute page's recorder as a site's engine package: the light recorder built, linked for browsers and packed |
 | `link-web-recorder.sh` | The recording build for Node linked for browsers: what the contribute page runs |
 | `build-brotli.sh` | The contribute page's brotli encoder in WebAssembly (`pages/contribute/brotli/`) |
 | `build-site-engine.sh` | The site's engine package from this checkout: engine source, web build and package in a kept folder |

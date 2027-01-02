@@ -2,9 +2,10 @@
 # The supported engine versions, oldest first: upstream tags with a series in
 # engine/versions/<tag>/. Scripts act on ENGINE_VERSION (default engine/default-version.txt).
 #
-# Usage: scripts/engine-versions.sh [--barb | --light | --default]
+# Usage: scripts/engine-versions.sh [--barb | --light | --recorder | --default]
 #   --barb      only the versions with a BARb series
 #   --light     only the versions with a light engine (engine/light/<tag>/)
+#   --recorder  only the versions with a recorder for the contribute page: the light engine's
 #   --default   the default version only
 
 set -euo pipefail
@@ -19,9 +20,9 @@ main() {
         [[ ! -f $(ENGINE_VERSION=$version barb_series_dir)/barb.patch ]] || echo "$version"
       done
       ;;
-    --light) light_versions ;;
+    --light | --recorder) light_versions ;;
     --default) default_engine_version ;;
-    *) die "usage: $0 [--barb | --light | --default]" ;;
+    *) die "usage: $0 [--barb | --light | --recorder | --default]" ;;
   esac
 }
 

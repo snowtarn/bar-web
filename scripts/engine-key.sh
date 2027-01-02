@@ -2,9 +2,9 @@
 # The site engine package's key: `<engine tag>-i<live version>-<hash>`, the hash being the
 # first 16 hex digits of a SHA-256 over every tracked input of build-site-engine.sh, without the
 # files of engine/ that no page's build reads (NOT_IN_PACKAGE). Same key, same package. The BARb package's key ends in -barb,
-# the light engine's in -light.
+# the light engine's in -light, the contribute page's recorder's (build-web-recorder.sh) in -recorder.
 #
-# Usage: scripts/engine-key.sh [--barb | --light | --list]   (--list prints the tracked input files)
+# Usage: scripts/engine-key.sh [--barb | --light | --recorder | --list]   (--list prints the tracked input files)
 
 set -euo pipefail
 source "$(dirname "$0")/engine-lib.sh"
@@ -37,6 +37,21 @@ NOT_IN_PACKAGE=(
   ':(exclude)engine/*.md'
 )
 
+# The contribute page's recorder: the recorder is in this one.
+with_recorder() {
+  export ENGINE_EDITION=light
+  NOT_IN_PACKAGE=(':(exclude)engine/tests' ':(exclude)engine/recoil/surface.txt' ':(exclude)engine/*.md')
+  INPUTS+=(
+    scripts/build-recorder.sh
+    scripts/build-web-recorder.sh
+    scripts/light-recorder.patch
+    scripts/link-web-recorder.sh
+    scripts/pack-recorder.sh
+    scripts/release-light-recorder.sh
+    scripts/release-recorder.sh
+  )
+}
+
 # git ls-files of the inputs, with the options given.
 list_inputs() {
   local engine
@@ -54,8 +69,9 @@ main() {
     "") ;;
     --barb) suffix=-barb ;;
     --light) suffix=-light; export ENGINE_EDITION=light ;;
+    --recorder) suffix=-recorder; with_recorder ;;
     --list) list_inputs | sort; return ;;
-    *) die "usage: $0 [--barb | --light | --list]" ;;
+    *) die "usage: $0 [--barb | --light | --recorder | --list]" ;;
   esac
   local tag
   tag=$(upstream_field tag)

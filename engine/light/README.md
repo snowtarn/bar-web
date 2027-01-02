@@ -5,6 +5,7 @@ The light engine: the third engine a site serves, for every game but a player's 
 It must stay in sync with the version's own engine and with upstream's: replays recorded elsewhere play on it, and a room's players may run either.
 
 - **Build:** `scripts/build-site-engine.sh --light`; its key is `scripts/engine-key.sh --light`, and `ENGINE_EDITION=light` makes the other engine scripts take the patch too. `scripts/engine-versions.sh --light` lists the versions that have one. A replay of a version without one runs that version's own engine.
+- **Recorder:** `scripts/release-light-recorder.sh` builds it for Node with the recorder (no AIs), for recording on a machine with little memory. The recorder takes what the render interface publishes, which the light engine keeps whole. `scripts/light-recorder.patch` comes on top: a fix for L27, where worker threads could grow a map at the same time.
 - **Change:** in an engine clone, commit the version's series, then the light changes on a branch on top; `scripts/engine-patches.sh export-light <clone> <commit with the series> <branch>` writes the patch.
 
 ## What it changes

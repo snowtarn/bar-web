@@ -1,5 +1,5 @@
 // The sources that make a published recording's stream, and a fingerprint of them
-// (recording.ts): the engine's patch series and the exporter and recorder compiled into
+// (recording.ts): the engine's patch series, the light engine's patch and the exporter and recorder compiled into
 // it, the recorder's wasm build, and the record and encode commands, followed through
 // their imports (the stored format's code included: a change
 // there that keeps the format version can still change what is written).
@@ -14,6 +14,8 @@ const ENCODER_ENTRIES = [
 /** The engine side and the steps that run it, taken whole. */
 export const RECORDER_SOURCES = [
   "engine/versions",
+  "engine/light",
+  "scripts/light-recorder.patch",
   "engine/RecoilModule.cmake",
   "engine/recoil",
   "engine/render-interface",

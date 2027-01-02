@@ -1,0 +1,17 @@
+# The light recorder's own change, on top of the light engine's patch (release-light-recorder.sh).
+# The light engine reserves no room in this map (L27 in engine/light/README.md), and the map's
+# operator[] grows it when it is full, also for a key it has. Worker threads call it here, so the
+# engine crashed ("memory access out of bounds") at the number of units at which the map was full.
+
+--- a/rts/Rendering/Common/ModelDrawerData.h
++++ b/rts/Rendering/Common/ModelDrawerData.h
+@@ -169,7 +169,8 @@
+ 	if (lastUploadFrameIt->second >= gs->frameNum)
+ 		return;
+ 
+-	ScopedTransformMemAlloc& stma = GetObjectTransformMemAlloc(o);
++	// several threads are here at once: find() only reads the map, operator[] may grow it
++	ScopedTransformMemAlloc& stma = scTransMemAllocMap.find(o)->second;
+ 
+ 	const auto& tmPrev = o->preFrameTra;
+ 	const auto  tmCurr = Transform::FromMatrix(o->GetTransformMatrix(true)); //synced transform

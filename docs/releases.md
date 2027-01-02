@@ -24,6 +24,11 @@ hour to build from nothing; it changes only when the engine does, so it is kept 
 pack it). A release whose key is stored already takes that recorder and builds nothing, so one key
 always serves one file.
 
+`scripts/release-light-recorder.sh` makes a second recorder, of the version's light engine
+([engine/light](../engine/light/README.md)): the same file for the same tool, for a machine with little
+memory. Its key is `scripts/recorder-key.sh --light`. No release names it. `scripts/build-web-recorder.sh` links the same build
+for the contribute page (docs/site.md).
+
 pr-downloader has a key of its own, `scripts/pr-downloader-key.sh`: `<engine tag>-<hash>`, the hash
 over the version's `upstream.txt`, its patch and the script that builds it. It takes under a minute
 to build (`scripts/release-pr-downloader.sh <work dir> <out.tar.zst>`), and two builds with the same
