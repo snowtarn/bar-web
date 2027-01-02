@@ -45,12 +45,10 @@ const timeOf = ({ transport, seekToggle }) => ({
   moment: momentOf({ seekToggle }),
 });
 
-const rowsOf = (overview) => overview.allyTeams.flatMap((group) => group.rows);
-
 function playersOf(ctx, overview) {
   const started = new Map((ctx.stats?.teams ?? []).map((t) => [t.team, t.name]));
   return {
-    players: rowsOf(overview()).map((row) => ({
+    players: overview().rows.map((row) => ({
       player: row.team,
       side: row.allyTeam,
       name: row.name.slice(0, 200),
@@ -85,7 +83,7 @@ function economyOf(ctx, overview) {
   const { frame } = overview();
   const plays = (row) => !row.dead && row.units !== null;
   const seen = (row) => plays(row) && (fog === NO_FOG || row.allyTeam === fog);
-  const rows = rowsOf(overview());
+  const rows = overview().rows;
   const chosen = ctx.players?.expanded ?? null;
   return {
     seconds: frame === null ? null : rounded(secondsOf(ctx.transport, frame), 3),
@@ -99,7 +97,7 @@ function economyOf(ctx, overview) {
 function gameOf(ctx, overview) {
   const { wind } = overview();
   const fog = ctx.wantedView ?? NO_FOG;
-  const sides = ctx.viewer?.units ? commandersBySide(rowsOf(overview()), ctx.viewer) : null;
+  const sides = ctx.viewer?.units ? commandersBySide(overview().rows, ctx.viewer) : null;
   return {
     wind: ctx.windKnown && wind !== null ? rounded(wind, 1) : null,
     commanders: sides?.reduce((sum, { commanders }) => sum + commanders, 0) ?? null,

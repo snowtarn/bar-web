@@ -22,6 +22,7 @@ import { track } from "../../usage/track.mjs";
 import { CursorView, cursorSettings } from "../cursors/wiring.mjs";
 import { debugHandle } from "../debug/active.mjs";
 import { Parts } from "../parts/host.mjs";
+import { mountPlayerList } from "../parts/players/panel.mjs";
 import { mountResourceBars } from "../parts/resources/panel.mjs";
 import { mountAboutView } from "./about-view.mjs";
 import { staysShown } from "./bar-model.mjs";
@@ -50,7 +51,7 @@ import { cameraPose, moveCamera } from "./move-camera.mjs";
 import { collapsible, panelBody } from "./panels.mjs";
 import { mountPlaybackBar } from "./playback-bar.mjs";
 import { cameraAt, poseOnScreen } from "./player-model.mjs";
-import { mountPlayers, updatePlayers } from "./player-wiring.mjs";
+import { updatePlayers } from "./player-wiring.mjs";
 import { wireResume } from "./resume.mjs";
 import { fullscreenSupported, installedApp, offersFullscreen } from "./screen.mjs";
 import { seekByToggle, seekToFight, stepBy } from "./seeks.mjs";
@@ -446,6 +447,7 @@ export function mountInterface(root, options) {
     speedToggle: new Toggle(),
     graphToggle: new Toggle(),
     undo: new UndoStack(),
+    players: { expanded: null, shown: true }, // expanded: whose details are open
     keepBar: isOn("keepbar", new URLSearchParams(location.search)),
     resources: resourcesStart(new URLSearchParams(location.search)),
     ...options,
@@ -512,7 +514,7 @@ export function mountInterface(root, options) {
     markMenu(ctx);
     updatePlayers(ctx);
   };
-  const players = mountPlayers(ctx);
+  ctx.playerList = mountPlayerList(ctx.parts.player("players"));
   ctx.resourceBars = mountResourceBars(ctx.parts.player("resources"), ctx.resources);
   ctx.panels = {
     minimap: collapsible("minimap", handleFor(root, "minimap", "map"), {
@@ -523,7 +525,7 @@ export function mountInterface(root, options) {
         noteMinimap(ctx);
       },
     }),
-    players: collapsible("players", players.handle, {
+    players: collapsible("players", ctx.playerList.handle, {
       title: "the players",
       open: open.players,
     }),

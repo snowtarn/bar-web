@@ -127,7 +127,7 @@ export function keepBarChoice(ctx, choice) {
 
 // Not where BAR's own top bar shows them (player-wiring.mjs leavePlayersToBar).
 export function resourcesChoice(ctx, choice) {
-  if (!ctx.playerView || ctx.playerView.view.hidden) return [];
+  if (!ctx.players.shown) return [];
   const set = (on) => {
     ctx.resources.on = on;
     updatePlayers(ctx);

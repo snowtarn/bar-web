@@ -14,7 +14,7 @@ import { ICONS, SHAPES } from "./protocol.mjs";
 import { frameOf, momentKey } from "./state.mjs";
 
 const SPEED = { least: 0.25, most: 32 };
-const groupsOf = (ctx) => overviewOf(ctx).allyTeams;
+const rowsOf = (ctx) => overviewOf(ctx).rows;
 
 function playbackOn(ctx, clock) {
   const { transport } = ctx;
@@ -34,9 +34,7 @@ function setSpeed(ctx, speed, playback) {
 }
 
 function rowOf(ctx, player) {
-  const row = groupsOf(ctx)
-    .flatMap((group) => group.rows)
-    .find((r) => r.team === player);
+  const row = rowsOf(ctx).find((r) => r.team === player);
   if (!row) throw new Refused(`there is no player ${player}`);
   return row;
 }
@@ -57,7 +55,7 @@ function choose(ctx, player) {
 }
 
 function showSide(ctx, { side, toggle }) {
-  if (side !== null && !groupsOf(ctx).some((group) => group.allyTeam === side))
+  if (side !== null && !rowsOf(ctx).some((row) => row.allyTeam === side))
     throw new Refused(`there is no side ${side}`);
   if (!toggle) ctx.setView(side ?? NO_FOG);
   else if (side === null) ctx.toggleFog();
