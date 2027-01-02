@@ -3802,6 +3802,11 @@ return;
 vec3 n = normalize(vOut);
 float time = vState.y;
 float facing = clamp(dot(n, normalize(vToEye)), 0.0, 1.0);
+if (vState.x < 0.0) {
+float light = -vState.x * pow(facing, 4.0);
+fragColour = vec4((vRim + vec3(0.25)) * light, 0.0);
+return;
+}
 vec3 base = mix(vRim, vHeart, facing);
 vec2 spin = vec2(cos(time * 0.5), sin(time * 0.5));
 vec3 turned = vec3(n.x * spin.x + n.z * spin.y, n.y, n.z * spin.x - n.x * spin.y);

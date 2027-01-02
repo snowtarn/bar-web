@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { PALETTE_FLOATS, PaletteStore } from "../models/palette-store.ts";
 import type { UnitDefInfo } from "../reader/records.ts";
 import { frameOf, type TestUnit } from "../testing/frames.ts";
 import { UnitMirror } from "../units/unit-mirror.ts";
@@ -33,7 +34,16 @@ function mirrorOf(units: TestUnit[]): UnitMirror {
 function orbOf(unit: Partial<TestUnit> = {}, shown = true) {
   const mirror = mirrorOf([{ id: 0, def: REACTOR, x: 0, y: 100, ...unit }]);
   const o = orbs();
-  o.build({ mirror, shown: () => shown, colourOf: () => TEAM }, 1);
+  o.build(
+    {
+      mirror,
+      poses: { baseOf: () => -1 },
+      palette: new PaletteStore(1),
+      shown: () => shown,
+      colourOf: () => TEAM,
+    },
+    1,
+  );
   const v = [...o.data.subarray(0, o.count * ORB_FLOATS)].map((x) => Math.round(x * 100) / 100);
   return v.length
     ? { place: v.slice(0, 4), rim: v.slice(4, 7), damage: v[7], heart: v.slice(8, 11) }
@@ -78,5 +88,64 @@ test("a unit without an orb, not shown or still being built has none", () => {
 test("there is room for every orb of the units there are", () => {
   const o = orbs();
   o.reserveFor(mirrorOf(Array.from({ length: 600 }, (_, id) => ({ id, def: REACTOR, x: 0 }))));
+  assert.ok(o.data.length >= 600 * ORB_FLOATS);
+});
+
+function collector({
+  alpha = 1,
+  shown = true,
+  built = 65535,
+  name = "corsolar",
+  pieces = ["fan", "d1"],
+  base = 1,
+  hidden = 0,
+  modelFirst = false,
+} = {}) {
+  const o = new Orbs();
+  const mirror = mirrorOf([{ id: 2, def: 1, x: 10, y: 50, built }]);
+  if (modelFirst) o.modelLoaded(1, pieces);
+  o.setDefs([undefined, { name } as UnitDefInfo]);
+  if (!modelFirst) o.modelLoaded(1, pieces);
+  const palette = new PaletteStore(3);
+  const rest = [0, 0, 0, 1, 0, 0, 0, 0];
+  const fan = [0, 0, 0, 1, 0, 10, 0, hidden];
+  const open = [Math.SQRT1_2, 0, 0, Math.SQRT1_2, 0, 0, 0, 0];
+  palette.data.set([...fan, ...fan, ...rest, ...open], PALETTE_FLOATS);
+  o.build(
+    { mirror, poses: { baseOf: () => base }, palette, shown: () => shown, colourOf: () => TEAM },
+    alpha,
+  );
+  return [...o.data.subarray(0, o.count * ORB_FLOATS)].map((v) => Math.round(v * 1000) / 1000);
+}
+
+test("a collector's glow follows its fan and its panel's opening angle, also in reverse", () => {
+  assert.deepEqual(collector(), [10, 65, 0, 12, 1, 0, 0.4, -1, 0, 0, 0, 0]);
+  assert.equal(collector({ alpha: 0.5 })[7], -0.293);
+  assert.deepEqual(collector({ alpha: 0 }), []);
+  assert.deepEqual(collector({ name: "corsolar_scav" }), collector());
+  assert.deepEqual(collector({ modelFirst: true }), collector());
+});
+
+test("no solar glow without a visible, finished collector and both known pieces", () => {
+  for (const options of [
+    { shown: false },
+    { built: 30000 },
+    { pieces: ["fan"] },
+    { pieces: ["d1"] },
+    { base: -1 },
+    { hidden: 1 },
+    { name: "armstump" },
+  ])
+    assert.deepEqual(collector(options), []);
+});
+
+test("a collector model arriving while paused can grow the current frame's orb buffer", () => {
+  const o = new Orbs();
+  const mirror = mirrorOf(Array.from({ length: 600 }, (_, id) => ({ id, def: 1, x: 0 })));
+  o.setDefs([undefined, { name: "corsolar" } as UnitDefInfo]);
+  o.reserveFor(mirror);
+  assert.equal(o.modelLoaded(1, ["d1"]), false);
+  assert.equal(o.modelLoaded(1, ["d1", "fan"]), true);
+  o.reserveFor(mirror);
   assert.ok(o.data.length >= 600 * ORB_FLOATS);
 });

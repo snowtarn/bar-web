@@ -3650,6 +3650,10 @@ if (frame.mode.x == 1u) { return vec4f(f32(CLASS_EFFECT) / 255.0, 0.0, 0.0, 1.0)
 let n = normalize(in.out);
 let time = in.state.y;
 let facing = clamp(dot(n, normalize(in.toEye)), 0.0, 1.0);
+if (in.state.x < 0.0) {
+let light = -in.state.x * pow(facing, 4.0);
+return vec4f((in.rim + vec3f(0.25)) * light, 0.0);
+}
 let base = mix(in.rim, in.heart, facing);
 let spin = vec2f(cos(time * 0.5), sin(time * 0.5));
 let turned = vec3f(n.x * spin.x + n.z * spin.y, n.y, n.z * spin.x - n.x * spin.y);
