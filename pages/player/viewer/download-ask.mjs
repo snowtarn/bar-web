@@ -22,6 +22,7 @@ import {
   bytesToDownload,
   FIRST_VISIT,
   GAME_STORED_FILES,
+  GAME_TYPICAL_BYTES,
   noticeCard,
   remember,
   SKIP_BELOW_BYTES,
