@@ -96,6 +96,13 @@ const captionsMoved = (page: Page, top: string) =>
     return captions !== null && getComputedStyle(captions).top !== was;
   }, top);
 
+// Waits until they are back at `top`.
+const captionsBack = (page: Page, top: string) =>
+  page.waitForFunction((was) => {
+    const captions = document.querySelector("#captions");
+    return captions !== null && getComputedStyle(captions).top === was;
+  }, top);
+
 // The line of the chosen player's bars: a press shows their details under it, or hides them.
 const pressLine = (page: Page) =>
   page.locator("#resources .chosen").evaluate((line) => (line as HTMLElement).click());
@@ -110,19 +117,21 @@ test("the resource bars show the player chosen, and leave their room when they g
     await pressLine(page);
     await captionsMoved(page, before);
     await choose(page, null);
-    assert.equal(await captionsTop(page), before);
+    await captionsBack(page, before);
   });
 });
 
-test("no resource bars where BAR draws its own panels", async () => {
+test("no list of players and no resource bars where BAR draws its own panels", async () => {
   await withDemo(async (page) => {
     const before = await captionsTop(page);
     await choose(page, 1);
-    await page.locator("#players").evaluate((view) => {
-      (view as HTMLElement).hidden = true; // as player-wiring.mjs leavePlayersToBar
+    await page.evaluate(() => {
+      // biome-ignore lint/suspicious/noExplicitAny: the demo page's handle
+      (globalThis as any).demoUi.ctx.players.shown = false; // as player-wiring.mjs leavePlayersToBar
     });
+    await page.locator("#players").waitFor({ state: "hidden" });
     await page.locator("#resources").waitFor({ state: "hidden" });
-    assert.equal(await captionsTop(page), before);
+    await captionsBack(page, before);
   });
 });
 
