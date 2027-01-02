@@ -5,9 +5,6 @@
 import { amount } from "../../ui/amount.mjs";
 import { element } from "../../ui/dom.mjs";
 import { icon } from "../../ui/icons.mjs";
-import { comparesTeams, incomeSmoother, splitOf } from "./income-split.mjs";
-import { resourcePlayer } from "./player-view-model.mjs";
-import { mountResources } from "./resource-view.mjs";
 
 function bars() {
   const energy = element("i", { className: "energy" }, [element("b")]);
@@ -161,14 +158,6 @@ function markHandle(handle, on) {
   if (handle.classList.contains("on") !== on) handle.classList.toggle("on", on);
 }
 
-// The ally teams' shares of all income, null where they are not compared.
-function teamSplits(overview, state, smooth) {
-  const incomes = smooth(overview, state.frame);
-  if (!comparesTeams(overview, state.shown)) return null;
-  const [metal, energy] = ["metal", "energy"].map((resource) => splitOf(incomes, resource));
-  return metal || energy ? { metal, energy } : null;
-}
-
 function structureKey(overview, state) {
   const groups = overview.allyTeams.map(
     (g) => `${g.allyTeam}:${g.rows.map((r) => `${r.team}/${r.name}/${r.colour}`).join(",")}`,
@@ -194,8 +183,6 @@ export function mountPlayerView(root, actions) {
   const body = element("div", { className: "body" });
   const view = element("div", { id: "players", className: "ui view" }, [head, barLegend(), body]);
   root.append(view);
-  const resources = mountResources(root, view);
-  const smooth = incomeSmoother();
   const state = { key: "", rows: new Map(), heads: new Map(), more: null, expanded: null };
 
   const rebuild = (overview, s) => {
@@ -258,10 +245,7 @@ export function mountPlayerView(root, actions) {
   return {
     view,
     handle,
-    stop: resources.stop,
     update(overview, s) {
-      if (view.hidden) resources.update(null, null);
-      else resources.update(resourcePlayer(overview, s), teamSplits(overview, s, smooth));
       const key = structureKey(overview, s);
       if (key !== state.key) {
         state.key = key;

@@ -22,6 +22,7 @@ import { track } from "../../usage/track.mjs";
 import { CursorView, cursorSettings } from "../cursors/wiring.mjs";
 import { debugHandle } from "../debug/active.mjs";
 import { Parts } from "../parts/host.mjs";
+import { mountResourceBars } from "../parts/resources/panel.mjs";
 import { mountAboutView } from "./about-view.mjs";
 import { staysShown } from "./bar-model.mjs";
 import {
@@ -282,7 +283,6 @@ function updatePanels(ctx) {
   markMenu(ctx);
   ctx.chatView.update();
   updatePlayers(ctx);
-  ctx.parts.tell();
   ctx.cursorView.update();
 }
 
@@ -513,6 +513,7 @@ export function mountInterface(root, options) {
     updatePlayers(ctx);
   };
   const players = mountPlayers(root, ctx);
+  ctx.resourceBars = mountResourceBars(ctx.parts.player("resources"), ctx.resources);
   ctx.panels = {
     minimap: collapsible("minimap", handleFor(root, "minimap", "map"), {
       title: "the minimap",
@@ -609,7 +610,7 @@ export function mountInterface(root, options) {
     },
     stop() {
       running = false;
-      players.stop();
+      ctx.parts.stop();
       clearInterval(panelTimer);
       clearInterval(linkTimer);
     },

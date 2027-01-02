@@ -1,13 +1,23 @@
 // Where a part of the interface draws (host.mjs): an element of its own at a place of the screen
 // that the interface keeps for it. What else is there makes room.
 //   column   the left column, or the sheet on an upright phone: one at a time, the chat's too
+//   top      a strip at the top, between the minimap and the players, for one part
 
 import { element, setFlag } from "../../ui/dom.mjs";
+
+const GAP = 8; // CSS px (--gap)
+
+// Where the strip at the top ends, for what is under it, 0 while it is hidden.
+function noteTop(bottom) {
+  document.documentElement.style.setProperty("--resources-bottom", `${bottom}px`);
+}
 
 const COLUMN = { className: "ui view part-column", role: "region", hidden: true };
 
 export class Places {
   #columns = new Set();
+  #strip = null;
+  #sizes = null; // of what the strip at the top is between, and its own
 
   constructor(root, ctx) {
     Object.assign(this, { root, ctx });
@@ -15,8 +25,9 @@ export class Places {
 
   /** {element, show(on)}; `onClose`: another took the place. */
   make(where, id, options = {}) {
-    if (where !== "column") throw new Error(`there is no place ${where}`);
-    return this.#column(id, options);
+    if (where === "column") return this.#column(id, options);
+    if (where === "top") return this.#top(id);
+    throw new Error(`there is no place ${where}`);
   }
 
   #column(id, { label, onClose = () => {} }) {
@@ -34,6 +45,39 @@ export class Places {
     };
     this.#columns.add(place);
     return place;
+  }
+
+  #top(id) {
+    const strip = element("div", { id, className: "ui", hidden: true });
+    this.root.append(strip);
+    const players = this.ctx.playerView.view;
+    // The list of players can collapse to its handle, and the strip can grow. What lies below
+    // keeps clear of it (ui/interface.css, connection.css).
+    this.#sizes = new ResizeObserver((entries) => {
+      for (const {
+        target,
+        borderBoxSize: [size],
+      } of entries) {
+        if (target === players)
+          strip.style.right = `calc(var(--safe-r) + 2 * var(--gap) + ${size.inlineSize}px)`;
+        else noteTop(size.blockSize > 0 ? strip.getBoundingClientRect().bottom + GAP : 0);
+      }
+    });
+    this.#sizes.observe(players);
+    this.#sizes.observe(strip);
+    this.#strip = strip;
+    return {
+      element: strip,
+      show: (on) => {
+        strip.hidden = !on;
+      },
+    };
+  }
+
+  stop() {
+    this.#sizes?.disconnect();
+    this.#strip?.remove();
+    noteTop(0);
   }
 
   #open() {

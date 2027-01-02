@@ -18,7 +18,7 @@ test("the time is the game's, and the economy the player's own", () => {
   const read = topicsOf(fakeRun().run);
   assert.deepEqual(read.time(), { seconds: 3, speed: 1, paused: false });
   const { metal, metalIncome } = read.economy();
-  assert.deepEqual({ metal, metalIncome }, { metal: 500, metalIncome: 2 });
+  assert.deepEqual({ metal, metalIncome }, { metal: 500, metalIncome: 2.04 });
 });
 
 test("no economy is told while the engine writes it", () => {

@@ -44,17 +44,16 @@ const timeOf = ({ transport, seekToggle }) => ({
   moment: momentOf({ seekToggle }),
 });
 
-const rowsOf = (ctx) => overviewOf(ctx).allyTeams.flatMap((group) => group.rows);
+const rowsOf = (overview) => overview.allyTeams.flatMap((group) => group.rows);
 
-function playersOf(ctx) {
+function playersOf(ctx, overview) {
   const started = new Map((ctx.stats?.teams ?? []).map((t) => [t.team, t.name]));
-  const colours = new Map(ctx.world().teams.map((team) => [team.id, hex(team.colour)]));
   return {
-    players: rowsOf(ctx).map((row) => ({
+    players: rowsOf(overview()).map((row) => ({
       player: row.team,
       side: row.allyTeam,
       name: row.name.slice(0, 200),
-      colour: colours.get(row.team),
+      colour: hex(row.rgb),
       out: row.dead,
       camera: row.cameraPlayer !== null,
       startName: started.get(row.team)?.slice(0, 200) || null,
@@ -62,12 +61,14 @@ function playersOf(ctx) {
   };
 }
 
-// As the resource bars have it (player-view-model.mjs resourcePlayer): nobody who is out, nobody
+// As the resource bars have it (parts/resources): nobody who is out, nobody
 // whose numbers are not known, and with a side's fog that side alone.
-function economyOf(ctx) {
+function economyOf(ctx, overview) {
   const fog = ctx.wantedView ?? NO_FOG;
+  const { frame } = overview();
   return {
-    players: rowsOf(ctx)
+    seconds: frame === null ? null : rounded(secondsOf(ctx.transport, frame), 3),
+    players: rowsOf(overview())
       .filter((row) => !row.dead && row.units !== null)
       .filter((row) => fog === NO_FOG || row.allyTeam === fog)
       .map((row) => ({ player: row.team, side: row.allyTeam, ...resourcesOf(row) })),
@@ -90,6 +91,7 @@ function viewOf(ctx) {
     pitch: rounded(pitch),
     quality: ctx.quality?.setting ?? "auto",
     spoilers: ctx.settings.spoilers,
+    chosen: ctx.players?.expanded ?? null,
   };
 }
 
@@ -111,18 +113,26 @@ const TOPIC_STATE = {
   events: eventsOf,
 };
 
-/** What a topic says now, of the interface's `ctx`. */
-export const stateOf = (topic, ctx) => TOPIC_STATE[topic](ctx);
+/** What a topic says now, of the interface's `ctx`; `overview()` gives the players as shown. */
+export const stateOf = (topic, ctx, overview = () => overviewOf(ctx)) =>
+  TOPIC_STATE[topic](ctx, overview);
 
 /** Tells the topics asked for, and the recording's end. */
 export class StateTeller extends TopicTeller {
   constructor(ctx, say) {
-    const read = (topic) => () => stateOf(topic, ctx);
+    const round = { made: null }; // the overview is made once a round, when a topic needs it
+    const overview = () => {
+      round.made ??= overviewOf(ctx);
+      return round.made;
+    };
+    const read = (topic) => () => stateOf(topic, ctx, overview);
     super(Object.fromEntries(Object.keys(TOPIC_STATE).map((name) => [name, read(name)])), say);
-    Object.assign(this, { ctx, ended: false });
+    Object.assign(this, { ctx, round, ended: false });
   }
 
-  tell() {
+  /** `players`: the overview of this moment, where it is made already. */
+  tell(players = null) {
+    this.round.made = players;
     super.tell();
     this.#tellEnd();
   }

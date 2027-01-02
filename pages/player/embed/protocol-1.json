@@ -164,7 +164,8 @@
           "energyExpense": "number"
         },
         256
-      ]
+      ],
+      "seconds": "number?"
     },
     "view": {
       "player": "whole?",
@@ -175,7 +176,8 @@
       "yaw": "number",
       "pitch": "number",
       "quality": "text",
-      "spoilers": "yes?"
+      "spoilers": "yes?",
+      "chosen": "whole?"
     },
     "events": {
       "events": [

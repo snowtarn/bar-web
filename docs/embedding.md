@@ -178,8 +178,8 @@ And the state, for those who subscribed, at most four times a second and only wh
 | --- | --- |
 | `time` | `seconds`, `length`, `speed` number, `paused`, `seeking`, `ended` yes/no, `firstFrame` whole?, `moment` text?. `firstFrame`: the game's own frame at second 0, of 30 a second. `moment`: the `id` of the moment gone to, until the viewer goes elsewhere |
 | `players` | `players` of {`player`, `side` whole, `name` text, `colour` colour, `out`, `camera` yes/no, `startName` text?}. `camera`: can be followed. `startName`: what they were called when the game began, which one who has left keeps |
-| `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, the rates a second |
-| `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text, `spoilers` yes/no?. `spoilers`: the viewer wants to see what is still to come |
+| `economy` | `players` of {`player`, `side` whole, `metal`, `metalStorage`, `metalIncome`, `metalExpense`, `energy`, `energyStorage`, `energyIncome`, `energyExpense` number}, `seconds` number?. The rates are a second's, and `seconds` is the time the numbers are of |
+| `view` | `player` whole? (who is followed), `side` whole? (whose fog), `x`, `z`, `distance`, `yaw`, `pitch` number, `quality` text, `spoilers` yes/no?, `chosen` whole?. `chosen`: the player whose details are open in the list. `spoilers`: the viewer wants to see what is still to come |
 | `events` | `events` of {`seconds` number, `kind` text, `player`, `side` whole?, `x`, `y`, `z` number?}, the replay's own marks |
 
 With a side's fog on, `economy` has that side's players alone: what the viewer chose not to see is not

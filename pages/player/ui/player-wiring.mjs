@@ -6,9 +6,9 @@ import { mountPlayerView } from "./player-view.mjs";
 import { playerOverview } from "./player-view-model.mjs";
 
 /** The players as the overview shows them, in the chosen fog. */
-export function overviewOf(ctx, tables = ctx.world()) {
+export function overviewOf(ctx) {
   const world = {
-    ...tables,
+    ...ctx.world(),
     statistics: ctx.viewer?.teamStatistics?.() ?? null,
     cameras: ctx.cameras,
   };
@@ -43,14 +43,14 @@ export function leavePlayersToBar(ctx) {
   ctx.refillMenu?.(); // the setting of the resource bars goes with them
 }
 
+/** Draws the players anew, and tells the parts (parts/host.mjs) what has changed. */
 export function updatePlayers(ctx) {
   if (!ctx.playerView) return;
-  const world = ctx.world();
-  ctx.playerView.update(overviewOf(ctx, world), {
+  const overview = overviewOf(ctx);
+  ctx.playerView.update(overview, {
     expanded: ctx.players.expanded,
     followed: ctx.followed,
-    shown: ctx.resources.on,
-    asked: ctx.resources.asked,
-    frame: world.states?.frame ?? 0,
   });
+  ctx.resourceBars.show(ctx.resources.on && !ctx.playerView.view.hidden);
+  ctx.parts.tell(overview);
 }

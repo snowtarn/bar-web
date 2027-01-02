@@ -1303,7 +1303,7 @@
   --row-h: 24px;
 }
 
-/* the chosen player's resources and the teams' shares of the income (resource-view.mjs), a slim
+/* the chosen player's resources and the teams' shares of the income (parts/resources), a slim
    line each: between the minimap and the overview */
 #resources {
   container-type: inline-size;

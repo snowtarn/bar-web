@@ -99,7 +99,10 @@ export const FROM_PLAYER = {
       256,
     ],
   },
-  economy: { players: [{ player: "whole", side: "whole", ...RESOURCES }, 256] },
+  economy: {
+    players: [{ player: "whole", side: "whole", ...RESOURCES }, 256],
+    seconds: "number?",
+  },
   view: {
     player: "whole?",
     side: "whole?",
@@ -110,6 +113,7 @@ export const FROM_PLAYER = {
     pitch: "number",
     quality: "text",
     spoilers: "yes?",
+    chosen: "whole?",
   },
   events: {
     events: [{ seconds: "number", kind: "text", player: "whole?", side: "whole?", ...PLACE }, 5000],

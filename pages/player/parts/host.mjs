@@ -72,8 +72,12 @@ export class Parts {
     else this.#players.get(owner).hear(type, { id });
   }
 
-  /** Tells each part what has changed of what it asked for. */
-  tell() {
-    for (const { teller } of this.#players.values()) teller.tell();
+  stop() {
+    this.places.stop();
+  }
+
+  /** Tells each part what has changed of what it asked for. `overview`: player-wiring.mjs. */
+  tell(overview) {
+    for (const { teller } of this.#players.values()) teller.tell(overview);
   }
 }

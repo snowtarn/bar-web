@@ -1,10 +1,8 @@
 // The strip at the top centre: the chosen player's metal and energy in one slim line, their
 // details on hover or after a tap, and under it how the ally teams share all income
-// (income-split.mjs). It shares the player overview's snapshot and update clock.
-import { DomWriter, element } from "../../ui/dom.mjs";
-import { resourceFigures } from "./player-view-model.mjs";
-
-const GAP = 8; // CSS px (--gap)
+// (income-split.mjs).
+import { DomWriter, element } from "../../../ui/dom.mjs";
+import { fillOf, resourceFigures } from "./model.mjs";
 
 const span = (className, textContent = "") => element("span", { className, textContent });
 
@@ -21,7 +19,7 @@ function stockCell(kind, writer) {
   return {
     view: cell(kind, [element("span", { className: "gauge" }, [fill]), net]),
     update(stock, figures) {
-      writer.style(fill, "width", `${(stock.fill * 100).toFixed(1)}%`);
+      writer.style(fill, "width", `${(fillOf(stock) * 100).toFixed(1)}%`);
       writer.text(net, figures.net);
       net.classList.toggle("out", stock.income < stock.expense);
     },
@@ -132,45 +130,16 @@ function teamComparison() {
   };
 }
 
-// Where the strip ends, for what is under it, 0 while it is hidden.
-function noteBottom(bottom) {
-  document.documentElement.style.setProperty("--resources-bottom", `${bottom}px`);
-}
-
-export function mountResources(root, players) {
+/** Draws the strip into `view`: {update(row, splits)}. */
+export function mountResourceView(view) {
   const chosen = chosenPlayer(new DomWriter());
   const teams = teamComparison();
-  const bar = element("div", { className: "view meters" }, [
-    chosen.line,
-    teams.view,
-    chosen.details,
-  ]);
-  const view = element("div", { id: "resources", className: "ui", hidden: true }, [bar]);
-  root.append(view);
-
-  // The list can collapse to its handle and the details can open. What lies below the strip keeps
-  // clear of it (interface.css, connection.css).
-  const layout = new ResizeObserver((entries) => {
-    for (const {
-      target,
-      borderBoxSize: [size],
-    } of entries) {
-      if (target === players)
-        view.style.right = `calc(var(--safe-r) + 2 * var(--gap) + ${size.inlineSize}px)`;
-      else noteBottom(size.blockSize > 0 ? bar.getBoundingClientRect().bottom + GAP : 0);
-    }
-  });
-  layout.observe(players);
-  layout.observe(bar);
+  view.append(
+    element("div", { className: "view meters" }, [chosen.line, teams.view, chosen.details]),
+  );
   return {
-    stop() {
-      layout.disconnect();
-      noteBottom(0);
-      view.remove();
-    },
-    // row: the chosen player's (resourcePlayer) or null; splits: {metal, energy} or null.
+    // row: the chosen player's (chosenRow) or null; splits: {metal, energy} or null.
     update(row, splits) {
-      view.hidden = row === null && splits === null;
       chosen.update(row);
       teams.update(splits);
     },

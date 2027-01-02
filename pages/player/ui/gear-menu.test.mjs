@@ -63,6 +63,8 @@ const phonePage = (hidden) => ({
   players: { expanded: null },
   world: () => ({ teams: [], players: [], states: null }),
   playerView: { view: { hidden }, update() {} },
+  resourceBars: { show() {} },
+  parts: { tell() {} },
 });
 
 test("the resource bars' setting is on, on a phone too, until it is pressed", () => {

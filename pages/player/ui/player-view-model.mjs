@@ -1,7 +1,6 @@
 // The player overview's values: one group per ally team, a row per team with resources, units
 // and a followable camera, spectators at the end. Plain values; player-view.mjs draws them.
 
-import { amount } from "../../ui/amount.mjs";
 import { cssColour } from "./colour.mjs";
 import { allyTeamName, unnamedTeamName } from "./team-name.mjs";
 
@@ -47,6 +46,7 @@ function teamRow(team, players, state, statistic, cameras) {
       own.length > 0 ? own.map((p) => p.name).join(", ") : team.name || unnamedTeamName(team.id),
     ai: team.ai,
     colour: cssColour(team.colour),
+    rgb: team.colour,
     ink: inkOn(team.colour),
     dead: state?.dead ?? false,
     metal: resourceBar(state?.metal ?? NO_RESOURCE),
@@ -84,56 +84,11 @@ export function playerOverview(world, viewAllyTeam = -1) {
   const spectators = (players ?? [])
     .filter((p) => p.present !== false && p.spectator)
     .map((p) => p.name);
-  return { allyTeams, spectators, viewingAll: viewAllyTeam < 0 };
+  // frame: the one the numbers are of
+  return { allyTeams, spectators, viewingAll: viewAllyTeam < 0, frame: states?.frame ?? null };
 }
 
 export function rowOf(overview, team) {
   for (const g of overview.allyTeams) for (const r of g.rows) if (r.team === team) return r;
   return null;
-}
-
-// `asked`: the link has resources=1, so the first living player's until one is chosen.
-function chosenRow(rows, { followed, expanded, asked = false }) {
-  if (followed !== null) return rows.find((r) => r.cameraPlayer === followed);
-  const open = rows.find((r) => r.team === expanded);
-  return open ?? (asked ? rows.find((r) => !r.dead) : undefined);
-}
-
-// The row whose metal and energy the bars at the top show: the followed player's, or else the
-// expanded one's within the chosen fog. Null when neither viewer nor link chose, so that no one's
-// numbers are taken for another's, for a player who is out or whose numbers are not known, and
-// where the bars are off (`shown`: settings.mjs resourcesOn).
-export function resourcePlayer(overview, { shown, ...choice }) {
-  if (!shown) return null;
-  const rows = overview.allyTeams
-    .filter((group) => overview.viewingAll || group.viewing)
-    .flatMap((group) => group.rows);
-  const row = chosenRow(rows, choice);
-  return row && !row.dead && row.units !== null ? row : null;
-}
-
-// Keep four-digit storage capacities and small differences in early-game rates visible.
-const stored = (n) => (n < 9999.5 ? `${Math.round(n)}` : amount(n));
-const rate = (n) => (n < 99.95 ? n.toFixed(1) : amount(n));
-
-// The amount stored takes its capacity's width, so that a digit more or less moves nothing.
-const FIGURE_SPACE = "\u2007";
-function storedOf(current, storage) {
-  const capacity = stored(storage);
-  return `${stored(current).padStart(capacity.length, FIGURE_SPACE)} / ${capacity}`;
-}
-
-// Without "-0.0": a loss too small to show has no sign of its own.
-function netOf(income, expense) {
-  const size = rate(Math.abs(income - expense));
-  return `${income < expense && size !== "0.0" ? "−" : "+"}${size}`;
-}
-
-export function resourceFigures({ current, storage, income, expense }) {
-  return {
-    net: netOf(income, expense),
-    stored: storedOf(current, storage),
-    income: `+${rate(income)}/s`,
-    expense: `−${rate(expense)}/s`,
-  };
 }
