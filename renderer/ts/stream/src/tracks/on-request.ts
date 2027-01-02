@@ -155,8 +155,10 @@ export class ViewAnswer implements TrackAnswer<ViewFrame> {
     locked(this.u32, at / 4, () => {
       const bytes = at + Part.bytes;
       if (pairs)
-        for (let i = 0; i + 1 < pairs.length; i += 2)
-          this.u8[bytes + (pairs[i] as number)] = pairs[i + 1] as number;
+        for (let i = 0; i + 1 < pairs.length; i += 2) {
+          const id = pairs[i] as number;
+          if (id < team.flags.length) this.u8[bytes + id] = pairs[i + 1] as number;
+        }
       else this.u8.set(team.flags, bytes);
       this.header(at, frame, pairs ? pairs.length / 2 : team.flags.length);
     });
@@ -168,9 +170,13 @@ export class ViewAnswer implements TrackAnswer<ViewFrame> {
     const at = this.part(Status.grid);
     const grid = team.grid;
     locked(this.u32, at / 4, () => {
-      this.u8.set(grid, at + Part.bytes);
+      this.u8.set(grid.subarray(0, this.cells), at + Part.bytes);
       this.header(at, frame, 0);
     });
+  }
+
+  private get cells(): number {
+    return this.word(Status.grid + 1) * this.word(Status.grid + 2);
   }
 
   private writeRadar(frame: number): void {
@@ -255,7 +261,8 @@ export class DetailsAnswer implements TrackAnswer<DetailsFrame> {
       const def = new DataView(bytes.buffer, bytes.byteOffset).getUint16(4, true);
       const names = this.state.names.get(def)?.bytes;
       if (names) this.u8.set(names.subarray(0, Answer.namesEnd - Answer.names), at + Answer.names);
-      this.u8.set(bytes.subarray(FIXED_BYTES), at + Answer.commands);
+      const commands = bytes.subarray(FIXED_BYTES, FIXED_BYTES + Answer.bytes - Answer.commands);
+      this.u8.set(commands, at + Answer.commands);
       this.u32[(at + Answer.commandsOffset) / 4] = Answer.commands;
       this.u32[(at + Answer.commandBytes) / 4] = COMMAND_BYTES;
     });

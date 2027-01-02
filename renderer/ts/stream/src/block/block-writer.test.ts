@@ -34,3 +34,21 @@ test("after a seek the last frames' events are kept, however many features it an
   assert.equal(type(0), EventType.Feature);
   assert.equal(type(events.count - 1), EventType.Explosion);
 });
+
+const nothing = () => ({ ...state(0), events: new Uint32Array() });
+const outside: Record<string, Partial<StreamFrame>> = {
+  "a shot": {
+    projectiles: [{ slot: layout.projectileSlots.capacity, words: new Uint32Array(8) }],
+  },
+  "a feature": { features: [{ slot: layout.featureSlots.capacity, words: new Uint32Array(8) }] },
+  "a unit": {
+    pieces: [{ id: layout.maxUnits, countDef: 0, entryFrame: 0, records: new Uint32Array() }],
+  },
+  "a list": { regions: [{ region: 0, words: new Uint32Array(1 << 20) }] },
+};
+
+for (const [what, frame] of Object.entries(outside))
+  test(`${what} that the block has no room for is refused`, () => {
+    const writer = new BlockWriter([{ offset: 0, bytes: FIXTURE }], FIXTURE.length);
+    assert.throws(() => writer.publish({ ...nothing(), ...frame }), new RegExp(`${what}.* of`));
+  });

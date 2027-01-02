@@ -102,6 +102,7 @@ export interface Layout {
   featureSlots: Area;
   tables: number[]; // the tables' offsets (TABLE_FIELDS order)
   regions: number[]; // REGION_FIELDS order
+  regionEnds: number[]; // where the next part of the block starts
   view: number; // the view's status
   viewRequest: number;
   details: number; // the details answer
@@ -116,6 +117,10 @@ function word(bytes: Uint8Array, offset: number): number {
   return new DataView(bytes.buffer, bytes.byteOffset + offset, 4).getUint32(0, true);
 }
 
+const OFFSET_FIELDS = Object.entries(HeaderField)
+  .filter(([name]) => name.endsWith("Offset"))
+  .map(([, field]) => field);
+
 // The layout of a block whose first bytes (at least its header and the headers
 // of its projectile table, event ring and feature table) are in `block`.
 export function layoutOf(block: Uint8Array): Layout {
@@ -125,6 +130,8 @@ export function layoutOf(block: Uint8Array): Layout {
     recordBytes: word(block, table + bytesWord * 4),
     capacity,
   });
+  const starts = [...OFFSET_FIELDS.map(at), at(HeaderField.blockBytes)];
+  const endOf = (start: number) => Math.min(...starts.filter((s) => s > start));
   const projectiles = at(HeaderField.projectilesOffset);
   const events = at(HeaderField.eventsOffset);
   const features = at(HeaderField.featuresOffset);
@@ -164,6 +171,7 @@ export function layoutOf(block: Uint8Array): Layout {
     ),
     tables: TABLE_FIELDS.map((field) => at(field)),
     regions: REGION_FIELDS.map((field) => at(field)),
+    regionEnds: REGION_FIELDS.map((field) => endOf(at(field))),
     view: at(HeaderField.viewOffset),
     viewRequest: at(HeaderField.viewRequestOffset),
     details: at(HeaderField.detailsOffset),

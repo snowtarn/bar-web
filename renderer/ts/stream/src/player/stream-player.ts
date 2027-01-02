@@ -162,7 +162,13 @@ export class StreamPlayer {
     this.details = new DetailsAnswer(this.buffer, this.layout);
     this.applied = opened.manifest.frames.first - 1;
     this.clockFrame = this.applied;
-    port.onmessage = (m) => this.receive(m);
+    port.onmessage = (m) => {
+      try {
+        this.receive(m);
+      } catch (error) {
+        this.fail(error as Error); // what came does not fit the block
+      }
+    };
   }
 
   /** The speed asked for. */
@@ -456,9 +462,14 @@ export class StreamPlayer {
       this.paceSpeed();
       this.keepWaits(m.stats.waits);
     } else if (m.type === "error") {
-      this.error = new Error(m.message);
-      this.seeking?.fail(this.error);
+      this.fail(new Error(m.message));
     }
+  }
+
+  // Thrown at the next tick, and by a seek under way.
+  private fail(error: Error): void {
+    this.error ??= error;
+    this.seeking?.fail(error);
   }
 
   // The seek's state: what the block held of the time before goes (projectiles,

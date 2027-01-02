@@ -147,7 +147,7 @@ test("what stands still over the seams between chunks does not move", async () =
 });
 
 test("a seek gives the units near the water in the frames before it, as playing gave them", async () => {
-  const tanks = game(12, (t) => ({ units: [tank(3, { x: t, y: 5 }), tank(4, { x: t, y: 100 })] }));
+  const tanks = game(12, (t) => ({ units: [tank(3, { x: t, y: 5 }), tank(1, { x: t, y: 100 })] }));
   const source = recording7(tanks, { chunkFrames: 12 });
   const scenes = await played(source);
   const player = await openLocal(source);

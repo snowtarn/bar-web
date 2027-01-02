@@ -127,10 +127,17 @@ export class BlockWriter {
     this.u8.set(values, offset);
   }
 
+  // A slot, id or record of the recording must be one that the block has room for: what lies
+  // after it is another region, whose counts the renderer goes by.
+  private within(index: number, count: number, what: string): void {
+    if (index >= count) throw new Error(`${what} ${index} of ${count}`);
+  }
+
   // Applies table record changes (in place, under the table's sequence).
   applyTables(changes: TableChange[]): void {
     for (const c of changes) {
       const table = (this.layout.tables[c.table] as number) / 4;
+      this.within(c.record, this.u32[table + TableWord.count] as number, "a changed type");
       const recordsOffset = this.u32[table + TableWord.recordsOffset] as number;
       const recordBytes = this.u32[table + TableWord.recordBytes] as number;
       this.bytes(table * 4 + recordsOffset + c.record * recordBytes, c.bytes);
@@ -211,7 +218,10 @@ export class BlockWriter {
   }
 
   private writeRegion(r: RegionWrite): void {
-    this.words((this.layout.regions[r.region] as number) / 4, r.words);
+    const at = this.layout.regions[r.region] as number;
+    const room = (this.layout.regionEnds[r.region] as number) - at;
+    this.within(r.words.length - 1, room / 4, "a list's word");
+    this.words(at / 4, r.words);
   }
 
   private writeSlot(s: StreamFrame): void {
@@ -232,6 +242,7 @@ export class BlockWriter {
 
   private writePieces(p: PieceUpdate): void {
     const l = this.layout;
+    this.within(p.id, l.maxUnits, "a unit");
     const count = p.countDef & 0xffff;
     let place = this.unitPieces.get(p.id);
     if (place && place.count !== count) {
@@ -259,7 +270,8 @@ export class BlockWriter {
   }
 
   private writeProjectile(w: SlotWrite): void {
-    const { offset, recordBytes } = this.layout.projectileSlots;
+    const { offset, recordBytes, capacity } = this.layout.projectileSlots;
+    this.within(w.slot, capacity, "a shot");
     const at = (offset + w.slot * recordBytes) / 4;
     this.copy(at + 1, w.words, 1, w.words.length - 1);
     this.word(at, this.nextSequence());
@@ -269,7 +281,8 @@ export class BlockWriter {
   }
 
   private writeFeature(w: SlotWrite): void {
-    const { offset, recordBytes } = this.layout.featureSlots;
+    const { offset, recordBytes, capacity } = this.layout.featureSlots;
+    this.within(w.slot, capacity, "a feature");
     const at = (offset + w.slot * recordBytes) / 4;
     this.copy(at + 1, w.words, 1, w.words.length - 1);
     this.word(at, this.nextSequence());
