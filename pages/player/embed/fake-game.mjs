@@ -52,6 +52,7 @@ export function fakeGame({ carolOut = false } = {}) {
     quality: { setting: "auto", choices: ["auto", "low"], choose: note("quality") },
     bar: { seek: note("seek") },
     marks: { set: note("marks") },
+    markers: { set: note("markers") },
     extras: { set: note("extras") },
     stats: { events: [{ frame: 130, kind: "tier2", team: 1, allyTeam: 1 }] },
     followCamera: note("follow"),

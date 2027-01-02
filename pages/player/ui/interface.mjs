@@ -562,6 +562,7 @@ export function mountInterface(root, options) {
     ctx.overlay?.tick(now);
     followTick(ctx);
     ctx.cursorView.tick(now);
+    ctx.markers?.tick(ctx.transport.frame());
     ctx.bar.update();
     ctx.shareMenu?.update();
     ctx.captions(ctx.stats?.chat, ctx.transport.frame(), {

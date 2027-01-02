@@ -56,3 +56,49 @@
     display: none; /* in the menu */
   }
 }
+
+/* Markers in the picture (ui/world-markers.mjs): the middle of the icon is at the place. */
+#world-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.world-marker {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  height: 24px;
+  padding: 0 5px;
+  border: 0;
+  background: rgba(10, 12, 16, 0.72);
+  color: var(--marker);
+  font: 12px var(--ui-font);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.world-marker[hidden] {
+  display: none;
+}
+.world-marker svg {
+  flex: none;
+}
+.world-marker i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--marker);
+}
+.world-marker span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #fff;
+}

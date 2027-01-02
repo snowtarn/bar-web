@@ -7,7 +7,7 @@ import { FROM_PLAYER, PROTOCOL, TO_PLAYER, TOPICS } from "./protocol.mjs";
 
 const PING_MS = 5000;
 // What a player that loads anew is told again.
-const KEPT = ["off", "state", "timeline", "buttons"];
+const KEPT = ["off", "state", "timeline", "buttons", "markers"];
 
 // Beside this file on the host that serves it.
 const HERE = import.meta.url;

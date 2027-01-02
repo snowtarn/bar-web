@@ -152,6 +152,7 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `quality` | `quality` text | `auto`, `low`, `medium`, `high` or `ultra` |
 | `timeline` | `groups` 12 × {`id`, `label` text, `icon` text?, `colour` colour?}, `events` 2000 × {`id`, `group` text, `seconds` number, `label` text, `player` whole?, `x`, `y`, `z` number?} | the page's own marks on the timeline, in place of those before. A viewer can switch a group off |
 | `buttons` | `buttons` 8 × {`id`, `label`, `icon`, `spot` text} | the page's own buttons, in place of those before |
+| `markers` | `markers` 200 × {`id` text, `label`, `icon` text?, `colour` colour?, `x`, `y`, `z` number?, `unit` whole?, `from`, `to`, `radius` number?} | the page's own markers in the picture, in place of those before |
 | `ping` | `id` whole | answered with `pong` |
 
 ### From the player
@@ -165,6 +166,7 @@ characters at most. A message that is wrong is not obeyed, and answered with an 
 | `error` | `kind`, `text` text | the recording cannot be played, or a message was wrong (`message`) |
 | `timelineClick` | `id` text | the viewer pressed one of the page's marks |
 | `buttonClick` | `id` text | |
+| `markerClick` | `id` text | |
 | `pong` | `id` whole | |
 
 And the state, for those who subscribed, at most four times a second and only when it changed:
@@ -196,6 +198,12 @@ has a place, there.
 A button's `spot` is `bar` (beside the chat's, 3 at most, the label is what it is called) or `menu` (in the
 menu, with its label). Icons: `flag`, `eye`, `camera`, `players`, `map`, `unit`, `chat`, `home`, `filter`,
 `sort`, `ahead`, `share`, `sound`, `menu`, `close`, `up`, `down`, `left`, `right`.
+
+### Markers in the picture
+
+A marker stands at a place, or on a `unit` by its number in the recording for as long as the viewer can see
+that unit. It is there `from` one moment `to` another, without them from the start or to the end, right after a
+jump too. `radius` draws a circle on the ground round it, in elmos.
 
 ## How the messages may change
 

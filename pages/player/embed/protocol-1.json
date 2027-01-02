@@ -78,6 +78,24 @@
         8
       ]
     },
+    "markers": {
+      "markers": [
+        {
+          "id": "text",
+          "label": "text?",
+          "icon": "text?",
+          "colour": "colour?",
+          "x": "number?",
+          "y": "number?",
+          "z": "number?",
+          "unit": "whole?",
+          "from": "number?",
+          "to": "number?",
+          "radius": "number?"
+        },
+        200
+      ]
+    },
     "ping": {
       "id": "whole"
     }
@@ -164,6 +182,9 @@
       "id": "text"
     },
     "buttonClick": {
+      "id": "text"
+    },
+    "markerClick": {
       "id": "text"
     },
     "pong": {

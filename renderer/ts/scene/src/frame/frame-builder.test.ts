@@ -38,6 +38,17 @@ test("the first build reads the dumped frame's units", () => {
   assert.equal(b.playback.frame >= 0, true);
 });
 
+test("a unit's place is known while it is there", () => {
+  const b = builder();
+  b.build(NOW, mapCamera(b), SIZE);
+  const ids = Array.from({ length: 32_000 }, (_, id) => id).filter((id) => b.unitPlace(id));
+  assert.equal(ids.length, 128);
+  const [x, , z] = b.unitPlace(ids[0] as number) as [number, number, number];
+  const { width, height, squareSize } = b.heightmap;
+  assert.ok(x > 0 && x < width * squareSize && z > 0 && z < height * squareSize);
+  for (const id of [-1, 1e9, 0.5]) assert.equal(b.unitPlace(id), null);
+});
+
 test("without models every unit seen is a box or a marker, or culled", () => {
   const b = builder();
   const { units } = b.build(NOW, mapCamera(b), SIZE);

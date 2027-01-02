@@ -92,6 +92,24 @@ function setTimeline(ctx, { groups, events }) {
   });
 }
 
+const MOST_RADIUS = 30_000;
+
+function markerOf(ctx, { id, label, icon, colour, unit, from, to, radius, ...place }) {
+  if (unit === null && !placeOf(place)) throw new Refused(`marker ${id} has no place and no unit`);
+  const frame = (seconds) => (seconds === null ? null : frameOf(ctx.transport, seconds));
+  return {
+    id,
+    label,
+    colour,
+    unit,
+    place,
+    icon: knownIcon(icon),
+    from: frame(from),
+    to: frame(to),
+    radius: within(radius ?? 0, { least: 0, most: MOST_RADIUS }),
+  };
+}
+
 function setButtons(ctx, buttons) {
   ctx.extras.set(buttons.map((b) => ({ ...b, icon: knownIcon(b.icon) ?? "flag" })));
   ctx.refillMenu();
@@ -114,5 +132,6 @@ export function commandsOn(ctx, teller, clock = () => performance.now()) {
     quality: ({ quality }) => setQuality(ctx, quality),
     timeline: (marks) => setTimeline(ctx, marks),
     buttons: ({ buttons }) => setButtons(ctx, buttons),
+    markers: ({ markers }) => ctx.markers.set(markers.map((m) => markerOf(ctx, m))),
   };
 }

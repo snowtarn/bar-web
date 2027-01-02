@@ -86,3 +86,16 @@ test("a button with an unknown icon has a flag", () => {
   const [[, [made]]] = doneBy("buttons", { buttons: [button] });
   assert.equal(made.icon, "flag");
 });
+
+test("a marker has its time in frames, and a place or a unit", () => {
+  const [[, [marker]]] = doneBy("markers", {
+    markers: [{ id: "m", x: 1, z: 2, from: 1, to: 1e9, radius: 1e9 }],
+  });
+  const { place, unit, from, to, radius } = marker;
+  assert.deepEqual(
+    { place, unit, from, to, radius },
+    { place: { x: 1, y: null, z: 2 }, unit: null, from: 130, to: 400, radius: 30_000 },
+  );
+  assert.deepEqual(doneBy("markers", { markers: [] }), [["markers", []]]);
+  refused("markers", { markers: [{ id: "m", x: 1 }] });
+});

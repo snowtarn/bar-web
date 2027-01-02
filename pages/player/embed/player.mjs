@@ -6,6 +6,7 @@ import { contentFallbacks } from "../../shared/data-sources.mjs";
 import { finerModelsAt } from "../../shared/finer-models.mjs";
 import { readSite } from "../../shared/site-config.mjs";
 import { mountCreditLink } from "../../ui/credit-link.mjs";
+import { WorldMarkers } from "../ui/world-markers.mjs";
 import { pageMeasures } from "../watch/measures.mjs";
 import { watchReplayEnd } from "../watch/replay-end.mjs";
 import { showFailure, watch } from "../watch/watch.mjs";
@@ -72,6 +73,7 @@ function guestSource(outer, open, site, arrived) {
 async function mounted({ ctx, outer, open, arrived }) {
   const teller = new StateTeller(ctx, (type, fields) => outer.say(type, fields));
   ctx.marks.onPress = ({ id }) => outer.say("timelineClick", { id });
+  ctx.markers = new WorldMarkers(ctx.viewer, ctx.canvas, (id) => outer.say("markerClick", { id }));
   ctx.onExtra = (id) => outer.say("buttonClick", { id });
   await ctx.ready;
   const commands = commandsOn(ctx, teller);

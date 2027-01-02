@@ -135,10 +135,35 @@ test("a page's marks and button, and what the player says of a press", async () 
     await player.click("#bar button.extra");
     await page.waitForSelector("#list", PATIENCE); // shown by the button
     await player.click('#bar .marker.own[title^="Second factory"]');
-    await page.waitForSelector('#list .now[data-id="factory"]', PATIENCE);
+    await page.waitForSelector('#list .pressed[data-id="factory"]', PATIENCE);
     await player.click("#bar .gear");
     await player.click('#bar-menu button:text-is("Buildings")');
     await player.waitForFunction(() => document.querySelectorAll(".marker.own").length === 2);
+  });
+});
+
+test("a page's markers stand in the picture for their time", async () => {
+  await visit("events", async ({ page, player }) => {
+    await shown(player);
+    await send(page, "pause");
+    await send(page, "off", { parts: ["minimap", "players"] });
+    await send(page, "markers", {
+      markers: [
+        { id: "place", label: "<b>Here</b>", x: 4000, z: 4000, from: 3, to: 5, radius: 800 },
+        { id: "unit", label: "Commander", unit: 10 },
+        { id: "gone", label: "Nobody", unit: 31_000 },
+      ],
+    });
+    const labels = player.locator(".world-marker:visible");
+    await send(page, "seek", { seconds: 1 });
+    await untilHeard(page, "time", "!m.seeking && m.seconds === 1");
+    await player.waitForSelector(".world-marker:visible", PATIENCE);
+    assert.deepEqual(await labels.allTextContents(), ["Commander"]);
+    await send(page, "seek", { seconds: 4 });
+    await player.waitForSelector(".world-marker:visible >> text=Here", PATIENCE);
+    assert.deepEqual(await labels.allTextContents(), ["<b>Here</b>", "Commander"]);
+    await labels.first().click();
+    assert.equal(((await untilHeard(page, "markerClick")) as { id: string }).id, "place");
   });
 });
 
@@ -165,6 +190,18 @@ const TOUCHING: [string, object][] = [
         group: "g",
         seconds: k / 40,
         label: "W".repeat(200),
+      })),
+    },
+  ],
+  [
+    "markers",
+    {
+      markers: Array.from({ length: 200 }, (_, k) => ({
+        id: `${k}`,
+        label: "W".repeat(200),
+        x: k * 40,
+        z: 8000,
+        radius: 30_000,
       })),
     },
   ],

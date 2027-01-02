@@ -14,6 +14,7 @@
   #list button { width: 100%; padding: 8px; border: 0; border-left: 3px solid var(--c); background: #fff1; color: inherit; font: inherit; text-align: left; cursor: pointer; }
   #list li { margin-bottom: 4px; }
   #list .now { background: #fff3; }
+  #list .pressed { outline: 2px solid var(--c); }
 </style>
 <div id="stage">
   <div id="player"></div>
@@ -50,8 +51,13 @@
     return item;
   }
 
-  const mark = (id) => {
-    for (const button of list.querySelectorAll("button")) button.classList.toggle("now", button.dataset.id === id);
+  // "now": the last event up to the moment shown. "pressed": the one pressed in the player.
+  const mark = (name, id) => {
+    for (const button of list.querySelectorAll("button")) button.classList.toggle(name, button.dataset.id === id);
+  };
+  const pressed = ({ id }) => {
+    list.hidden = false;
+    mark("pressed", id);
   };
 
   list.append(...events.map(row));
@@ -63,13 +69,19 @@
       return response.arrayBuffer();
     },
     on: {
-      time: ({ seconds }) => mark(events.filter((e) => e.seconds <= seconds).at(-1)?.id),
-      timelineClick: ({ id }) => { list.hidden = false; mark(id); },
+      time: ({ seconds }) => mark("now", events.filter((e) => e.seconds <= seconds).at(-1)?.id),
+      timelineClick: pressed,
+      markerClick: pressed,
       buttonClick: () => { list.hidden = !list.hidden; },
       error: ({ kind, text }) => console.warn(`the player: ${kind}, ${text}`),
     },
   });
   player.send("timeline", { groups, events });
+  player.send("markers", {
+    markers: events
+      .filter((e) => e.x !== undefined)
+      .map((e) => ({ id: e.id, label: e.label, icon: "flag", colour: "#ff6b57", x: e.x, z: e.z, from: e.seconds - 2, to: e.seconds + 2, radius: 400 })),
+  });
   player.send("buttons", { buttons: [{ id: "events", label: "Events", icon: "flag", spot: "bar" }] });
   window.player = player;
 </script>

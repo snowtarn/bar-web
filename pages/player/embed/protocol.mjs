@@ -46,6 +46,22 @@ export const TO_PLAYER = {
     ],
   },
   buttons: { buttons: [{ id: "text", label: "text", icon: "text", spot: "text" }, 8] },
+  markers: {
+    markers: [
+      {
+        id: "text",
+        label: "text?",
+        icon: "text?",
+        colour: "colour?",
+        ...PLACE,
+        unit: "whole?",
+        from: "number?",
+        to: "number?",
+        radius: "number?",
+      },
+      200,
+    ],
+  },
   ping: { id: "whole" },
 };
 
@@ -86,6 +102,7 @@ export const FROM_PLAYER = {
   },
   timelineClick: { id: "text" },
   buttonClick: { id: "text" },
+  markerClick: { id: "text" },
   pong: { id: "whole" },
 };
 

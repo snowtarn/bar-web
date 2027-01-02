@@ -872,6 +872,11 @@ export class Viewer {
     return this.builder.pickFeature(x, y);
   }
 
+  /** The middle of a unit in the last frame, or null for one that is not there or not seen. */
+  unitPlace(id: number): [number, number, number] | null {
+    return this.builder.unitPlace(id);
+  }
+
   /** The units drawn in the last frame with their middle in the canvas box (pixels). */
   pickBox(box: readonly [number, number, number, number]): number[] {
     return this.builder.pickBox(box);

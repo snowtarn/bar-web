@@ -755,6 +755,7 @@ export class FrameBuilder {
   // The selected units' queues (asked for whether drawn or not), one
   // selected unit's details (the unit view shows them) and, if shown, the lines.
   private buildOrders(alpha: number): void {
+    this.orderWorld.alpha = alpha;
     this.details.follow(this.selection);
     this.orders.update(this.selection);
     const lines = this.frame.orders;
@@ -762,7 +763,6 @@ export class FrameBuilder {
       lines.clear();
       return;
     }
-    this.orderWorld.alpha = alpha;
     lines.build(this.selectedQueues, this.orderWorld);
   }
 
@@ -1196,6 +1196,12 @@ export class FrameBuilder {
     const out = new Uint32Array(this.mirror.count);
     const n = this.units.pickBox(this.mirror, this.shapes, this.lod, box, out);
     return Array.from(out.subarray(0, n));
+  }
+
+  // The middle of a unit as the last frame has it; null for one that is not there or not seen.
+  unitPlace(id: number): [number, number, number] | null {
+    const at = new Float32Array(3);
+    return this.orderWorld.unitAt(id, at) ? (Array.from(at) as [number, number, number]) : null;
   }
 
   // Where a world point is in the last frame drawn: pixels from the top left
