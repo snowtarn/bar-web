@@ -1,12 +1,12 @@
 // The resource bars, a part of the interface (parts/host.mjs): the chosen player's metal and energy
-// and how the sides share all income, at the top of the picture.
+// and how the sides share all income, the wind and the commanders alive, at the top of the picture.
 
 import { oncePerTurn } from "../../../ui/once-per-turn.mjs";
 import { comparesSides, incomeSmoother, sidesOf, splitOf } from "./income-split.mjs";
-import { chosenRow } from "./model.mjs";
+import { chosenRow, commandersFor } from "./model.mjs";
 import { mountResourceView } from "./view.mjs";
 
-const TOPICS = ["view", "players", "economy"];
+const TOPICS = ["view", "players", "economy", "game"];
 
 // The sides' shares of all income, null where they are not compared.
 function splitsOf(incomes) {
@@ -45,8 +45,9 @@ class ResourceBars {
     if (!this.#shown) return;
     const row = chosenRow(this.#told, { asked: this.asked });
     const splits = this.#splits();
-    this.view.update(row, splits);
-    this.place.show(row !== null || splits !== null);
+    const commanders = commandersFor(this.#told, row);
+    this.view.update({ row, splits, wind: this.#told.game.wind, commanders });
+    this.place.show([row, splits, commanders].some((shown) => shown !== null));
   }
 
   #splits() {

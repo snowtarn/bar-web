@@ -1,7 +1,8 @@
 // The strip at the top centre: the chosen player's metal and energy in one slim line, their
 // details on hover or after a tap, and under it how the ally teams share all income
-// (income-split.mjs).
+// (income-split.mjs). Beside both the wind and the commanders still alive.
 import { DomWriter, element } from "../../../ui/dom.mjs";
+import { icon } from "../../../ui/icons.mjs";
 import { fillOf, resourceFigures } from "./model.mjs";
 
 const span = (className, textContent = "") => element("span", { className, textContent });
@@ -130,18 +131,72 @@ function teamComparison() {
   };
 }
 
-/** Draws the strip into `view`: {update(row, splits)}. */
+const titled = (className, title) => element("span", { className, title });
+
+function windView(writer) {
+  const speed = span("speed");
+  const view = titled("wind", "Wind speed");
+  view.append(icon("wind"), span("label", "Wind"), speed);
+  return {
+    view,
+    update(wind) {
+      view.hidden = wind === null;
+      if (wind !== null) writer.text(speed, String(Math.round(wind)));
+    },
+  };
+}
+
+function commandersView(writer) {
+  const allies = titled("allies", "Allied commanders");
+  const enemies = titled("enemies", "Enemy commanders");
+  const view = titled("commanders", "Living commanders");
+  view.append(icon("commander"), span("label", "Com"), allies, enemies);
+  return {
+    view,
+    update(counts) {
+      view.hidden = counts === null;
+      if (!counts) return;
+      writer.text(allies, String(counts.allies));
+      writer.text(enemies, String(counts.enemies));
+    },
+  };
+}
+
+function matchStats(writer) {
+  const wind = windView(writer);
+  const commanders = commandersView(writer);
+  const view = element("div", { className: "match-stats" }, [wind.view, commanders.view]);
+  return {
+    view,
+    update(speed, counts) {
+      wind.update(speed);
+      commanders.update(counts);
+      view.hidden = speed === null && counts === null;
+    },
+  };
+}
+
+/** Draws the strip into `view`: {update({row, splits, wind, commanders})}. */
 export function mountResourceView(view) {
-  const chosen = chosenPlayer(new DomWriter());
+  const writer = new DomWriter();
+  const chosen = chosenPlayer(writer);
   const teams = teamComparison();
+  const stats = matchStats(writer);
   view.append(
-    element("div", { className: "view meters" }, [chosen.line, teams.view, chosen.details]),
+    element("div", { className: "view meters" }, [
+      chosen.line,
+      teams.view,
+      stats.view,
+      chosen.details,
+    ]),
   );
   return {
-    // row: the chosen player's (chosenRow) or null; splits: {metal, energy} or null.
-    update(row, splits) {
+    // Each null where it is not shown. row: chosenRow; splits: {metal, energy}; wind: its speed;
+    // commanders: commandersFor.
+    update({ row, splits, wind, commanders }) {
       chosen.update(row);
       teams.update(splits);
+      stats.update(wind, commanders);
     },
   };
 }

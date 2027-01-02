@@ -2,6 +2,8 @@
 // in the text colour, so they look the same on every system (no emoji font).
 
 export const PATHS = {
+  wind: "M2 7h8a2.5 2.5 0 1 0-2.5-2.5M1 10h15a2.5 2.5 0 1 0-2.5-2.5M3 13h8a2.5 2.5 0 1 1-2.5 2.5",
+  commander: "M7 8V4l3-2 3 2v4l-3 2zM7 6h6M5 9l-3 2v5h4v-4l4 2 4-2v4h4v-5l-3-2M8 16l2 2 2-2",
   chat: "M3 4h14v9H8l-4 3v-3H3z",
   eye: "M1.5 10s3-5.5 8.5-5.5S18.5 10 18.5 10s-3 5.5-8.5 5.5S1.5 10 1.5 10zM10 7.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z",
   close: "M5 5l10 10M15 5L5 15",

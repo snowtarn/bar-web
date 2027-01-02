@@ -3,9 +3,9 @@
 // what they have; every option but transport and world() may be absent:
 //   transport (with `connection` when streamed), world(), viewer, hud, canvas, CameraTouch,
 //   cameraKeys, stats, cameras, sound, resolution, renderer, quality, snapshot(),
-//   rendererLabel, toasts, helpMode, moment (where to go on: moment.mjs),
-//   live {text(), title(), settled()}, say(text), embedded (in another website's page: nothing that
-//   leads to our site or writes its address)
+//   windKnown (the recording has the wind), rendererLabel, toasts, helpMode,
+//   moment (where to go on: moment.mjs), live {text(), title(), settled()}, say(text),
+//   embedded (in another website's page: nothing that leads to our site or writes its address)
 
 import { remember, stored } from "../../shared/settings-store.mjs";
 import { browserStorage } from "../../shared/storage.mjs";

@@ -21,14 +21,24 @@ function chosenEconomy({ view, players, economy }, asked) {
 }
 
 /**
- * The player the bars show: {name, colour, metal, energy}, or null. `asked`: the first one until
+ * The player the bars show: {name, side, colour, metal, energy}, or null. `asked`: the first one until
  * one is chosen.
  */
 export function chosenRow(told, { asked = false } = {}) {
   const row = chosenEconomy(told, asked);
   if (!row) return null;
   const { name, colour } = told.players.players.find((p) => p.player === row.player);
-  return { name, colour, metal: stockOf(row, "metal"), energy: stockOf(row, "energy") };
+  const { side } = row;
+  return { name, side, colour, metal: stockOf(row, "metal"), energy: stockOf(row, "energy") };
+}
+
+/**
+ * The commanders alive on the side of the player shown, or else of the chosen fog, and on all
+ * others: {allies, enemies}. Null where no side is chosen or nobody counted.
+ */
+export function commandersFor({ view, game }, row) {
+  const own = game.sides.find(({ side }) => side === (row?.side ?? view.side));
+  return own ? { allies: own.commanders, enemies: game.commanders - own.commanders } : null;
 }
 
 /** How full a store is, from 0 to 1. */

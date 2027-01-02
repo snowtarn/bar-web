@@ -314,6 +314,8 @@ function mountUi(page, player, viewer, hud, rec, sound, settings, gate) {
     cameraKeys: CAMERA_KEYS,
     ...settings,
     transport: playerTransport(player, viewer),
+    // Earlier recordings decode to zero even where the wind was unknown.
+    windKnown: player.manifest.columns.some(({ name }) => name.startsWith("wind.")),
     helpMode: helpMode(new URLSearchParams(location.search), {
       automated: navigator.webdriver === true,
     }),
