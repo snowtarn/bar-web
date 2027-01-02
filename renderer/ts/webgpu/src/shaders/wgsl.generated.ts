@@ -681,7 +681,10 @@ export const BUILD_WGSL = `${SHOT_COMMON_WGSL}
 @group(0) @binding(2) var<storage, read> streams: array<vec4f>;
 @group(0) @binding(3) var<storage, read> teams: array<vec4f>;
 const PARTICLES = u32(SCENE_STREAM_PARTICLES);
+const SLOTS = PARTICLES - 2u;
 const PERIOD = 60.0;
+const SPEED = 3.0;
+const SHORTEST = 6.0;
 const RECLAIM = 3u;
 fn hash(n: u32) -> f32 {
 var x = n * 747796405u + 2891336453u;
@@ -691,19 +694,18 @@ return f32((x >> 22u) ^ x) / 4294967295.0;
 @vertex fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> Out {
 var out: Out;
 if (!(frame.shots.x > -1e30)) { out.position = HIDDEN; return out; }
-let builder = instance / PARTICLES;
+let stream = instance / PARTICLES;
 let k = instance % PARTICLES;
-let origin = streams[builder * 3u];
-let goal = streams[builder * 3u + 1u];
-let extra = streams[builder * 3u + 2u];
+let origin = streams[stream * 3u];
+let goal = streams[stream * 3u + 1u];
+let extra = streams[stream * 3u + 2u];
 let action = u32(goal.w);
 var a = origin.xyz;
 var b = goal.xyz;
 if (action == RECLAIM) { a = goal.xyz; b = origin.xyz; }
 let team = teams[u32(origin.w) % 256u].rgb;
-const slots = PARTICLES - 2u;
-if (k >= slots) {
-let nozzle = k == slots;
+if (k >= SLOTS) {
+let nozzle = k == SLOTS;
 let centre = select(goal.xyz, origin.xyz, nozzle);
 discCorner(centre, select(24.0, 18.0, nozzle), index % 6u, &out);
 out.round = HALO;
@@ -711,12 +713,13 @@ out.pixelClass = CLASS_BUILD;
 out.colour = vec4f(team, select(0.32, 0.45, nozzle) / extra.w);
 return out;
 }
-let launch = (f32(k) + hash(u32(extra.y))) * (PERIOD / f32(slots));
-let cycle = floor((frame.shots.x - launch) / PERIOD);
-let age = frame.shots.x - (cycle * PERIOD + launch);
-let duration = clamp(distance(a, b) / 4.0, 6.0, PERIOD);
-if (age >= duration || k % u32(extra.w) != u32(extra.z)) { out.position = HIDDEN; return out; }
-let seed = u32(extra.y) * 7919u + u32(cycle + 1.0) * slots + k;
+let duration = max(distance(a, b) / SPEED, SHORTEST);
+let period = PERIOD * ceil(duration / PERIOD);
+let launch = (f32(k) + hash(u32(extra.y))) * (period / f32(SLOTS));
+let cycle = floor((frame.shots.x - launch) / period);
+let age = frame.shots.x - (cycle * period + launch);
+if (cycle < 0.0 || age >= duration || k % u32(extra.w) != u32(extra.z)) { out.position = HIDDEN; return out; }
+let seed = u32(extra.y) * 7919u + u32(cycle) * SLOTS + k;
 let phase = age / duration;
 let spread = normalize(vec3f(hash(seed + 1u) - 0.5, hash(seed + 2u) - 0.5, hash(seed + 3u) - 0.5) + vec3f(1e-4));
 let open = select(phase, 1.0 - phase, action == RECLAIM);

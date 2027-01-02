@@ -61,7 +61,13 @@ import {
   newPlaybackState,
   type PlaybackState,
 } from "../reader/interface-reader.ts";
-import { FEATURE_RECORD_WORDS, FeatureWord, GridBits, NO_ALLY_TEAM } from "../reader/layout.ts";
+import {
+  FEATURE_RECORD_WORDS,
+  FeatureWord,
+  GridBits,
+  MAX_NANO_PIECES,
+  NO_ALLY_TEAM,
+} from "../reader/layout.ts";
 import type {
   FeatureDefInfo,
   GroundRecord,
@@ -540,7 +546,7 @@ export class FrameBuilder {
       this.wreckFires.read(this.events, this.epoch, this.sight);
       profile.mark();
       this.reader.readBuilders(this.builders);
-      this.streams.reserve(this.builders.count);
+      this.streams.reserve(this.builders.count * MAX_NANO_PIECES);
       profile.mark();
       this.simFramesSeen++;
       this.listener?.frameRead();

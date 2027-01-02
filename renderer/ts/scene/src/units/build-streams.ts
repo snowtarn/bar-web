@@ -39,49 +39,47 @@ export class BuildStreams implements Growable {
     this.data = new Float32Array(slots * STREAM_FLOATS);
   }
 
-  /** Makes room for `slots` streams (at least one per visible builder). */
+  /** Makes room for `slots` streams: up to MAX_NANO_PIECES per builder at work. */
   reserve(slots: number): void {
     this.data = grown(this.data, slots, STREAM_FLOATS);
   }
 
   build(builders: BuilderCopy, units: StreamUnits, alpha: number): void {
     this.count = 0;
-    const w = builders.words;
-    const f = builders.floats;
     for (let b = 0; b < builders.count; b++) {
       const at = b * BUILDER_RECORD_WORDS;
-      const id = w[at + BuilderWord.builderId] as number;
+      const id = builders.words[at + BuilderWord.builderId] as number;
       if (!units.place(id, alpha, this.place, 0)) continue;
-      const packed = w[at + BuilderWord.actionTargetCountTeam] as number;
-      const nano = w[at + BuilderWord.nanoPieces] as number;
-      const count = Math.min(MAX_NANO_PIECES, (packed >>> 16) & 0xff);
       const first = this.count;
-      if ((first + Math.max(1, count)) * STREAM_FLOATS > this.data.length)
-        this.reserve(first + Math.max(1, count));
-      for (let i = 0; i < count; i++) {
-        const piece = (nano >>> (8 * i)) & 0xff;
-        if (piece !== NO_NANO_PIECE && units.pieceAt(id, piece, alpha, this.piece, 0)) this.start();
-      }
-      if (first === this.count) {
-        this.piece[0] = 0;
-        this.piece[1] = units.middle(id);
-        this.piece[2] = 0;
-        this.start();
-      }
-      for (let i = first; i < this.count; i++) {
-        const out = i * STREAM_FLOATS;
-        this.data[out + 3] = packed >>> 24;
-        for (let k = 0; k < 3; k++)
-          this.data[out + 4 + k] = f[at + BuilderWord.target + k] as number;
-        this.data[out + 7] = packed & 0xff;
-        this.data[out + 8] = f[at + BuilderWord.targetRadius] as number;
-        this.data[out + 9] = id;
-        this.data[out + 10] = i - first;
-        this.data[out + 11] = this.count - first;
-      }
+      this.startAtPieces(builders.words, at, id, units, alpha);
+      if (this.count === first) this.startAtMiddle(id, units);
+      for (let n = first; n < this.count; n++) this.aim(n, builders, at, id, first);
     }
   }
 
+  private startAtPieces(
+    w: Uint32Array,
+    at: number,
+    id: number,
+    units: StreamUnits,
+    alpha: number,
+  ): void {
+    const pieces = w[at + BuilderWord.nanoPieces] as number;
+    const known = ((w[at + BuilderWord.actionTargetCountTeam] as number) >>> 16) & 0xff;
+    for (let i = 0; i < Math.min(known, MAX_NANO_PIECES); i++) {
+      const piece = (pieces >>> (8 * i)) & 0xff;
+      if (piece !== NO_NANO_PIECE && units.pieceAt(id, piece, alpha, this.piece, 0)) this.start();
+    }
+  }
+
+  private startAtMiddle(id: number, units: StreamUnits): void {
+    this.piece[0] = 0;
+    this.piece[1] = units.middle(id);
+    this.piece[2] = 0;
+    this.start();
+  }
+
+  // The next stream's start: `piece` in the world.
   private start(): void {
     const out = this.count++ * STREAM_FLOATS;
     const p = this.place;
@@ -90,5 +88,19 @@ export class BuildStreams implements Growable {
     this.data[out] = (this.data[out] as number) + (p[0] as number);
     this.data[out + 1] = (this.data[out + 1] as number) + (p[1] as number);
     this.data[out + 2] = (this.data[out + 2] as number) + (p[2] as number);
+  }
+
+  // The rest of stream `n`, one of those from `first` on that builder `id` (record `at`) has.
+  private aim(n: number, { words, floats }: BuilderCopy, at: number, id: number, first: number) {
+    const out = n * STREAM_FLOATS;
+    const packed = words[at + BuilderWord.actionTargetCountTeam] as number;
+    this.data[out + 3] = packed >>> 24;
+    for (let k = 0; k < 3; k++)
+      this.data[out + 4 + k] = floats[at + BuilderWord.target + k] as number;
+    this.data[out + 7] = packed & 0xff;
+    this.data[out + 8] = floats[at + BuilderWord.targetRadius] as number;
+    this.data[out + 9] = id;
+    this.data[out + 10] = n - first;
+    this.data[out + 11] = this.count - first;
   }
 }
