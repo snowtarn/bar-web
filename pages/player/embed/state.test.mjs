@@ -66,6 +66,17 @@ test("the moment gone to is told until the viewer goes elsewhere", () => {
   assert.equal(moment(), null);
 });
 
+test("the winner is told at the last moment and not before", () => {
+  const { ctx } = fakeGame();
+  const winner = () => stateOf("time", ctx).winner;
+  ctx.stats.teams.push({ team: 0, allyTeam: 0, name: "Alice" });
+  ctx.stats.events.push({ frame: 300, kind: "ally-eliminated", allyTeam: 1 });
+  ctx.transport.now.frame = 399;
+  assert.equal(winner(), null);
+  ctx.transport.now.frame = 400;
+  assert.equal(winner(), 0);
+});
+
 function teller() {
   const { ctx } = fakeGame();
   const said = [];

@@ -84,6 +84,7 @@ export const FROM_PLAYER = {
     ended: "yes",
     firstFrame: "whole?",
     moment: "text?",
+    winner: "whole?",
   },
   players: {
     players: [
