@@ -1,9 +1,9 @@
 // How much a recording may ask for. Its counts are checked against these before memory is taken or a
 // loop is started: a damaged file, or one made to do harm, ends in an error and not in a page that
-// hangs. A long game of 16 players stays below a tenth of each.
+// hangs. No game that we have, an hour long or of 8,000 units, comes to more than a quarter of one.
 
 /** Values in the columns of one file, all of them together. */
-export const MAX_VALUES = 1 << 25;
+export const MAX_VALUES = 1 << 26;
 /** Rows of a table of records in one file. */
 export const MAX_ROWS = 1 << 20;
 /** Entries gone through in every frame: lives of units, teams, builders, radar contacts. */
